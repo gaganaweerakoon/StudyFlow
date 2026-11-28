@@ -394,26 +394,6 @@ export function splitCompanionBubbles(text: string): string[] {
   return [parts[0], parts[1], parts.slice(2).join('\n\n')];
 }
 
-const DETAILED_STUDY_PATTERNS = [
-  /\b(explain|explanation|derive|derivation|prove|proof|walk me through|step[- ]by[- ]step|how does .+ work|mechanism|difference between|compare|worked example|solve this|calculate|balance this equation|in detail|detailed)\b/i,
-  /(පැහැදිලි|විස්තර|ගණනය|සමතුලිත|කොහොමද .+ වෙන්නේ|පියවරෙන් පියවර|හේතුව මොකක්ද|වෙනස මොකක්ද)/u,
-];
-
-export function isDetailedStudyRequest(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (trimmed.length >= 160 && /\?/.test(trimmed)) return true;
-  return DETAILED_STUDY_PATTERNS.some((pattern) => pattern.test(trimmed));
-}
-
-const SHORT_CONTEXTUAL_PATTERNS = [
-  /^(already did( it)?|did it|done|finished( it)?|completed( it)?|just finished|got it|finally got( it| that)?|nailed it|clicked|makes sense now)\b/i,
-  /^(later|not now|maybe later|skip|pass|tomorrow|tonight|after dinner|in a bit)\b/i,
-  /^(still stuck|stuck|nope|not yet|nah|haven'?t|didn'?t|can'?t|hard|tough|struggling|confused)\b/i,
-  /^(yeah|yes|yep|sure|okay|ok|sounds good|let'?s do it|yes please|please do|check in)\b/i,
-  /^(කළා|ඉවරයි|පස්සේ|තාම බෑ|තාම හිරවෙලා|තේරුණා|හරි|ඔව්|නෑ)\b/u,
-];
-
 export interface ContextualReference {
   isShortReference: boolean;
   referencedMessage?: CompanionMessage;
@@ -429,12 +409,7 @@ export function resolveContextualReference(
   recentMessages: CompanionMessage[],
 ): ContextualReference {
   const trimmed = userText.trim();
-  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
-  const isShortReference =
-    wordCount <= 8 &&
-    (SHORT_CONTEXTUAL_PATTERNS.some((pattern) => pattern.test(trimmed)) ||
-      /\b(it|that|this|those|them|one)\b/i.test(trimmed));
-
+  const isShortReference = trimmed.length > 0 && Array.from(trimmed).length <= 80;
   const validMessages = recentMessages.filter((m) => m.state !== 'error' && m.text.trim().length > 0);
   const lastAssistant = [...validMessages].reverse().find((m) => m.role === 'assistant');
   const recentTopic = extractRecentConversationTopic(validMessages);
@@ -450,52 +425,9 @@ export function resolveContextualReference(
   };
 }
 
-const STOP_WORDS = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'just', 'been', 'today', 'tomorrow',
-  'tonight', 'yesterday', 'about', 'what', 'when', 'where', 'which', 'your', 'you', 'how', 'did',
-  'does', 'done', 'good', 'nice', 'okay', 'yeah', 'sure', 'later', 'still', 'stuck', 'long', 'day',
-  'hello', 'hey', 'hi', 'pip', 'thanks', 'thank', 'want', 'talk', 'really', 'pretty', 'much', 'more',
-  'some', 'time', 'minutes', 'hour', 'hours', 'study', 'studying', 'session', 'check', 'already',
-]);
-
-/**
- * Extracts a concise topic phrase from recent Companion messages for casual follow-ups
- * (e.g., "redox", "oxidation numbers", "organic chemistry", "calculus").
- */
 export function extractRecentConversationTopic(messages: CompanionMessage[]): string | undefined {
-  const recent = messages.filter((m) => m.state !== 'error' && m.text.trim()).slice(-10);
-  if (!recent.length) return undefined;
-
-  // Prefer explicit phrases from recent user turns first, then assistant prompts
-  const userTurns = recent.filter((m) => m.role === 'user').reverse();
-  const candidates = [...userTurns, ...recent.filter((m) => m.role === 'assistant').reverse()];
-
-  for (const msg of candidates) {
-    const text = msg.text.trim();
-    // Look for explicit "about X", "with X", "on X", "did X", "got X", "stuck on X"
-    const targeted = text.match(
-      /(?:stuck on|working on|finished|got|studied|studying|reviewing|practicing|about|with|for|on)\s+([a-zA-Z0-9\u0D80-\u0DFF][a-zA-Z0-9\u0D80-\u0DFF\s'-]{2,36}?)(?:[.!?,]|$)/i,
-    );
-    if (targeted?.[1]) {
-      const phrase = targeted[1].trim().replace(/\b(today|tonight|yesterday|now|yet|it|that|this)\b/gi, '').trim();
-      if (phrase.length >= 3 && !STOP_WORDS.has(phrase.toLowerCase())) {
-        return phrase.slice(0, 42);
-      }
-    }
-  }
-
-  // Fallback: meaningful keyword from recent messages
-  for (const msg of candidates) {
-    const words = msg.text
-      .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 4 && !STOP_WORDS.has(w.toLowerCase()));
-    if (words.length > 0) {
-      return words.slice(0, 2).join(' ').slice(0, 42);
-    }
-  }
-
-  return undefined;
+  const latest = [...messages].reverse().find(message => message.role === 'user' && message.state !== 'error' && message.text.trim());
+  return latest?.text.trim().slice(0, 120);
 }
 
 export function buildLanguageGuidance(language?: string, casualMixLanguage?: string, detailRequested = false): string {
@@ -509,7 +441,7 @@ export function buildLanguageGuidance(language?: string, casualMixLanguage?: str
     if (primary) {
       return `Language: Reply in ${primary} (unless the student explicitly writes in another language—if so, match the student's language naturally and keep standard technical terms clear).`;
     }
-    return "Language: Match the student's message language naturally (e.g., full clear Sinhala if asked in Sinhala, English if asked in English) and keep technical terms accurate.";
+    return "Language: Match the student's message language naturally and keep technical terms accurate.";
   }
 
   if (primary && secondary) {
@@ -544,6 +476,7 @@ export function buildCompanionSystemInstructions(input: {
     'MODE: Pip Companion Inbox (dedicated casual conversation, separate from formal study coaching).',
     `Current local date and time: ${clock.label}.`,
     langLine,
+    'Interpret the current message in its own language. Answer in the language requested or naturally used by the student. For a reminder offer append [Pip follow-up-offer: topic | YYYY-MM-DD HH:mm] with its local date and time.',
     'Personality: Warm, direct, curious, and lightly playful.',
     detailRequested
       ? 'The student asked for a detailed study explanation—give it the full, clear, structured space it needs (keep the explanation together in one bubble).'
@@ -617,9 +550,9 @@ export function buildCompanionContext(
 
   // Only include matching notes/tasks if the message mentions a subject/topic or asks for study help
   const topicWords = lower
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+    .filter(Boolean);
 
   if (topicWords.length > 0) {
     const matchingTasks = workspace.tasks

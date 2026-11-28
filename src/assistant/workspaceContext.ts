@@ -107,7 +107,7 @@ export function workspaceContext(
   const asksAnalysisOrAdvice =
     /\b(analy[sz]e|advice|overview|summary|summarize|how am i doing|progress|workload|priorit|rebalance|recommend|suggest|what should i|study next|plan my|plan this|coach|weak|behind|overdue|ready|review my|check my|my work|my week|my day|today|this week|improve)\b/i.test(
       lower,
-    ) || /විශ්ලේෂණය|උපදෙස්|සැලසුම්/.test(lower);
+    );
 
   const asksDestructive =
     /\b(delete|remove|cancel|clear|drop|wipe|erase|purge|uncheck|reopen|undo|reset)\b/i.test(lower);
@@ -118,8 +118,7 @@ export function workspaceContext(
     page === 'planner' ||
     /\b(calendar|schedule|reschedule|session|event|class|block|slot|free time|busy|book|move|shift|put|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|what.?s next|what.?s on|upcoming|rebalance|planner)\b/i.test(
       lower,
-    ) ||
-    /කාලසටහන|සැසිය/.test(lower);
+    );
 
   const asksTasks =
     asksAnalysisOrAdvice ||
@@ -144,8 +143,7 @@ export function workspaceContext(
     /\b(notes?|flashcards?|cards?|decks?|quiz|quizzes|practice tests?|practice|selected section|syllabus|summarize|summary|from my|study guide|cheat sheet|explain|passage|extract|concepts?|formulas?)\b/i.test(
       lower,
     ) ||
-    page === 'notes' ||
-    /සටහන/.test(lower);
+    page === 'notes';
 
   const asksFlashcards =
     asksAnalysisOrAdvice ||

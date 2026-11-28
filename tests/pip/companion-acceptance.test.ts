@@ -9,7 +9,6 @@ import {
   countUnreadCompanion,
   createEmptyCompanionThread,
   createEmptyOutreachLedger,
-  isDetailedStudyRequest,
   markCompanionRead,
   normalizeCompanionThread,
   normalizeOutreachLedger,
@@ -385,9 +384,6 @@ test('Provider failure during outreach skips cleanly without corrupt messages or
 });
 
 test('Detailed Sinhala study question keeps structured space and agreed follow-up schedules and fires when due', () => {
-  const sinhalaQuestion = 'රෙඩොක්ස් ප්‍රතික්‍රියා වල ඔක්සිකරණ අංක සොයන හැටි පියවරෙන් පියවර පැහැදිලි කරන්න';
-  assert.equal(isDetailedStudyRequest(sinhalaQuestion), true);
-
   const clock = requestClock('UTC', new Date('2026-11-26T15:00:00Z'));
   const instructions = buildCompanionSystemInstructions({
     clock,
@@ -400,7 +396,9 @@ test('Detailed Sinhala study question keeps structured space and agreed follow-u
   // Agreed follow-up end-to-end check
   const now = Date.parse('2026-11-26T15:00:00Z');
   const req = detectUserFollowUpRequest({
-    userText: 'check in at 8 pm about redox',
+    reminder: 'request',
+    timezone: 'UTC',
+    timing: { topic: 'redox', date: clock.date, time: '20:00' },
     recentMessages: [],
     clock,
     now,

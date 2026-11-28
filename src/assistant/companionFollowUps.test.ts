@@ -53,10 +53,10 @@ test('parseFollowUpOfferFromReply strips structured marker and creates local fol
   assert.equal(parsed.offer.dueTime, '19:30');
 });
 
-test('parseFollowUpOfferFromReply detects natural offer tied to Chemistry session end time', () => {
+test('parseFollowUpOfferFromReply reads a structured offer after a Japanese reply', () => {
   const now = Date.parse('2026-11-26T15:00:00Z');
   const clock = requestClock('UTC', new Date(now));
-  const raw = 'Want me to check in after chemistry tonight?';
+  const raw = '化学の後で連絡しましょうか？\n[Pip follow-up-offer: Chemistry | 19:30]';
   const parsed = parseFollowUpOfferFromReply(raw, clock, now, sessions, subjects);
   assert.ok(parsed.offer);
   assert.equal(parsed.offer.dueTime, '19:30');
@@ -67,7 +67,9 @@ test('detectUserFollowUpRequest saves direct "check in after chemistry tonight" 
   const now = Date.parse('2026-11-26T15:00:00Z');
   const clock = requestClock('UTC', new Date(now));
   const res = detectUserFollowUpRequest({
-    userText: 'check in after chemistry tonight',
+    reminder: 'request',
+    timezone: 'UTC',
+    timing: { topic: 'Chemistry', date: clock.date, afterSession: 'Chemistry' },
     recentMessages: [],
     clock,
     now,
@@ -81,7 +83,7 @@ test('detectUserFollowUpRequest saves direct "check in after chemistry tonight" 
   assert.match(res.followUp.topic, /Chemistry/i);
 });
 
-test('detectUserFollowUpRequest accepts English and Sinhala replies to a pending offer', () => {
+test('only explicit assent to the immediately preceding offer schedules its reminder', () => {
   const now = Date.parse('2026-11-26T15:00:00Z');
   const clock = requestClock('UTC', new Date(now));
   const offerMsg: CompanionMessage = {
@@ -104,24 +106,13 @@ test('detectUserFollowUpRequest accepts English and Sinhala replies to a pending
     },
   };
 
-  const accept = (userText: string) => detectUserFollowUpRequest({
-    userText,
-    recentMessages: [offerMsg],
-    clock,
-    now,
-    sessions,
-    subjects,
-  });
+  const respond = (reminder: 'accept' | 'none', recentMessages = [offerMsg]) =>
+    detectUserFollowUpRequest({ reminder, recentMessages, clock, now, sessions, subjects });
 
-  for (const reply of ['sure, please do', 'ඔව්', 'හරි!']) {
-    const res = accept(reply);
-    assert.equal(res.acceptedOfferMessageId, 'cmp-1', reply);
-    assert.equal(res.followUp?.topic, 'Chemistry Redox Revision');
-    assert.equal(res.followUp?.dueTime, '19:30');
-  }
-  assert.equal(accept('හරිද?').followUp, undefined);
-  assert.equal(accept('හරි?').followUp, undefined);
-  assert.equal(accept('ඔව්, නමුත් එපා.').followUp, undefined);
+  assert.equal(respond('accept').acceptedOfferMessageId, 'cmp-1');
+  assert.equal(respond('accept').followUp?.dueTime, '19:30');
+  assert.equal(respond('none').followUp, undefined);
+  assert.equal(respond('accept', [offerMsg, { ...offerMsg, id: 'other', followUpOffer: undefined }]).followUp, undefined);
 });
 
 test('buildRescheduledFollowUp updates dueDate, dueTime, and dueAt cleanly', () => {
@@ -151,7 +142,8 @@ test('follow-up scheduling uses the selected timezone for offers, requests and r
   assert.equal(offer?.dueAt, Date.parse('2026-11-26T14:30:00Z'));
 
   const { followUp } = detectUserFollowUpRequest({
-    userText: 'Remind me in 8 hours about redox',
+    reminder: 'request',
+    timing: { topic: 'redox', date: '2026-11-27', time: '02:30' },
     recentMessages: [],
     clock,
     now,

@@ -400,7 +400,7 @@ export function evaluateCompanionOutreach(input: EvaluateOutreachInput): Evaluat
 
       if (msSinceLastMessage >= 2 * 60 * 60 * 1000) {
         if (recentTopic) {
-          const slug = recentTopic.toLowerCase().replace(/[^a-z0-9\u0D80-\u0DFF]+/gu, '-').slice(0, 32) || 'topic';
+          const slug = recentTopic.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').slice(0, 32) || 'topic';
           const triggerKey = `casual/topic/${slug}`;
           const batchId = `companion/${date}/${triggerKey}`;
           if (!alreadyDelivered(triggerKey, batchId, ledger, notifications, companionMessages)) {

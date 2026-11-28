@@ -1,3 +1,4 @@
+import { interpretTurn } from './turnMeaning';
 import { relevantPreferences } from './studyPreferences';
 import { validToolArguments } from './toolArguments';
 import type { CheckIn } from './checkIns';
@@ -56,7 +57,6 @@ import {
   countUnreadCompanion,
   createEmptyCompanionThread,
   getEffectiveClock,
-  isDetailedStudyRequest,
   markCompanionRead,
   normalizeCompanionThread,
   resolveContextualReference,
@@ -608,12 +608,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const targetChatId = active.id;
     const hasDocs = currentAttachments.some((item) => item.kind !== 'image');
     const prompt = typed || (hasDocs ? documentPrompt : imagePrompt);
-    if (!currentAttachments.length && /\b(?:attached (?:file|pdf|document)|uploaded (?:file|pdf|document)|this pdf|the pdf)\b/i.test(typed)) {
-      if (overridePrompt !== undefined) setDraft(typed);
-      setNotice('Attach the PDF or document to this message so I can use it.');
-      return;
-    }
-
     const recordFailedAttempt = (message: string) => {
       setFailedAttempts((items) => [
         ...items,
@@ -660,14 +654,34 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const baseMsgs = options?.baseMessages ?? active.messages;
     const clock = requestClock(settings.timezone);
     const toolsAllowed = includeContext && !generateImage;
-    const allowedTools = toolsAllowed && !options?.readOnly ? allowedTurnTools(typed) : [];
+    if (activeRequest.current) return;
+    const control = new AbortController();
+    activeRequest.current = control;
+    setBusy(true);
+    const meaning = await interpretTurn(generateImage ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal));
+    if (control.signal.aborted) {
+      activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+    if (!currentAttachments.length && /\b(?:attached (?:file|pdf|document)|uploaded (?:file|pdf|document)|this pdf|the pdf)\b/i.test(meaning.routingText)) {
+      if (overridePrompt !== undefined) setDraft(typed);
+      setNotice('Attach the PDF or document to this message so I can use it.');
+      activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+
+    const allowedTools = toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
     const workspace = currentApp.current;
-    const previousNoteId = /\bsame unit\b/i.test(typed)
+    const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
     const previousNote = workspace.notes.find(note => note.id === previousNoteId);
-    const destination = allowedTools.includes('create_note') ? noteDestination(typed, workspace.subjects, previousNote) : undefined;
+    const destination = allowedTools.includes('create_note') ? noteDestination(meaning.routingText, workspace.subjects, previousNote) : undefined;
     if (destination?.question) {
+      activeRequest.current = null;
+      setBusy(false);
       setConversations(items => items.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: [...chat.messages,
         { id: createId(), role: 'user', text: typed }, { id: createId(), role: 'assistant', state: 'complete', text: destination.question! }] }));
       return;
@@ -686,24 +700,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       allowedTools,
       workspaceActions: allowedTools.length > 0 && provider === 'gemini',
       context: destination?.subjectId && hasDocs
-        ? JSON.stringify({ destination, preferences: relevantPreferences(prompt, workspace.preferences.pipMemory) })
-        : toolsAllowed ? workspaceContext(workspace, currentPage, prompt, clock).text : '',
+        ? JSON.stringify({ destination, preferences: relevantPreferences(meaning.routingText, workspace.preferences.pipMemory) })
+        : toolsAllowed ? workspaceContext(workspace, currentPage, meaning.routingText, clock).text : '',
       clientContext: generateImage
         ? undefined
         : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}.`,
       image: attachedImage,
       documents: attachedDocuments.length ? attachedDocuments : undefined,
-      history: generateImage || !/\b(same|previous|before|that one|it again|continue|explain that|why)\b/i.test(typed)
+      history: generateImage || !meaning.usesHistory
         ? []
         : baseMsgs
             .filter((message) => message.text && (message.role === 'user' || message.state === 'complete'))
             .slice(-4)
             .map(({ role, text }) => ({ role, text })),
     };
-    if (activeRequest.current) return;
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
-    const control = new AbortController();
-    activeRequest.current = control;
     const regenerate = options?.regenerating;
     const userTurnId = regenerate?.user.id ?? createId();
     if (currentAttachments.length) turnFiles.current.set(userTurnId, currentAttachments);
@@ -1108,7 +1119,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const { now, clock } = getEffectiveClock(settings.timezone);
     const priorMessages = companionThreadRef.current.messages.filter((m) => m.state !== 'error');
-    const detailRequested = isDetailedStudyRequest(typed);
+    if (companionRequest.current) return;
+    const control = new AbortController();
+    companionRequest.current = control;
+    setCompanionBusy(true);
+    const meaning = await interpretTurn(typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
+    if (control.signal.aborted) {
+      companionRequest.current = null;
+      setCompanionBusy(false);
+      return;
+    }
+    const detailRequested = meaning.detailed;
     const reference = resolveContextualReference(typed, priorMessages);
     const workspace = currentApp.current;
 
@@ -1132,7 +1153,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         pipMemory: workspace.preferences.pipMemory,
       },
       priorMessages,
-      typed,
+      meaning.routingText,
       clock,
     );
 
@@ -1181,9 +1202,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       state: 'streaming',
     };
 
-    const control = new AbortController();
-    companionRequest.current = control;
-    setCompanionBusy(true);
     setCompanionNotice('');
     setCompanionFailedReply(null);
     if (overrideText === undefined) setCompanionDraft('');
@@ -1198,7 +1216,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     // Detect if the user agreed to a pending follow-up offer or directly asked Pip to check in later
     const userFollowUp = detectUserFollowUpRequest({
-      userText: typed,
+      timing: meaning.timing,
+      reminder: meaning.reminder,
       recentMessages: priorMessages,
       clock,
       now,

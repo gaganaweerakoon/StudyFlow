@@ -8,7 +8,6 @@ import {
   buildLanguageGuidance,
   countUnreadCompanion,
   extractRecentConversationTopic,
-  isDetailedStudyRequest,
   isValidAppLanguage,
   isValidAssistantLanguage,
   markCompanionRead,
@@ -113,13 +112,6 @@ test('extractRecentConversationTopic finds topic from recent Companion turns', (
   const topic = extractRecentConversationTopic(messages);
   assert.ok(topic);
   assert.match(topic, /redox/i);
-});
-
-test('isDetailedStudyRequest detects English and Sinhala detailed study questions', () => {
-  assert.equal(isDetailedStudyRequest('long day'), false);
-  assert.equal(isDetailedStudyRequest('finally got oxidation numbers'), false);
-  assert.equal(isDetailedStudyRequest('Explain how oxidation numbers work in redox reactions step by step'), true);
-  assert.equal(isDetailedStudyRequest('රෙඩොක්ස් ප්‍රතික්‍රියා වල ඔක්සිකරණ අංක සොයන හැටි පියවරෙන් පියවර පැහැදිලි කරන්න'), true);
 });
 
 test('language guidance and system instructions support English, Sinhala, bilingual mix, and detailed Sinhala study space', () => {
