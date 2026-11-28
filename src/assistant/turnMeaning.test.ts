@@ -25,6 +25,7 @@ test('truncated or malformed classifications authorize no actions', async () => 
       yield { type: 'text', text };
       yield { type: 'done', truncated: text.startsWith('{') };
     });
+    assert.equal(result.failed, true);
     assert.equal(result.explicitWrite, false);
     assert.equal(result.reminder, 'none');
   }

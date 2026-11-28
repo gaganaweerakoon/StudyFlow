@@ -704,6 +704,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
+    if (meaning.failed && toolsAllowed && !options?.readOnly) {
+      if (overridePrompt !== undefined) {
+        setDraft(typed);
+        setAttachments(currentAttachments);
+      }
+      setNotice('Pip could not interpret this request. Your draft is ready to send again.');
+      activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+
     const replyToClarification = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'destination');
     const cancelled = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'cancel');
     if (pending?.chatId === targetChatId) pendingNote.current = null;
@@ -1204,6 +1215,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ? pending.lessonIds[selectedNumber - 1] : undefined;
     const meaning = await interpretTurn(lessonId ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
     if (control.signal.aborted) {
+      companionRequest.current = null;
+      setCompanionBusy(false);
+      return;
+    }
+    if (meaning.failed) {
+      if (overrideText !== undefined) setCompanionDraft(typed);
+      setCompanionNotice('Pip could not interpret your message. Your draft is ready to send again.');
       companionRequest.current = null;
       setCompanionBusy(false);
       return;
