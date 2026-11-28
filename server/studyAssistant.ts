@@ -76,7 +76,7 @@ function isRequest(value: unknown): value is ChatRequest {
   if (value.workspaceActions !== undefined && typeof value.workspaceActions !== 'boolean') return false;
   if (
     value.studyGeneration !== undefined &&
-    !['flashcards', 'practice', 'syllabus', 'syllabus_bundle', 'grading', 'overview'].some((kind) => kind === value.studyGeneration)
+    !['flashcards', 'practice', 'syllabus', 'syllabus_bundle', 'grading', 'overview', 'turn_intent'].some((kind) => kind === value.studyGeneration)
   ) {
     return false;
   }

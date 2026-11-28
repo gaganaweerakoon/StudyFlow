@@ -12,6 +12,7 @@ test('any original language reaches the read-only interpreter without workspace 
       assert.deepEqual(request.allowedTools, []);
       assert.deepEqual(request.history, []);
       assert.equal(request.context, '');
+      assert.equal(request.studyGeneration, 'turn_intent');
       yield { type: 'text', text: JSON.stringify(classification) };
       yield { type: 'done' };
     });

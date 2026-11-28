@@ -37,7 +37,7 @@ for (const item of corpus) {
   // Measure a second call against synthetic input. No tools or writes execute in this fixture.
   try {
     for await (const event of stream({
-      ...config, prompt: item.text, context: '', history: [], maxOutput: 300,
+      ...config, prompt: item.text, context: '', history: [], maxOutput: 16384,
       workspaceActions: false, allowedTools: [],
       clientContext: 'Respond briefly in the student’s language.',
     })) {
@@ -46,7 +46,8 @@ for (const item of corpus) {
       if (event.type === 'done') complete = !event.truncated;
     }
   } catch { /* Missing metrics fail the fixture without logging request or credential details. */ }
-  console.log(JSON.stringify({ case: item.id, correct, unintendedAuthorization: decision.explicitWrite && !expectedTool,
+  console.log(JSON.stringify({ case: item.id, correct, interpretationFailed: Boolean(decision.failed),
+    tool: decision.tool, clarification: decision.noteClarification, unintendedAuthorization: decision.explicitWrite && !expectedTool,
     interpretationMs, firstReplyMs, totalTokens: tokens, complete }));
   if (!correct || !complete || firstReplyMs === undefined || !tokens) failures += 1;
 }

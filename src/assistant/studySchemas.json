@@ -1,4 +1,27 @@
 {
+  "turn_intent": {
+    "type": "object",
+    "required": ["routingText", "explicitWrite", "detailed", "reminder"],
+    "properties": {
+      "routingText": { "type": "string" },
+      "explicitWrite": { "type": "boolean" },
+      "detailed": { "type": "boolean" },
+      "reminder": { "type": "string", "enum": ["none", "request", "accept"] },
+      "tool": { "type": "string" },
+      "usesHistory": { "type": "boolean" },
+      "noteClarification": { "type": "string", "enum": ["destination", "cancel"] },
+      "timing": {
+        "type": "object",
+        "required": ["topic", "date"],
+        "properties": {
+          "topic": { "type": "string" },
+          "date": { "type": "string" },
+          "time": { "type": "string" },
+          "afterSession": { "type": "string" }
+        }
+      }
+    }
+  },
   "flashcards": {
     "type": "object",
     "required": ["items"],
