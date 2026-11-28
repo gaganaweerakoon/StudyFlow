@@ -1,4 +1,5 @@
 import { localDay } from '../assistant/workspaceContext';
+import type { FocusTimerState } from '../context/AppContext';
 import type { FocusHistoryItem, StudySession } from '../types/studyflow';
 
 import { layoutCalendarDay } from './calendarLayout';
@@ -51,9 +52,32 @@ function loggedHoursByBlock(sessions: StudySession[], history: FocusHistoryItem[
   return hours;
 }
 
-export function studyChart(range: StudyRange, sessions: StudySession[], history: FocusHistoryItem[], options: { creditCompletedBlocks?: boolean; date?: Date } = {}) {
+type LiveFocus = Pick<FocusTimerState,
+  'phase' | 'elapsedSeconds' | 'pausedFocus' | 'mobileRunId' | 'calendarSessionId' | 'subjectId' | 'taskTitle' | 'mode'>;
+
+export function studyChart(
+  range: StudyRange,
+  sessions: StudySession[],
+  history: FocusHistoryItem[],
+  options: { creditCompletedBlocks?: boolean; date?: Date; liveFocus?: LiveFocus } = {},
+) {
   const today = new Date(options.date ?? new Date());
-  const logged = options.creditCompletedBlocks !== false ? loggedHoursByBlock(sessions, history) : undefined;
+  const timer = options.liveFocus;
+  const elapsedSeconds = timer?.pausedFocus?.elapsedSeconds ?? (timer?.phase === 'focus' ? timer.elapsedSeconds : 0);
+  // Match the completion-day accounting used by saved focus history.
+  const entries = timer && elapsedSeconds > 0 && !history.some(log => log.id === timer.mobileRunId)
+    ? [...history, {
+        id: timer.mobileRunId ?? 'live-focus',
+        calendarSessionId: timer.calendarSessionId ?? null,
+        subjectId: timer.subjectId,
+        taskTitle: timer.taskTitle,
+        completedAt: localDay(today),
+        durationMinutes: elapsedSeconds / 60,
+        mode: timer.pausedFocus?.mode ?? timer.mode,
+        qualityRating: 0,
+      }]
+    : history;
+  const logged = options.creditCompletedBlocks !== false ? loggedHoursByBlock(sessions, entries) : undefined;
   today.setHours(12, 0, 0, 0);
   if (range === 'weekly') today.setDate(today.getDate() - (today.getDay() + 6) % 7);
   if (range === 'monthly') today.setDate(1);
@@ -83,7 +107,7 @@ export function studyChart(range: StudyRange, sessions: StudySession[], history:
       }
       cursor.setDate(cursor.getDate() + 1);
     }
-    const actual = history.filter(item => inRange(item.completedAt.slice(0, 10)))
+    const actual = entries.filter(item => inRange(item.completedAt.slice(0, 10)))
       .reduce((sum, item) => sum + item.durationMinutes / 60, 0);
     return { label, planned: +planned.toFixed(2), actual: +(actual + completed).toFixed(2) };
   });

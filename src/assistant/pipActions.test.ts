@@ -778,7 +778,8 @@ test('workspaceContext includes relevant item catalogs for destructive prompts',
   assert.match(ctx.text, /Goals:/);
 });
 
-test('mass additions (create_events, create_tasks, schedule_micro_reviews, import_syllabus_bundle, create_goal with 2+ milestones) require review approval and support partial applySelected', () => {
+test('mass additions (create_events, create_tasks, schedule_micro_reviews, import_syllabus_bundle, create_goal with 2+ milestones) require review approval and support partial applySelected', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 23, 12) });
   const ws = createMockWorkspace();
 
   // create_events with 2 blocks -> partial selection adds only 1

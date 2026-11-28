@@ -74,9 +74,6 @@ export const DashboardView: React.FC = () => {
   const [chartRange, setChartRange] = useState<RangeKey>('weekly');
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const chartData = studyChart(chartRange, sessions, focusHistory);
-  const adherence = calculateStudyAdherence(chartData);
-
   const completedTasks = tasks.filter((t) => t.status === 'done').length;
   const pendingTasks = tasks.length - completedTasks;
   const [now, setNow] = useState(() => new Date());
@@ -84,6 +81,9 @@ export const DashboardView: React.FC = () => {
     const interval = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
+  const chartOptions = { date: now, liveFocus: focusTimer };
+  const chartData = studyChart(chartRange, sessions, focusHistory, chartOptions);
+  const adherence = calculateStudyAdherence(chartData);
   const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
   const todayIso = localDay(now);
   const todaySessions = layoutCalendarDay(sessions, todayIso)
@@ -114,9 +114,10 @@ export const DashboardView: React.FC = () => {
     }
     return list;
   })();
-  const dailyStudyHours = studyChart('daily', sessions, focusHistory, { date: now })[0].actual;
+  const dailyStudyHours = studyChart('daily', sessions, focusHistory, chartOptions)[0].actual;
+  const dailyStudyMinutes = Math.round(dailyStudyHours * 60);
   const dailyPlan = plannedStudyHours(sessions, 'daily', now);
-  const weekly = calculateStudyAdherence(studyChart('weekly', sessions, focusHistory, { date: now, creditCompletedBlocks: true }));
+  const weekly = calculateStudyAdherence(studyChart('weekly', sessions, focusHistory, chartOptions));
   const weeklyProgress = weekly.totalPlanned > 0 ? Math.min(100, weekly.totalActual / weekly.totalPlanned * 100) : 0;
   const dailyGoalPct = plannedProgress(dailyStudyHours, dailyPlan);
 
@@ -142,7 +143,7 @@ export const DashboardView: React.FC = () => {
                 <div className="text-[12px] text-[var(--text-muted)]">Study time today</div>
                 <div className="mt-1 flex items-baseline gap-1.5">
                   <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">
-                    {dailyStudyHours.toFixed(1)}h
+                    {dailyStudyMinutes ? formatHoursMinutesCompact(dailyStudyMinutes * 60) : '0m'}
                   </span>
                   <span className="text-[12px] text-[var(--text-muted)] font-mono-num">
                     {dailyPlan > 0 ? `/ ${dailyPlan.toFixed(1)}h` : ''}
