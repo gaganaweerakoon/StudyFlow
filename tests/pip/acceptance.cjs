@@ -108,7 +108,11 @@ async function main() {
     if (!native) {
       assert.equal(attempts, 2);
       await page.getByText('Back to Pip').click();
-      const request = page.waitForRequest(r=>r.url().endsWith('/chat') && r.postDataJSON()?.prompt === notePrompt);
+      const request = page.waitForRequest(r => {
+        if (!r.url().endsWith('/chat')) return false;
+        const payload = r.postDataJSON();
+        return payload?.prompt === notePrompt && !payload.studyGeneration;
+      });
       await page.getByRole('button',{name:'Regenerate reply'}).last().click();
       const replay = (await request).postDataJSON();
       assert.deepEqual(replay.allowedTools, []);
@@ -153,4 +157,4 @@ async function main() {
     console.log('PASS: single Sinhala note, verified subject/unit and exact-item link, unchanged calendar after reopen.');
   } finally { await browser.close(); }
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1;});
+main().catch(e=>{console.error(e.stack ?? e.message);process.exitCode=1;});
