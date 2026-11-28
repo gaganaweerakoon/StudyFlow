@@ -77,10 +77,11 @@ test('paired phone claims at most once, and stale or suppressed records stay sil
     const phone = (await call('/v1/claim','POST','',{pairingCode:pair.pairingCode})).body.phoneToken;
     const payload = {day:'2026-11-26',fingerprint:'b'.repeat(64),kind:'task',observedAt:time,expiresAt:time+60000};
     assert.equal((await call('/v1/pip','PUT',phone,payload)).status,403);
-    assert.equal((await call('/v1/pip','PUT',pair.desktopToken,payload)).status,200);
+    assert.equal((await call('/v1/pip','PUT',pair.desktopToken,payload)).body.accepted,true);
+    assert.equal((await call('/v1/pip','PUT',pair.desktopToken,payload)).body.accepted,true);
     const claims = await Promise.all([call('/v1/pip','POST',phone),call('/v1/pip','POST',phone)]);
     assert.equal(claims.filter(c=>c.body.delivery).length,1);
-    assert.equal((await call('/v1/pip','PUT',pair.desktopToken,{...payload,fingerprint:'c'.repeat(64)})).status,200);
+    assert.equal((await call('/v1/pip','PUT',pair.desktopToken,{...payload,fingerprint:'c'.repeat(64)})).body.accepted,false);
     assert.equal((await call('/v1/pip','POST',phone)).body.delivery,null);
     time += 86400000;
     assert.equal((await call('/v1/pip','PUT',pair.desktopToken,payload)).status,400);
@@ -88,5 +89,12 @@ test('paired phone claims at most once, and stale or suppressed records stay sil
     await call('/v1/pip','PUT',pair.desktopToken,next);
     await call('/v1/pip','DELETE',pair.desktopToken);
     assert.equal((await call('/v1/pip','POST',phone)).body.delivery,null);
+    for (const [index, kind] of ['casual', 'suggest', 'followup'].entries()) {
+      time += 86400000;
+      const day = new Date(time).toISOString().slice(0, 10);
+      const envelope = { day, kind, fingerprint: String(index).repeat(64), observedAt: time, expiresAt: time + 60000 };
+      assert.equal((await call('/v1/pip','PUT',pair.desktopToken,envelope)).body.accepted,true);
+      assert.equal((await call('/v1/pip','POST',phone)).body.delivery.kind,kind);
+    }
   } finally { await new Promise(resolve=>server.close(resolve)); }
 });

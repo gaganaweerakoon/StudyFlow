@@ -113,6 +113,9 @@ class PipDeliveryJob : JobService() {
                         "milestone" -> "You reached a study milestone. Pip has the details."
                         "session" -> "There’s a study session you can check with Pip."
                         "task" -> "Pip has a next step for this evening."
+                        "suggest" -> "Pip has a study suggestion for you."
+                        "casual" -> "Pip is checking in."
+                        "followup" -> "Pip is following up as requested."
                         else -> return@Thread
                     }
                     manager.createNotificationChannel(NotificationChannel(CHANNEL, "Pip check-ins", NotificationManager.IMPORTANCE_DEFAULT))

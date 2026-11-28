@@ -69,6 +69,7 @@ import {
   buildOutreachSystemInstructions,
   evaluateCompanionOutreach,
   findDueFollowUp,
+  isInQuietHours,
 } from './companionOutreach';
 import {
   buildRescheduledFollowUp,
@@ -1658,6 +1659,36 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const state = currentApp.current;
     const { now, clock } = getEffectiveClock(settings.timezone);
 
+    const queuePhoneCheckIn = (batchId: string, triggerKey: string) => {
+      relayWork.current = relayWork.current.then(async () => {
+        const current = currentApp.current;
+        const prefs = current.preferences.pipCheckIns;
+        if (current.focusTimer.running || !prefs?.enabled || !prefs.phoneDelivery) return;
+        const { now: observedAt, clock: currentClock } = getEffectiveClock(settings.timezone);
+        if (currentClock.date !== clock.date || currentClock.time !== clock.time ||
+            isInQuietHours(currentClock.time, prefs.quietFrom, prefs.quietUntil)) return;
+        const toMinute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+        const minute = toMinute(currentClock.time);
+        const quietStart = toMinute(prefs.quietFrom ?? '21:30');
+        const remaining = Math.min(20, 1440 - minute, (1440 + quietStart - minute) % 1440 || 1440);
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(triggerKey));
+        const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        const result = await invoke<{ accepted?: boolean }>('pip_relay', {
+          action: 'enqueue',
+          body: {
+            day: currentClock.date,
+            fingerprint,
+            kind: triggerKey.split('/')[0],
+            observedAt,
+            expiresAt: Math.floor(observedAt / 60_000) * 60_000 + remaining * 60_000,
+          },
+        });
+        if (result?.accepted) currentApp.current.markNotificationRead(batchId);
+      }).catch(() => {
+        setNotice('Pip could not queue this check-in. Check the relay pairing in AI Settings.');
+      });
+    };
+
     const completed = new Set(
       state.goals.flatMap((g) => g.milestones.filter((m) => m.done).map((m) => `milestone/${g.id}/${m.id}`)),
     );
@@ -1754,6 +1785,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               route: 'assistant',
               companionMessageId: firstBubble.id,
             });
+            if (isTauri() && currentApp.current.preferences.pipCheckIns?.phoneDelivery) {
+              queuePhoneCheckIn(batchId, `followup/${dueFollowUp.id}`);
+            }
           }
           return;
         }
@@ -1864,45 +1898,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             title: 'Pip',
             detail: firstBubble.text,
             time: clock.time,
-            read: Boolean(phone || viewingCompanionNow),
+            read: viewingCompanionNow,
             route: 'assistant',
             companionMessageId: firstBubble.id,
           });
         });
       }
 
-      if (phone) {
-        const legacyShape: CheckIn = { key: candidate.triggerKey, text: firstBubble?.text ?? drafted };
-        relayWork.current = relayWork.current
-          .then(async () => {
-            const state = currentApp.current;
-            if (state.focusTimer.running || !state.preferences.pipCheckIns?.enabled || !state.preferences.pipCheckIns.phoneDelivery) return;
-            const observedAt = getEffectiveClock(settings.timezone).now;
-            const timeNow = requestClock(settings.timezone, new Date(observedAt));
-            if (timeNow.date !== clock.date || timeNow.time !== clock.time) return;
-            const toMinute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-            const nowMinute = toMinute(timeNow.time);
-            const quietStart = toMinute(currentApp.current.preferences.pipCheckIns?.quietFrom ?? '21:30');
-            const remaining = Math.min(20, 1440 - nowMinute, (1440 + quietStart - nowMinute) % 1440 || 1440);
-            const fingerprint = Array.from(
-              new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(legacyShape.key))),
-              (byte) => byte.toString(16).padStart(2, '0'),
-            ).join('');
-            await invoke('pip_relay', {
-              action: 'enqueue',
-              body: {
-                day: clock.date,
-                fingerprint,
-                kind: legacyShape.key.split('/')[0],
-                observedAt,
-                expiresAt: Math.floor(observedAt / 60000) * 60000 + remaining * 60000,
-              },
-            });
-          })
-          .catch(() => {
-            setNotice('Pip could not queue this check-in. Check the relay pairing in AI Settings.');
-          });
-      }
+      if (phone) queuePhoneCheckIn(candidate.batchId, candidate.triggerKey);
     } catch {
       outreachRetryAfter.current = Date.now() + 5 * 60_000;
       setCompanionNotice('Pip could not save the Companion update on this device.');

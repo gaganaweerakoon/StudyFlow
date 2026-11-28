@@ -100,8 +100,9 @@ export function createCompanionRelay(database, enrollmentKey, { now = Date.now }
       if (request.method === 'DELETE') { deliveries.cancel(pair.desktop_hash); return { cancelled:true }; }
       if (request.method === 'PUT') {
         if (!pair.phone_hash) throw new RequestError(409, 'Pair the phone first.');
-        if (!deliveries.enqueue(pair.desktop_hash, await jsonBody(request))) throw new RequestError(400, 'Invalid or stale check-in.');
-        return { accepted:true };
+        const accepted = deliveries.enqueue(pair.desktop_hash, await jsonBody(request));
+        if (accepted === null) throw new RequestError(400, 'Invalid or stale check-in.');
+        return { accepted };
       }
       throw new RequestError(405, 'Unsupported check-in operation.');
     }
