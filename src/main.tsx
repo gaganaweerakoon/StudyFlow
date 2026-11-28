@@ -1,3 +1,4 @@
+import { desktopAssistantBridge } from './desktop/assistantBridge';
 import { createRoot } from 'react-dom/client';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import App from './App.tsx';
@@ -47,14 +48,16 @@ async function start() {
         }
       }
     });
+    const assistant = desktopAssistantBridge(
+      history?.data ?? { conversations: [] },
+      usage?.data ?? { records: [] },
+      historyWriter.save,
+      usageWriter.save,
+    );
     root.render(<App
       workspace={{ initial: saved?.data, writer }}
-      desktopHistory={{
-        conversations: history?.data.conversations ?? [],
-        companion: history?.data.companion,
-        save: (conversations, companion) => historyWriter.save({ conversations, companion }),
-      }}
-      desktopUsage={{ records: usage?.data.records ?? [], save: records => usageWriter.save({ records }) }}
+      desktopHistory={assistant.history}
+      desktopUsage={assistant.usage}
     />);
   } catch (error) {
     root.render(

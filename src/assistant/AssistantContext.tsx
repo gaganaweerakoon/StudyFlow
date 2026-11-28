@@ -359,10 +359,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     [desktopHistory, serializeConversations],
   );
 
+  const desktopHistoryFingerprint = useRef<string | undefined>(undefined);
+  if (desktopHistory && desktopHistoryFingerprint.current === undefined) {
+    desktopHistoryFingerprint.current = JSON.stringify([
+      serializeConversations(conversations),
+      normalizeCompanionThread(companionThread),
+    ]);
+  }
+
   useEffect(() => {
     if (busy || companionBusy) return;
     const saved = serializeConversations(conversations);
     const savedCompanion = normalizeCompanionThread(companionThread);
+    const fingerprint = desktopHistory ? JSON.stringify([saved, savedCompanion]) : undefined;
+    if (desktopHistory && desktopHistoryFingerprint.current === fingerprint) return;
+    if (desktopHistory) desktopHistoryFingerprint.current = fingerprint;
     async function save() {
       try {
         if (desktopHistory) await desktopHistory.save(saved, savedCompanion);
@@ -371,6 +382,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           localStorage.setItem(companionKey, JSON.stringify(savedCompanion));
         }
       } catch {
+        if (desktopHistory && desktopHistoryFingerprint.current === fingerprint) {
+          // Restore eligibility for a subsequent save without reinitializing during render.
+          desktopHistoryFingerprint.current = '';
+        }
         setNotice('Pip could not save the conversation history on this device.');
       }
     }
