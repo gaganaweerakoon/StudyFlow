@@ -1273,8 +1273,8 @@ export const NotesView: React.FC = () => {
                 title="Create high-yield flashcards from this note with Pip"
                 onClick={() =>
                   askPip(
-                    `Create 6 high-yield flashcards with concise active-recall hints from my note "${activeNote.title}" and save them to a matching subject deck (or create a new deck for this note).`,
-                    { openFloating: true },
+                    `Create 6 high-yield flashcards with concise active-recall hints from my note "${activeNote.title}" and propose a new deck for this note.`,
+                    { openFloating: true, sourceNoteId: activeNote.id },
                   )
                 }
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 transition-colors whitespace-nowrap"
@@ -1294,7 +1294,7 @@ export const NotesView: React.FC = () => {
                 onClick={() =>
                   askPip(
                     `Create a 6-question exam-style mixed practice test (MCQs and short-answer) from my note "${activeNote.title}" with clear explanations, and save it to Practice Tests.`,
-                    { openFloating: true },
+                    { openFloating: true, sourceNoteId: activeNote.id },
                   )
                 }
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 transition-colors whitespace-nowrap"

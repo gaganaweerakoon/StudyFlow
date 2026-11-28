@@ -115,6 +115,7 @@ export interface Conversation {
 }
 
 export interface FailedAttempt {
+  sourceNoteId?: string;
   readOnly?: boolean;
   regenerating?: { message: ChatMessage; user: ChatMessage };
   id: string;
@@ -286,7 +287,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, [app.focusTimer.running, app.tasks, app.sessions, app.goals, app.focusHistory, app.preferences.pipCheckIns]);
   const keys = useRef<Partial<Record<Provider, string>>>({});
   const activeRequest = useRef<AbortController | null>(null);
-  const pendingAskPrompt = useRef<string | null>(null);
+  const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string } | null>(null);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
 
@@ -627,6 +628,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     overridePrompt?: string,
     options?: {
       overrideAttachments?: PipAttachment[];
+      sourceNoteId?: string;
       baseMessages?: ChatMessage[];
       readOnly?: boolean;
       regenerating?: { message: ChatMessage; user: ChatMessage };
@@ -647,6 +649,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           id: createId(),
           readOnly: options?.readOnly,
+          sourceNoteId: options?.sourceNoteId,
           regenerating: options?.regenerating,
           conversationId: targetChatId,
           prompt,
@@ -705,7 +708,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     if (meaning.failed && toolsAllowed && !options?.readOnly) {
-      if (overridePrompt !== undefined) {
+      if (options?.sourceNoteId) {
+        recordFailedAttempt('Pip could not interpret this request. Retry to use the same source note.');
+      } else if (overridePrompt !== undefined) {
         setDraft(typed);
         setAttachments(currentAttachments);
       }
@@ -747,9 +752,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    const allowedTools = replyToClarification ? ['create_note']
-      : toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
     const workspace = currentApp.current;
+    const sourceNote = workspace.notes.find(note => note.id === options?.sourceNoteId);
+    if (options?.sourceNoteId && !sourceNote) {
+      setNotice('The source note is no longer available.');
+      activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+    const turnTools = replyToClarification ? ['create_note']
+      : toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
+    const allowedTools = sourceNote
+      ? turnTools.filter(tool => tool === 'create_flashcards' || tool === 'create_practice_test')
+      : turnTools;
     const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
@@ -785,7 +800,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       generateImage,
       allowedTools,
       workspaceActions: allowedTools.length > 0 && provider === 'gemini',
-      context: destination?.subjectId && hasDocs
+      context: toolsAllowed && sourceNote
+        ? JSON.stringify({
+          sourceNoteId: sourceNote.id,
+          title: sourceNote.title,
+          subjectId: sourceNote.subjectId,
+          syllabusLinks: sourceNote.syllabusLinks,
+          content: [sourceNote.content, ...(sourceNote.pdf?.pages ?? []).map(page => page.text)]
+            .filter(Boolean).join('\n\n').slice(0, 16_000),
+        })
+        : destination?.subjectId && hasDocs
         ? JSON.stringify({ destination, preferences: relevantPreferences(meaning.routingText, workspace.preferences.pipMemory) })
         : toolsAllowed ? workspaceContext(workspace, currentPage, meaning.routingText, clock).text : '',
       clientContext: generateImage
@@ -877,9 +901,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             invalidAction = true;
             continue;
           }
-          const args = destination?.subjectId && event.action === 'create_note'
+          let args = destination?.subjectId && event.action === 'create_note'
             ? { ...event.arguments, subjectId: destination.subjectId, syllabusLinks: { unitIds: destination.unitId ? [destination.unitId] : [] } }
             : event.arguments;
+          if (sourceNote) {
+            const currentNote = currentApp.current.notes.find(note => note.id === sourceNote.id);
+            if (!currentNote) {
+              invalidAction = true;
+              continue;
+            }
+            // The Notes button binds this request to the exact source and creates a new resource.
+            const { deckId: _deckId, syllabusLinks: _links, subjectId: _subjectId, ...generated } = args;
+            args = { ...generated, noteId: currentNote.id };
+          }
           const serialized = JSON.stringify({ ...args, action: event.action });
           if (!seenActions.has(serialized)) {
             seenActions.add(serialized);
@@ -1062,7 +1096,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const target = failedAttempts.find((item) => item.id === id);
     if (!target) return;
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
-    void send(false, target.prompt, { overrideAttachments: target.attachments, readOnly: target.readOnly, regenerating: target.regenerating });
+    void send(false, target.prompt, { overrideAttachments: target.attachments, sourceNoteId: target.sourceNoteId, readOnly: target.readOnly, regenerating: target.regenerating });
   }
 
   function editFailedAttempt(id: string) {
@@ -1948,13 +1982,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   // Handle queued askPip triggers cleanly once UI switches
   useEffect(() => {
     if (!pendingAskPrompt.current || busy) return;
-    const prompt = pendingAskPrompt.current;
+    const request = pendingAskPrompt.current;
     pendingAskPrompt.current = null;
-    void send(false, prompt);
+    void send(false, request.prompt, { sourceNoteId: request.sourceNoteId });
   });
 
   const askPip = useCallback(
-    (prompt: string, options?: { openFullPage?: boolean; openFloating?: boolean; draftOnly?: boolean; excerptOnly?: boolean }) => {
+    (prompt: string, options?: { openFullPage?: boolean; openFloating?: boolean; draftOnly?: boolean; excerptOnly?: boolean; sourceNoteId?: string }) => {
       const clean = prompt.trim();
       if (!clean) return;
       if (options?.openFullPage) {
@@ -1973,7 +2007,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setDraft(clean);
         return;
       }
-      pendingAskPrompt.current = clean;
+      pendingAskPrompt.current = { prompt: clean, sourceNoteId: options?.sourceNoteId };
       setDraft('');
     },
     [busy],

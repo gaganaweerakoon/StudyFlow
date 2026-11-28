@@ -35,7 +35,7 @@ export function StudyGeneration({
   const [open, setOpen] = useState(defaultOpen);
   const [noteId, setNoteId] = useState(() => selectedNoteId || notes[0]?.id || '');
   const [sectionIdx, setSectionIdx] = useState(0);
-  const [deckMode, setDeckMode] = useState<'existing' | 'new'>(() => (decks.length ? 'existing' : 'new'));
+  const [deckMode, setDeckMode] = useState<'existing' | 'new'>('new');
   const [deckId, setDeckId] = useState(() => decks[0]?.id ?? '');
   const [newDeckTitle, setNewDeckTitle] = useState('');
   const [quizTitle, setQuizTitle] = useState('');
