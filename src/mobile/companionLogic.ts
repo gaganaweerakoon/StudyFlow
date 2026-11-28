@@ -16,10 +16,10 @@ export const WEEK_DAYS = Array.from({ length: 7 }, (_, dayIndex) => {
   const date = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() + dayIndex);
   return {
     dayIndex,
-    short: date.toLocaleDateString('en-US', { weekday: 'short' }),
-    full: date.toLocaleDateString('en-US', { weekday: 'long' }),
+    short: date.toLocaleDateString(undefined, { weekday: 'short' }),
+    full: date.toLocaleDateString(undefined, { weekday: 'long' }),
     num: date.getDate(),
-    monthShort: date.toLocaleDateString('en-US', { month: 'short' }),
+    monthShort: date.toLocaleDateString(undefined, { month: 'short' }),
     dateIso: [
       date.getFullYear(),
       String(date.getMonth() + 1).padStart(2, '0'),

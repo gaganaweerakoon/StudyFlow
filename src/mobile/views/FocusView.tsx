@@ -547,7 +547,7 @@ export const FocusView: React.FC = () => {
                   maxLength={100}
                   value={customSubject}
                   onChange={(e) => setCustomSubject(e.target.value)}
-                  placeholder="e.g. Chemistry"
+                  placeholder="e.g. Reading"
                   className="mt-1 block w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
                 />
                 <datalist id="studyflow-subjects">

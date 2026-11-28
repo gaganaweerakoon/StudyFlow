@@ -283,9 +283,10 @@ export function planMicroReviewSessions(
     for (let dayOffset = 0; dayOffset < 5; dayOffset++) {
       const day = addDaysIso(todayStr, dayOffset);
       if (deck.nextExamDate && day > deck.nextExamDate) break;
-      const minHour = dayOffset === 0 ? Math.max(8, Math.ceil(currentHour * 2) / 2) : 9;
-      const openSlots = findOpenSlotsForDay(simulatedSessions, day, minHour, 21);
-      const fit = openSlots.find((slot) => slot.endHour - slot.startHour >= Math.max(0.5, durationHours));
+      const earliest = Math.max(0, Math.ceil(currentHour * 4) / 4);
+      const minHour = Math.min(dayOffset === 0 ? 24 : 24 - durationHours, earliest);
+      const openSlots = findOpenSlotsForDay(simulatedSessions, day, minHour, 24, durationHours);
+      const fit = openSlots.find((slot) => slot.endHour - slot.startHour >= durationHours);
       if (fit) {
         chosenDate = day;
         chosenStart = fit.startHour;
@@ -293,10 +294,7 @@ export function planMicroReviewSessions(
       }
     }
 
-    if (!chosenDate) {
-      chosenDate = addDaysIso(todayStr, Math.min(i, 2));
-      chosenStart = Math.min(20, Math.max(9, Math.ceil(currentHour) + i));
-    }
+    if (!chosenDate) continue;
 
     const title = `Micro-Review: ${deck.deckTitle}`;
     const reason = deck.nextExamTitle

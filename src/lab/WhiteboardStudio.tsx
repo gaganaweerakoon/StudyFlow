@@ -298,7 +298,7 @@ export function WhiteboardStudio({ launch }: { launch?: StudyLabLaunchState | nu
     setGenError('');
     try {
       const fullPrompt = [
-        'Generate a clean, publication-grade educational SVG diagram for a university STEM student.',
+        'Generate a clean, publication-grade educational SVG diagram for the learner’s topic and requested level.',
         'Requirements:',
         '- Return ONLY a single self-contained ```svg ... ``` block with viewBox="0 0 960 560" and a crisp white background.',
         '- Put explicit fill, stroke, stroke-width, rx, font-size, font-weight, and text-anchor attributes directly on each element (do NOT use <style> tags or CSS classes). Always set fill="none" on open connector <path> or <polyline> lines.',

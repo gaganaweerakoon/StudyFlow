@@ -102,6 +102,7 @@ export function findOpenSlotsForDay(
   date: string,
   minStartHour = 8,
   maxEndHour = 21,
+  minDurationHours = 1,
 ): OpenSlot[] {
   const dayBlocks = layoutCalendarDay(sessions, date)
     .filter(({ session }) => session.status !== 'missed')
@@ -115,7 +116,7 @@ export function findOpenSlotsForDay(
   const slots: OpenSlot[] = [];
   let cursor = minStartHour;
   for (const block of dayBlocks) {
-    if (block.start - cursor >= 1) {
+    if (block.start - cursor >= minDurationHours) {
       slots.push({
         date,
         startHour: cursor,
@@ -125,7 +126,7 @@ export function findOpenSlotsForDay(
     }
     cursor = Math.max(cursor, block.end);
   }
-  if (maxEndHour - cursor >= 1) {
+  if (maxEndHour - cursor >= minDurationHours) {
     slots.push({
       date,
       startHour: cursor,
@@ -249,8 +250,8 @@ export function computeWorkspaceDiagnostics(
     };
   });
 
-  const minSlotStart = Math.min(20, Math.max(8, Math.ceil(currentHour)));
-  const openSlotsToday = findOpenSlotsForDay(input.sessions, todayIso, minSlotStart, 21);
+  const minSlotStart = Math.min(24, Math.max(0, Math.ceil(currentHour)));
+  const openSlotsToday = findOpenSlotsForDay(input.sessions, todayIso, minSlotStart, 24);
 
   // Build concise, grounded instant summary & recommendation (never hardcoded mock copy)
   const parts: string[] = [];

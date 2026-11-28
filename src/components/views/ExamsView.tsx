@@ -110,7 +110,7 @@ export const ExamsView: React.FC = () => {
                 {ex.title}
               </div>
               <div className="text-[11.5px] text-[var(--text-muted)]">
-                {ex.date} · {ex.weightPercent}% of grade
+                {ex.date}{ex.weightPercent > 0 && ` · ${ex.weightPercent}% of grade`}
               </div>
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
@@ -300,8 +300,8 @@ export const ExamsView: React.FC = () => {
             <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
               {(() => {
                 const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 27);
-                const startMonth = now.toLocaleDateString('en-US', { month: 'short' });
-                const endMonth = end.toLocaleDateString('en-US', { month: 'short' });
+                const startMonth = now.toLocaleDateString(undefined, { month: 'short' });
+                const endMonth = end.toLocaleDateString(undefined, { month: 'short' });
                 const range = startMonth === endMonth
                   ? `${startMonth} ${now.getFullYear()}`
                   : `${startMonth}–${endMonth} ${end.getFullYear()}`;

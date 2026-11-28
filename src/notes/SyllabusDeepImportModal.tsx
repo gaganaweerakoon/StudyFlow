@@ -254,7 +254,7 @@ export function SyllabusDeepImportModal({
         room: e.room.trim(),
         subjectId,
         weightPercent: Math.max(0, Math.min(100, Number(e.weightPercent) || 0)),
-        targetGrade: 'A',
+        targetGrade: '',
         prepProgress: 0,
         syllabusTopics: [],
       });

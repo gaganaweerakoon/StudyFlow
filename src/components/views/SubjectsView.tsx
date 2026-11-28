@@ -1,4 +1,5 @@
 import { SyllabusImport } from '../../notes/SyllabusImport';
+import { localDay } from '../../assistant/workspaceContext';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -73,6 +74,8 @@ export const SubjectsView: React.FC = () => {
     subjects,
     sessions,
     focusHistory,
+    exams,
+    quizzes,
     selectedSubjectId,
     setSelectedSubjectId,
     updateSubject,
@@ -196,6 +199,16 @@ export const SubjectsView: React.FC = () => {
     border: '1px solid var(--border-subtle)',
     color: 'var(--text-primary)',
   };
+
+  function upcomingExam(subjectId: string) {
+    const today = localDay();
+    return exams.filter(exam => exam.subjectId === subjectId && exam.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+  }
+
+  function examDaysRemaining(date?: string) {
+    return date ? Math.max(0, Math.ceil((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${localDay()}T00:00:00Z`)) / 86400000)) : NaN;
+  }
 
   function weeklyProgress(id: string) {
     const blocks = sessions.filter((s) => s.subjectId === id && s.countsTowardStudy !== false);
@@ -1217,18 +1230,13 @@ export const SubjectsView: React.FC = () => {
     const subNotes = notes.filter((n) => n.subjectId === activeSubject.id);
     const subDecks = decks.filter((d) => d.subjectId === activeSubject.id);
     const subCards = flashcards.filter((c) => subDecks.some((d) => d.id === c.deckId));
-    const daysToExam = Math.max(
-      1,
-      Math.round((new Date(activeSubject.nextExamDate).getTime() - Date.now()) / 86400000),
-    );
-
-    const perfSeries = [
-      { wk: 'Wk 8', hours: 5.2, quiz: 79 },
-      { wk: 'Wk 9', hours: 6.4, quiz: 84 },
-      { wk: 'Wk 10', hours: 7.1, quiz: 87 },
-      { wk: 'Wk 11', hours: 7.8, quiz: 90 },
-      { wk: 'Wk 12', hours: weeklyProgress(activeSubject.id).total, quiz: 92 },
-    ];
+    const nextExam = upcomingExam(activeSubject.id);
+    const daysToExam = examDaysRemaining(nextExam?.date);
+    const perfSeries = quizzes.filter(quiz => quiz.subjectId === activeSubject.id)
+      .flatMap(quiz => (quiz.attempts ?? []).map(attempt => ({ date: attempt.at, quiz: attempt.score })))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-10)
+      .map(attempt => ({ ...attempt, wk: new Date(attempt.date).toLocaleDateString() }));
 
     return (
       <div className="space-y-4 pb-6">
@@ -2109,7 +2117,7 @@ export const SubjectsView: React.FC = () => {
                     {activeSubject.lastStudied}
                   </div>
                   <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                    {activeSubject.nextExamTitle}
+                    {nextExam?.title}
                   </div>
                 </div>
               </div>
@@ -2327,10 +2335,10 @@ export const SubjectsView: React.FC = () => {
           <div className="rounded-xl p-4" style={surfaceStyle}>
             <div className="mb-3">
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                Quiz Score & Weekly Study Hours Trajectory
+                Practice Quiz Scores
               </h2>
               <p className="text-[12px] text-[var(--text-muted)]">
-                Last 5 weeks for {activeSubject.code}
+                Latest recorded attempts for {activeSubject.code}
               </p>
             </div>
             <div className="h-64 w-full">
@@ -2348,7 +2356,7 @@ export const SubjectsView: React.FC = () => {
                     tickLine={false}
                   />
                   <YAxis
-                    domain={[60, 100]}
+                    domain={[0, 100]}
                     tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
                     axisLine={false}
                     tickLine={false}
@@ -2587,10 +2595,7 @@ export const SubjectsView: React.FC = () => {
                 (t) => t.subjectId === sub.id && t.status !== 'done',
               ).length;
               const activeChCount = sub.chapters.filter((c) => !isChapterArchived(sub, c)).length;
-              const daysToExam = Math.max(
-                1,
-                Math.round((new Date(sub.nextExamDate).getTime() - Date.now()) / 86400000),
-              );
+              const daysToExam = examDaysRemaining(upcomingExam(sub.id)?.date);
               const isArchived = Boolean(sub.archived);
 
               return (
@@ -2624,7 +2629,7 @@ export const SubjectsView: React.FC = () => {
                       </div>
                       <div className="min-w-0">
                         <div className="text-[11.5px] font-medium text-[var(--text-muted)] truncate">
-                          {sub.code} · {sub.instructor}
+                          {sub.code}{sub.instructor && ` · ${sub.instructor}`}
                           {isArchived ? ' · Archived' : ''}
                         </div>
                         <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">

@@ -71,12 +71,13 @@ export interface SanitizedUserProfileData {
   theme: ThemeId;
   accentColor: string;
   density: DensityMode;
-  dailyGoalHours: number;
-  weeklyGoalHours: number;
+  dailyGoalHours?: number;
+  weeklyGoalHours?: number;
 }
 
-function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  const num = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+function clampNumber(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const num = value;
   return Math.min(max, Math.max(min, Math.round(num * 10) / 10));
 }
 
@@ -108,6 +109,8 @@ export function sanitizeUserProfile(input: CloudUserProfileInput): SanitizedUser
     ? (input.density as DensityMode)
     : 'compact';
 
+  const dailyGoalHours = clampNumber(input.dailyGoalHours, PROFILE_LIMITS.dailyGoalMin, PROFILE_LIMITS.dailyGoalMax);
+  const weeklyGoalHours = clampNumber(input.weeklyGoalHours, PROFILE_LIMITS.weeklyGoalMin, PROFILE_LIMITS.weeklyGoalMax);
   return {
     uid,
     displayName,
@@ -117,18 +120,8 @@ export function sanitizeUserProfile(input: CloudUserProfileInput): SanitizedUser
     theme,
     accentColor,
     density,
-    dailyGoalHours: clampNumber(
-      input.dailyGoalHours,
-      PROFILE_LIMITS.dailyGoalMin,
-      PROFILE_LIMITS.dailyGoalMax,
-      4.5,
-    ),
-    weeklyGoalHours: clampNumber(
-      input.weeklyGoalHours,
-      PROFILE_LIMITS.weeklyGoalMin,
-      PROFILE_LIMITS.weeklyGoalMax,
-      32,
-    ),
+    ...(dailyGoalHours === undefined ? {} : { dailyGoalHours }),
+    ...(weeklyGoalHours === undefined ? {} : { weeklyGoalHours }),
   };
 }
 

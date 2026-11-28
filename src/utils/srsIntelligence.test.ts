@@ -150,6 +150,12 @@ test('analyzeSrsRetention, buildForgettingCurveSeries, and planMicroReviewSessio
   assert.equal(proposals[0].date, '2026-11-24');
   // Must avoid 9..11 busy slot and schedule at 11:00 or later
   assert.ok(proposals[0].startHour >= 11);
+
+  const deck = { ...analysis.decks[0], nextExamDate: '2026-11-24' };
+  const late = planMicroReviewSessions([deck], [], '2026-11-24', 22);
+  assert.equal(late[0].startHour, 22);
+  const occupied = [{ ...sessions[0], date: '2026-11-24', startHour: 22, durationHours: 2 }];
+  assert.deepEqual(planMicroReviewSessions([deck], occupied, '2026-11-24', 22), []);
 });
 
 test('parseAnkiTsvCsv and exportDeckToAnkiTsv round-trip cleanly with TSV and quoted CSV', () => {

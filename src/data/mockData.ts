@@ -1,6 +1,5 @@
 import type {
   AchievementBadge,
-  AnalyticsSessionRow,
   ChallengeItem,
   DashboardWidgetConfig,
   ExamItem,
@@ -219,122 +218,6 @@ export const INITIAL_CARD_REVIEWS: Record<string, number> = Object.fromEntries(
 export const INITIAL_REWARD_LEDGER: RewardLedger = { ...DEMO_WORKSPACE.rewardLedger };
 
 export const INITIAL_XP_POINTS: number = DEMO_WORKSPACE.xpPoints;
-
-export const DASHBOARD_CHART_DATA = {
-  daily: [
-    { label: '06:00', planned: 1.5, actual: 1.5 },
-    { label: '08:00', planned: 3.5, actual: 3.2 },
-    { label: '10:00', planned: 5.5, actual: 5.0 },
-    { label: '12:00', planned: 7.5, actual: 6.8 },
-    { label: '14:00', planned: 9.0, actual: 8.1 },
-    { label: '16:00', planned: 11.5, actual: 10.2 },
-    { label: '18:00', planned: 13.5, actual: 12.0 },
-  ],
-  weekly: [
-    { label: 'Mon', planned: 13.5, actual: 11.8 },
-    { label: 'Tue', planned: 13.5, actual: 12.4 },
-    { label: 'Wed', planned: 14.5, actual: 13.0 },
-    { label: 'Thu', planned: 13.5, actual: 11.5 },
-    { label: 'Fri', planned: 13.5, actual: 12.2 },
-    { label: 'Sat', planned: 14.5, actual: 13.4 },
-    { label: 'Sun', planned: 13.5, actual: 12.0 },
-  ],
-  monthly: [
-    { label: 'Wk 1', planned: 84, actual: 76.5 },
-    { label: 'Wk 2', planned: 88, actual: 82.0 },
-    { label: 'Wk 3', planned: 90, actual: 84.5 },
-    { label: 'Wk 4', planned: 92, actual: 86.3 },
-  ],
-};
-
-export const ANALYTICS_PRODUCTIVITY_TREND = [
-  { label: formatShortMonthDay(-13, ANCHOR_TODAY), score: 78, focusHours: 6.2 },
-  { label: formatShortMonthDay(-11, ANCHOR_TODAY), score: 82, focusHours: 7.5 },
-  { label: formatShortMonthDay(-9, ANCHOR_TODAY), score: 80, focusHours: 6.8 },
-  { label: formatShortMonthDay(-7, ANCHOR_TODAY), score: 86, focusHours: 8.4 },
-  { label: formatShortMonthDay(-5, ANCHOR_TODAY), score: 88, focusHours: 8.0 },
-  { label: formatShortMonthDay(-3, ANCHOR_TODAY), score: 85, focusHours: 7.6 },
-  { label: formatShortMonthDay(-1, ANCHOR_TODAY), score: 91, focusHours: 9.2 },
-  { label: formatShortMonthDay(0, ANCHOR_TODAY), score: 90, focusHours: 8.5 },
-];
-
-export const ANALYTICS_FOCUS_DURATION = [
-  { bucket: '15–25m', sessions: 6 },
-  { bucket: '25–45m', sessions: 12 },
-  { bucket: '45–60m', sessions: 18 },
-  { bucket: '60–90m', sessions: 14 },
-  { bucket: '90m+', sessions: 16 },
-];
-
-export const ANALYTICS_GOAL_COMPARISON = [
-  { subject: 'CHEM', target: 30.0, actual: 28.5 },
-  { subject: 'PHY', target: 28.0, actual: 24.0 },
-  { subject: 'CM', target: 30.0, actual: 27.5 },
-];
-
-export const ANALYTICS_TASK_TRENDS = [
-  { week: 'Oct W4', completed: 10, pending: 4 },
-  { week: 'Nov W1', completed: 12, pending: 3 },
-  { week: 'Nov W2', completed: 14, pending: 5 },
-  { week: 'Nov W3', completed: 15, pending: 4 },
-  { week: 'Nov W4', completed: 11, pending: 6 },
-];
-
-export const ANALYTICS_RETENTION_CURVE = [
-  { day: 'Day 1', retention: 96, benchmark: 85 },
-  { day: 'Day 3', retention: 92, benchmark: 76 },
-  { day: 'Day 7', retention: 89, benchmark: 68 },
-  { day: 'Day 14', retention: 87, benchmark: 60 },
-  { day: 'Day 30', retention: 85, benchmark: 52 },
-];
-
-export const ANALYTICS_EXAM_PROGRESSION = [
-  { exam: 'Unit Test 1', chem: 78, phy: 74, cm: 80 },
-  { exam: 'Term Test I', chem: 82, phy: 79, cm: 84 },
-  { exam: 'Unit Test 2', chem: 86, phy: 83, cm: 87 },
-  { exam: 'Term Test II', chem: 90, phy: 86, cm: 89 },
-  { exam: 'Revision Paper', chem: 94, phy: 88, cm: 92 },
-];
-
-export const ANALYTICS_SESSIONS_TABLE: AnalyticsSessionRow[] = INITIAL_FOCUS_HISTORY.map((item) => ({
-  id: item.id,
-  date: item.completedAt,
-  subjectId: item.subjectId,
-  topic: item.taskTitle,
-  plannedMin: item.durationMinutes,
-  actualMin: item.durationMinutes,
-  focusScore: item.qualityRating * 20,
-  mode: item.mode,
-}));
-
-// 14 weeks x 7 days consistency matrix (0..4 intensity)
-export const CONSISTENCY_HEATMAP: number[][] = [
-  [2, 3, 2, 1, 3, 4, 2],
-  [3, 4, 3, 2, 3, 3, 1],
-  [2, 2, 4, 3, 2, 4, 3],
-  [1, 3, 3, 4, 3, 2, 2],
-  [3, 4, 4, 3, 4, 3, 2],
-  [2, 3, 2, 3, 2, 4, 3],
-  [4, 3, 4, 4, 3, 2, 1],
-  [3, 3, 4, 2, 4, 4, 3],
-  [2, 4, 3, 3, 4, 3, 2],
-  [4, 4, 3, 4, 3, 4, 3],
-  [3, 2, 4, 4, 3, 3, 2],
-  [4, 3, 4, 3, 4, 4, 3],
-  [3, 4, 4, 2, 4, 4, 3],
-  [4, 4, 3, 3, 4, 4, 3],
-];
-
-// 7 days x 8 time slots (8AM..10PM in 2h blocks)
-export const PEAK_HOURS_HEATMAP: { day: string; slots: number[] }[] = [
-  { day: 'Mon', slots: [4, 4, 3, 4, 4, 3, 1, 1] },
-  { day: 'Tue', slots: [4, 4, 3, 3, 4, 3, 2, 1] },
-  { day: 'Wed', slots: [4, 4, 4, 3, 4, 3, 1, 1] },
-  { day: 'Thu', slots: [3, 4, 3, 3, 4, 2, 2, 1] },
-  { day: 'Fri', slots: [4, 4, 3, 4, 3, 2, 1, 1] },
-  { day: 'Sat', slots: [3, 4, 4, 4, 4, 3, 1, 1] },
-  { day: 'Sun', slots: [3, 4, 4, 4, 3, 2, 1, 1] },
-];
 
 export const INITIAL_ACHIEVEMENTS: AchievementBadge[] = [
   { id: 'ach-1', title: 'Fourteen-Day Cadence', description: 'Log focused study blocks for 14 consecutive days.', unlocked: true, unlockedDate: formatFullMonthDayYear(-2, ANCHOR_TODAY), progress: 14, target: 14, xpReward: 350, category: 'Consistency' },

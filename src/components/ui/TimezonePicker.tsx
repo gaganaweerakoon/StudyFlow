@@ -255,7 +255,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                 setQuery(event.target.value);
                 setActiveIndex(0);
               }}
-              placeholder="Search city, country, UTC offset, or code (e.g. Colombo, +5:30, PST)…"
+              placeholder="Search by city, country, time zone, or UTC offset…"
               aria-label="Search timezones"
               className="w-full bg-transparent text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none border-none p-0"
             />

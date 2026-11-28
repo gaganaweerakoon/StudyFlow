@@ -138,9 +138,9 @@ const companionKey = 'studyflow.assistant.companion.v1';
 const overviewCacheKey = 'studyflow.assistant.dashboardOverview.v1';
 const historyLimit = 20;
 
-function browserCompanionHistory(): CompanionThreadState {
+function browserCompanionHistory(key: string): CompanionThreadState {
   try {
-    const raw = localStorage.getItem(companionKey);
+    const raw = localStorage.getItem(key);
     if (!raw) return createEmptyCompanionThread();
     return normalizeCompanionThread(JSON.parse(raw));
   } catch {
@@ -163,9 +163,9 @@ function stripFailedTurns(messages: ChatMessage[]): ChatMessage[] {
   return cleaned;
 }
 
-function browserHistory(): Conversation[] {
+function browserHistory(key: string): Conversation[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(historyKey) ?? '[]');
+    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
     if (!Array.isArray(saved)) return [];
     return saved
       .map((chat: Conversation) => ({
@@ -178,9 +178,9 @@ function browserHistory(): Conversation[] {
   }
 }
 
-function readCachedOverview(): DashboardAiOverview | null {
+function readCachedOverview(key: string): DashboardAiOverview | null {
   try {
-    const raw = sessionStorage.getItem(overviewCacheKey);
+    const raw = sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DashboardAiOverview;
     if (!parsed?.headline || !parsed?.summary) return null;
@@ -195,8 +195,11 @@ const documentPrompt = 'Summarize the key concepts, important formulas/tables, a
 const initial: Conversation = { id: 'first', title: 'New chat', titleSource: 'default', messages: [] };
 const createId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory) {
+function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "demo") {
   const app = useApp();
+  const scopedHistoryKey = `${historyKey}.${browserScope}`;
+  const scopedCompanionKey = `${companionKey}.${browserScope}`;
+  const scopedOverviewKey = `${overviewCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
   const currentApp = useRef(app);
   currentApp.current = app;
   const cooldowns = useRef<Partial<Record<Provider, number>>>({});
@@ -223,7 +226,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   );
   const [keyStorageError, setKeyStorageError] = useState('');
   const [conversations, setConversations] = useState(() => {
-    const loaded = (desktopHistory?.conversations ?? browserHistory())
+    const loaded = (desktopHistory?.conversations ?? browserHistory(scopedHistoryKey))
       .map((chat) => ({ ...chat, messages: stripFailedTurns(chat.messages ?? []) }))
       .filter((chat) => chat.messages.length > 0);
     return [{ ...initial, id: createId() }, ...loaded].slice(0, historyLimit + 1);
@@ -231,7 +234,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [activeId, setActiveId] = useState(conversations[0].id);
   const [pipTab, setPipTab] = useState<'study' | 'companion'>('study');
   const [companionThread, setCompanionThread] = useState<CompanionThreadState>(() =>
-    normalizeCompanionThread(desktopHistory?.companion ?? browserCompanionHistory()),
+    normalizeCompanionThread(desktopHistory?.companion ?? browserCompanionHistory(scopedCompanionKey)),
   );
   const companionThreadRef = useRef(companionThread);
   companionThreadRef.current = companionThread;
@@ -271,7 +274,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [lastPage, setLastPage] = useState<WorkspacePage>('dashboard');
-  const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(readCachedOverview);
+  const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(() => readCachedOverview(scopedOverviewKey));
   const [dashboardOverviewLoading, setDashboardOverviewLoading] = useState(false);
   const [dashboardOverviewError, setDashboardOverviewError] = useState('');
   const pastMilestones = useRef<Set<string> | undefined>(undefined);
@@ -372,10 +375,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (desktopHistory) {
         await desktopHistory.save(serializeConversations(conversationsRef.current), normalized);
       } else {
-        localStorage.setItem(companionKey, JSON.stringify(normalized));
+        localStorage.setItem(scopedCompanionKey, JSON.stringify(normalized));
       }
     },
-    [desktopHistory, serializeConversations],
+    [desktopHistory, scopedCompanionKey, serializeConversations],
   );
 
   const desktopHistoryFingerprint = useRef<string | undefined>(undefined);
@@ -397,8 +400,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       try {
         if (desktopHistory) await desktopHistory.save(saved, savedCompanion);
         else {
-          localStorage.setItem(historyKey, JSON.stringify(saved));
-          localStorage.setItem(companionKey, JSON.stringify(savedCompanion));
+          localStorage.setItem(scopedHistoryKey, JSON.stringify(saved));
+          localStorage.setItem(scopedCompanionKey, JSON.stringify(savedCompanion));
         }
       } catch {
         if (desktopHistory && desktopHistoryFingerprint.current === fingerprint) {
@@ -409,7 +412,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
     }
     void save();
-  }, [busy, companionBusy, conversations, companionThread, desktopHistory, serializeConversations]);
+  }, [busy, companionBusy, conversations, companionThread, desktopHistory, scopedHistoryKey, scopedCompanionKey, serializeConversations]);
 
   const active = conversations.find((chat) => chat.id === activeId) ?? conversations[0];
   const cooldownUntil = cooldowns.current[settings.provider] ?? 0;
@@ -2039,7 +2042,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       );
       setDashboardOverview(result.overview);
       try {
-        sessionStorage.setItem(overviewCacheKey, JSON.stringify(result.overview));
+        sessionStorage.setItem(scopedOverviewKey, JSON.stringify(result.overview));
       } catch {
         // Ignore sessionStorage quota issues
       }
@@ -2068,7 +2071,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       setDashboardOverviewLoading(false);
     }
-  }, [dashboardOverviewLoading, desktopUsage, settings.models.gemini, settings.timezone, usage]);
+  }, [dashboardOverviewLoading, desktopUsage, scopedOverviewKey, settings.models.gemini, settings.timezone, usage]);
 
   async function generate(kind: StudyGenerationKind, prompt: string, source: string): Promise<unknown> {
     const provider = settings.provider;
@@ -2718,12 +2721,14 @@ export function AssistantProvider({
   children,
   desktopUsage,
   desktopHistory,
+  browserScope,
 }: {
   children: ReactNode;
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
+  browserScope?: string;
 }) {
-  const assistant = useAssistantController(desktopUsage, desktopHistory);
+  const assistant = useAssistantController(desktopUsage, desktopHistory, browserScope);
   return <AssistantContext.Provider value={assistant}>{children}</AssistantContext.Provider>;
 }
 

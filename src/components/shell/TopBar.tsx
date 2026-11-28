@@ -62,14 +62,14 @@ export const TopBar: React.FC = () => {
     markAllNotificationsRead,
     markNotificationRead,
     preferences,
-    legacyCalendar,
+    demo,
   } = useApp();
   const { user, authReady, signingIn, signInWithGoogle } = useAuth();
   const { openCompanionMessage } = useAssistant();
 
   const [openMenu, setOpenMenu] = useState<'create' | 'notifications' | 'theme' | 'profile' | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
-  const avatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (legacyCalendar ? '' : USER_AVATAR_URL);
+  const avatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
   const isSignedIn = Boolean(user || preferences.googleAccount);
 
   useEffect(() => {

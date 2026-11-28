@@ -79,7 +79,7 @@ export const QuickModals: React.FC = () => {
   const [exTime,setExTime]=useState('');
   const [exDate, setExDate] = useState(localDay());
   const [exRoom, setExRoom] = useState('Science Hall 201');
-  const [exTarget, setExTarget] = useState('A (92%+)');
+  const [exTarget, setExTarget] = useState('');
 
   // Focus quality rating
   const [focusRating, setFocusRating] = useState(4);
@@ -127,20 +127,16 @@ export const QuickModals: React.FC = () => {
     addSubject({
       code: subCode.trim().toUpperCase(),
       name: subName.trim(),
-      instructor: subInstructor.trim() || 'Faculty Instructor',
+      instructor: subInstructor.trim(),
       color: subColor,
       icon: 'code',
       totalHours: 0,
       weeklyTargetHours: 0,
       lastStudied: 'Just added',
-      nextExamDate: (() => {
-        const d = new Date();
-        d.setDate(d.getDate() + 21);
-        return localDay(d);
-      })(),
-      nextExamTitle: 'Final Examination',
+      nextExamDate: '',
+      nextExamTitle: '',
       currentGrade: '—',
-      targetGrade: 'A',
+      targetGrade: '',
     });
     setSubCode('');
     setSubName('');
@@ -184,7 +180,7 @@ export const QuickModals: React.FC = () => {
     if (!iso) return 'No date';
     const d = new Date(`${iso}T12:00:00`);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
 
   const handleAddDraftMilestone = () => {
@@ -274,7 +270,7 @@ export const QuickModals: React.FC = () => {
     });
 
     const formattedDeadline = goalDeadline
-      ? new Date(`${goalDeadline}T12:00:00`).toLocaleDateString('en-US', {
+      ? new Date(`${goalDeadline}T12:00:00`).toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
           year: 'numeric',
@@ -337,11 +333,11 @@ export const QuickModals: React.FC = () => {
       subjectId: subjects.find(item => item.id === exSubject)?.id ?? '',
       date: exDate,
       time: exTime,
-      room: exRoom.trim() || 'Main Hall',
-      weightPercent: 25,
-      prepProgress: 35,
+      room: exRoom.trim(),
+      weightPercent: 0,
+      prepProgress: 0,
       targetGrade: exTarget,
-      syllabusTopics: ['Core Lectures', 'Problem Sets'],
+      syllabusTopics: [],
     });
     setExTitle('');setExTime('');
     closeModal();
@@ -634,7 +630,7 @@ export const QuickModals: React.FC = () => {
                     type="text"
                     value={goalTitle}
                     onChange={(e) => setGoalTitle(e.target.value)}
-                    placeholder="e.g., Complete 20 Organic Chemistry synthesis problems"
+                    placeholder="e.g., Complete the next practice set"
                     className="w-full px-3 py-2 rounded-lg text-[13px]"
                     style={inputStyle}
                     autoFocus

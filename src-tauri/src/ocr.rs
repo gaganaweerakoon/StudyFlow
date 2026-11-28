@@ -71,10 +71,16 @@ pub fn recognize(bytes: &[u8]) -> Result<String, String> {
         io::Write,
         process::{Command, Stdio},
     };
-    let mut child = Command::new("tesseract")
-        .args(["stdin", "stdout"])
+    let mut command = Command::new("tesseract");
+    command.args(["stdin", "stdout"]);
+    if let Ok(languages) = std::env::var("STUDYFLOW_OCR_LANGUAGES") {
+        if !languages.trim().is_empty() {
+            command.args(["-l", languages.trim()]);
+        }
+    }
+    let mut child = command
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|error| format!("Could not start Tesseract OCR. Install Tesseract and its English language data. {error}"))?;
+        .spawn().map_err(|error| format!("Could not start Tesseract OCR. Install Tesseract and the language data needed for the document. {error}"))?;
     let input = child.stdin.take().unwrap().write_all(bytes);
     let output = child
         .wait_with_output()

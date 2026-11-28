@@ -18,9 +18,8 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
-import java.text.SimpleDateFormat
+import android.text.format.DateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.max
 
 class StudyFlowFocusWidget : AppWidgetProvider() {
@@ -65,7 +64,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        private fun time(value: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(value))
+        private fun time(context: Context, value: Long): String = DateFormat.getTimeFormat(context).format(Date(value))
 
         private fun refresh(context: Context) {
             val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
@@ -126,8 +125,8 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 view.setChronometerCountDown(R.id.widget_timer, !stopwatch)
                 val fraction = if (overtime) 1.0 else (if (stopwatch) seconds else total - seconds).toDouble() / total
                 view.setProgressBar(R.id.widget_progress, 1000, (fraction.coerceIn(0.0, 1.0) * 1000).toInt(), false)
-                view.setTextViewText(R.id.widget_next, upcoming.getOrNull(0)?.let { time(it.start) + "   " + it.title } ?: "No upcoming study sessions")
-                view.setTextViewText(R.id.widget_next2, upcoming.getOrNull(1)?.let { time(it.start) + "   " + it.title }.orEmpty())
+                view.setTextViewText(R.id.widget_next, upcoming.getOrNull(0)?.let { time(context, it.start) + "   " + it.title } ?: "No upcoming study sessions")
+                view.setTextViewText(R.id.widget_next2, upcoming.getOrNull(1)?.let { time(context, it.start) + "   " + it.title }.orEmpty())
                 view.setViewVisibility(R.id.widget_next2, if (upcoming.size > 1) View.VISIBLE else View.GONE)
                 view.setOnClickPendingIntent(R.id.widget_root, open(context, id, active))
                 manager.updateAppWidget(id, view)
@@ -153,8 +152,8 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
             val heading = if (active) title else current?.title ?: next!!.title
             val detail = when {
                 active -> status
-                current != null -> "Current session · until " + time(current.end)
-                else -> "Upcoming · " + time(next!!.start)
+                current != null -> "Current session · until " + time(context, current.end)
+                else -> "Upcoming · " + time(context, next!!.start)
             }
             val builder = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

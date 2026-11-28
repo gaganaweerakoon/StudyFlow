@@ -25,6 +25,7 @@ function formatAxisHour(hour: number): string {
 export const CalendarView: React.FC = () => {
   const {
     nowAbsMin,
+    liveMode,
     selectedDayIndex,
     setSelectedDayIndex,
     blocks,
@@ -147,7 +148,7 @@ export const CalendarView: React.FC = () => {
               {selectedDay.full}, {selectedDay.monthShort} {selectedDay.num}
             </h1>
             <p className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)] font-mono-num mt-0.5">
-              {formatDurationLabel(studyTotalMin)} study scheduled · {COMPANION_UTC_OFFSET}
+              {formatDurationLabel(studyTotalMin)} study scheduled · {liveMode ? Intl.DateTimeFormat().resolvedOptions().timeZone : COMPANION_UTC_OFFSET}
             </p>
           </div>
 

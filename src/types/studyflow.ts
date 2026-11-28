@@ -315,7 +315,7 @@ export interface FocusHistoryItem {
   mode: 'Pomodoro' | 'Countdown' | 'Stopwatch' | 'Custom';
   durationMinutes: number;
   completedAt: string;
-  qualityRating: number; // 1-5
+  qualityRating: number; // 0 = unrated, 1–5 = self-rated
 }
 
 export interface AnalyticsSessionRow {

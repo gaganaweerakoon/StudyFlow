@@ -1214,11 +1214,11 @@ export const FocusTimerView: React.FC = () => {
                       </div>
                       <div
                         className="flex items-center gap-1 shrink-0"
-                        aria-label={`Rated ${item.qualityRating} of 5`}
+                        aria-label={item.qualityRating ? `Rated ${item.qualityRating || '—'} of 5` : "Unrated"}
                       >
                         <Star className="w-3.5 h-3.5 text-amber-500" fill="#F59E0B" />
                         <span className="font-mono-num text-[12px] font-medium text-[var(--text-secondary)]">
-                          {item.qualityRating}
+                          {item.qualityRating || '—'}
                         </span>
                       </div>
                     </div>

@@ -252,7 +252,7 @@ export function workspaceContext(
       })),
     );
     const targetDay = lower.includes('tomorrow') ? nextDay(1) : clock.date;
-    const openSlots = findOpenSlotsForDay(app.sessions, targetDay, targetDay === clock.date ? Math.max(8, Math.ceil(currentHour)) : 8, 21);
+    const openSlots = findOpenSlotsForDay(app.sessions, targetDay, targetDay === clock.date ? Math.ceil(currentHour) : 0, 24);
     if (openSlots.length) {
       add(
         'Open Slots',

@@ -31,6 +31,7 @@ import { SettingsView } from './components/views/SettingsView';
 import { AssistantProvider, type DesktopHistory, type DesktopUsage } from './assistant/AssistantContext';
 import { FloatingAssistant } from './assistant/FloatingAssistant';
 import { isTauri } from '@tauri-apps/api/core';
+import { auth } from './firebase/config';
 import { AuthProvider, useAuth } from './firebase/AuthContext';
 import { AuthProfileBridge } from './firebase/AuthProfileBridge';
 import { resolveAuthGateState } from './firebase/authGateLogic';
@@ -118,16 +119,11 @@ const StudyFlowShell: React.FC = () => {
 const AuthenticatedAppGate: React.FC<{
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
-}> = ({ desktopUsage, desktopHistory }) => {
+  demoMode: boolean;
+  enterDemo: () => void;
+}> = ({ desktopUsage, desktopHistory, demoMode, enterDemo }) => {
   const { preferences } = useApp();
   const { user, authReady } = useAuth();
-  const [demoMode, setDemoMode] = React.useState(
-    () =>
-      !isTauri() &&
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('demo') === '1',
-  );
-
   const gateState = resolveAuthGateState({
     desktopMode: isTauri(),
     authReady,
@@ -140,13 +136,13 @@ const AuthenticatedAppGate: React.FC<{
   }
 
   if (gateState === 'locked' && !demoMode) {
-    return <AuthLandingPage onEnterDemo={() => setDemoMode(true)} />;
+    return <AuthLandingPage onEnterDemo={enterDemo} />;
   }
 
   return (
     <>
       <PublishCompanionCalendar />
-      <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
+      <AssistantProvider key={isTauri() ? "desktop" : demoMode ? "demo" : user?.uid} desktopUsage={desktopUsage} desktopHistory={desktopHistory} browserScope={demoMode ? "demo" : user ? `account.${user.uid}` : undefined}>
         <StudyFlowShell />
       </AssistantProvider>
     </>
@@ -154,12 +150,24 @@ const AuthenticatedAppGate: React.FC<{
 };
 
 export default function App({ workspace, desktopUsage, desktopHistory }: { workspace?: WorkspacePersistence; desktopUsage?: DesktopUsage; desktopHistory?: DesktopHistory }) {
+  const [demoMode, setDemoMode] = React.useState(
+    () =>
+      !isTauri() &&
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demo') === '1',
+  );
+
+  const [browserUserId, setBrowserUserId] = React.useState(() => auth.currentUser?.uid);
+  React.useEffect(() => {
+    if (workspace || demoMode) return;
+    return auth.onAuthStateChanged(user => setBrowserUserId(user?.uid));
+  }, [workspace, demoMode]);
   return (
     <ErrorBoundary>
-      <AppProvider workspace={workspace}>
+      <AppProvider key={workspace ? 'desktop' : demoMode ? 'demo' : browserUserId ?? 'signed-out'} workspace={workspace} demo={demoMode} browserUserId={browserUserId}>
         <AuthProvider>
-          <AuthProfileBridge />
-          <AuthenticatedAppGate desktopUsage={desktopUsage} desktopHistory={desktopHistory} />
+          {!demoMode && <AuthProfileBridge />}
+          <AuthenticatedAppGate desktopUsage={desktopUsage} desktopHistory={desktopHistory} demoMode={demoMode} enterDemo={() => setDemoMode(true)} />
         </AuthProvider>
       </AppProvider>
     </ErrorBoundary>

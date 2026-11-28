@@ -79,6 +79,7 @@ export const SettingsView: React.FC = () => {
     importLegacyBackup,
     wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
     legacyCalendar,
+    demo,
     pushToast,
   } = useApp();
 
@@ -89,7 +90,7 @@ export const SettingsView: React.FC = () => {
     updateSettings: updateAssistantSettings,
   } = useAssistant();
   const { user, syncing, syncProfileToCloud, saveCloudProfilePatch } = useAuth();
-  const profileAvatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (legacyCalendar ? '' : USER_AVATAR_URL);
+  const profileAvatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
   const resetDialog = React.useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState<WipeSection[]>([]);
   const categories=Object.keys(WIPE_OPTIONS) as WipeSection[];
@@ -711,13 +712,13 @@ export const SettingsView: React.FC = () => {
                 >
                   <Download className="w-3.5 h-3.5" /> Export Workspace JSON
                 </button>
-                <button
+                {(demo || legacyCalendar) && <button
                   type="button"
                   onClick={loadDemoData}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Load Demo Data
-                </button>
+                </button>}
                 {importLegacyBackup && <button
                   type="button"
                   onClick={() => void importLegacyBackup()}

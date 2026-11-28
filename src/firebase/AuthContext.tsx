@@ -166,8 +166,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             theme: effectiveSeed?.theme ?? 'light',
             accentColor: effectiveSeed?.accentColor ?? '#4F46E5',
             density: effectiveSeed?.density ?? 'compact',
-            dailyGoalHours: effectiveSeed?.dailyGoalHours ?? 4.5,
-            weeklyGoalHours: effectiveSeed?.weeklyGoalHours ?? 32,
+            dailyGoalHours: effectiveSeed?.dailyGoalHours,
+            weeklyGoalHours: effectiveSeed?.weeklyGoalHours,
           });
 
           try {
@@ -306,8 +306,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         theme: patch.theme ?? cloudProfile?.theme ?? 'light',
         accentColor: patch.accentColor ?? cloudProfile?.accentColor ?? '#4F46E5',
         density: patch.density ?? cloudProfile?.density ?? 'compact',
-        dailyGoalHours: patch.dailyGoalHours ?? cloudProfile?.dailyGoalHours ?? 4.5,
-        weeklyGoalHours: patch.weeklyGoalHours ?? cloudProfile?.weeklyGoalHours ?? 32,
+        dailyGoalHours: patch.dailyGoalHours ?? cloudProfile?.dailyGoalHours,
+        weeklyGoalHours: patch.weeklyGoalHours ?? cloudProfile?.weeklyGoalHours,
       });
 
       const path = `users/${current.uid}`;
@@ -331,8 +331,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             theme: merged.theme,
             accentColor: merged.accentColor,
             density: merged.density,
-            dailyGoalHours: merged.dailyGoalHours,
-            weeklyGoalHours: merged.weeklyGoalHours,
+            ...(merged.dailyGoalHours === undefined ? {} : { dailyGoalHours: merged.dailyGoalHours }),
+            ...(merged.weeklyGoalHours === undefined ? {} : { weeklyGoalHours: merged.weeklyGoalHours }),
             updatedAt: serverTimestamp(),
           });
         }

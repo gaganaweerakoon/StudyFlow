@@ -40,7 +40,9 @@ type DragPayload =
   | { kind: 'session'; id: string }
   | { kind: 'task'; task: TaskItem };
 
-const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAY_SHORT = Array.from({ length: 7 }, (_, day) =>
+  new Date(2024, 0, day + 1).toLocaleDateString(undefined, { weekday: 'short' }),
+);
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MIN_HOUR_HEIGHT = 34;
 const MAX_HOUR_HEIGHT = 96;
@@ -75,11 +77,11 @@ function getWeekStart(iso: string): string {
 }
 
 function formatShortDate(iso: string): string {
-  return parseIso(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return parseIso(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function formatFullDate(iso: string): string {
-  return parseIso(iso).toLocaleDateString('en-US', {
+  return parseIso(iso).toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -88,16 +90,16 @@ function formatFullDate(iso: string): string {
 }
 
 function formatMonthYear(iso: string): string {
-  return parseIso(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  return parseIso(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
 
 function formatWeekRange(startIso: string, endIso: string): string {
   const s = parseIso(startIso);
   const e = parseIso(endIso);
   if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) {
-    return `${s.toLocaleDateString('en-US', { month: 'short' })} ${s.getDate()} – ${e.getDate()}, ${e.getFullYear()}`;
+    return `${s.toLocaleDateString(undefined, { month: 'short' })} ${s.getDate()} – ${e.getDate()}, ${e.getFullYear()}`;
   }
-  return `${s.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${e.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  return `${s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${e.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
 
 function formatDurationCompact(hours: number): string {

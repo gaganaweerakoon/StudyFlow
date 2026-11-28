@@ -17,26 +17,21 @@ import {
 } from 'recharts';
 import { Search, ArrowUpRight, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import {
-  ANALYTICS_PRODUCTIVITY_TREND,
-  ANALYTICS_FOCUS_DURATION,
-  ANALYTICS_GOAL_COMPARISON,
-  ANALYTICS_TASK_TRENDS,
-  ANALYTICS_RETENTION_CURVE,
-  ANALYTICS_EXAM_PROGRESSION,
-  ANALYTICS_SESSIONS_TABLE,
-  CONSISTENCY_HEATMAP,
-  PEAK_HOURS_HEATMAP,
-} from '../../data/mockData';
 
 import { studyChart } from '../../utils/workspaceMetrics';
 import { analyzeSrsRetention, buildForgettingCurveSeries } from '../../utils/srsIntelligence';
 import { localDay } from '../../assistant/workspaceContext';
 
-const TIME_SLOTS = ['8a', '10a', '12p', '2p', '4p', '6p', '8p', '10p'];
+const timeSlots = Array.from({ length: 8 }, (_, index) => index * 3);
+const shortDate = (date: Date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const dayAt = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return date;
+};
 
 export const AnalyticsView: React.FC = () => {
-  const { subjects, sessions, focusHistory, legacyCalendar, decks, flashcards, exams, setRoute } = useApp();
+  const { subjects, sessions, focusHistory, tasks, decks, flashcards, exams, setRoute } = useApp();
   const [dateRange, setDateRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [tableSearch, setTableSearch] = useState('');
@@ -81,11 +76,11 @@ export const AnalyticsView: React.FC = () => {
         return {
           name: s.code,
           fullName: s.name,
-          hours: legacyCalendar ? loggedHours : (s.totalHours > 0 ? s.totalHours : loggedHours),
+          hours: loggedHours,
           color: s.color,
         };
       }),
-    [subjects, legacyCalendar, focusHistory]
+    [subjects, focusHistory]
   );
 
   const totalHoursAll = useMemo(
@@ -95,16 +90,16 @@ export const AnalyticsView: React.FC = () => {
 
   const filteredSessions = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
-    const rows = legacyCalendar ? focusHistory.map(item => ({
+    const rows = focusHistory.map(item => ({
       id: item.id, date: item.completedAt, subjectId: item.subjectId, topic: item.taskTitle,
       plannedMin: 0, actualMin: item.durationMinutes, focusScore: item.qualityRating * 20, mode: item.mode,
-    })) : ANALYTICS_SESSIONS_TABLE;
+    }));
     return rows.filter((row) => {
       if (subjectFilter !== 'all' && row.subjectId !== subjectFilter) return false;
       if (q && !row.topic.toLowerCase().includes(q) && !row.mode.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [subjectFilter, tableSearch, focusHistory, legacyCalendar]);
+  }, [subjectFilter, tableSearch, focusHistory]);
 
   const heatmapColor = (level: number) => {
     if (level === 0) return 'var(--bg-surface-hover)';
@@ -116,6 +111,65 @@ export const AnalyticsView: React.FC = () => {
     focusHistory.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter));
   const total = liveChart.reduce((sum, row) => sum + row.actual, 0);
   const planned = liveChart.reduce((sum, row) => sum + row.planned, 0);
+  const subjectMatches = (item: { subjectId: string }) =>
+    subjectFilter === 'all' || item.subjectId === subjectFilter;
+  const logs = focusHistory.filter(subjectMatches);
+  const rated = logs.filter(log => log.qualityRating > 0);
+  const avgQuality = rated.length
+    ? (rated.reduce((sum, log) => sum + log.qualityRating * 20, 0) / rated.length).toFixed(1)
+    : '—';
+  const byDay = new Map<string, typeof logs>();
+  for (const log of logs) {
+    const key = log.endedAtMs != null ? localDay(new Date(log.endedAtMs)) : log.completedAt.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    byDay.set(key, [...(byDay.get(key) ?? []), log]);
+  }
+  const productivity = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, entries]) => {
+    const ratings = entries.filter(log => log.qualityRating > 0);
+    return ratings.length ? [{
+      label: shortDate(new Date(`${date}T12:00:00`)),
+      score: ratings.reduce((sum, log) => sum + log.qualityRating * 20, 0) / ratings.length,
+    }] : [];
+  });
+  const durationBuckets = [0, 15, 30, 60, 90].map((min, index, boundaries) => {
+    const max = boundaries[index + 1];
+    return {
+      bucket: max ? `${min}–${max - 1} min` : `${min}+ min`,
+      sessions: logs.filter(log => log.durationMinutes >= min && (!max || log.durationMinutes < max)).length,
+    };
+  });
+  const consistency = Array.from({ length: 14 }, (_, week) => Array.from({ length: 7 }, (_, day) =>
+    Math.min(4, byDay.get(localDay(dayAt(week * 7 + day - 97)))?.length ?? 0),
+  ));
+  const peakHours = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(2024, 0, 7 + index);
+    return {
+      day: date.toLocaleDateString(undefined, { weekday: 'short' }),
+      slots: timeSlots.map(hour => Math.min(4, logs.filter(log => {
+        if (log.startedAtMs === undefined) return false;
+        const start = new Date(log.startedAtMs);
+        return start.getDay() === index && start.getHours() >= hour && start.getHours() < hour + 3;
+      }).length)),
+    };
+  });
+  const goalComparison = subjects.filter(subject => subjectFilter === 'all' || subject.id === subjectFilter)
+    .map(subject => {
+      const rows = studyChart('weekly', sessions.filter(session => session.subjectId === subject.id),
+        logs.filter(log => log.subjectId === subject.id));
+      return { subject: subject.code, target: rows.reduce((sum, row) => sum + row.planned, 0),
+        actual: rows.reduce((sum, row) => sum + row.actual, 0) };
+    });
+  const taskTrends = Array.from({ length: 5 }, (_, index) => {
+    const start = dayAt(index * 7 - 34);
+    const end = dayAt(index * 7 - 28);
+    const due = tasks.filter(task => subjectMatches(task) &&
+      task.dueDate >= localDay(start) && task.dueDate <= localDay(end));
+    const completed = due.filter(task => task.status === 'done').length;
+    return { week: shortDate(start), completed, pending: due.length - completed };
+  });
+  const examScores = exams.filter(subjectMatches).flatMap(exam =>
+    exam.mockHistory.map(attempt => ({ date: attempt.date, exam: exam.title, score: attempt.score })),
+  ).sort((a, b) => a.date.localeCompare(b.date));
   const totalStatsByRange = { total: total.toFixed(1) + 'h', delta: '', sub: 'Logged focus and completed study blocks' };
 
   return (
@@ -190,7 +244,6 @@ export const AnalyticsView: React.FC = () => {
           <div className="text-[12px] text-[var(--text-muted)]">Schedule adherence</div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{planned ? `${(100 * total / planned).toFixed(1)}%` : '—'}</span>
-            <span className="text-[12px] text-emerald-600 dark:text-emerald-400 font-medium">{legacyCalendar ? '' : '+4.1%'}</span>
           </div>
           <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">Actual vs planned sessions</div>
         </div>
@@ -198,18 +251,18 @@ export const AnalyticsView: React.FC = () => {
         <div className="rounded-xl p-4" style={surfaceStyle}>
           <div className="text-[12px] text-[var(--text-muted)]">Avg focus quality</div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{legacyCalendar ? '—' : '88.4'}</span>
+            <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{avgQuality}</span>
             <span className="text-[12px] text-[var(--text-muted)] font-mono-num">/ 100</span>
           </div>
-          <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">{legacyCalendar ? 'Focus quality history' : 'Peak window: 9:30–11:30 AM'}</div>
+          <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">Based on rated focus sessions</div>
         </div>
 
         <div className="rounded-xl p-4" style={{ ...surfaceStyle, borderColor: 'var(--accent-border)' }}>
           <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--accent)' }}>
-            <Sparkles className="w-3.5 h-3.5" /> Key Pattern
+            <Sparkles className="w-3.5 h-3.5" /> Focus activity
           </div>
           <p className="text-[12.5px] text-[var(--text-primary)] mt-1 leading-snug">
-            {legacyCalendar ? 'Study patterns appear as you log more sessions.' : <>45-minute Pomodoro blocks yield <strong>11% higher retention</strong> than marathon 90m sessions.</>}
+            {logs.length ? `${logs.length} recorded focus sessions` : 'Log a focus session to see your activity.'}
           </p>
         </div>
       </div>
@@ -297,7 +350,7 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Composite focus quality index over the past 14 days</p>
           <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={legacyCalendar ? [] : ANALYTICS_PRODUCTIVITY_TREND} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
+              <AreaChart data={productivity} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="label" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[60, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
@@ -315,7 +368,7 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Completed study blocks by session length</p>
           <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={legacyCalendar ? [] : ANALYTICS_FOCUS_DURATION} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
+              <BarChart data={durationBuckets} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="bucket" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
@@ -335,7 +388,7 @@ export const AnalyticsView: React.FC = () => {
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                 Study Consistency Heatmap
               </h2>
-              <p className="text-[12px] text-[var(--text-muted)]">14-week daily activity cadence (96 active days)</p>
+              <p className="text-[12px] text-[var(--text-muted)]">Last 98 days · {consistency.flat().filter(Boolean).length} active days</p>
             </div>
             <div className="flex items-center gap-1 text-[10.5px] text-[var(--text-muted)]">
               <span>Less</span>
@@ -346,7 +399,7 @@ export const AnalyticsView: React.FC = () => {
             </div>
           </div>
           <div className="grid grid-cols-14 gap-1.5 pt-1">
-            {(legacyCalendar ? CONSISTENCY_HEATMAP.map(week => week.map(() => 0)) : CONSISTENCY_HEATMAP).map((week, wIdx) => (
+            {consistency.map((week, wIdx) => (
               <div key={wIdx} className="flex flex-col gap-1.5">
                 {week.map((lvl, dIdx) => (
                   <div
@@ -365,21 +418,21 @@ export const AnalyticsView: React.FC = () => {
           <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
             Peak Productivity Hours
           </h2>
-          <p className="text-[12px] text-[var(--text-muted)] mb-3">Hourly deep-work output across weekdays</p>
+          <p className="text-[12px] text-[var(--text-muted)] mb-3">Recorded focus session starts by weekday and time</p>
           <div className="space-y-1.5 overflow-x-auto">
             <div className="grid grid-cols-9 gap-1.5 text-[10.5px] font-mono-num text-[var(--text-muted)]">
               <div />
-              {TIME_SLOTS.map((s) => (
-                <div key={s} className="text-center">{s}</div>
+              {timeSlots.map((s) => (
+                <div key={s} className="text-center">{new Intl.DateTimeFormat(undefined, { hour: "numeric" }).format(new Date(2000, 0, 1, s))}</div>
               ))}
             </div>
-            {(legacyCalendar ? [] : PEAK_HOURS_HEATMAP).map((row) => (
+            {peakHours.map((row) => (
               <div key={row.day} className="grid grid-cols-9 gap-1.5 items-center">
                 <div className="text-[11px] text-[var(--text-secondary)]">{row.day}</div>
                 {row.slots.map((val, idx) => (
                   <div
                     key={idx}
-                    title={`${row.day} ${TIME_SLOTS[idx]}: Intensity ${val}/4`}
+                    title={`${row.day} ${timeSlots[idx]}: Intensity ${val}/4`}
                     className="h-5 rounded-[4px]"
                     style={{ backgroundColor: heatmapColor(val) }}
                   />
@@ -396,10 +449,10 @@ export const AnalyticsView: React.FC = () => {
           <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
             Goal Completion: Target vs Actual
           </h2>
-          <p className="text-[12px] text-[var(--text-muted)] mb-3">Weekly subject hour targets vs actual hours logged</p>
+          <p className="text-[12px] text-[var(--text-muted)] mb-3">Weekly planned hours and recorded study by subject</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={legacyCalendar ? [] : ANALYTICS_GOAL_COMPARISON} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <BarChart data={goalComparison} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="h" />
@@ -415,10 +468,10 @@ export const AnalyticsView: React.FC = () => {
           <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
             Task Completion Trends
           </h2>
-          <p className="text-[12px] text-[var(--text-muted)] mb-3">Completed vs pending assignments per week</p>
+          <p className="text-[12px] text-[var(--text-muted)] mb-3">Current status of assignments grouped by due week</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={legacyCalendar ? [] : ANALYTICS_TASK_TRENDS} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <BarChart data={taskTrends} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="week" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
@@ -482,14 +535,7 @@ export const AnalyticsView: React.FC = () => {
                   />
                 </AreaChart>
               ) : (
-                <LineChart data={legacyCalendar ? [] : ANALYTICS_RETENTION_CURVE} margin={{ top: 4, right: 10, left: -18, bottom: 0 }}>
-                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[40, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Line type="monotone" dataKey="benchmark" name="Unreviewed Baseline (%)" stroke="var(--chart-planned)" strokeDasharray="4 4" strokeWidth={2} isAnimationActive={false} />
-                  <Line type="monotone" dataKey="retention" name="Your Retention (%)" stroke="#0D9488" strokeWidth={2.5} isAnimationActive={false} />
-                </LineChart>
+                <p className="text-sm text-[var(--text-muted)]">Add flashcards to see a recall forecast.</p>
               )}
             </ResponsiveContainer>
           </div>
@@ -502,14 +548,12 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Assessment trajectory across core courses</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={legacyCalendar ? [] : ANALYTICS_EXAM_PROGRESSION} margin={{ top: 4, right: 10, left: -18, bottom: 0 }}>
+              <LineChart data={examScores} margin={{ top: 4, right: 10, left: -18, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="exam" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="date" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[70, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
                 <Tooltip contentStyle={tooltipStyle} />
-                <Line type="monotone" dataKey="chem" name="CHEM" stroke="#16A34A" strokeWidth={2} isAnimationActive={false} />
-                <Line type="monotone" dataKey="phy" name="PHY" stroke="#3B82F6" strokeWidth={2} isAnimationActive={false} />
-                <Line type="monotone" dataKey="cm" name="CM" stroke="#A855F7" strokeWidth={2} isAnimationActive={false} />
+                <Line type="monotone" dataKey="score" name="Mock exam score (%)" stroke="var(--accent)" strokeWidth={2} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

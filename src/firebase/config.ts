@@ -10,7 +10,11 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import defaultFirebaseConfig from '../../firebase-applet-config.json';
+
+const firebaseConfig = import.meta.env.VITE_STUDYFLOW_FIREBASE_CONFIG
+  ? JSON.parse(import.meta.env.VITE_STUDYFLOW_FIREBASE_CONFIG) as typeof defaultFirebaseConfig
+  : defaultFirebaseConfig;
 
 const app = initializeApp(firebaseConfig);
 

@@ -125,8 +125,8 @@ export interface UserPreferences {
   name: string;
   email: string;
   major: string;
-  dailyGoalHours: number;
-  weeklyGoalHours: number;
+  dailyGoalHours?: number;
+  weeklyGoalHours?: number;
   pomodoroFocusMin: number;
   pomodoroBreakMin: number;
   breaksEnabled?: boolean;
@@ -154,6 +154,7 @@ interface AppContextValue {
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
   legacyCalendar: boolean;
+  demo: boolean;
   cardReviews: Record<string, number>;
   exportWorkspace: () => void;
   loadDemoData: () => void;
@@ -367,14 +368,17 @@ function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerS
   return advanceFocusTimerState(timer, seconds);
 }
 
-export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence }> = ({ children, workspace }) => {
+export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
   const desktop = !!workspace;
+  const browserScope = demo ? 'demo' : browserUserId ? `account.${browserUserId}` : undefined;
+  const outreachKey = `studyflow.companion.ledger.v1.${browserScope}`;
+  const followUpsKey = `studyflow.companion.followups.v1.${browserScope}`;
   const [route, setRoute] = useState<NavRoute>('dashboard');
   const [calendarEventToOpen, setCalendarEventToOpen] = useState<{ id: string; date: string } | null>(null);
   const clearCalendarEventToOpen = useCallback(() => setCalendarEventToOpen(null), []);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
-  const [selectedNoteId, setSelectedNoteId] = useState<string>(() => (initial?.notes ?? (desktop ? [] : INITIAL_NOTES))[0]?.id ?? '');
+  const [selectedNoteId, setSelectedNoteId] = useState<string>(() => (initial?.notes ?? (!demo ? [] : INITIAL_NOTES))[0]?.id ?? '');
   const [notesSyllabusScope, setNotesSyllabusScope] = useState<SyllabusScope>({subjectId: ''});
   useEffect(() => { if (route !== 'notes') setNotesSyllabusScope({subjectId: ''}); }, [route]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -388,28 +392,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [density, setDensity] = useState<DensityMode>(initial?.density ?? 'compact');
 
   const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidgetConfig[]>(initial?.dashboardWidgets ?? INITIAL_DASHBOARD_WIDGETS);
-  const [subjects, setSubjects] = useState<Subject[]>(() => (initial?.subjects ?? (desktop ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus));
-  const [tasks, setTasks] = useState<TaskItem[]>(initial?.tasks ?? (desktop ? [] : INITIAL_TASKS));
+  const [subjects, setSubjects] = useState<Subject[]>(() => (initial?.subjects ?? (!demo ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus));
+  const [tasks, setTasks] = useState<TaskItem[]>(initial?.tasks ?? (!demo ? [] : INITIAL_TASKS));
   const tasksRef = useRef<TaskItem[]>(tasks);
   tasksRef.current = tasks;
-  const [savedSessions, setSessions] = useState<StudySession[]>(initial?.sessions ?? (desktop ? [] : INITIAL_SESSIONS));
-  const [goals, setGoals] = useState<GoalItem[]>(initial?.goals ?? (desktop ? [] : INITIAL_GOALS));
-  const [folders, setFolders] = useState<NoteFolder[]>(initial?.folders ?? (desktop ? [{ id: 'notes', name: 'Notes' }] : INITIAL_FOLDERS));
-  const [notes, setNotes] = useState<NoteItem[]>(initial?.notes ?? (desktop ? [] : INITIAL_NOTES));
-  const [decks, setDecks] = useState<FlashcardDeck[]>(initial?.decks ?? (desktop ? [{ id: 'review', title: 'General Review', subjectId: '', description: '', lastReviewed: '', retentionRate: 0 }] : INITIAL_DECKS));
-  const [storedFlashcards, setFlashcards] = useState<FlashcardItem[]>(initial?.flashcards ?? (desktop ? [] : INITIAL_FLASHCARDS));
-  const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (desktop ? [] : INITIAL_EXAMS));
-  const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (desktop ? [] : INITIAL_QUIZZES));
-  const [focusHistory, setFocusHistory] = useState<FocusHistoryItem[]>(initial?.focusHistory ?? (desktop ? [] : INITIAL_FOCUS_HISTORY));
-  const [rewardLedger, setRewardLedger] = useState<RewardLedger>(initial?.rewardLedger ?? (desktop ? {} : INITIAL_REWARD_LEDGER));
-  const [challenges, setChallenges] = useState<ChallengeItem[]>(initial?.challenges ?? (desktop ? [] : INITIAL_CHALLENGES));
-  const [xpPoints, setXpPoints] = useState<number>(initial?.xpPoints ?? (desktop ? 0 : INITIAL_XP_POINTS));
-  const [notifications, setNotifications] = useState<NotificationItem[]>(initial?.notifications ?? (desktop ? [] : INITIAL_NOTIFICATIONS));
+  const [savedSessions, setSessions] = useState<StudySession[]>(initial?.sessions ?? (!demo ? [] : INITIAL_SESSIONS));
+  const [goals, setGoals] = useState<GoalItem[]>(initial?.goals ?? (!demo ? [] : INITIAL_GOALS));
+  const [folders, setFolders] = useState<NoteFolder[]>(initial?.folders ?? (!demo ? [{ id: 'notes', name: 'Notes' }] : INITIAL_FOLDERS));
+  const [notes, setNotes] = useState<NoteItem[]>(initial?.notes ?? (!demo ? [] : INITIAL_NOTES));
+  const [decks, setDecks] = useState<FlashcardDeck[]>(initial?.decks ?? (!demo ? [{ id: 'review', title: 'General Review', subjectId: '', description: '', lastReviewed: '', retentionRate: 0 }] : INITIAL_DECKS));
+  const [storedFlashcards, setFlashcards] = useState<FlashcardItem[]>(initial?.flashcards ?? (!demo ? [] : INITIAL_FLASHCARDS));
+  const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (!demo ? [] : INITIAL_EXAMS));
+  const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (!demo ? [] : INITIAL_QUIZZES));
+  const [focusHistory, setFocusHistory] = useState<FocusHistoryItem[]>(initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY));
+  const [rewardLedger, setRewardLedger] = useState<RewardLedger>(initial?.rewardLedger ?? (!demo ? {} : INITIAL_REWARD_LEDGER));
+  const [challenges, setChallenges] = useState<ChallengeItem[]>(initial?.challenges ?? (!demo ? [] : INITIAL_CHALLENGES));
+  const [xpPoints, setXpPoints] = useState<number>(initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS));
+  const [notifications, setNotifications] = useState<NotificationItem[]>(initial?.notifications ?? (!demo ? [] : INITIAL_NOTIFICATIONS));
   const [companionOutreachLedger, setCompanionOutreachLedger] = useState<CompanionOutreachLedger>(() => {
     if (initial?.companionOutreachLedger) return normalizeOutreachLedger(initial.companionOutreachLedger);
     if (!desktop) {
       try {
-        const raw = localStorage.getItem('studyflow.companion.ledger.v1');
+        const raw = browserScope ? localStorage.getItem(outreachKey) : null;
         if (raw) return normalizeOutreachLedger(JSON.parse(raw));
       } catch { /* ignore */ }
     }
@@ -419,7 +423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (initial?.companionFollowUps) return normalizeCompanionFollowUps(initial.companionFollowUps);
     if (!desktop) {
       try {
-        const raw = localStorage.getItem('studyflow.companion.followups.v1');
+        const raw = browserScope ? localStorage.getItem(followUpsKey) : null;
         if (raw) return normalizeCompanionFollowUps(JSON.parse(raw));
       } catch { /* ignore */ }
     }
@@ -430,16 +434,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   useEffect(() => {
     if (desktop) return;
     try {
-      localStorage.setItem('studyflow.companion.ledger.v1', JSON.stringify(companionOutreachLedger));
+      if (browserScope) localStorage.setItem(outreachKey, JSON.stringify(companionOutreachLedger));
     } catch { /* ignore */ }
-  }, [desktop, companionOutreachLedger]);
+  }, [desktop, browserScope, outreachKey, companionOutreachLedger]);
 
   useEffect(() => {
     if (desktop) return;
     try {
-      localStorage.setItem('studyflow.companion.followups.v1', JSON.stringify(companionFollowUps));
+      if (browserScope) localStorage.setItem(followUpsKey, JSON.stringify(companionFollowUps));
     } catch { /* ignore */ }
-  }, [desktop, companionFollowUps]);
+  }, [desktop, browserScope, followUpsKey, companionFollowUps]);
 
   const updateCompanionOutreachLedger = useCallback(
     (updater: (prev: CompanionOutreachLedger) => CompanionOutreachLedger) => {
@@ -470,11 +474,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const [preferences, setPreferences] = useState<UserPreferences>(initial?.preferences ?? {
     onboarding: desktop ? 'open' : undefined,
-    name: desktop ? 'Student' : 'Maya Lin',
-    email: desktop ? '' : 'maya.lin@university.edu',
-    major: desktop ? '' : 'Computer Science & Quantitative Biology',
-    dailyGoalHours: 4.5,
-    weeklyGoalHours: 32,
+    name: 'Student',
+    email: '',
+    major: '',
     pomodoroFocusMin: 25,
     pomodoroBreakMin: 5,
     breaksEnabled: true,
@@ -499,7 +501,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     elapsedSeconds: 0,
     running: false,
     subjectId: subjects[0]?.id ?? '',
-    taskTitle: desktop ? '' : (INITIAL_TASKS[0]?.title ?? ''),
+    taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
     cycleCount: desktop ? 0 : 1,
     miniVisible: false,
     completionModalOpen: false,
@@ -530,11 +532,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusTimer.running ? undefined : focusTimer.secondsLeft,
     focusTimer.running ? undefined : focusTimer.elapsedSeconds,
   ]);
-  const [cardReviews, setCardReviews] = useState(initial?.cardReviews ?? (desktop ? {} : INITIAL_CARD_REVIEWS));
+  const [cardReviews, setCardReviews] = useState(initial?.cardReviews ?? (!demo ? {} : INITIAL_CARD_REVIEWS));
   const flashcards = useMemo(() => storedFlashcards.map(card => card.nextReviewDate
     ? { ...card, dueToday: card.nextReviewDate <= calendarDay } : card), [storedFlashcards, calendarDay]);
   const summary = useMemo(() => rewardSummary(rewardLedger), [rewardLedger]);
-  const achievements = desktop ? summary.badges : INITIAL_ACHIEVEMENTS;
+  const achievements = demo ? INITIAL_ACHIEVEMENTS : summary.badges;
   useEffect(() => {
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
@@ -739,8 +741,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           calendarSessionId: focusTimer.calendarSessionId ?? null,
           mode: outgoingMode,
           durationMinutes: outgoingMinutes,
-          completedAt: workspace ? localDay() : 'Just now',
-          qualityRating: 4,
+          completedAt: localDay(),
+          qualityRating: 0,
         },
         ...prev,
       ]);
@@ -945,7 +947,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           id: record.id, subjectId: subject?.id ?? '', taskTitle: record.title,
           calendarSessionId: record.calendarSessionId ?? null, mode: 'Custom',
           durationMinutes: Math.max(1, Math.round(record.elapsedSeconds / 60)),
-          completedAt: localDay(new Date(record.endedAt)), qualityRating: 3,
+          completedAt: localDay(new Date(record.endedAt)), qualityRating: 0,
           startedAtMs: record.startedAt, endedAtMs: record.endedAt, source: 'phone',
         }, ...prev]);
         setFocusTimer(prev => prev.mobileRunId !== record.id ? prev : {
@@ -1101,7 +1103,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           calendarSessionId: focusTimer.calendarSessionId ?? null,
           mode: focusTimer.mode,
           durationMinutes: focusTimer.lastCompletedMinutes,
-          completedAt: workspace ? localDay() : 'Just now',
+          completedAt: localDay(),
           qualityRating: rating,
         },
         ...prev,
@@ -1889,6 +1891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const loadDemoData = () => {
+    if (!desktop && !demo) return;
     if (desktop) {
       const occupied = Boolean(snapshot.previousWorkspace || snapshot.legacyArchive || focusTimer.running || focusTimer.elapsedSeconds || focusTimer.pausedFocus ||
         [subjects, tasks, savedSessions, goals, notes, storedFlashcards, exams, quizzes, focusHistory, challenges, notifications].some(items => items.length > 0) ||
@@ -1933,6 +1936,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         importLegacyBackup,
         wipeData,
         legacyCalendar: desktop,
+        demo,
         cardReviews,
         exportWorkspace,
         loadDemoData,

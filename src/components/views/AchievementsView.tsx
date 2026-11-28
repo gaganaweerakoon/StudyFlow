@@ -13,7 +13,7 @@ import { focusScenes, focusTracks } from '../../utils/focusScenes';
 import { COMPANION_DESK_URL } from '../../data/mockData';
 
 export const AchievementsView: React.FC = () => {
-  const { achievements, challenges, claimChallenge, xpPoints, legacyCalendar } = useApp();
+  const { achievements, challenges, claimChallenge, xpPoints, demo } = useApp();
   const [rewardFilter, setRewardFilter] = useState<'all' | 'available' | 'locked'>('all');
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [celebratingId, setCelebratingId] = useState<string | null>(null);
@@ -82,7 +82,7 @@ export const AchievementsView: React.FC = () => {
               <div className="text-right">
                 <div className="text-[11px] text-[var(--text-muted)]">Active Streak</div>
                 <div className="font-mono-num text-[17px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
-                  <Flame className="w-4 h-4 text-amber-500" /> {legacyCalendar ? "—" : "16 days"}
+                  <Flame className="w-4 h-4 text-amber-500" /> {demo ? "16 days" : "—"}
                 </div>
               </div>
               <div className="text-right">
@@ -108,7 +108,7 @@ export const AchievementsView: React.FC = () => {
           </div>
 
           {/* Personal Records */}
-          {!legacyCalendar && <div
+          {demo && <div
             className="pt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]"
             style={{ borderTop: '1px solid var(--border-subtle)' }}
           >
@@ -270,7 +270,7 @@ export const AchievementsView: React.FC = () => {
         </div>
       </div>
 
-      {legacyCalendar && <section className="rounded-xl p-4" style={surfaceStyle}>
+      {!demo && <section className="rounded-xl p-4" style={surfaceStyle}>
         <h2 className="font-semibold">Recent unlocks</h2>
         {recentBadges.length ? <ul className="mt-2 space-y-1 text-sm">
           {recentBadges.map(badge => <li key={badge.id}>{badge.title} · {badge.unlockedDate}</li>)}

@@ -51,16 +51,6 @@ import {
 
 const AssistantMarkdown = lazy(() => import('../../assistant/AssistantMarkdown'));
 
-const REVIEW_HISTORY = [
-  { day: 'Mon', reviewed: 32 },
-  { day: 'Tue', reviewed: 45 },
-  { day: 'Wed', reviewed: 28 },
-  { day: 'Thu', reviewed: 50 },
-  { day: 'Fri', reviewed: 38 },
-  { day: 'Sat', reviewed: 62 },
-  { day: 'Sun', reviewed: 41 },
-];
-
 function formatHourCompact(hour: number): string {
   const whole = Math.floor(hour);
   const mins = Math.round((hour - whole) * 60);
@@ -223,7 +213,7 @@ export const FlashcardsView: React.FC = () => {
     const currentHour = nowDate.getHours() + nowDate.getMinutes() / 60;
     const proposals = planMicroReviewSessions(srsAnalysis.decks, sessions, todayIso, currentHour, 4);
     if (proposals.length === 0) {
-      pushToast('All decks are on track — no urgent micro-reviews needed right now');
+      pushToast('No micro-review suggestions fit the current schedule and review needs.');
       return;
     }
     const selection: Record<string, boolean> = {};
@@ -505,9 +495,10 @@ export const FlashcardsView: React.FC = () => {
     date.setDate(date.getDate() + days);
     return date;
   };
-  const reviewHistory = legacyCalendar ? REVIEW_HISTORY.map(({ day }, index) => ({
-    day, reviewed: cardReviews[localDay(dateAt(index - (today.getDay() + 6) % 7))] ?? 0,
-  })) : REVIEW_HISTORY;
+  const reviewHistory = Array.from({ length: 7 }, (_, index) => {
+    const date = dateAt(index - (today.getDay() + 6) % 7);
+    return { day: date.toLocaleDateString(undefined, { weekday: 'short' }), reviewed: cardReviews[localDay(date)] ?? 0 };
+  });
   const reviewedThisWeek = reviewHistory.reduce((total, day) => total + day.reviewed, 0);
 
 
