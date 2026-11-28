@@ -152,6 +152,7 @@ export interface PdfHighlight {
 }
 
 export interface NoteItem {
+  previousAiRewrite?: { content: string; label: string };
   syllabusLinks?: import('../utils/syllabusHierarchy').SyllabusLinks;
   pdf?: import('../notes/pdf').PdfSource;
   originalFont?: string;

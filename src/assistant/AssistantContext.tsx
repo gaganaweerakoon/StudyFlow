@@ -2218,6 +2218,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     let body = '';
+    let complete = false;
     let valid = false;
     let tokens: TokenUsage | undefined;
     let errorStatus: number | undefined;
@@ -2260,6 +2261,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             throw providerFailure(provider, { type: 'error', message: event.message, status: event.status });
           }
           if (event.type === 'usage') tokens = event.usage;
+          if (event.type === 'done') {
+            complete = !event.truncated;
+            break;
+          }
         }
       } else {
         const langRule = options?.normalizeLanguage
@@ -2306,6 +2311,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             throw providerFailure(provider, event);
           }
           if (event.type === 'usage') tokens = event.usage;
+          if (event.type === 'done') {
+            complete = !event.truncated;
+            break;
+          }
         }
         if (encodedFigures.length) {
           latestMeta = {
@@ -2316,6 +2325,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         }
       }
 
+      if (control.signal.aborted || !complete) {
+        throw new Error('Pip did not finish the rewrite. Try again.');
+      }
       const cleaned = normalizeMarkdownForDisplay(body);
       if (!cleaned) {
         throw new Error('Gemini returned empty Markdown. Try again or use the original conversion.');

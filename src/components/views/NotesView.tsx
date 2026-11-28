@@ -111,9 +111,10 @@ export const NotesView: React.FC = () => {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [rightDragActive, setRightDragActive] = useState(false);
   const [aiAction, setAiAction] = useState<'polish' | 'summary' | null>(null);
-  const [undoAiBackup, setUndoAiBackup] = useState<{
+  const [aiPreview, setAiPreview] = useState<{
     noteId: string;
     content: string;
+    originalContent: string;
     label: string;
   } | null>(null);
   const [selectedExcerpt, setSelectedExcerpt] = useState<NoteExcerpt>();
@@ -230,9 +231,8 @@ export const NotesView: React.FC = () => {
 
     const noteId = activeNote.id;
     const label = mode === 'polish' ? 'AI Polish' : 'Cheat Sheet';
-    setUndoAiBackup({ noteId, content: originalContent, label });
+    setAiPreview(null);
     setAiAction(mode);
-    setSaveState('Saving...');
 
     const instructions =
       mode === 'polish'
@@ -243,24 +243,9 @@ export const NotesView: React.FC = () => {
       const result = await restructureMarkdown(originalContent, {
         instructions,
         filterUnwantedImages: false,
-        onStream: (streamed) => {
-          if (streamed.trim()) {
-            updateNote(noteId, { content: streamed, updatedAt: 'Just now' });
-          }
-        },
       });
-      updateNote(noteId, { content: result.markdown, updatedAt: 'Just now' });
-      if (viewMode === 'edit') setViewMode('split');
-      setSaveState('Saved');
-      pushToast(
-        mode === 'polish'
-          ? 'Note polished with AI — click Undo AI to revert'
-          : 'Exam cheat sheet inserted — click Undo AI to revert',
-      );
+      setAiPreview({ noteId, content: result.markdown, originalContent, label });
     } catch (err) {
-      updateNote(noteId, { content: originalContent, updatedAt: 'Just now' });
-      setUndoAiBackup(null);
-      setSaveState('Saved');
       pushToast(
         err instanceof Error ? err.message : 'AI note update failed. Check your connection and try again.',
       );
@@ -269,11 +254,32 @@ export const NotesView: React.FC = () => {
     }
   };
 
+  const applyAiPreview = () => {
+    if (!activeNote || aiPreview?.noteId !== activeNote.id) return;
+    if (activeNote.content !== aiPreview.originalContent) {
+      pushToast('The note changed during rewriting. Generate a new draft.');
+      setAiPreview(null);
+      return;
+    }
+    updateNote(activeNote.id, {
+      content: aiPreview.content,
+      previousAiRewrite: { content: activeNote.content, label: aiPreview.label },
+      updatedAt: 'Just now',
+    });
+    if (viewMode === 'edit') setViewMode('split');
+    setAiPreview(null);
+  };
+
   const handleUndoAi = () => {
-    if (!activeNote || !undoAiBackup || undoAiBackup.noteId !== activeNote.id) return;
-    updateNote(activeNote.id, { content: undoAiBackup.content, updatedAt: 'Just now' });
-    pushToast(`Reverted ${undoAiBackup.label}`);
-    setUndoAiBackup(null);
+    if (!activeNote?.previousAiRewrite) return;
+    if (!window.confirm('Replace the current note with the version from before the AI rewrite?')) return;
+    updateNote(activeNote.id, {
+      content: activeNote.previousAiRewrite.content,
+      previousAiRewrite: undefined,
+      updatedAt: 'Just now',
+    });
+    setAiPreview(null);
+    pushToast('Restored the previous note version.');
   };
 
   const applyMarkdownFormatting = (
@@ -858,7 +864,7 @@ export const NotesView: React.FC = () => {
                 Diagram
               </button>
 
-              {undoAiBackup?.noteId === activeNote.id && !aiAction && (
+              {activeNote.previousAiRewrite && !aiAction && (
                 <button
                   type="button"
                   onClick={handleUndoAi}
@@ -867,10 +873,10 @@ export const NotesView: React.FC = () => {
                     backgroundColor: 'var(--bg-surface-subtle)',
                     border: '1px solid var(--border-subtle)',
                   }}
-                  title={`Revert ${undoAiBackup.label}`}
+                  title={`Revert ${activeNote.previousAiRewrite.label}`}
                 >
                   <Undo2 className="w-3 h-3 shrink-0" />
-                  Undo AI
+                  Restore Previous
                 </button>
               )}
 
@@ -1066,6 +1072,17 @@ export const NotesView: React.FC = () => {
                   style={{ fontFamily: noteFontFamily }}
                 />
               </div>
+            )}
+
+            {aiPreview && aiPreview.noteId === activeNote.id && (
+              <section aria-label="AI rewrite preview" className="flex-1 min-w-0 overflow-y-auto px-6 py-5 border-l border-[var(--border-subtle)]">
+                <div className="flex flex-wrap items-center gap-3 mb-4">
+                  <h2 className="font-semibold">{aiPreview.label} preview</h2>
+                  <button type="button" onClick={applyAiPreview} className="rounded-md px-3 py-1 bg-[var(--accent)] text-[var(--accent-fg)]">Apply rewrite</button>
+                  <button type="button" onClick={() => setAiPreview(null)} className="rounded-md border border-[var(--border-subtle)] px-3 py-1">Discard</button>
+                </div>
+                <AssistantMarkdown noteDiagrams text={aiPreview.content} figures={allPdfFigures} allowDataImages dirAuto />
+              </section>
             )}
 
             {(viewMode === 'preview' || viewMode === 'split') && (
