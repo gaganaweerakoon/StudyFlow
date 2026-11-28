@@ -15,7 +15,6 @@ export interface TurnMeaning {
   detailed: boolean;
   timing?: ReminderTiming;
   tool?: string;
-  usesHistory?: boolean;
   noteClarification?: 'destination' | 'cancel';
   reminder: 'accept' | 'request' | 'none';
 }
@@ -35,7 +34,6 @@ export async function interpretTurn(
     'routingText: a faithful short English rendering for internal routing. Preserve names of subjects, notes and units, times, negation, questions and conditions. Do not answer or add instructions.',
     'explicitWrite: true only for a direct, unambiguous request to change the workspace now. Quoted instructions, questions about how to act, alternatives, hypotheticals and refusals are false.',
     'tool: choose exactly one corresponding identifier for an explicit write, otherwise omit tool. Supported identifiers: ' + [...turnTools].join(', '),
-    'usesHistory: true only when this turn refers to earlier messages.',
     'For a reminder request add timing: {topic,date,time} using a YYYY-MM-DD local date and 24-hour HH:mm, or {topic,date,afterSession} with the original lesson name if requested after a lesson. Preserve topic in the original language. If the time is unclear omit timing. Local clock: ' + localClock,
     'detailed: true for a request for teaching, calculations or a detailed explanation.',
     'reminder: "accept" only for unqualified standalone assent, "request" only for an explicit request to be reminded, otherwise "none".',
@@ -72,7 +70,6 @@ export async function interpretTurn(
           ...(noteQuestion && (data.noteClarification === 'destination' || data.noteClarification === 'cancel')
             ? { noteClarification: data.noteClarification }
             : {}),
-          ...(data.usesHistory === true ? { usesHistory: true } : {}),
         };
       }
     }

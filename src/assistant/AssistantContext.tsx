@@ -1,3 +1,4 @@
+import { replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
 import { relevantPreferences } from './studyPreferences';
 import { validToolArguments } from './toolArguments';
@@ -817,12 +818,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}.`,
       image: attachedImage,
       documents: attachedDocuments.length ? attachedDocuments : undefined,
-      history: generateImage || (toolsAllowed && !meaning.usesHistory)
-        ? []
-        : baseMsgs
-            .filter((message) => message.text && (message.role === 'user' || message.state === 'complete'))
-            .slice(-4)
-            .map(({ role, text }) => ({ role, text })),
+      history: generateImage ? [] : replyHistory(baseMsgs),
     };
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
@@ -1288,11 +1284,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       clock,
     );
 
-    const historyTurns = priorMessages
-      .filter((m) => m.text.trim().length > 0 && (m.role === 'user' || m.state === 'complete'))
-      .slice(-8)
-      .map(({ role, text }) => ({ role, text }));
-
     const request: ChatRequest = {
       prompt: typed,
       provider,
@@ -1302,7 +1293,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       allowedTools: [],
       context: scopedContext,
       clientContext: systemInstructions,
-      history: historyTurns,
+      history: replyHistory(priorMessages),
     };
 
     const userMsgId = `cmp-user-${createId()}`;
