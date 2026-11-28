@@ -699,7 +699,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !currentAttachments.length && pending?.chatId === targetChatId &&
       pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
       ? pending : null;
-    const meaning = await interpretTurn(generateImage ? '' : typed, { provider, model },
+    const meaning = await interpretTurn(toolsAllowed ? typed : '', { provider, model },
       request => sendChat(request, key, control.signal), clock.label, clarification?.question);
     if (control.signal.aborted) {
       activeRequest.current = null;
@@ -817,7 +817,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}.`,
       image: attachedImage,
       documents: attachedDocuments.length ? attachedDocuments : undefined,
-      history: generateImage || !meaning.usesHistory
+      history: generateImage || (toolsAllowed && !meaning.usesHistory)
         ? []
         : baseMsgs
             .filter((message) => message.text && (message.role === 'user' || message.state === 'complete'))
