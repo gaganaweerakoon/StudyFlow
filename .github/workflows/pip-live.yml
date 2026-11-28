@@ -4,6 +4,22 @@ on:
 permissions:
   contents: read
 jobs:
+  multilingual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Measure multilingual routing, first reply time and tokens
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node --import tsx tests/pip/multilingualLive.ts
   windows:
     runs-on: windows-latest
     timeout-minutes: 55

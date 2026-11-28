@@ -44,8 +44,11 @@ export async function runNativeAcceptance() {
     picker.files = transfer.files;
     picker.dispatchEvent(new Event('change', { bubbles:true }));
     await waitFor(stage, () => document.body.innerText.includes('redox.pdf') && !document.body.innerText.includes('Reading PDF'));
-    stage = 'saved Sinhala note and unchanged calendar';
-    send(box, 'Save a Sinhala note from the attached PDF in Chemistry Unit 1. Explain oxidation and reduction in Sinhala.');
+    stage = 'Pip asks for the missing unit';
+    send(box, 'අමුණා ඇති PDF එකෙන් Chemistry වල ඒකකයකට සිංහල සටහනක් සාදා සුරකින්න.');
+    await waitFor(stage, () => document.body.innerText.includes('should hold this note?'));
+    stage = 'Sinhala clarification saves one note and leaves the calendar intact';
+    send(box, 'තුන්වැනි ඒකකය');
     const note = await waitFor(stage, async () => {
       const saved = await loadSnapshot<WorkspaceSnapshot>('workspace');
       const item = saved?.data.notes[0];
@@ -60,7 +63,17 @@ export async function runNativeAcceptance() {
     const button = await waitFor(stage, () => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Open note'));
     button.click();
     await waitFor(stage, () => document.querySelector('output[data-note]')?.getAttribute('data-note') === note.id);
-    await record(true, 'SQLite, Sinhala content, destination, exact link and unchanged calendar');
+    stage = 'generate flashcards from the opened note';
+    const generateCards = await waitFor(stage, () => document.querySelector<HTMLButtonElement>('[aria-label="Generate Flashcards from Note"]'));
+    generateCards.click();
+    await waitFor(stage, () => [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Approve Selected'))).then(button => button.click());
+    stage = 'persist the deck under the original syllabus unit';
+    await waitFor(stage, async () => {
+      const saved = await loadSnapshot<WorkspaceSnapshot>('workspace');
+      const deck = saved?.data.decks.find(item => item.subjectId === note.subjectId && item.syllabusLinks?.unitIds?.includes('redox'));
+      return deck && saved?.data.flashcards.some(card => card.deckId === deck.id);
+    });
+    await record(true, 'Sinhala clarification, exact PDF note and linked flashcards persisted in SQLite; calendar unchanged');
   } catch {
     await record(false, stage);
   }
