@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { AppProvider, useApp, type WorkspaceSnapshot } from '../../src/context/AppContext';
 import { AssistantProvider } from '../../src/assistant/AssistantContext';
 import { NotesView } from '../../src/components/views/NotesView';
+import { FloatingAssistant } from '../../src/assistant/FloatingAssistant';
 import { AssistantChat } from '../../src/assistant/AssistantChat';
 import { AuthProvider } from '../../src/firebase/AuthContext';
 import { isTauri, loadSnapshot, snapshotWriter } from '../../src/desktop/storage';
@@ -12,7 +13,7 @@ import '../../src/index.css';
 
 function Surface() {
   const app = useApp();
-  return app.route === 'notes' ? <><button onClick={() => app.setRoute('assistant')}>Back to Pip</button><output data-note={app.selectedNoteId}>{app.notes.find(n => n.id === app.selectedNoteId)?.content}</output>{isTauri() && <NotesView />}</> : <AssistantChat />;
+  return app.route === 'notes' ? <><button onClick={() => app.setRoute('assistant')}>Back to Pip</button><output data-note={app.selectedNoteId}>{app.notes.find(n => n.id === app.selectedNoteId)?.content}</output>{isTauri() && <><NotesView /><FloatingAssistant /></>}</> : <AssistantChat />;
 }
 async function start() {
   const native = isTauri();
