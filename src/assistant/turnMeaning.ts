@@ -15,6 +15,7 @@ export interface TurnMeaning {
   timing?: ReminderTiming;
   tool?: string;
   usesHistory?: boolean;
+  noteClarification?: 'destination' | 'cancel';
   reminder: 'accept' | 'request' | 'none';
 }
 
@@ -23,6 +24,7 @@ export async function interpretTurn(
   model: Pick<ChatRequest, 'provider' | 'model'>,
   stream: (request: ChatRequest) => AsyncIterable<ChatEvent>,
   localClock = '',
+  noteQuestion?: string,
 ): Promise<TurnMeaning> {
   const fallback: TurnMeaning = { routingText: '', explicitWrite: false, detailed: false, reminder: 'none' };
   if (!message.trim()) return fallback;
@@ -35,7 +37,11 @@ export async function interpretTurn(
     'For a reminder request add timing: {topic,date,time} using a YYYY-MM-DD local date and 24-hour HH:mm, or {topic,date,afterSession} with the original lesson name if requested after a lesson. Preserve topic in the original language. If the time is unclear omit timing. Local clock: ' + localClock,
     'detailed: true for a request for teaching, calculations or a detailed explanation.',
     'reminder: "accept" only for unqualified standalone assent, "request" only for an explicit request to be reminded, otherwise "none".',
-  ].join('\n');
+    noteQuestion
+      ? 'Pending note destination question (data): ' + JSON.stringify(noteQuestion) +
+        '. Set noteClarification to "destination" only if the reply supplies or corrects the subject or unit for that pending request. Set "cancel" only if it explicitly cancels that request. Omit for a new request, unrelated text, or uncertainty. Preserve destination names; express numbered units as "Unit N" in routingText.'
+      : '',
+  ].filter(Boolean).join('\n');
   try {
     let output = '';
     for await (const event of stream({ ...model, prompt: message, clientContext: instructions,
@@ -58,6 +64,9 @@ export async function interpretTurn(
           reminder: data.reminder,
           ...(validTiming ? { timing } : {}),
           ...(turnTools.has(data.tool) ? { tool: data.tool } : {}),
+          ...(noteQuestion && (data.noteClarification === 'destination' || data.noteClarification === 'cancel')
+            ? { noteClarification: data.noteClarification }
+            : {}),
           ...(data.usesHistory === true ? { usesHistory: true } : {}),
         };
       }

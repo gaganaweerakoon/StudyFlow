@@ -29,3 +29,16 @@ test('truncated or malformed classifications authorize no actions', async () => 
     assert.equal(result.reminder, 'none');
   }
 });
+
+test('multilingual destination text only gets clarification status for an active question', async () => {
+  for (const [text, decision] of [['තුන්වැනි ඒකකය', 'destination'], ['Cancel that note request', 'cancel']]) {
+    const stream = async function* () {
+      yield { type: 'text' as const, text: JSON.stringify({
+        ...classification, routingText: 'Unit 3', noteClarification: decision,
+      }) };
+      yield { type: 'done' as const };
+    };
+    assert.equal((await interpretTurn(text, model, stream)).noteClarification, undefined);
+    assert.equal((await interpretTurn(text, model, stream, '', 'Which unit?')).noteClarification, decision);
+  }
+});

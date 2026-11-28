@@ -2,7 +2,7 @@ import { interpretTurn } from './turnMeaning';
 import { relevantPreferences } from './studyPreferences';
 import { validToolArguments } from './toolArguments';
 import type { CheckIn } from './checkIns';
-import { noteDestination } from './noteDestination';
+import { noteDestination, resolveNoteClarification } from './noteDestination';
 import { allowedTurnTools } from './turnPermissions';
 import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
@@ -246,6 +246,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
   const unsavedResults = useRef(new Map<string, {summaries: string[]; links: AppliedActionLink[]}>());
+  const pendingNote = useRef<{
+    chatId: string;
+    questionId: string;
+    question: string;
+    prompt: string;
+    routingText: string;
+    subjectId?: string;
+    attachments: PipAttachment[];
+    expiresAt: number;
+  } | null>(null);
   const turnFiles = useRef(new Map<string, PipAttachment[]>());
   const [previousAttachments, setPreviousAttachments] = useState<PipAttachment[]>([]);
   const [detail, setDetail] = useState<'standard' | 'high'>('standard');
@@ -452,6 +462,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function switchChat(id: string) {
     if (busy) return;
+    if (pendingNote.current?.chatId !== id) pendingNote.current = null;
     setActiveId(id);
     setDraft('');
     setAttachments([]);
@@ -615,14 +626,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
   ) {
     const typed = (overridePrompt ?? draft).trim();
-    const currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
+    let currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
     if (cooldownUntil > Date.now()) return;
     if ((!typed && !currentAttachments.length) || activeRequest.current || !available) return;
     const { provider } = settings;
     const key = keys.current[provider];
     const targetChatId = active.id;
-    const hasDocs = currentAttachments.some((item) => item.kind !== 'image');
-    const prompt = typed || (hasDocs ? documentPrompt : imagePrompt);
+    let hasDocs = currentAttachments.some((item) => item.kind !== 'image');
+    let prompt = typed || (hasDocs ? documentPrompt : imagePrompt);
     const recordFailedAttempt = (message: string) => {
       setFailedAttempts((items) => [
         ...items,
@@ -673,11 +684,42 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
-    const meaning = await interpretTurn(generateImage ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal));
+    const pending = pendingNote.current;
+    const clarification = toolsAllowed && !options?.readOnly && overridePrompt === undefined &&
+      !currentAttachments.length && pending?.chatId === targetChatId &&
+      pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
+      ? pending : null;
+    const meaning = await interpretTurn(generateImage ? '' : typed, { provider, model },
+      request => sendChat(request, key, control.signal), clock.label, clarification?.question);
     if (control.signal.aborted) {
       activeRequest.current = null;
       setBusy(false);
       return;
+    }
+
+    const replyToClarification = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'destination');
+    const cancelled = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'cancel');
+    if (pending?.chatId === targetChatId) pendingNote.current = null;
+
+    const recordClarification = (assistantText: string, id: string) => {
+      if (overridePrompt === undefined) { setDraft(''); setAttachments([]); }
+      const userId = createId();
+      if (currentAttachments.length) turnFiles.current.set(userId, currentAttachments);
+      setConversations(items => items.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: [...baseMsgs,
+        { id: userId, role: 'user', text: typed || prompt, attachment: currentAttachments[0]?.name },
+        { id, role: 'assistant', state: 'complete', text: assistantText }] }));
+      activeRequest.current = null;
+      setBusy(false);
+    };
+    if (cancelled) {
+      recordClarification('Note request cancelled.', createId());
+      return;
+    }
+
+    if (clarification && replyToClarification) {
+      currentAttachments = clarification.attachments;
+      hasDocs = currentAttachments.some(item => item.kind !== 'image');
+      prompt = clarification.prompt + '\n\nNote destination clarification: ' + typed;
     }
     if (!currentAttachments.length && /\b(?:attached (?:file|pdf|document)|uploaded (?:file|pdf|document)|this pdf|the pdf)\b/i.test(meaning.routingText)) {
       if (overridePrompt !== undefined) setDraft(typed);
@@ -687,18 +729,29 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    const allowedTools = toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
+    const allowedTools = replyToClarification ? ['create_note']
+      : toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
     const workspace = currentApp.current;
     const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
     const previousNote = workspace.notes.find(note => note.id === previousNoteId);
-    const destination = allowedTools.includes('create_note') ? noteDestination(meaning.routingText, workspace.subjects, previousNote) : undefined;
+    const destination = clarification && replyToClarification
+      ? resolveNoteClarification(meaning.routingText, workspace.subjects, clarification.routingText, clarification.subjectId)
+      : allowedTools.includes('create_note') ? noteDestination(meaning.routingText, workspace.subjects, previousNote) : undefined;
     if (destination?.question) {
-      activeRequest.current = null;
-      setBusy(false);
-      setConversations(items => items.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: [...chat.messages,
-        { id: createId(), role: 'user', text: typed }, { id: createId(), role: 'assistant', state: 'complete', text: destination.question! }] }));
+      const questionId = createId();
+      pendingNote.current = {
+        chatId: targetChatId,
+        questionId,
+        question: destination.question,
+        prompt: replyToClarification && clarification ? clarification.prompt : prompt,
+        routingText: replyToClarification && clarification ? clarification.routingText : meaning.routingText,
+        subjectId: destination.subjectId,
+        attachments: currentAttachments,
+        expiresAt: Date.now() + 15 * 60_000,
+      };
+      recordClarification(destination.question, questionId);
       return;
     }
     const attachedImage = currentAttachments.find((item) => item.image)?.image;
@@ -744,7 +797,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const turn: ChatMessage = {
       id: userTurnId,
       role: 'user',
-      text: prompt,
+      text: replyToClarification ? typed : prompt,
       writeLocked: options?.readOnly,
       attachment: currentAttachments[0]?.name,
       attachments: messageAttachments,

@@ -999,3 +999,25 @@ test('Pip cannot replace an active focus timer', () => {
   assert.equal(parseWorkspaceEdit(call, ws), undefined);
   assert.equal(proposed.apply(ws), false);
 });
+
+test('note clarification binds a unit-only answer to its known subject', async () => {
+  const { noteDestination, resolveNoteClarification } = await import('./noteDestination');
+  const ws = createMockWorkspace();
+  ws.subjects[0].units = [
+    { id: 'intro', title: 'Introduction' },
+    { id: 'bonding', title: 'Bonding' },
+    { id: 'redox', title: 'Redox' },
+  ];
+  const prompt = 'Create a note from this PDF in Organic Chemistry II under a unit';
+  const question = noteDestination(prompt, ws.subjects);
+  assert.ok(question.question);
+  assert.equal(question.subjectId, 'chem210');
+  assert.deepEqual(resolveNoteClarification('Unit 3', ws.subjects, prompt, question.subjectId), {
+    subjectId: 'chem210', unitId: 'redox',
+  });
+  assert.ok(resolveNoteClarification('Unit 90', ws.subjects, prompt, question.subjectId).question);
+  assert.deepEqual(
+    resolveNoteClarification('Organic Chemistry II', ws.subjects, 'Create a note in Unit 3'),
+    { subjectId: 'chem210', unitId: 'redox' },
+  );
+});
