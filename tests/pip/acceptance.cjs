@@ -30,12 +30,29 @@ async function main() {
       visual: { type:'svg', template:'<svg viewBox="0 0 100 80"><style>.disc {fill: #168aad}</style><circle class="disc" cx="50" cy="40" r="{{m + 4}}"/></svg>' },
     };
     const notePrompt = 'Save a Sinhala note from the attached PDF in Chemistry Unit 1. Explain oxidation and reduction in Sinhala.';
+    const contextOffPrompt = 'What is oxidation?';
+    let contextOffCalls = 0;
     let attempts = 0;
     if (!native) {
       await page.route('**/api/study-assistant/status', route => route.fulfill({json:{geminiConfigured:true}}));
       await page.route('**/api/study-assistant/chat', route => {
         const req = route.request().postDataJSON();
+        if (req.prompt === contextOffPrompt) {
+          contextOffCalls++;
+          assert.equal(req.studyGeneration, undefined);
+          assert.deepEqual(req.allowedTools, []);
+          assert.equal(req.context, '');
+        }
         let events = [{type:'text',text:'Redox review'}];
+        if (req.studyGeneration === 'turn_intent') {
+          const tool = req.prompt.startsWith('Schedule a Chemistry event') ? 'create_event'
+            : req.prompt.startsWith('Save a Sinhala note') ? 'create_note' : undefined;
+          events = [{type:'text',text:JSON.stringify({
+            routingText:req.prompt, explicitWrite:Boolean(tool), tool, detailed:false, reminder:'none',
+          })}];
+          return route.fulfill({contentType:'application/x-ndjson',
+            body:[...events,{type:'done'}].map(e=>JSON.stringify(e)).join('\n')+'\n'});
+        }
         if (req.prompt === simulatorPrompt) {
           events = [{type:'text',text:'```pip-interactive\n' + JSON.stringify(simulator) + '\n```'}];
         }
@@ -125,6 +142,12 @@ async function main() {
       await stepper.press('ArrowDown');
       await widget.locator('circle[r="15"]').waitFor();
       assert.equal(await stepper.evaluate(input => input === document.activeElement), true);
+      await page.getByRole('button', {name:'Workspace',exact:true}).click();
+      await box.fill(contextOffPrompt);
+      await box.press('Enter');
+      await until(() => contextOffCalls, count => count === 1, 'context-off reply request');
+      await page.getByText('Redox review', {exact:true}).last().waitFor();
+      assert.equal(contextOffCalls, 1);
       console.log('PASS: the interactive stepper keeps its value through chat renders and supports keyboard controls.');
     }
     console.log('PASS: single Sinhala note, verified subject/unit and exact-item link, unchanged calendar after reopen.');

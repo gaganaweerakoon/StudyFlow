@@ -1,10 +1,38 @@
 name: Pip live Gemini and Windows persistence
 on:
   workflow_dispatch:
+    inputs:
+      browser_only:
+        description: Run only the browser acceptance fixture
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Run browser workspace and context-off acceptance
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pip-driver" --no-save playwright-core@1.55.0
+          DRIVER="$RUNNER_TEMP/pip-driver/node_modules/playwright-core"
+          node "$DRIVER/cli.js" install --with-deps chromium
+          bun x vite --host 127.0.0.1 --port 4173 --strictPort &
+          VITE_PID=$!
+          trap 'kill "$VITE_PID"' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/tests/pip/ -o /dev/null
+          PIP_DRIVER="$DRIVER" node tests/pip/acceptance.cjs
   multilingual:
+    if: ${{ !inputs.browser_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -21,6 +49,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node --import tsx tests/pip/multilingualLive.ts
   windows:
+    if: ${{ !inputs.browser_only }}
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
