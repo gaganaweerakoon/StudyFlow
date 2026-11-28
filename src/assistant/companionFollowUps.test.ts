@@ -160,3 +160,25 @@ test('follow-up scheduling uses the selected timezone for offers, requests and r
     Date.parse('2026-11-27T03:30:00Z'),
   );
 });
+
+test('ambiguous lessons require a choice and the chosen lesson can end after midnight', () => {
+  const now = Date.parse('2026-11-26T15:00:00Z');
+  const clock = requestClock('UTC', new Date(now));
+  const overnight = { ...sessions[0], id: 'late', title: 'Chemistry Bonding', startHour: 23.5 };
+  const request = {
+    reminder: 'request' as const,
+    timing: { topic: 'review', date: clock.date, afterSession: 'Chemistry' },
+    now, clock, subjects, recentMessages: [], timezone: 'UTC',
+  };
+  for (const lessons of [[overnight, ...sessions], [...sessions, overnight]]) {
+    const result = detectUserFollowUpRequest({ ...request, sessions: lessons });
+    assert.equal(result.followUp, undefined);
+    assert.deepEqual(result.choices?.map(lesson => lesson.id), [sessions[0].id, overnight.id]);
+  }
+  const chosen = detectUserFollowUpRequest({
+    ...request, sessions: [...sessions, overnight],
+    timing: { ...request.timing, afterSession: overnight.id },
+  });
+  assert.equal(chosen.followUp?.dueDate, '2026-11-27');
+  assert.equal(chosen.followUp?.dueTime, '00:30');
+});

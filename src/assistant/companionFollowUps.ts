@@ -41,36 +41,30 @@ function addDaysToDate(dateStr: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function resolveSessionEndTime(
-  text: string,
-  date: string,
-  sessions: StudySession[],
-  subjects: Subject[],
-): { topic: string; time: string; date: string } | null {
-  const lower = text.toLowerCase();
-  const subjectById = new Map(subjects.map((s) => [s.id, s]));
+function normalizeLessonName(text: string) {
+  return text.normalize('NFC').trim().toLowerCase();
+}
 
-  const matchingSession = sessions
-    .filter((s) => s.date === date && s.status !== 'completed' && (!s.blockType || s.blockType === 'study'))
-    .find((s) => {
-      const subjName = subjectById.get(s.subjectId)?.name.toLowerCase() ?? '';
-      const subjCode = subjectById.get(s.subjectId)?.code.toLowerCase() ?? '';
-      const titleLower = s.title.toLowerCase();
-      return (
-        (subjName && lower.includes(subjName)) ||
-        (subjCode && subjCode.length >= 3 && lower.includes(subjCode)) ||
-        titleLower.split(/\s+/).some((word) => word.length >= 4 && lower.includes(word))
-      );
-    });
+function matchingLessons(text: string, date: string, sessions: StudySession[], subjects: Subject[]) {
+  const name = normalizeLessonName(text);
+  if (!name) return [];
+  const eligible = sessions.filter(session => session.date === date &&
+    session.status !== 'completed' && session.status !== 'missed' &&
+    (!session.blockType || session.blockType === 'study'));
+  const exact = eligible.filter(session => session.id === text || normalizeLessonName(session.title) === name);
+  if (exact.length) return exact;
+  const matchingSubjects = new Set(subjects
+    .filter(subject => [subject.name, subject.code].some(value => normalizeLessonName(value) === name))
+    .map(subject => subject.id));
+  return eligible.filter(session => matchingSubjects.has(session.subjectId));
+}
 
-  if (!matchingSession) return null;
-  const endMinutes = Math.round((matchingSession.startHour + matchingSession.durationHours) * 60);
-  const hh = Math.floor(endMinutes / 60) % 24;
-  const mm = endMinutes % 60;
+function lessonEnd(session: StudySession, date: string) {
+  const minutes = Math.round((session.startHour + session.durationHours) * 60);
   return {
-    date: addDaysToDate(date, Math.floor(endMinutes / 1440)),
-    topic: matchingSession.title,
-    time: `${pad2(hh)}:${pad2(mm)}`,
+    date: addDaysToDate(date, Math.floor(minutes / 1440)),
+    topic: session.title,
+    time: `${pad2(Math.floor(minutes / 60) % 24)}:${pad2(minutes % 60)}`,
   };
 }
 
@@ -141,7 +135,7 @@ export function detectUserFollowUpRequest(input: {
   sessions: StudySession[];
   subjects: Subject[];
   timezone?: string;
-}): { followUp?: CompanionFollowUp; acceptedOfferMessageId?: string } {
+}): { followUp?: CompanionFollowUp; acceptedOfferMessageId?: string; choices?: StudySession[] } {
 
 
   // 1. Check agreement to Pip's latest pending follow-up offer
@@ -170,8 +164,16 @@ export function detectUserFollowUpRequest(input: {
     let dueDate = timing.date;
     const calendarDay = new Date(dueDate + 'T00:00:00Z');
     if (!Number.isFinite(calendarDay.getTime()) || calendarDay.toISOString().slice(0, 10) !== dueDate) return {};
-    const session = timing.afterSession && resolveSessionEndTime(timing.afterSession, dueDate, input.sessions, input.subjects);
-    if (timing.afterSession && !session) return {};
+    const matches = timing.afterSession ? matchingLessons(timing.afterSession, dueDate, input.sessions, input.subjects)
+      .filter(lesson => {
+        const end = lessonEnd(lesson, dueDate);
+        return buildLocalTimestamp(end.date, end.time, input.now, input.timezone) > input.now;
+      }) : [];
+    if (matches.length > 1) {
+      return { choices: matches.sort((a, b) => a.startHour - b.startHour || a.id.localeCompare(b.id)) };
+    }
+    if (timing.afterSession && !matches.length) return {};
+    const session = matches[0] && lessonEnd(matches[0], dueDate);
     const dueTime = session ? session.time : timing.time;
     if (session) dueDate = session.date;
     if (!dueTime || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) return {};

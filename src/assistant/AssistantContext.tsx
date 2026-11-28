@@ -237,6 +237,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [companionNotice, setCompanionNotice] = useState('');
   const [companionFailedReply, setCompanionFailedReply] = useState<CompanionFailedReply | null>(null);
   const [highlightedCompanionMessageId, setHighlightedCompanionMessageId] = useState<string | null>(null);
+  const pendingReminder = useRef<{
+    questionId: string;
+    timing: NonNullable<Awaited<ReturnType<typeof interpretTurn>>['timing']>;
+    lessonIds: string[];
+    expiresAt: number;
+  } | null>(null);
   const companionRequest = useRef<AbortController | null>(null);
   const companionUnreadCount = countUnreadCompanion(companionThread);
   const [failedAttempts, setFailedAttempts] = useState<FailedAttempt[]>([]);
@@ -1191,7 +1197,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const control = new AbortController();
     companionRequest.current = control;
     setCompanionBusy(true);
-    const meaning = await interpretTurn(typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
+    const pending = pendingReminder.current;
+    const selectedNumber = /^[1-9]\d*$/.test(typed) ? Number(typed) : 0;
+    const lessonId = pending && pending.expiresAt > now && priorMessages.at(-1)?.id === pending.questionId
+      ? pending.lessonIds[selectedNumber - 1] : undefined;
+    const meaning = await interpretTurn(lessonId ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
     if (control.signal.aborted) {
       companionRequest.current = null;
       setCompanionBusy(false);
@@ -1284,8 +1294,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     // Detect if the user agreed to a pending follow-up offer or directly asked Pip to check in later
     const userFollowUp = detectUserFollowUpRequest({
-      timing: meaning.timing,
-      reminder: meaning.reminder,
+      timing: pending && lessonId ? { ...pending.timing, afterSession: lessonId } : meaning.timing,
+      reminder: lessonId ? 'request' : meaning.reminder,
       recentMessages: priorMessages,
       clock,
       now,
@@ -1293,23 +1303,62 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       subjects: workspace.subjects,
       timezone: settings.timezone,
     });
+    pendingReminder.current = null;
+    const finishReminderTurn = (text: string) => {
+      setCompanionThread(prev => {
+        const read = markCompanionRead(prev, now);
+        return {
+        ...read,
+        updatedAt: now,
+        messages: [
+          ...read.messages.map(message => message.id === userFollowUp.acceptedOfferMessageId && message.followUpOffer
+            ? { ...message, followUpOffer: { ...message.followUpOffer, accepted: true } } : message),
+          userMessage,
+          { ...streamingPlaceholder, text, state: 'complete' },
+        ],
+        };
+      });
+      companionRequest.current = null;
+      setCompanionBusy(false);
+    };
+    if (userFollowUp.choices && meaning.timing) {
+      const choices = userFollowUp.choices;
+      pendingReminder.current = {
+        questionId: streamingId,
+        lessonIds: choices.map(lesson => lesson.id),
+        timing: meaning.timing,
+        expiresAt: now + 15 * 60_000,
+      };
+      const list = choices.map((lesson, index) => {
+        const minutes = Math.round(lesson.startHour * 60);
+        const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+        return `${index + 1}. ${lesson.title} (${time})`;
+      });
+      finishReminderTurn(['Which lesson should I use? Reply with its number.', ...list].join('\n'));
+      return;
+    }
     if (userFollowUp.followUp) {
-      workspace.addCompanionFollowUp(userFollowUp.followUp);
+      const followUp = userFollowUp.followUp;
+      try {
+        flushSync(() => workspace.addCompanionFollowUp(followUp));
+        await currentApp.current.saveWorkspace();
+        finishReminderTurn(`Reminder set for ${followUp.dueDate} at ${followUp.dueTime} · ${followUp.topic}`);
+      } catch {
+        finishReminderTurn('I could not save the reminder. Try setting it again.');
+      }
+      return;
+    }
+    if (meaning.reminder === 'request' || lessonId) {
+      finishReminderTurn('I could not find a future time for that reminder. Send a date and time or the exact lesson title.');
+      return;
     }
 
     setCompanionThread((prev) => {
       const readPrev = markCompanionRead(prev, now);
-      const updatedMessages = userFollowUp.acceptedOfferMessageId
-        ? readPrev.messages.map((m) =>
-            m.id === userFollowUp.acceptedOfferMessageId && m.followUpOffer
-              ? { ...m, followUpOffer: { ...m.followUpOffer, accepted: true } }
-              : m,
-          )
-        : readPrev.messages;
       return {
         ...readPrev,
         updatedAt: now,
-        messages: [...updatedMessages, userMessage, streamingPlaceholder],
+        messages: [...readPrev.messages, userMessage, streamingPlaceholder],
       };
     });
 
