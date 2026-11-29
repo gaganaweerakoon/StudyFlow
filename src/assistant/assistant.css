@@ -2066,3 +2066,47 @@
   border-radius: 7px;
   font-size: 12px;
 }
+
+.pip-command-result {
+  display: grid;
+  gap: 3px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.pip-result-heading {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.pip-result-row { white-space: pre-wrap; }
+
+.pip-result-meta {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+}
+
+.pip-result-link {
+  color: inherit;
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-color: var(--text-secondary);
+  text-underline-offset: 3px;
+}
+
+.pip-result-link:hover,
+.pip-result-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+.pip-result-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

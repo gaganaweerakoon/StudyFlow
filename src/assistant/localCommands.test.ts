@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Subject, TaskItem } from '../types/studyflow';
 import { filterAndSortTasks } from '../utils/studyLogic';
-import { executeReadCommand, isLocalCommand, mentionToken, parseCommand, resolveCommandScope } from './commands';
+import { commandResultLines, executeReadCommand, isLocalCommand, mentionToken, parseCommand, resolveCommandScope } from './commands';
 import { commandComposer } from './commandComposer';
 
 const subject: Subject = {
@@ -91,4 +91,18 @@ test('registered command handling keeps prose and tutoring outside local reads',
   assert.equal(isLocalCommand('/explain subject'), false);
   assert.equal(parseCommand('/feedback I emailed name@example.test')?.instructions, 'I emailed name@example.test');
   assert.ok('error' in run('/due yesterday'));
+});
+
+test('local result lines link duplicate Unicode task titles to the correct records', () => {
+  const tasks = [
+    { ...task('ත්‍රිකෝණමිතිය', '2026-11-29'), id: 'first' },
+    { ...task('ත්‍රිකෝණමිතිය', '2026-11-30'), id: 'second' },
+  ];
+  const result = run('/tasks', tasks);
+  assert.ok('text' in result);
+  const display = commandResultLines(result.text, 'links' in result ? result.links ?? [] : []);
+  assert.deepEqual(display.lines.filter(line => line.link).map(line => [line.link?.itemId, line.after]), [
+    ['first', ' (2026-11-29)'], ['second', ' (2026-11-30)'],
+  ]);
+  assert.deepEqual(display.remaining.map(link => link.label), ['Open in Tasks']);
 });

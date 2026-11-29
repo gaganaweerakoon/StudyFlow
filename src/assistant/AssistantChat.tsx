@@ -1,5 +1,5 @@
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
-import { commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
+import { commandResultLines, commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
 import {
   buildCanonicalCommandInput,
   buildComposerPopover,
@@ -1098,6 +1098,22 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     onClose?.();
   }
 
+  function commandLink(link: CommandLink, key?: number) {
+    const target = new URLSearchParams();
+    if (link.itemId) target.set('item', link.itemId);
+    if (link.subjectId) target.set('subject', link.subjectId);
+    if (link.taskScope) target.set('scope', link.taskScope);
+    const suffix = target.size ? '?' + target.toString() : '';
+    return (
+      <a key={key} className="pip-result-link" href={'#' + link.route + suffix} onClick={event => {
+        event.preventDefault();
+        openCommandLink(link);
+      }}>
+        {link.label}
+      </a>
+    );
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     follow.current = true;
@@ -1722,6 +1738,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 }
 
                 const bubbles = message.state === 'complete' ? replyBubbles(message.text) : [message.text];
+                const result = message.localCommand ? commandResultLines(message.text, message.commandLinks ?? []) : undefined;
+                const resultLinks = result?.remaining ?? message.commandLinks ?? [];
                 return (
                   <div key={message.id} className="pip-row pip-row-assistant">
                     <PipChatAvatar working={message.state === 'streaming'} />
@@ -1735,9 +1753,20 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         )}
                       </div>
 
-                      {message.localCommand ? (
-                        <div className="pip-markdown">
-                          <p style={{ whiteSpace: 'pre-wrap' }}>{message.text}</p>
+                      {result ? (
+                        <div className="pip-command-result">
+                          {result.lines.map((line, index) => (
+                            <div key={index} className={index === 0 ? 'pip-result-heading' : /^Showing |^Scheduled sessions · |^Open deadlines · /.test(line.text)
+                              ? 'pip-result-meta' : 'pip-result-row'}>
+                              {line.link ? (
+                                <>
+                                  <span className="pip-result-meta">{line.before}</span>
+                                  {commandLink(line.link)}
+                                  {line.after && <span className="pip-result-meta">{line.after}</span>}
+                                </>
+                              ) : line.text || '\u00a0'}
+                            </div>
+                          ))}
                         </div>
                       ) : message.text ? (
                         <div className="pip-markdown">
@@ -1842,13 +1871,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         </div>
                       )}
 
-                      {Boolean(message.commandLinks?.length) && (
-                        <div className="pip-actions flex-wrap" aria-label="Open StudyFlow records">
-                          {message.commandLinks?.map((link, index) => (
-                            <button key={index} type="button" className="pip-connect-btn" onClick={() => openCommandLink(link)}>
-                              {link.label}
-                            </button>
-                          ))}
+                      {resultLinks.length > 0 && (
+                        <div className="pip-result-links" aria-label="Open StudyFlow records">
+                          {resultLinks.map((link, index) => commandLink(link, index))}
                         </div>
                       )}
 

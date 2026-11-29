@@ -107,6 +107,41 @@ export function scopeReferences(scope: SyllabusScope): string[] {
 export type CommandLink = { route: NavRoute; itemId?: string; label: string; taskScope?: TaskScope; subjectId?: string };
 export type CommandReply = { text: string; links?: CommandLink[] } | { error: string };
 
+const resultPrefixes: Partial<Record<NavRoute, RegExp>> = {
+  tasks: /^• Task · /,
+  planner: /^• \d{2}:\d{2} · /,
+  notes: /^(?:• )?Note · /,
+  flashcards: /^(?:• )?Deck · /,
+  practice: /^(?:• )?Test · /,
+};
+
+/** Match result rows in saved replies as well as newly generated replies. */
+export function commandResultLines(text: string, links: CommandLink[]) {
+  const remaining = [...links];
+  const lines = text.split('\n').map(line => {
+    let start = 0;
+    const index = remaining.findIndex(link => {
+      if (!link.itemId) return false;
+      const pattern = resultPrefixes[link.route];
+      const prefix = pattern && line.match(pattern)?.[0];
+      const starts = prefix ? [prefix.length] : [];
+      if (link.route === 'tasks' && line.startsWith('• ')) starts.push(2);
+      const found = starts.find(offset => {
+        const row = line.slice(offset);
+        return row === link.label || (link.route === 'tasks' && row.startsWith(link.label) &&
+          /^ \(\d{4}-\d{2}-\d{2}\)$/.test(row.slice(link.label.length)));
+      });
+      if (found === undefined) return false;
+      start = found;
+      return true;
+    });
+    if (index < 0) return { text: line };
+    const [link] = remaining.splice(index, 1);
+    return { text: line, before: line.slice(0, start), after: line.slice(start + link.label.length), link };
+  });
+  return { lines, remaining };
+}
+
 export function commandDisplay(part: CommandPart, selection: CommandScope) {
   const subject = selection.subject ? ' @' + selection.subject.name : '';
   const chapter = selection.chapter ? ' @' + selection.chapter.title : '';
@@ -168,7 +203,7 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
       if (query) return { error: 'Select a subject, unit, or chapter using @ to browse its syllabus.' };
       const subjects = subject ? [subject] : visibleSubjects(app.subjects);
       if (chapter) return { text: [chapterPath, ...chapter.topics.map(topic => '• ' + topic.title),
-        '', ...resources.map(({ item, kind }) => kind + ' · ' + item.title)].join('\n'),
+        '', ...resources.map(({ item, kind }) => '• ' + kind + ' · ' + item.title)].join('\n'),
         links: [{ route: 'subjects', itemId: chapter.id, subjectId, label: 'Open chapter' },
           ...resources.map(({ item, route }) => ({ route, itemId: item.id, label: item.title, subjectId }))] };
       return { text: subjects.length ? subjects.map(item => [item.name, ...groupedChapters(item)
@@ -202,7 +237,10 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
           const minutes = Math.round(item.startHour * 60);
           return '• ' + String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0') + ' · ' + item.title;
         }), 'Open deadlines · ' + tasks.length, ...tasks.map(item => '• ' + item.title)].join('\n'),
-        links: sessions.map(item => ({ route: 'planner', itemId: item.id, label: item.title })) };
+        links: [
+          ...sessions.map(item => ({ route: 'planner' as const, itemId: item.id, label: item.title })),
+          ...tasks.map(item => ({ route: 'tasks' as const, itemId: item.id, label: item.title, subjectId, taskScope: date === today ? 'due-today' as const : 'all' as const })),
+        ] };
     }
     case 'progress': {
       const subjects = subject ? [subject] : visibleSubjects(app.subjects);

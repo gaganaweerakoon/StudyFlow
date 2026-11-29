@@ -24,6 +24,12 @@ const mentionSubject = {
   ],
 };
 
+const fixtureTask = {
+  id: 'fixture-task', title: '読解 · Reading practice', dueDate: '2026-12-01',
+  subjectId: subject.id, status: 'todo', priority: 'medium', estimatedMinutes: 30,
+  dueLabel: '', description: '', subtasks: [],
+};
+
 function Fixture() {
   const workspace = useApp();
   return <main className="min-h-screen p-4">
@@ -31,13 +37,14 @@ function Fixture() {
     <button type="button" className="h-9 min-w-40" onClick={() => workspace.setRoute('assistant')}>Open chat fixture</button>
     {withSyllabus && <button type="button" className="h-9 min-w-40" onClick={() => workspace.addSubject({ ...subject, name: 'New Subject' })}>Create clean subject</button>}
     <output hidden data-testid="created-subject">{JSON.stringify(workspace.subjects.at(-1))}</output>
+    <output hidden data-testid="command-destination">{JSON.stringify({ route: workspace.route, task: workspace.taskDueView })}</output>
     <output hidden data-testid="subject-tree">{JSON.stringify(workspace.subjects[0])}</output>
     {workspace.route === 'assistant' && <div style={{ height: 720 }}><AssistantChat /></div>}
   </main>;
 }
 
 createRoot(document.getElementById('root')!).render(
-  <AppProvider workspace={{ initial: { subjects: [withSyllabus ? mentionSubject : subject], notes: [privateNote] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
+  <AppProvider workspace={{ initial: { subjects: [withSyllabus ? mentionSubject : subject], notes: [privateNote], tasks: withSyllabus ? [fixtureTask] : [] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
     <AuthProvider><AssistantProvider><Fixture /></AssistantProvider></AuthProvider>
   </AppProvider>,
 );

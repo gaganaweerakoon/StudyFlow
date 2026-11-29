@@ -145,6 +145,18 @@ async function verifyScopePicker(browser) {
     await send.click();
     await page.getByText('Pip fixture reply 3', { exact: true }).waitFor({ state: 'attached' });
     assert.ok(!requests[2].clientContext.includes('Focused syllabus scope'));
+    await editor.fill('/tasks');
+    await send.click();
+    const taskLink = page.getByRole('link', { name: '読解 · Reading practice', exact: true });
+    await taskLink.waitFor({ state: 'attached' });
+    assert.match(await taskLink.getAttribute('href'), /item=fixture-task/);
+    assert.match(await taskLink.locator('..').textContent(), /2026-12-01/);
+    assert.equal(await page.getByRole('button', { name: '読解 · Reading practice', exact: true }).count(), 0);
+    await taskLink.evaluate(link => link.click());
+    await page.waitForFunction(() => JSON.parse(document.querySelector('[data-testid=command-destination]').textContent).route === 'tasks');
+    const destination = JSON.parse(await page.getByTestId('command-destination').textContent());
+    assert.equal(destination.task.taskId, 'fixture-task');
+    assert.equal(destination.task.scope, 'all');
     console.log('Verified optional pickers, truncation, scoped follow-ups, inherited note destination, and empty new subjects.');
   } finally { await page.close(); }
 }
