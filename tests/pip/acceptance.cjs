@@ -212,11 +212,14 @@ async function main() {
       await box.fill(graphPrompt);
       await box.press('Enter');
       const velocityWidget = page.getByRole('region',{name:'Velocity–time graph'});
-      await velocityWidget.getByText('16',{exact:true}).waitFor();
+      await velocityWidget.waitFor({timeout:15000});
+      const displacement = velocityWidget.getByText('Displacement',{exact:true}).locator('..');
+      const readout = displacement.locator('div').last();
+      assert.match(await readout.textContent(), /^16\s*m$/);
       const plot = velocityWidget.getByRole('img',{name:'Velocity vs Time interactive graph'});
       const priorPlot = await plot.innerHTML();
       await velocityWidget.getByRole('slider',{name:'Final speed'}).fill('10');
-      await velocityWidget.getByText('20',{exact:true}).waitFor();
+      await until(() => readout.textContent(), text => /^20\s*m$/.test(text), 'updated displacement');
       assert.notEqual(await plot.innerHTML(), priorPlot);
       assert.equal(await page.evaluate(() => window.pipScriptRan), undefined);
 
