@@ -34,6 +34,17 @@ async function main() {
     const explanation = 'ඔක්සිකරණ අංකය යනු පරමාණුවකට පවරන ආරෝපණ අගයකි.';
     const saveReplyPrompt = 'මේ explanation එක “PIP QA – Sinhala” කියලා Chemistry එකේ note එකක් විදිහට save කරන්න. Tag it under the correct chapter.';
     const chapterReply = 'Chemistry Chemical Calculations';
+    const graphPrompt = 'Show an interactive velocity–time graph for an object speeding up from 0 to 8 m/s in 4 seconds. Let me adjust the final speed and show the displacement.';
+    const invalidGraphPrompt = 'Show a graph that the test provider cannot generate.';
+    const badGraph = '<svg></svg><input type="range"><script>window.pipScriptRan = true;</script>';
+    const velocityGraph = {
+      title:'Velocity–time graph',
+      controls:[{id:'v',type:'slider',label:'Final speed',min:0,max:12,step:1,default:8,unit:'m/s'}],
+      readouts:[{label:'Displacement',expr:'2*v',unit:'m'}],
+      visual:{type:'plot',xLabel:'Time',yLabel:'Velocity',xMin:0,xMax:4,yMin:0,yMax:12,
+        curves:[{label:'Velocity',expr:'v*x/4'}],marker:{xExpr:'4',yExpr:'v'}},
+    };
+    let graphRepairs = 0;
     const contextOffPrompt = 'What is oxidation?';
     let contextOffCalls = 0;
     let attempts = 0;
@@ -60,6 +71,16 @@ async function main() {
           })}];
           return route.fulfill({contentType:'application/x-ndjson',
             body:[...events,{type:'done'}].map(e=>JSON.stringify(e)).join('\n')+'\n'});
+        }
+        if (req.prompt === graphPrompt || req.prompt === invalidGraphPrompt) {
+          const repairing = req.clientContext?.includes('Regenerate the requested interactive explanation');
+          if (repairing) {
+            graphRepairs++;
+            assert.deepEqual(req.allowedTools, []);
+            assert.equal(req.workspaceActions, false);
+          }
+          events = [{type:'text',text:repairing && req.prompt === graphPrompt
+            ? '```pip-interactive\n' + JSON.stringify(velocityGraph) + '\n```' : badGraph}];
         }
         if (req.prompt === explanationPrompt) events = [{type:'text',text:explanation}];
         assert.ok(!req.prompt.startsWith(saveReplyPrompt), 'Saving the exact earlier reply should not ask Gemini to rewrite it');
@@ -188,6 +209,23 @@ async function main() {
       await stepper.press('ArrowDown');
       await widget.locator('circle[r="15"]').waitFor();
       assert.equal(await stepper.evaluate(input => input === document.activeElement), true);
+      await box.fill(graphPrompt);
+      await box.press('Enter');
+      const velocityWidget = page.getByRole('region',{name:'Velocity–time graph'});
+      await velocityWidget.getByText('16',{exact:true}).waitFor();
+      const plot = velocityWidget.getByRole('img',{name:'Velocity vs Time interactive graph'});
+      const priorPlot = await plot.innerHTML();
+      await velocityWidget.getByRole('slider',{name:'Final speed'}).fill('10');
+      await velocityWidget.getByText('20',{exact:true}).waitFor();
+      assert.notEqual(await plot.innerHTML(), priorPlot);
+      assert.equal(await page.evaluate(() => window.pipScriptRan), undefined);
+
+      await box.fill(invalidGraphPrompt);
+      await box.press('Enter');
+      await page.getByText('I couldn’t generate a working interactive diagram. Use Regenerate reply to try again.',{exact:true}).waitFor();
+      assert.equal(graphRepairs, 2);
+      assert.equal(await page.evaluate(() => window.pipScriptRan), undefined);
+
       await page.getByRole('button', {name:'Workspace',exact:true}).click();
       await box.fill(contextOffPrompt);
       await box.press('Enter');

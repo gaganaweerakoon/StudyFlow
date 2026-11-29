@@ -1,3 +1,4 @@
+import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
 import { replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
 import { relevantPreferences } from './studyPreferences';
@@ -956,8 +957,29 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (event.type === 'done') {
           status = 'complete';
           setNotice('');
-          const { text } = splitWorkspaceResponse(responseText, true);
+          let { text } = splitWorkspaceResponse(responseText, true);
           const allRawCommands = actionCalls;
+          if (!allowedTools.length && !generateImage && inspectInteractiveReply(text).invalid) {
+            text = interactiveFallback;
+            if (!event.truncated) {
+              setNotice('Rebuilding interactive diagram…');
+              const repaired = await repairInteractiveReply(request, repair => sendChat(repair, key, control.signal));
+              if (control.signal.aborted) {
+                status = 'stopped';
+                updateMessage(message => ({ ...message, text: interactiveFallback }));
+                break;
+              }
+              setNotice('');
+              text = repaired.text;
+              if (repaired.usage) {
+                const extra = repaired.usage;
+                tokens = tokens ? {
+                  input: tokens.input + extra.input, output: tokens.output + extra.output,
+                  cached: tokens.cached + extra.cached, total: tokens.total + extra.total,
+                } : extra;
+              }
+            }
+          }
 
           if (allowedTools.includes('create_note') &&
               (event.truncated || invalidAction || allRawCommands.length !== 1)) {

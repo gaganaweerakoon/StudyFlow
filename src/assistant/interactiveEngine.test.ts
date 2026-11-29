@@ -204,3 +204,45 @@ test('pip-prompt parser validates multi-field clarification prompts and formats 
 
   assert.equal(interpolateTemplate('v = {{v}} m/s', { v: 12.5 }), 'v = 12.5 m/s');
 });
+
+test('interactive replies repair raw widget HTML through the validated plot and expression engine', async () => {
+  const { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } = await import('./interactiveReply');
+  const { PROVIDERS } = await import('./protocol');
+  const raw = 'Here is the graph:\n<div><svg></svg><input type="range"></div>\n<script>makeGraph()</script>';
+  assert.equal(inspectInteractiveReply(raw).invalid, true);
+  assert.equal(inspectInteractiveReply('```html\n' + raw + '\n```').invalid, false);
+  assert.equal(inspectInteractiveReply('```pip-interactive\n{}\n```').invalid, true);
+  assert.equal(inspectInteractiveReply('```pip-interactive\n{').invalid, true);
+  const request = {
+    prompt: 'Show an interactive velocity–time graph for uniform acceleration from 0 to 8 m/s in 4 s.',
+    provider: 'gemini' as const, model: PROVIDERS.gemini.model, maxOutput: 1200 as const, history: [], context: '',
+  };
+  const spec = {
+    title: 'Velocity–time graph',
+    controls: [{ id: 'v', type: 'slider', label: 'Final speed', min: 0, max: 12, step: 1, default: 8 }],
+    readouts: [{ label: 'Displacement', expr: '2*v', unit: 'm' }],
+    visual: { type: 'plot', xLabel: 'Time', yLabel: 'Velocity', xMin: 0, xMax: 4, yMin: 0, yMax: 12,
+      curves: [{ label: 'Velocity', expr: 'v*x/4' }] },
+  };
+  const repaired = await repairInteractiveReply(request, async function* (retry) {
+    assert.equal(retry.prompt, request.prompt);
+    assert.deepEqual(retry.allowedTools, []);
+    assert.equal(retry.workspaceActions, false);
+    yield { type: 'text', text: '```pip-interactive\n' + JSON.stringify(spec) + '\n```' };
+    yield { type: 'done' };
+  });
+  assert.equal(inspectInteractiveReply(repaired.text).widgets.length, 1);
+  const validated = parseInteractiveSpec(repaired.text.split('\n').slice(1, -1).join('\n'));
+  assert.ok(validated);
+  const initial = evaluateInteractiveState(validated, buildDefaultControlValues(validated));
+  const changed = evaluateInteractiveState(validated, { v: 10 });
+  assert.equal(initial.readouts[0].rawValue, 16);
+  assert.equal(changed.readouts[0].rawValue, 20);
+  assert.equal(samplePlotCurve('v*x/4', 0, 4, initial.scope).at(-1)?.y, 8);
+  assert.equal(samplePlotCurve('v*x/4', 0, 4, changed.scope).at(-1)?.y, 10);
+  const failure = await repairInteractiveReply(request, async function* () {
+    yield { type: 'text', text: raw };
+    yield { type: 'done' };
+  });
+  assert.equal(failure.text, interactiveFallback);
+});
