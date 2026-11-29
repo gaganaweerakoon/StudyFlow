@@ -103,7 +103,7 @@ export function mergeSyllabusPage(target: SyllabusExtractionBundle, result: Syll
 
 export function unmatchedContents(contents: string[], chapters: SyllabusExtractionBundle['chapters']) {
   const key = (title: string) => title.normalize('NFC').replace(/^\s*\d+(?:\.\d+)*[.\s:–-]+/u, '').replace(/\s+/g, ' ').trim().toLowerCase();
-  const titles = new Set(chapters.map(chapter => key(chapter.title)));
+  const titles = new Set(chapters.flatMap(chapter => [key(chapter.title), key(chapter.unitTitle ?? ''), chapter.title.trim().match(/^\d+\.\d+\b/)?.[0] ?? '']));
   const unmatched = new Map<string, string>();
   for (const title of contents) {
     if (typeof title === 'string' && key(title) && !titles.has(key(title))) unmatched.set(key(title), title);

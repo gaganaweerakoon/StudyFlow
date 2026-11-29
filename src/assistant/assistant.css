@@ -1381,6 +1381,7 @@
 }
 
 .pip-input {
+  position: relative;
   border: 1px solid var(--border-subtle);
   border-radius: 15px;
   background: var(--bg-surface);
@@ -1726,51 +1727,364 @@
   padding-left: 1.25em;
 }
 
-.pip-command-menu {
-  display: grid;
-  gap: 2px;
-  max-height: 15rem;
-  overflow: auto;
-  margin: 0.25rem 0;
-  padding: 0.25rem;
+/* Discord-style Command, @Mention & #Channel Popover */
+.pip-command-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  max-height: min(340px, 48vh);
+  border-radius: 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: 0.65rem;
-  background: var(--bg-surface);
+  background: var(--bg-elevated, var(--bg-surface));
+  box-shadow: var(--shadow-floating);
+  overflow: hidden;
 }
 
-.pip-command-option {
+.pip-chat-floating .pip-command-popover {
+  max-height: min(260px, 44vh);
+}
+
+.pip-popover-head {
   display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  text-align: start;
-  padding: 0.5rem 0.7rem;
-  border-radius: 0.4rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+}
+
+.pip-popover-title {
+  font: 600 12.5px/1.25 var(--font-display);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-popover-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-popover-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pip-popover-switch {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.pip-popover-switch:hover {
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
-.pip-command-option:is(:hover, :focus-visible, [data-active="true"]) {
+.pip-popover-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+}
+
+.pip-popover-group {
+  padding: 7px 10px 3px;
+  font: 600 10.5px/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.pip-popover-option {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  text-align: left;
+  color: var(--text-primary);
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.pip-popover-option:is(:hover, :focus-visible, [data-active="true"]) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  outline: none;
+}
+
+.pip-popover-option-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pip-popover-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.pip-popover-option-label {
+  font: 600 13px/1.3 var(--font-display);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pip-popover-badge {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font: 500 10.5px/1.4 var(--font-mono);
+}
+
+.pip-popover-option-detail {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pip-popover-empty {
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pip-popover-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  font: 500 10.5px/1.2 var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* Active Inline Mentions & Context Bar */
+.pip-mentions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 0 2px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border-subtle) 75%, transparent);
+}
+
+.pip-mentions-label {
+  font: 600 11px/1.2 var(--font-display);
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.pip-mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 5px 2px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.pip-mention-chip-subject {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pip-mention-chip-channel {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  color: var(--text-primary);
+}
+
+.pip-mention-chip-auto {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.pip-mention-chip-warn {
+  flex-wrap: wrap;
+  padding-right: 7px;
+  border-color: color-mix(in srgb, #d97706 40%, var(--border-subtle));
+  background: color-mix(in srgb, #d97706 10%, var(--bg-surface));
+  color: var(--text-primary);
+}
+
+.pip-mention-disambiguate-btn {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pip-mention-disambiguate-btn:hover {
   background: var(--accent-soft);
 }
 
-.pip-command-option small {
+.pip-chip-origin {
+  font: 500 9.5px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.pip-mention-chip-x {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.pip-mention-chip-x:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-primary);
+}
+
+/* Composer Trigger Buttons (@ and #) */
+.pip-trigger-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.pip-trigger-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--accent);
+}
+
+.pip-trigger-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Inline Highlighting & Context Summary in Sent User Messages */
+.pip-inline-tag {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-weight: 600;
+  font-size: 0.94em;
+}
+
+.pip-inline-tag-subject {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pip-inline-tag-channel {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface-subtle));
+  color: var(--text-primary);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.pip-sent-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--border-subtle) 75%, transparent);
+}
+
+.pip-sent-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font: 500 11px/1.4 var(--font-mono);
+}
+
+.pip-sent-tag-subject {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pip-sent-tag-channel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
 }
 
 .pip-command-source {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  margin-inline: 0.65rem;
+  gap: 8px;
+  padding: 4px 4px 6px;
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .pip-command-source select {
   min-width: 0;
   max-width: 22rem;
-  padding: 0.25rem;
+  padding: 4px 8px;
   color: var(--text-primary);
   background: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
-  border-radius: 0.35rem;
+  border-radius: 7px;
+  font-size: 12px;
 }

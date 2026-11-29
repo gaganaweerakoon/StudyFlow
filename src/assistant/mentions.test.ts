@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Subject, TaskItem } from '../types/studyflow';
+import {
+  buildCanonicalCommandInput,
+  buildComposerPopover,
+  extractExplicitChannels,
+  normalizeChannelToken,
+  removeChannelTokenFromText,
+  removeMentionTokenFromText,
+  resolveInlineMentions,
+} from './mentions';
+import { parseCommand } from './commands';
+import { workspaceContext } from './workspaceContext';
+
+const subjects: Subject[] = [
+  {
+    id: 'sub-bio',
+    code: 'BIO101',
+    name: 'Biology',
+    instructor: '',
+    color: '#10b981',
+    icon: 'flask',
+    totalHours: 0,
+    weeklyTargetHours: 0,
+    lastStudied: '',
+    nextExamDate: '',
+    nextExamTitle: '',
+    currentGrade: '',
+    targetGrade: '',
+    units: [
+      { id: 'u1', title: 'Foundations' },
+      { id: 'u2', title: 'Genetics' },
+    ],
+    chapters: [
+      { id: 'c1', unitId: 'u1', title: 'Cell Structure', topics: [] },
+      { id: 'c2', unitId: 'u2', title: 'Cell Structure', topics: [] },
+      { id: 'c3', unitId: 'u2', title: 'DNA Replication', topics: [] },
+    ],
+  },
+  {
+    id: 'sub-jp',
+    code: 'JP1',
+    name: '日本語 会話',
+    instructor: '',
+    color: '#6366f1',
+    icon: 'brain',
+    totalHours: 0,
+    weeklyTargetHours: 0,
+    lastStudied: '',
+    nextExamDate: '',
+    nextExamTitle: '',
+    currentGrade: '',
+    targetGrade: '',
+    units: [{ id: 'uj1', title: '第一課' }],
+    chapters: [{ id: 'cj1', unitId: 'uj1', title: '挨拶', topics: [] }],
+  },
+];
+
+test('channel mentions normalize aliases and strip cleanly from text', () => {
+  assert.equal(normalizeChannelToken('#Tasks'), 'tasks');
+  assert.equal(normalizeChannelToken('#todo'), 'tasks');
+  assert.equal(normalizeChannelToken('planner'), 'calendar');
+  assert.equal(normalizeChannelToken('#deck'), 'flashcards');
+  assert.equal(normalizeChannelToken('#unknown-tag'), undefined);
+
+  const raw = 'Review #todo and #goals, plus #unknown-tag';
+  assert.deepEqual(extractExplicitChannels(raw), ['tasks', 'goals']);
+  assert.equal(removeChannelTokenFromText(raw, 'tasks'), 'Review and #goals, plus #unknown-tag');
+});
+
+test('inline @mentions resolve multilingual subjects, chapters, and ignore emails', () => {
+  const emailOnly = resolveInlineMentions('Send notes to student@example.edu about #tasks', subjects);
+  assert.equal(emailOnly.subject, undefined);
+  assert.deepEqual(emailOnly.explicitChannels, ['tasks']);
+
+  const jp = resolveInlineMentions('Summarize @日本語 会話 @挨拶 #notes', subjects);
+  assert.equal(jp.subject?.id, 'sub-jp');
+  assert.equal(jp.chapter?.id, 'cj1');
+  assert.deepEqual(jp.explicitChannels, ['notes']);
+
+  // Duplicate chapter titles report ambiguity unless pinned by stable ID
+  const dup = resolveInlineMentions('@Biology @Cell Structure', subjects);
+  assert.equal(dup.subject?.id, 'sub-bio');
+  assert.equal(dup.chapter, undefined);
+  assert.equal(dup.ambiguousChapters?.options.length, 2);
+
+  const pinned = resolveInlineMentions('@Biology @Cell Structure #tasks', subjects, {
+    subject: { id: 'sub-bio', label: 'Biology' },
+    chapter: { id: 'c2', subjectId: 'sub-bio', label: 'Cell Structure', path: 'Biology / Unit 2 · Genetics / Cell Structure' },
+  });
+  assert.equal(pinned.chapter?.id, 'c2');
+  assert.equal(pinned.ambiguousChapters, undefined);
+
+  const withoutSub = removeMentionTokenFromText('@Biology @DNA Replication help', 'Biology', 'sub-bio');
+  assert.equal(withoutSub, '@DNA Replication help');
+});
+
+test('canonical command builder converts inline mentions and strips #channels from filter args', () => {
+  const built = buildCanonicalCommandInput('/due @Biology #tasks today', subjects);
+  assert.deepEqual(built.resolved.explicitChannels, ['tasks']);
+  const parsed = parseCommand(built.canonicalPrompt);
+  assert.ok(parsed);
+  assert.equal(parsed.name, 'due');
+  assert.deepEqual(parsed.refs, ['{sub-bio}']);
+  assert.equal(parsed.instructions, 'today');
+});
+
+test('composer popover switches cleanly between /, @subject, @chapter, and #channel at caret', () => {
+  const slash = buildComposerPopover({
+    draft: '/su',
+    cursorIndex: 3,
+    subjects,
+    resolved: { explicitChannels: [] },
+  });
+  assert.equal(slash?.mode, 'command');
+  assert.ok(slash?.items.some((i) => i.label === '/summarize'));
+
+  const subPop = buildComposerPopover({
+    draft: 'Explain @Bi',
+    cursorIndex: 11,
+    subjects,
+    resolved: { explicitChannels: [] },
+  });
+  assert.equal(subPop?.mode, 'subject');
+  assert.equal(subPop?.items[0]?.id, 'sub-bio');
+
+  const resolvedBio = resolveInlineMentions('Explain @Biology ', subjects);
+  const chapPop = buildComposerPopover({
+    draft: 'Explain @Biology @DNA',
+    cursorIndex: 21,
+    subjects,
+    resolved: resolvedBio,
+  });
+  assert.equal(chapPop?.mode, 'chapter');
+  assert.equal(chapPop?.items[0]?.id, 'c3');
+  assert.equal(chapPop?.canSwitchSubject, true);
+
+  const chPop = buildComposerPopover({
+    draft: 'Check my @Biology #go',
+    cursorIndex: 21,
+    subjects,
+    resolved: resolvedBio,
+    channelCounts: { goals: 4, tasks: 9 },
+  });
+  assert.equal(chPop?.mode, 'channel');
+  assert.equal(chPop?.items[0]?.channelId, 'goals');
+  assert.equal(chPop?.items[0]?.badge, '4');
+
+  // Emails must not open the subject picker
+  const emailPop = buildComposerPopover({
+    draft: 'Mail teacher@',
+    cursorIndex: 13,
+    subjects,
+    resolved: { explicitChannels: [] },
+  });
+  assert.equal(emailPop, null);
+});
+
+test('workspaceContext auto-detects channels language-neutrally and honors excludedChannels', () => {
+  const tasks: TaskItem[] = [
+    {
+      id: 't1',
+      title: 'गणित गृहकार्य',
+      dueDate: '2026-11-30',
+      status: 'todo',
+      subjectId: 'sub-bio',
+      dueLabel: '',
+      priority: 'high',
+      estimatedMinutes: 30,
+      description: '',
+      subtasks: [],
+    },
+  ];
+  const baseApp = {
+    subjects,
+    tasks,
+    sessions: [],
+    exams: [],
+    goals: [],
+    notes: [],
+    selectedNoteId: '',
+    decks: [],
+    flashcards: [],
+    quizzes: [],
+    focusHistory: [],
+    focusTimer: {
+      mode: 'Custom' as const,
+      phase: 'focus' as const,
+      running: false,
+      secondsLeft: 1500,
+      totalSeconds: 1500,
+      elapsedSeconds: 0,
+      subjectId: '',
+      taskTitle: '',
+      cycleCount: 0,
+      miniVisible: false,
+      completionModalOpen: false,
+      lastCompletedMinutes: 25,
+    },
+    preferences: {
+      name: 'Student',
+      email: '',
+      major: '',
+      dailyGoalHours: 3,
+      weeklyGoalHours: 18,
+      pomodoroFocusMin: 25,
+      pomodoroBreakMin: 5,
+      autoStartBreaks: false,
+      ambientSound: 'None' as const,
+      desktopNotifications: false,
+      examReminders: false,
+      weeklyDigest: false,
+      reducedMotion: false,
+      highContrastText: false,
+      showFocusStreak: false,
+      localBackupAuto: false,
+      pipMemory: {},
+    },
+  };
+  const clock = { date: '2026-11-29', time: '10:00', label: '2026-11-29 10:00 (UTC, GMT)' };
+
+  // Language-neutral detection via non-English record title match
+  const matched = workspaceContext(baseApp, 'dashboard', 'मुझे गणित गृहकार्य कब पूरा करना है?', clock);
+  assert.ok(matched.autoChannels.includes('tasks'));
+  assert.ok(matched.channels.includes('tasks'));
+  assert.match(matched.text, /गणित गृहकार्य/);
+
+  // Excluding #tasks strips Tasks records AND task counts from overview
+  const excluded = workspaceContext(baseApp, 'dashboard', 'Analyze my progress and homework today', clock, {
+    excludedChannels: ['tasks'],
+  });
+  assert.ok(!excluded.channels.includes('tasks'));
+  assert.doesNotMatch(excluded.text, /^Tasks:/m);
+  assert.doesNotMatch(excluded.text, /openTasksCount/);
+});

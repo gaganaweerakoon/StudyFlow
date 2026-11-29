@@ -1,3 +1,5 @@
+import { collectNumberedSyllabusRows } from './syllabusOutline';
+import { decodeLegacyFontRun } from './legacyFonts/decode';
 import { hasBrokenPdfText } from './syllabusMarkdown';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -29,6 +31,7 @@ export interface PdfPageData {
   ocrComplete?: boolean;
   fontFamily?: string;
   unreliableText?: boolean;
+  numberedRows?: ReturnType<typeof collectNumberedSyllabusRows>;
 }
 
 export interface PdfSource {
@@ -43,7 +46,7 @@ export interface PdfSource {
 interface PdfPage {
   getViewport(options: { scale: number }): PdfViewport;
   render(options: object): { promise: Promise<void>; cancel(): void };
-  getTextContent(): Promise<{ items: PdfTextRun[]; styles?: Record<string, PdfTextStyle> }>;
+  getTextContent(options?: { disableNormalization?: boolean }): Promise<{ items: PdfTextRun[]; styles?: Record<string, PdfTextStyle> }>;
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: (number[] | [number[] | null, unknown] | null)[] }>;
   commonObjs?: {
     has?: (name: string) => boolean;
@@ -57,12 +60,13 @@ export interface PdfDocument {
   destroy(): Promise<void>;
 }
 
-export async function openPdf(data: string): Promise<PdfDocument> {
+export async function openPdf(data: string, fontMetadata = false): Promise<PdfDocument> {
   const api = await import('../vendor/pdf.min.mjs');
   api.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
   return api.getDocument({
     data: Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0)),
     isEvalSupported: false,
+    fontExtraProperties: fontMetadata,
   }).promise;
 }
 
@@ -225,7 +229,7 @@ export async function preparePages(
   for (let n = 1; n <= doc.numPages; n++) {
     onProgress?.(n, doc.numPages);
     const page = await doc.getPage(n);
-    const { items, styles } = await page.getTextContent();
+    const { items, styles } = await page.getTextContent({ disableNormalization: inspectFonts });
     const originalViewport = page.getViewport({ scale: 1 });
     let figures: PdfFigure[] = [];
     let image: string | undefined;
@@ -240,12 +244,39 @@ export async function preparePages(
       figures = await extractFigures(page, canvas, viewport, scale, n);
       canvas.width = canvas.height = 0;
     }
-    if (inspectFonts && !previews) await page.getOperatorList().catch(() => undefined);
+    let hasImageOps = false;
+    if (inspectFonts && !previews) {
+      try {
+        const { OPS } = await import('../vendor/pdf.min.mjs');
+        const ops = await page.getOperatorList();
+        hasImageOps = ops.fnArray.some(
+          (fn) => fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject,
+        );
+      } catch {
+        // Ignore operator list inspection failures
+      }
+    }
+    if (inspectFonts && !previews) {
+      const canvas = document.createElement('canvas');
+      const viewport = page.getViewport({ scale: 0.1 });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      try {
+        // Rendering locally resolves PDF.js font dependencies that the text layer leaves opaque.
+        await page.render({ canvas, viewport }).promise;
+      } finally {
+        canvas.width = canvas.height = 0;
+      }
+    }
     const resolvedFonts = resolvePageFontNames(page, items);
-    const hasText = items.some((item) => item.str?.trim());
+    const fontOf = (item: PdfTextRun) => item.fontName ? resolvedFonts.get(item.fontName) ?? styles?.[item.fontName]?.fontFamily : undefined;
+    const decoded = inspectFonts ? items.map(item => item.str
+      ? { ...item, str: decodeLegacyFontRun(item.str, fontOf(item)) } : item) : items;
+    const hasText = decoded.some((item) => item.str?.trim());
     const extracted = hasText
-      ? extractPageMarkdown(items, originalViewport, figures, styles, resolvedFonts)
+      ? extractPageMarkdown(decoded, originalViewport, figures, styles, resolvedFonts)
       : { markdown: '', detectedFont: undefined };
+    const compactTextLen = extracted.markdown.replace(/\s+/g, '').length;
     pages.push({
       text: extracted.markdown,
       image,
@@ -254,8 +285,11 @@ export async function preparePages(
       hasText,
       fontFamily: extracted.detectedFont,
       ...(inspectFonts ? {
-        unreliableText: hasBrokenPdfText(extracted.markdown, extracted.detectedFont) ||
-          items.some(item => item.str && item.fontName &&
+        numberedRows: collectNumberedSyllabusRows(decoded, originalViewport.width, originalViewport.height),
+        unreliableText:
+          (hasImageOps && compactTextLen < 25) ||
+          hasBrokenPdfText(extracted.markdown, extracted.detectedFont) ||
+          decoded.some(item => item.str && item.fontName &&
             hasBrokenPdfText(item.str, resolvedFonts.get(item.fontName) ?? styles?.[item.fontName]?.fontFamily)),
       } : {}),
     });

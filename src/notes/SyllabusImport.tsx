@@ -17,7 +17,7 @@ export function SyllabusImport({ subject }: { subject: string }) {
               Import Course Syllabus PDF / DOCX
             </div>
             <p className="text-[11.5px] text-[var(--text-muted)]">
-              Extract exam dates, weights, deadlines, syllabus units &amp; goals — review and approve before adding.
+              Extract units and chapters, then review them before adding.
             </p>
           </div>
         </div>

@@ -51,6 +51,15 @@ import {
 import type { PdfFigure } from '../notes/pdfMarkdown';
 import { normalizeMarkdownForDisplay, stripOuterMarkdownFence } from './markdownNormalize';
 import { localDay, requestClock, workspaceContext, type WorkspacePage } from './workspaceContext';
+import {
+  buildCanonicalCommandInput,
+  removeChannelTokenFromText,
+  removeMentionTokenFromText,
+  resolveInlineMentions,
+  stripRecognizedChannels,
+  type PinnedMentionScope,
+  type WorkspaceChannelId,
+} from './mentions';
 import { buildOverviewPayloadText, computeWorkspaceDiagnostics } from './workspaceDiagnostics';
 import {
   mergeUsage,
@@ -100,6 +109,13 @@ export interface AppliedActionLink {
   label: string;
 }
 
+interface TurnContextSelection {
+  excludedChannels: WorkspaceChannelId[];
+  explicitChannels: WorkspaceChannelId[];
+  pinnedMentions?: PinnedMentionScope;
+  includeWorkspace: boolean;
+}
+
 export interface ChatMessage extends ChatTurn {
   edit?: WorkspaceEdit;
   pendingEdits?: WorkspaceEdit[];
@@ -114,6 +130,13 @@ export interface ChatMessage extends ChatTurn {
   commandLinks?: CommandLink[];
   recallLinks?: { id: string; title: string }[];
   commandReview?: { raw: string[]; scope?: CommandPart };
+  turnContext?: TurnContextSelection;
+  sentMentions?: {
+    subjectName?: string;
+    chapterTitle?: string;
+    chapterPath?: string;
+    channels?: WorkspaceChannelId[];
+  };
   suggestedTask?: CheckIn['task'];
   suggestedSession?: CheckIn['session'];
   writeLocked?: boolean;
@@ -134,6 +157,7 @@ export interface Conversation {
 }
 
 export interface FailedAttempt {
+  turnContext?: TurnContextSelection;
   sourceNoteId?: string;
   retryClarification?: boolean;
   readOnly?: boolean;
@@ -295,6 +319,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [settingsRequested, setSettingsRequested] = useState(false);
   const [includeContext, setIncludeContextState] = useState(true);
   const [draft, setDraft] = useState('');
+  const [dismissedChannels, setDismissedChannels] = useState<WorkspaceChannelId[]>([]);
+  const [pinnedMentions, setPinnedMentions] = useState<PinnedMentionScope>({});
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
   const unsavedResults = useRef(new Map<string, {summaries: string[]; links: AppliedActionLink[]}>());
   const pendingNote = useRef<{
@@ -492,12 +518,100 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     : attachments.length > 0
       ? imagePrompt
       : '';
-  const context = workspaceContext(
-    app,
-    currentPage,
-    draft.trim() || fallbackAttachmentPrompt,
-    requestClock(settings.timezone),
+
+  useEffect(() => {
+    if (!draft.trim()) {
+      if (dismissedChannels.length) setDismissedChannels([]);
+      if (pinnedMentions.subject || pinnedMentions.chapter) setPinnedMentions({});
+    }
+  }, [draft, dismissedChannels.length, pinnedMentions.subject, pinnedMentions.chapter]);
+
+  const draftResolution = useMemo(
+    () => resolveInlineMentions(draft, app.subjects, pinnedMentions),
+    [draft, app.subjects, pinnedMentions],
   );
+
+  useEffect(() => {
+    if (!dismissedChannels.length || !draftResolution.explicitChannels.length) return;
+    const reAdded = dismissedChannels.filter((id) => draftResolution.explicitChannels.includes(id));
+    if (reAdded.length) {
+      setDismissedChannels((prev) => prev.filter((id) => !reAdded.includes(id)));
+    }
+  }, [dismissedChannels, draftResolution.explicitChannels]);
+
+  const context = useMemo(
+    () =>
+      workspaceContext(
+        app,
+        currentPage,
+        draft.trim() || fallbackAttachmentPrompt,
+        requestClock(settings.timezone),
+        {
+          includedChannels: draftResolution.explicitChannels,
+          excludedChannels: dismissedChannels,
+          subjectId: draftResolution.subject?.id,
+          chapterId: draftResolution.chapter?.id,
+        },
+      ),
+    [
+      app,
+      currentPage,
+      draft,
+      fallbackAttachmentPrompt,
+      settings.timezone,
+      draftResolution.explicitChannels,
+      draftResolution.subject?.id,
+      draftResolution.chapter?.id,
+      dismissedChannels,
+    ],
+  );
+
+  const draftMentions = useMemo(() => {
+    const explicitFiltered = context.explicitChannels.filter((id) => !dismissedChannels.includes(id));
+    const autoFiltered = includeContext
+      ? context.autoChannels.filter((id) => !dismissedChannels.includes(id))
+      : [];
+    const activeChannels = includeContext ? context.channels : explicitFiltered;
+    return {
+      subject: draftResolution.subject,
+      chapter: draftResolution.chapter,
+      chapterPath: draftResolution.chapterPath,
+      ambiguousChapters: draftResolution.ambiguousChapters,
+      explicitChannels: explicitFiltered,
+      autoChannels: autoFiltered,
+      activeChannels,
+      dismissedChannels,
+      pinnedMentions,
+      setPinnedMentions,
+      unDismissChannel: (id: WorkspaceChannelId) =>
+        setDismissedChannels((prev) => prev.filter((item) => item !== id)),
+      dismissChannel: (id: WorkspaceChannelId) => {
+        setDraft((prev) => removeChannelTokenFromText(prev, id));
+        setDismissedChannels((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      },
+      removeSubjectMention: () => {
+        setDraft((prev) => {
+          let next = prev;
+          if (draftResolution.chapter) {
+            next = removeMentionTokenFromText(next, draftResolution.chapter.title, draftResolution.chapter.id);
+          }
+          if (draftResolution.subject) {
+            next = removeMentionTokenFromText(next, draftResolution.subject.name, draftResolution.subject.id);
+          }
+          return next;
+        });
+        setPinnedMentions({});
+      },
+      removeChapterMention: () => {
+        setDraft((prev) =>
+          draftResolution.chapter
+            ? removeMentionTokenFromText(prev, draftResolution.chapter.title, draftResolution.chapter.id)
+            : prev,
+        );
+        setPinnedMentions((prev) => (prev.chapter ? { subject: prev.subject } : prev));
+      },
+    };
+  }, [context, dismissedChannels, includeContext, draftResolution, pinnedMentions]);
   const available = isAssistantAvailable();
 
   const activitySummary = useMemo(
@@ -649,6 +763,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (pendingNote.current?.chatId !== id) pendingNote.current = null;
     setActiveId(id);
     setDraft('');
+    setDismissedChannels([]);
+    setPinnedMentions({});
     setAttachments([]);
     setPreviousAttachments([]);
     setNotice('');
@@ -837,6 +953,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     overridePrompt?: string,
     options?: {
       overrideAttachments?: PipAttachment[];
+      turnContext?: TurnContextSelection;
       retryClarification?: boolean;
       sourceNoteId?: string;
       baseMessages?: ChatMessage[];
@@ -846,22 +963,68 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ) {
     const typed = (overridePrompt ?? draft).trim();
     let currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
-    const command = generateImage ? undefined : parseCommand(typed);
+    const localWorkspace = currentApp.current;
+    const activePinned = options?.turnContext?.pinnedMentions ?? (overridePrompt === undefined ? pinnedMentions : undefined);
+    const activeExcluded = options?.turnContext?.excludedChannels ?? (overridePrompt === undefined ? dismissedChannels : []);
+    const includeWorkspace = options?.turnContext?.includeWorkspace ?? includeContext;
+    const notesAllowed = !activeExcluded.includes('notes');
+    const canonical = generateImage
+      ? {
+          canonicalPrompt: typed,
+          displayText: typed,
+          resolved: resolveInlineMentions('', localWorkspace.subjects),
+        }
+      : buildCanonicalCommandInput(typed, localWorkspace.subjects, activePinned);
+    const command = generateImage ? undefined : parseCommand(canonical.canonicalPrompt);
     const entry = command && commands[command.name];
     const baseMsgs = options?.baseMessages ?? active.messages;
-    const localWorkspace = currentApp.current;
     const selection = command ? resolveCommandScope(command, localWorkspace.subjects) : undefined;
     if (selection?.error !== undefined) { setNotice(selection.error); return; }
+    if (!command && canonical.resolved.ambiguousChapters) {
+      setNotice(
+        `Choose a specific chapter path: ${canonical.resolved.ambiguousChapters.options.map((o) => o.label).join(' · ')}`,
+      );
+      return;
+    }
+    const explicitChannelsForTurn = [...new Set([
+      ...canonical.resolved.explicitChannels, ...(options?.turnContext?.explicitChannels ?? []),
+    ])].filter(id => !activeExcluded.includes(id));
+    const turnContext: TurnContextSelection = {
+      excludedChannels: activeExcluded,
+      explicitChannels: explicitChannelsForTurn,
+      pinnedMentions: activePinned,
+      includeWorkspace,
+    };
     const display = command && selection ? commandDisplay(command, selection) : typed;
     const finishCommand = (replyFields: Partial<ChatMessage>) => {
-      if (overridePrompt === undefined) setDraft('');
+      if (overridePrompt === undefined) {
+        setDraft('');
+        setDismissedChannels([]);
+        setPinnedMentions({});
+      }
       setNotice('');
       if (pendingNote.current?.chatId === active.id) pendingNote.current = null;
       const regenerate = options?.regenerating;
       const reply: ChatMessage = {
         id: regenerate?.message.id ?? createId(), role: 'assistant', state: 'complete', text: '', ...replyFields,
       };
-      const user: ChatMessage = { id: createId(), role: 'user', text: display, commandInput: typed };
+      const cmdSentMentions =
+        selection?.subject || selection?.chapter || explicitChannelsForTurn.length
+          ? {
+              subjectName: selection?.subject?.name,
+              chapterTitle: selection?.chapter?.title,
+              chapterPath: selection?.chapterPath,
+              channels: explicitChannelsForTurn.length ? explicitChannelsForTurn : undefined,
+            }
+          : undefined;
+      const user: ChatMessage = {
+        id: createId(),
+        role: 'user',
+        text: display,
+        commandInput: canonical.canonicalPrompt,
+        sentMentions: cmdSentMentions,
+        turnContext,
+      };
       setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
         ...chat,
         messages: regenerate
@@ -918,13 +1081,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       return;
     }
-    const explicitSourceId = options?.sourceNoteId ?? (currentPage === 'notes' && !selection?.scope.subjectId
+    const requestedSourceId = notesAllowed ? options?.sourceNoteId : undefined;
+    const useNoteSources = notesAllowed && (includeWorkspace || explicitChannelsForTurn.includes('notes') || Boolean(requestedSourceId));
+    const explicitSourceId = requestedSourceId ?? (useNoteSources && currentPage === 'notes' && !selection?.scope.subjectId
       ? localWorkspace.selectedNoteId : undefined);
-    if (command && options?.sourceNoteId && !localWorkspace.notes.some(note => note.id === options.sourceNoteId)) {
+    if (command && requestedSourceId && !localWorkspace.notes.some(note => note.id === requestedSourceId)) {
       setNotice('The source note is no longer available. Choose another source.');
       return;
     }
-    const selectedSources = command && selection ? commandSources(localWorkspace.notes, selection, explicitSourceId) : undefined;
+    const selectedSources = command && selection && useNoteSources ? commandSources(localWorkspace.notes, selection, explicitSourceId) : undefined;
     if (command?.name === 'summarize' && !selectedSources?.used.length && !currentAttachments.length &&
       (!command.instructions.trim() || (selection?.scope.subjectId && !command.instructions.startsWith('-- ')))) {
       setNotice('Attach a document or select a chapter with readable notes. For pasted material with a chapter selected, put -- before your text.');
@@ -935,7 +1100,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Add a topic, paste your work, or attach material.');
       return;
     }
-    if (entry?.kind === 'write' && (!includeContext || options?.readOnly)) {
+    if (entry?.kind === 'write' && (!includeWorkspace || options?.readOnly)) {
       setNotice('Turn on StudyFlow context and send a new command to review a workspace change.');
       return;
     }
@@ -954,10 +1119,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           id: createId(),
           readOnly: options?.readOnly,
-          sourceNoteId: command ? explicitSourceId : options?.sourceNoteId,
+          sourceNoteId: command ? explicitSourceId : requestedSourceId,
+          turnContext,
           regenerating: options?.regenerating,
           conversationId: targetChatId,
-          prompt: retryClarification ? typed : prompt,
+          prompt: retryClarification ? typed : typed || prompt,
           retryClarification,
           attachments: retryClarification ? [] : currentAttachments,
           errorMessage: message,
@@ -983,7 +1149,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
     }
     if (!isProviderConfigured && !keyStorageError) {
-      if (overridePrompt === undefined) { setDraft(''); setAttachments([]); }
+      if (overridePrompt === undefined) {
+        setDraft('');
+        setDismissedChannels([]);
+        setPinnedMentions({});
+        setAttachments([]);
+      }
       recordFailedAttempt(
         isTauri()
           ? `Add a ${PROVIDERS[provider].label} API key in AI Settings to send a message.`
@@ -994,7 +1165,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (generateImage && (!typed || currentAttachments.length > 0 || provider === 'claude')) return;
 
     const clock = requestClock(settings.timezone);
-    const toolsAllowed = includeContext && !generateImage;
+    const toolsAllowed = includeWorkspace && !generateImage;
     const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
     const control = new AbortController();
@@ -1005,9 +1176,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !currentAttachments.length && pending?.chatId === targetChatId &&
       pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
       ? pending : null;
-    const lastRead = baseMsgs.at(-1)?.readScope;
+    const lastRead = activeExcluded.length ? undefined : baseMsgs.at(-1)?.readScope;
     const lastScope = lastRead ? resolveCommandScope(lastRead, localWorkspace.subjects) : undefined;
-    const meaning = await interpretTurn(!command && toolsAllowed ? typed : '', { provider, model },
+    const meaningInput = !command && toolsAllowed ? (stripRecognizedChannels(typed) || typed) : '';
+    const meaning = await interpretTurn(meaningInput, { provider, model },
       request => sendChat(request, key, control.signal), clock.label, clarification?.question,
       lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined);
     if (control.signal.aborted) {
@@ -1029,11 +1201,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    if (!command && meaning.workspaceRead && !currentAttachments.length && !meaning.noteClarification) {
+    const blockedLocalRead =
+      meaning.workspaceRead &&
+      activeExcluded.includes('tasks') &&
+      (meaning.workspaceRead.command === 'due' || meaning.workspaceRead.command === 'tasks');
+    if (!command && meaning.workspaceRead && !blockedLocalRead && !currentAttachments.length && !meaning.noteClarification) {
       const { command: name, subject, chapter, filter, followUp } = meaning.workspaceRead;
       const previous = followUp ? lastRead : undefined;
-      const subjectRef = subject || previous?.refs[0];
-      const chapterRef = chapter || (!subject ? previous?.refs[1] : undefined);
+      const inlineSubjectRef = canonical.resolved.subject ? mentionToken(canonical.resolved.subject.id).slice(1) : undefined;
+      const inlineChapterRef = canonical.resolved.chapter ? mentionToken(canonical.resolved.chapter.id).slice(1) : undefined;
+      const subjectRef = subject || inlineSubjectRef || previous?.refs[0];
+      const chapterRef = chapter || (!subject ? inlineChapterRef : undefined) || (!subject ? previous?.refs[1] : undefined);
       const part: CommandPart = { name, refs: [subjectRef, chapterRef].filter((value): value is string => Boolean(value)),
         instructions: filter ?? (previous?.name === name ? previous.instructions : '') };
       const target = resolveCommandScope(part, currentApp.current.subjects);
@@ -1057,7 +1235,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (pending?.chatId === targetChatId) pendingNote.current = null;
 
     const recordClarification = (assistantText: string, id: string) => {
-      if (overridePrompt === undefined) { setDraft(''); setAttachments([]); }
+      if (overridePrompt === undefined) {
+        setDraft('');
+        setDismissedChannels([]);
+        setPinnedMentions({});
+        setAttachments([]);
+      }
       const userId = createId();
       if (currentAttachments.length) turnFiles.current.set(userId, currentAttachments);
       setConversations(items => items.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: [...baseMsgs,
@@ -1085,8 +1268,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const workspace = currentApp.current;
-    const sourceNote = workspace.notes.find(note => note.id === options?.sourceNoteId);
-    if (options?.sourceNoteId && !sourceNote) {
+    const sourceNote = workspace.notes.find(note => note.id === requestedSourceId);
+    if (requestedSourceId && !sourceNote) {
       setNotice('The source note is no longer available.');
       activeRequest.current = null;
       setBusy(false);
@@ -1134,24 +1317,88 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       .filter((item): item is PipAttachment & { document: ChatDocument } => Boolean(item.document))
       .map((item) => item.document)
       .slice(0, CHAT_LIMITS.maxDocuments);
-    const request: ChatRequest = {
-      prompt,
-      provider,
-      model,
-      maxOutput: settings.maxOutput,
-      generateImage,
-      allowedTools,
-      workspaceActions: allowedTools.length > 0 && provider === 'gemini',
-      context: command && selection && command.name !== 'plan'
-        ? JSON.stringify({ scope: selection.chapterPath ?? selection.subject?.name,
-          sources: selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })) })
+
+    const allChannelIds: WorkspaceChannelId[] = [
+      'tasks', 'goals', 'calendar', 'exams', 'notes', 'flashcards', 'practice', 'focus', 'syllabus',
+    ];
+    const scopedSubject = selection?.subject ?? canonical.resolved.subject;
+    const scopedChapter = selection?.chapter ?? canonical.resolved.chapter;
+    const scopedPath = selection?.chapterPath ?? canonical.resolved.chapterPath;
+    const explicitOnly = Boolean(command) || !toolsAllowed;
+    const sendContextResult = generateImage
+      ? null
+      : !explicitOnly
+        ? workspaceContext(
+            workspace,
+            currentPage,
+            command ? typed : meaning.routingText || typed,
+            clock,
+            {
+              includedChannels: explicitChannelsForTurn,
+              excludedChannels: activeExcluded,
+              subjectId: scopedSubject?.id,
+              chapterId: scopedChapter?.id,
+            },
+          )
+        : explicitChannelsForTurn.length > 0
+          ? workspaceContext(
+              workspace,
+              currentPage,
+              command ? typed : meaning.routingText || typed,
+              clock,
+              {
+                includedChannels: explicitChannelsForTurn,
+                excludedChannels: allChannelIds.filter((id) => !explicitChannelsForTurn.includes(id)),
+                subjectId: scopedSubject?.id,
+                chapterId: scopedChapter?.id,
+              },
+            )
+          : null;
+
+    const sentChannelsList: WorkspaceChannelId[] = command && selection && command.name !== 'plan'
+      ? [...new Set([
+          ...explicitChannelsForTurn,
+          ...(selectedSources?.used.length ? (['notes'] as WorkspaceChannelId[]) : []),
+        ])]
+      : command?.name === 'plan'
+        ? [...new Set([
+            ...explicitChannelsForTurn,
+            ...(!activeExcluded.includes('calendar') ? (['calendar'] as WorkspaceChannelId[]) : []),
+            ...(!activeExcluded.includes('tasks') ? (['tasks'] as WorkspaceChannelId[]) : []),
+          ])]
+        : sendContextResult?.channels ?? [];
+
+    const requestContext =
+      command && selection && command.name !== 'plan'
+        ? JSON.stringify({
+            scope: selection.chapterPath ?? selection.subject?.name,
+            sources: selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })),
+            ...(explicitChannelsForTurn.length > 0 && sendContextResult?.text
+              ? { channelsContext: sendContextResult.text.slice(0, Math.floor(CHAT_LIMITS.context * 0.6)) }
+              : {}),
+          }).slice(0, CHAT_LIMITS.context)
         : command?.name === 'plan'
         ? JSON.stringify({
           date: clock.date,
-          sessions: workspace.sessions.filter(item => item.date >= clock.date)
-            .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 120).map(({ title, date, startHour, durationHours }) => ({ title, date, startHour, durationHours })),
-          openTasks: workspace.tasks.filter(item => item.status !== 'done' && (!selection?.scope.subjectId || item.subjectId === selection.scope.subjectId))
-            .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? '')).slice(0, 60).map(({ title, dueDate, estimatedMinutes }) => ({ title, dueDate, estimatedMinutes })),
+          ...(sendContextResult?.text ? { channelsContext: sendContextResult.text } : {}),
+          ...(!activeExcluded.includes('calendar')
+            ? {
+                sessions: workspace.sessions
+                  .filter((item) => item.date >= clock.date)
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .slice(0, 120)
+                  .map(({ title, date, startHour, durationHours }) => ({ title, date, startHour, durationHours })),
+              }
+            : {}),
+          ...(!activeExcluded.includes('tasks')
+            ? {
+                openTasks: workspace.tasks
+                  .filter((item) => item.status !== 'done' && (!selection?.scope.subjectId || item.subjectId === selection.scope.subjectId))
+                  .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+                  .slice(0, 60)
+                  .map(({ title, dueDate, estimatedMinutes }) => ({ title, dueDate, estimatedMinutes })),
+              }
+            : {}),
         }).slice(0, CHAT_LIMITS.context)
         : toolsAllowed && sourceNote
         ? JSON.stringify({
@@ -1164,13 +1411,32 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         })
         : destination?.subjectId
         ? JSON.stringify({ destination: { subjectId: destination.subjectId, syllabusLinks }, preferences: relevantPreferences(meaning.routingText, workspace.preferences.pipMemory) })
-        : toolsAllowed ? workspaceContext(workspace, currentPage, meaning.routingText, clock).text : '',
-      clientContext: generateImage
-        ? undefined
-        : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}. ${command ? tutorInstructions[command.name] ?? '' : ''}`,
+        : sendContextResult?.text ?? '';
+
+    const clientContextParts = [
+      `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
+      `Default response language: ${settings.language ?? 'match the user’s message'}.`,
+      scopedSubject ? `Focused syllabus scope: ${scopedPath ?? scopedSubject.name}.` : '',
+      explicitChannelsForTurn.length > 0
+        ? `Explicitly tagged workspace channels: ${explicitChannelsForTurn.map((id) => '#' + id).join(', ')}.`
+        : '',
+      command ? tutorInstructions[command.name] ?? '' : '',
+    ].filter(Boolean);
+
+    const request: ChatRequest = {
+      prompt,
+      provider,
+      model,
+      maxOutput: settings.maxOutput,
+      generateImage,
+      allowedTools,
+      workspaceActions: allowedTools.length > 0 && provider === 'gemini',
+      context: requestContext,
+      clientContext: generateImage ? undefined : clientContextParts.join(' '),
       image: attachedImage,
       documents: attachedDocuments.length ? attachedDocuments : undefined,
-      history: generateImage ? [] : replyHistory(baseMsgs),
+      // A prior reply can quote records from an excluded channel.
+      history: generateImage || activeExcluded.length || !includeWorkspace ? [] : replyHistory(baseMsgs),
     };
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
@@ -1184,11 +1450,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           meta: formatAttachmentMeta(item),
         }))
       : undefined;
+    const sentMentions: ChatMessage['sentMentions'] =
+      scopedSubject || scopedChapter || sentChannelsList.length > 0
+        ? {
+            subjectName: scopedSubject?.name,
+            chapterTitle: scopedChapter?.title,
+            chapterPath: scopedPath,
+            channels: sentChannelsList.length > 0 ? sentChannelsList : undefined,
+          }
+        : undefined;
     const turn: ChatMessage = {
       id: userTurnId,
       role: 'user',
       text: command ? display : replyToClarification ? typed : prompt,
-      ...(command ? { commandInput: typed, commandSourceId: explicitSourceId } : {}),
+      ...(command ? { commandInput: canonical.canonicalPrompt, commandSourceId: explicitSourceId } : {}),
+      sentMentions,
+      turnContext,
       writeLocked: options?.readOnly,
       attachment: currentAttachments[0]?.name,
       attachments: messageAttachments,
@@ -1213,6 +1490,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     setNotice('');
     if (overridePrompt === undefined) {
       setDraft('');
+      setDismissedChannels([]);
+      setPinnedMentions({});
       setAttachments([]);
     }
     if (currentAttachments.length) setPreviousAttachments(currentAttachments);
@@ -1499,7 +1778,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const target = failedAttempts.find((item) => item.id === id);
     if (!target || target.conversationId !== active.id) return;
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
-    void send(false, target.prompt, { overrideAttachments: target.attachments, retryClarification: target.retryClarification, sourceNoteId: target.sourceNoteId, readOnly: target.readOnly, regenerating: target.regenerating });
+    void send(false, target.prompt, { overrideAttachments: target.attachments, retryClarification: target.retryClarification, sourceNoteId: target.sourceNoteId, turnContext: target.turnContext, readOnly: target.readOnly, regenerating: target.regenerating });
   }
 
   function editFailedAttempt(id: string) {
@@ -1507,6 +1786,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!target) return;
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
     setDraft(target.prompt);
+    setDismissedChannels(target.turnContext?.excludedChannels ?? []);
+    setPinnedMentions(target.turnContext?.pinnedMentions ?? {});
     setAttachments(target.attachments);
   }
 
@@ -1522,7 +1803,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const files = filesFor(original);
     if (original.attachment && !files.length) { setDraft(clean); setNotice('Attach the original file again to edit this request.'); return; }
     const completed = Boolean(original.writeLocked || currentChat.messages[idx + 1]?.savePending || currentChat.messages[idx + 1]?.appliedActions?.length);
-    void send(false, clean, { baseMessages, overrideAttachments: files, readOnly: completed });
+    void send(false, clean, { baseMessages, overrideAttachments: files, turnContext: original.turnContext, readOnly: completed });
   }
 
   function filesFor(turn: ChatMessage) {
@@ -1551,7 +1832,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const baseMessages = currentChat.messages.slice(0, userIdx);
     const files = filesFor(userMsg);
     if (userMsg.attachment && !files.length) { setNotice('Attach the original file again to regenerate this reply.'); return; }
-    void send(false, userMsg.commandInput ?? userMsg.text, { baseMessages, overrideAttachments: files, sourceNoteId: userMsg.commandSourceId, readOnly: true,
+    void send(false, userMsg.commandInput ?? userMsg.text, { baseMessages, overrideAttachments: files, sourceNoteId: userMsg.commandSourceId, turnContext: userMsg.turnContext, readOnly: true,
       regenerating: { message: currentChat.messages[idx], user: userMsg } });
   }
 
@@ -2621,7 +2902,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ...(image ? { image } : {}),
           studyGeneration: kind,
           clientContext: kind === 'syllabus_bundle' || kind === 'syllabus_page_markdown'
-            ? 'Preserve the source’s visible language, script, and bilingual ordering for every extracted title and topic.'
+            ? 'Automatically detect all languages and writing scripts in the source. Output valid standard NFC Unicode in the exact original language(s) without translating, and preserve multilingual/bilingual ordering for every extracted title and topic.'
             : `Current local date and time: ${clock.label}. Default response language: ${settings.language ?? 'match the source'}.`,
         },
         key,
@@ -3101,6 +3382,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     openSettings,
     openFullChat: () => app.setRoute('assistant'),
     context,
+    draftMentions,
     includeContext,
     setIncludeContext,
     draft,

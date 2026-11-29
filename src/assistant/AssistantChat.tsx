@@ -1,6 +1,15 @@
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
 import { commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
-import { commandComposer } from './commandComposer';
+import {
+  buildCanonicalCommandInput,
+  buildComposerPopover,
+  getWorkspaceChannelDef,
+  normalizeChannelToken,
+  type ChannelCountsSummary,
+  type PopoverItem,
+  type WorkspaceChannelId,
+} from './mentions';
+import { localDay } from './workspaceContext';
 import { replyBubbles } from './replyBubbles';
 import { flushSync } from 'react-dom';
 import { isDestructiveEdit, reviewSelection } from './reviewPolicy';
@@ -13,6 +22,7 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
+  type ReactNode,
 } from 'react';
 import {
   AlertCircle,
@@ -20,6 +30,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  AtSign,
   BookOpen,
   CalendarClock,
   Check,
@@ -32,6 +43,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  Hash,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -169,6 +181,51 @@ function AttachmentKindIcon({ kind, className = 'w-4 h-4' }: { kind: PipAttachme
     default:
       return <FileText className={className} />;
   }
+}
+
+function renderHighlightedUserText(
+  text: string,
+  sentMentions?: ChatMessage['sentMentions'],
+): ReactNode {
+  if (!text) return text;
+  const knownAt = [sentMentions?.subjectName, sentMentions?.chapterTitle]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .sort((a, b) => b.length - a.length);
+  const escapedKnown = knownAt.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const atBranch = escapedKnown.length
+    ? `@(?:${escapedKnown.join('|')}|"[^"]+"|\\{[^}]+\\})`
+    : '@(?:"[^"]+"|\\{[^}]+\\})';
+  const tokenRe = new RegExp(`(^|[\\s([{"'])(#[a-z0-9_-]+|${atBranch})(?=$|[\\s.,!?;:)\\]}"'])`, 'gi');
+
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let key = 0;
+  for (const match of text.matchAll(tokenRe)) {
+    const start = match.index ?? 0;
+    const prefix = match[1] ?? '';
+    const token = match[2] ?? '';
+    if (!token) continue;
+    const isChannel = token.startsWith('#') && Boolean(normalizeChannelToken(token));
+    const isAt = token.startsWith('@');
+    if (!isChannel && !isAt) continue;
+
+    const tokenStart = start + prefix.length;
+    if (tokenStart > lastIndex) {
+      parts.push(text.slice(lastIndex, tokenStart));
+    }
+    parts.push(
+      <span
+        key={`tag-${key++}`}
+        className={`pip-inline-tag ${isChannel ? 'pip-inline-tag-channel' : 'pip-inline-tag-subject'}`}
+      >
+        {token}
+      </span>,
+    );
+    lastIndex = tokenStart + token.length;
+  }
+  if (parts.length === 0) return text;
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
 }
 
 const DOC_QUICK_ACTIONS = [
@@ -452,6 +509,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const picker = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const fileRequest = useRef(0);
   const dragDepth = useRef(0);
@@ -714,25 +772,156 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     void attachFiles(event.dataTransfer.files);
   }
 
-  const composer = commandComposer(assistant.draft, app.subjects);
-  const [dismissedMenu, setDismissedMenu] = useState('');
-  const [menuCursor, setMenuCursor] = useState({ draft: '', index: -1 });
+  const [cursorIndex, setCursorIndex] = useState(0);
+  const [forceSubjectPicker, setForceSubjectPicker] = useState(false);
+  const [dismissedPopoverKey, setDismissedPopoverKey] = useState('');
+  const [menuCursor, setMenuCursor] = useState({ key: '', index: 0 });
 
-  const draftCommand = parseCommand(assistant.draft);
+  const channelCounts = useMemo<ChannelCountsSummary>(() => {
+    const today = localDay();
+    return {
+      tasks: app.tasks.filter((t) => t.status !== 'done').length,
+      goals: app.goals.length,
+      calendar: app.sessions.filter((s) => s.date >= today).length,
+      exams: app.exams.length,
+      notes: app.notes.length,
+      flashcards: app.decks.length,
+      practice: app.quizzes.length,
+      focus: app.focusHistory.length + (app.focusTimer.running ? 1 : 0),
+      syllabus: app.subjects.filter((s) => !s.archived).length,
+    };
+  }, [
+    app.tasks,
+    app.goals,
+    app.sessions,
+    app.exams,
+    app.notes,
+    app.decks,
+    app.quizzes,
+    app.focusHistory,
+    app.focusTimer.running,
+    app.subjects,
+  ]);
+
+  const canonicalDraft = useMemo(
+    () =>
+      buildCanonicalCommandInput(
+        assistant.draft,
+        app.subjects,
+        assistant.draftMentions.pinnedMentions,
+      ),
+    [assistant.draft, app.subjects, assistant.draftMentions.pinnedMentions],
+  );
+  const draftCommand = parseCommand(canonicalDraft.canonicalPrompt);
   const draftScope = draftCommand && resolveCommandScope(draftCommand, app.subjects);
+  const popover = useMemo(
+    () =>
+      buildComposerPopover({
+        draft: assistant.draft,
+        cursorIndex,
+        subjects: app.subjects,
+        resolved: canonicalDraft.resolved,
+        channelCounts,
+        forceSubjectPicker,
+      }),
+    [assistant.draft, cursorIndex, app.subjects, canonicalDraft.resolved, channelCounts, forceSubjectPicker],
+  );
+  const popoverKey = popover ? `${popover.mode}:${popover.replaceStart}:${popover.query}` : '';
+  const showPopover = Boolean(popover && dismissedPopoverKey !== popoverKey);
+  const activeMenuIndex =
+    popover && popover.items.length > 0
+      ? menuCursor.key === popoverKey
+        ? Math.min(menuCursor.index, popover.items.length - 1)
+        : 0
+      : -1;
+
+  useEffect(() => {
+    if (!showPopover || activeMenuIndex < 0 || !popoverRef.current) return;
+    const activeEl = popoverRef.current.querySelector<HTMLElement>('[data-active="true"]');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [showPopover, activeMenuIndex, popoverKey]);
+
+  useEffect(() => {
+    if (!assistant.draft.trim()) setForceSubjectPicker(false);
+  }, [assistant.draft]);
+
   const sourceKey = draftCommand ? [assistant.active.id, draftCommand.name, ...draftCommand.refs].join('/') : '';
   const [chosenSource, setChosenSource] = useState({ key: '', id: '' });
   const sourceId = chosenSource.key === sourceKey ? chosenSource.id : '';
   const canChooseSource = draftCommand && (commands[draftCommand.name].kind === 'tutor' ||
-    draftCommand.name === 'quiz' || draftCommand.name === 'flashcards') && draftScope?.error === undefined;
+    draftCommand.name === 'quiz' || draftCommand.name === 'flashcards') && draftScope?.error === undefined &&
+    !assistant.draftMentions.dismissedChannels.includes('notes');
   const availableSources = canChooseSource && draftScope ? app.notes.filter(note =>
     matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
-  const sendDraft = () => assistant.send(false, undefined, sourceId ? { sourceNoteId: sourceId } : undefined);
+  const sendDraft = () => assistant.send(false, undefined, canChooseSource && sourceId ? { sourceNoteId: sourceId } : undefined);
 
-  function chooseCommand(value: string) {
-    setDismissedMenu('');
-    assistant.setDraft(value);
-    input.current?.focus();
+  function insertPopoverItem(item: PopoverItem) {
+    const currentDraft = assistant.draft;
+    const before = currentDraft.slice(0, item.replaceStart);
+    const after = currentDraft.slice(item.replaceEnd);
+    const needsLeadingSpace =
+      before.length > 0 && !/\s$/.test(before) && !item.insertText.startsWith('/');
+    const spacer = needsLeadingSpace ? ' ' : '';
+    const insertCore = after.startsWith(' ') ? item.insertText.trimEnd() : item.insertText;
+    const nextDraft = `${before}${spacer}${insertCore}${after}`;
+    const nextCaret = before.length + spacer.length + insertCore.length;
+
+    if (item.mode === 'subject' && item.id) {
+      assistant.draftMentions.setPinnedMentions({
+        subject: { id: item.id, label: item.label },
+      });
+      setForceSubjectPicker(false);
+    } else if (item.mode === 'chapter' && item.id && item.subjectId) {
+      const resolvedSub = app.subjects.find((s) => s.id === item.subjectId);
+      assistant.draftMentions.setPinnedMentions({
+        subject: resolvedSub
+          ? { id: resolvedSub.id, label: resolvedSub.name }
+          : assistant.draftMentions.pinnedMentions.subject,
+        chapter: {
+          id: item.id,
+          subjectId: item.subjectId,
+          label: item.label,
+          path: item.path ?? item.label,
+        },
+      });
+      setForceSubjectPicker(false);
+    } else if (item.mode === 'channel' && item.channelId) {
+      assistant.draftMentions.unDismissChannel(item.channelId);
+    }
+
+    setDismissedPopoverKey('');
+    assistant.setDraft(nextDraft);
+    setCursorIndex(nextCaret);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }
+
+  function insertTriggerChar(char: '@' | '#') {
+    const el = input.current;
+    const start = el?.selectionStart ?? assistant.draft.length;
+    const end = el?.selectionEnd ?? assistant.draft.length;
+    const before = assistant.draft.slice(0, start);
+    const after = assistant.draft.slice(end);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    const insertion = `${needsSpace ? ' ' : ''}${char}`;
+    const nextDraft = `${before}${insertion}${after}`;
+    const nextCaret = start + insertion.length;
+    if (char === '@') setForceSubjectPicker(false);
+    setDismissedPopoverKey('');
+    assistant.setDraft(nextDraft);
+    setCursorIndex(nextCaret);
+    requestAnimationFrame(() => {
+      const target = input.current;
+      if (target) {
+        target.focus();
+        target.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
   }
 
   function openCommandLink(link: CommandLink) {
@@ -1349,8 +1538,44 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               </div>
                             </form>
                           ) : (
-                            <p className="pip-user-text">{message.text}</p>
+                            <p className="pip-user-text">
+                              {renderHighlightedUserText(message.text, message.sentMentions)}
+                            </p>
                           )}
+
+                          {!isEditingThisUser &&
+                            message.sentMentions &&
+                            (message.sentMentions.subjectName ||
+                              message.sentMentions.chapterTitle ||
+                              Boolean(message.sentMentions.channels?.length)) && (
+                              <div className="pip-sent-mentions" aria-label="Included workspace context">
+                                {message.sentMentions.subjectName && (
+                                  <span
+                                    className="pip-sent-tag pip-sent-tag-subject"
+                                    title={message.sentMentions.chapterPath ?? message.sentMentions.subjectName}
+                                  >
+                                    @{message.sentMentions.subjectName}
+                                  </span>
+                                )}
+                                {message.sentMentions.chapterTitle && (
+                                  <span
+                                    className="pip-sent-tag pip-sent-tag-subject"
+                                    title={message.sentMentions.chapterPath ?? message.sentMentions.chapterTitle}
+                                  >
+                                    @{message.sentMentions.chapterTitle}
+                                  </span>
+                                )}
+                                {message.sentMentions.channels?.map((ch) => (
+                                  <span
+                                    key={ch}
+                                    className="pip-sent-tag pip-sent-tag-channel"
+                                    title={getWorkspaceChannelDef(ch).description}
+                                  >
+                                    #{ch}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                         </article>
 
                         {!isEditingThisUser && !assistant.busy && (
@@ -1755,70 +1980,272 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
               {/* Elevated Studio Composer Card */}
               <div className="pip-input">
-                {composer.chips?.subject && (
-                  <div className="pip-actions" aria-label="Syllabus scope">
-                    <button type="button" className="pip-connect-btn" title="Remove subject and chapter"
-                      onClick={() => assistant.setDraft(composer.text)}>
-                      @{composer.chips.subject.name} <X size={12} />
-                    </button>
-                    {composer.chips.chapter && (
-                      <button type="button" className="pip-connect-btn" title={composer.chips.chapterPath}
-                        aria-label={composer.chips.chapterPath + ' · Remove chapter'}
-                        onClick={() => {
-                          const parsed = parseCommand(assistant.draft);
-                          if (parsed) assistant.setDraft('/' + parsed.name + ' @' + parsed.refs[0] + ' ' + parsed.instructions);
-                        }}>
-                        @{composer.chips.chapter.title} <X size={12} />
-                      </button>
-                    )}
+                {showPopover && popover && (
+                  <div
+                    ref={popoverRef}
+                    className="pip-command-popover"
+                    role="listbox"
+                    aria-label={popover.title}
+                  >
+                    <div className="pip-popover-head">
+                      <div className="min-w-0">
+                        <div className="pip-popover-title">{popover.title}</div>
+                        {popover.subtitle && (
+                          <div className="pip-popover-subtitle">{popover.subtitle}</div>
+                        )}
+                      </div>
+                      <div className="pip-popover-head-actions">
+                        {popover.canSwitchSubject && (
+                          <button
+                            type="button"
+                            className="pip-popover-switch"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setForceSubjectPicker(true);
+                              setMenuCursor({ key: popoverKey, index: 0 });
+                            }}
+                          >
+                            Switch subject
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="pip-icon"
+                          aria-label="Close picker"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setDismissedPopoverKey(popoverKey)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pip-popover-list">
+                      {popover.items.length > 0 ? (
+                        popover.items.map((option, index) => {
+                          const prevGroup = index > 0 ? popover.items[index - 1]?.group : undefined;
+                          const showGroup = Boolean(option.group && option.group !== prevGroup);
+                          const isActive = activeMenuIndex === index;
+                          return (
+                            <div key={option.key}>
+                              {showGroup && (
+                                <div className="pip-popover-group">{option.group}</div>
+                              )}
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={isActive}
+                                className="pip-popover-option"
+                                data-active={isActive}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setMenuCursor({ key: popoverKey, index })}
+                                onClick={() => insertPopoverItem(option)}
+                              >
+                                <span className="pip-popover-option-main">
+                                  {option.mode === 'subject' && (
+                                    <span
+                                      className="pip-popover-dot"
+                                      style={{ background: option.color || 'var(--accent)' }}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  {option.mode === 'channel' && (
+                                    <Hash size={13} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                                  )}
+                                  {option.mode === 'chapter' && (
+                                    <AtSign size={12} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                                  )}
+                                  <span className="pip-popover-option-label">{option.label}</span>
+                                  {option.badge && (
+                                    <span className="pip-popover-badge">{option.badge}</span>
+                                  )}
+                                </span>
+                                <span className="pip-popover-option-detail">{option.detail}</span>
+                              </button>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="pip-popover-empty">
+                          No matching items in your workspace.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pip-popover-footer">
+                      <span>↑↓ navigate</span>
+                      <span>Enter / Tab insert</span>
+                      <span>Esc close</span>
+                    </div>
                   </div>
                 )}
-                {composer.picking && dismissedMenu !== assistant.draft && (
-                  <div className="pip-command-menu" role="group" aria-label={composer.picking}>
-                    {composer.menu.length ? composer.menu.map((option, index) => (
-                      <button key={option.value} type="button" className="pip-command-option"
-                        data-active={menuCursor.draft === assistant.draft && menuCursor.index === index}
-                        onClick={() => chooseCommand(option.value)}>
-                        <strong>{option.label}</strong>
-                        <small>{option.detail}</small>
-                      </button>
-                    )) : <p className="pip-muted">No matches</p>}
-                  </div>
-                )}
+
+                {(() => {
+                  const isLocalRead = Boolean(draftCommand && commands[draftCommand.name].kind === 'read');
+                  const visibleChannels: Array<{ id: WorkspaceChannelId; explicit: boolean }> = [
+                    ...assistant.draftMentions.explicitChannels.map((id) => ({ id, explicit: true })),
+                    ...(!isLocalRead
+                      ? assistant.draftMentions.autoChannels.map((id) => ({ id, explicit: false }))
+                      : []),
+                  ];
+                  const hasScopeOrChannels = Boolean(
+                    assistant.draftMentions.subject ||
+                      assistant.draftMentions.chapter ||
+                      assistant.draftMentions.ambiguousChapters ||
+                      visibleChannels.length > 0,
+                  );
+                  if (!hasScopeOrChannels) return null;
+                  return (
+                    <div className="pip-mentions-bar" aria-label="Included workspace mentions and channels">
+                      <span className="pip-mentions-label">Sending:</span>
+
+                      {assistant.draftMentions.subject && (
+                        <span className="pip-mention-chip pip-mention-chip-subject">
+                          <span
+                            className="pip-popover-dot"
+                            style={{ background: assistant.draftMentions.subject.color || 'var(--accent)' }}
+                            aria-hidden="true"
+                          />
+                          <span>@{assistant.draftMentions.subject.name}</span>
+                          <button
+                            type="button"
+                            className="pip-mention-chip-x"
+                            title="Remove subject mention"
+                            aria-label={`Remove @${assistant.draftMentions.subject.name}`}
+                            onClick={() => assistant.draftMentions.removeSubjectMention()}
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      )}
+
+                      {assistant.draftMentions.chapter && (
+                        <span
+                          className="pip-mention-chip pip-mention-chip-subject"
+                          title={assistant.draftMentions.chapterPath}
+                        >
+                          <span>@{assistant.draftMentions.chapter.title}</span>
+                          <button
+                            type="button"
+                            className="pip-mention-chip-x"
+                            title="Remove chapter mention"
+                            aria-label={`Remove @${assistant.draftMentions.chapter.title}`}
+                            onClick={() => assistant.draftMentions.removeChapterMention()}
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      )}
+
+                      {assistant.draftMentions.ambiguousChapters && (
+                        <span className="pip-mention-chip pip-mention-chip-warn" title="Multiple units share this chapter title">
+                          <span>Pick unit for @{assistant.draftMentions.ambiguousChapters.query}:</span>
+                          {assistant.draftMentions.ambiguousChapters.options.slice(0, 3).map((opt) => (
+                            <button
+                              key={opt.chapter.id}
+                              type="button"
+                              className="pip-mention-disambiguate-btn"
+                              onClick={() => {
+                                const sub = assistant.draftMentions.subject;
+                                if (!sub) return;
+                                assistant.draftMentions.setPinnedMentions({
+                                  subject: { id: sub.id, label: sub.name },
+                                  chapter: {
+                                    id: opt.chapter.id,
+                                    subjectId: sub.id,
+                                    label: opt.chapter.title,
+                                    path: `${sub.name} / ${opt.label}`,
+                                  },
+                                });
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+
+                      {visibleChannels.map(({ id, explicit }) => {
+                        const def = getWorkspaceChannelDef(id);
+                        return (
+                          <span
+                            key={id}
+                            className={`pip-mention-chip pip-mention-chip-channel${
+                              explicit ? '' : ' pip-mention-chip-auto'
+                            }`}
+                            title={
+                              explicit
+                                ? `${def.tag}: ${def.description}`
+                                : `${def.tag} auto-included for your question: ${def.description}. Click × to exclude.`
+                            }
+                          >
+                            <span>{def.tag}</span>
+                            {!explicit && <span className="pip-chip-origin">auto</span>}
+                            <button
+                              type="button"
+                              className="pip-mention-chip-x"
+                              title={`Exclude ${def.tag} data`}
+                              aria-label={`Remove ${def.tag} from this request`}
+                              onClick={() => assistant.draftMentions.dismissChannel(id)}
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
                 <textarea
                   ref={input}
                   aria-label="Message Pip"
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : 'Ask Pip anything, request a diagram, attach a PDF, or plan your week…'
+                      : 'Ask Pip anything, type / for commands, @ for subjects, # for #tasks / #goals…'
                   }
                   rows={1}
-                  value={composer.text}
+                  value={assistant.draft}
                   maxLength={CHAT_LIMITS.prompt}
                   onChange={(event) => {
-                    setDismissedMenu('');
-                    assistant.setDraft(composer.update(event.target.value));
+                    setDismissedPopoverKey('');
+                    assistant.setDraft(event.target.value);
+                    setCursorIndex(event.target.selectionStart ?? event.target.value.length);
+                  }}
+                  onSelect={(event) => {
+                    const target = event.currentTarget;
+                    setCursorIndex(target.selectionStart ?? assistant.draft.length);
+                  }}
+                  onClick={(event) => {
+                    const target = event.currentTarget;
+                    setCursorIndex(target.selectionStart ?? assistant.draft.length);
                   }}
                   onKeyDown={(event) => {
-                    if (composer.picking && dismissedMenu !== assistant.draft && !event.nativeEvent.isComposing) {
+                    if (showPopover && popover && !event.nativeEvent.isComposing) {
                       if (event.key === 'Escape') {
                         event.preventDefault();
-                        setDismissedMenu(assistant.draft);
+                        setDismissedPopoverKey(popoverKey);
                         return;
                       }
-                      const cursor = menuCursor.draft === assistant.draft ? menuCursor.index : -1;
-                      if (composer.menu.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                      if (popover.items.length > 0 && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
                         event.preventDefault();
-                        const next = cursor < 0 ? (event.key === 'ArrowDown' ? 0 : composer.menu.length - 1)
-                          : (cursor + (event.key === 'ArrowDown' ? 1 : -1) + composer.menu.length) % composer.menu.length;
-                        setMenuCursor({ draft: assistant.draft, index: next });
+                        const len = popover.items.length;
+                        const next =
+                          activeMenuIndex < 0
+                            ? event.key === 'ArrowDown'
+                              ? 0
+                              : len - 1
+                            : (activeMenuIndex + (event.key === 'ArrowDown' ? 1 : -1) + len) % len;
+                        setMenuCursor({ key: popoverKey, index: next });
                         return;
                       }
-                      if (event.key === 'Enter' && !event.shiftKey && composer.menu.length) {
-                        event.preventDefault();
-                        chooseCommand(composer.menu[Math.max(0, cursor)].value);
-                        return;
+                      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+                        if (popover.items.length > 0) {
+                          event.preventDefault();
+                          insertPopoverItem(popover.items[Math.max(0, activeMenuIndex)]);
+                          return;
+                        }
                       }
                     }
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -1872,6 +2299,30 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       {!floating && <span>Attach</span>}
                     </button>
 
+                    <button
+                      type="button"
+                      className="pip-trigger-btn"
+                      title="Mention a @subject or @chapter inline"
+                      aria-label="Mention subject or chapter"
+                      disabled={assistant.busy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertTriggerChar('@')}
+                    >
+                      <AtSign size={14} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="pip-trigger-btn"
+                      title="Tag a workspace channel (#tasks, #goals, #notes…)"
+                      aria-label="Tag workspace channel"
+                      disabled={assistant.busy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertTriggerChar('#')}
+                    >
+                      <Hash size={14} />
+                    </button>
+
                     {hasImage && (
                       <select
                         aria-label="Image detail"
@@ -1898,7 +2349,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           <ChevronDown size={12} />
                         </summary>
                         <pre>
-                          {assistant.context.text || 'Type a message to preview matching workspace records.'}
+                          {assistant.context.text || 'Type a message or #channel to preview matching workspace records.'}
                         </pre>
                       </details>
                     )}
@@ -1970,7 +2421,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         type="submit"
                         className="pip-send"
                         disabled={
-                          (!isLocalCommand(assistant.draft) && parseCommand(assistant.draft)?.name !== 'save' && (!assistant.available || assistant.cooldown > 0)) ||
+                          (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
+                            parseCommand(canonicalDraft.canonicalPrompt)?.name !== 'save' &&
+                            (!assistant.available || assistant.cooldown > 0)) ||
                           processing ||
                           (!assistant.draft.trim() && !hasAttachments)
                         }

@@ -1,10 +1,18 @@
 import { relevantPreferences } from './studyPreferences';
-import { isChapterArchived, chapterNumber, groupedChapters, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
+import { isChapterArchived, chapterNumber, groupedChapters, matchesSyllabusScope, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
 import type { useApp } from '../context/AppContext';
 import { computeWorkspaceDiagnostics, findOpenSlotsForDay } from './workspaceDiagnostics';
+import { extractExplicitChannels, stripRecognizedChannels, type WorkspaceChannelId } from './mentions';
 
 type Workspace = ReturnType<typeof useApp>;
 export type WorkspacePage = Workspace['route'];
+
+export interface WorkspaceContextOptions {
+  includedChannels?: WorkspaceChannelId[];
+  excludedChannels?: WorkspaceChannelId[];
+  subjectId?: string;
+  chapterId?: string;
+}
 
 export function localDay(date = new Date()) {
   const two = (part: number) => String(part).padStart(2, '0');
@@ -52,6 +60,15 @@ const ignored = new Set(
   ),
 );
 
+function matchesAnyRecordTitle(lowerPrompt: string, titles: string[]): boolean {
+  if (!lowerPrompt || !titles.length) return false;
+  for (const rawTitle of titles) {
+    const clean = rawTitle.normalize('NFC').trim().toLocaleLowerCase();
+    if (clean.length >= 3 && lowerPrompt.includes(clean)) return true;
+  }
+  return false;
+}
+
 export function workspaceContext(
   app: Pick<
     Workspace,
@@ -72,25 +89,46 @@ export function workspaceContext(
   page: WorkspacePage,
   prompt: string,
   clock = requestClock(),
+  options: WorkspaceContextOptions = {},
 ) {
-  const lower = prompt.toLocaleLowerCase().trim();
-  if (!lower || /^(?:hi|hello|hey|thanks|thank you|good morning|good evening)(?: pip)?[!.? ]*$/.test(lower)) {
-    return { label: 'No workspace records', text: '' };
+  const explicitFromText = extractExplicitChannels(prompt);
+  const includedSet = new Set<WorkspaceChannelId>([
+    ...explicitFromText,
+    ...(options.includedChannels ?? []),
+  ]);
+  const excludedSet = new Set<WorkspaceChannelId>(options.excludedChannels ?? []);
+  const cleanPrompt = stripRecognizedChannels(prompt);
+  const lower = cleanPrompt.normalize('NFC').toLocaleLowerCase().trim();
+  const isGreetingOnly = /^(?:hi|hello|hey|thanks|thank you|good morning|good evening)(?: pip)?[!.? ]*$/.test(lower);
+
+  if ((!lower || isGreetingOnly) && includedSet.size === 0 && !options.subjectId) {
+    return {
+      label: 'No workspace records',
+      text: '',
+      channels: [] as WorkspaceChannelId[],
+      autoChannels: [] as WorkspaceChannelId[],
+      explicitChannels: [] as WorkspaceChannelId[],
+    };
   }
 
   const [hour, minute] = clock.time.split(':').map(Number);
   const currentHour = (Number.isFinite(hour) ? hour : 9) + (Number.isFinite(minute) ? minute : 0) / 60;
 
   const terms = [...new Set(lower.match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? [])].filter((term) => !ignored.has(term));
-  const exact = (title: string) => title.length > 2 && lower.includes(title.toLocaleLowerCase());
-  const relevance = (title: string) =>
-    exact(title)
+  const exact = (title: string) => title.length > 2 && lower.includes(title.normalize('NFC').toLocaleLowerCase());
+  const relevance = (title: string) => {
+    const norm = title.normalize('NFC').toLocaleLowerCase();
+    return exact(title)
       ? 100
-      : terms.reduce((total, term) => total + Number(title.toLocaleLowerCase().includes(term)), 0);
+      : terms.reduce((total, term) => total + Number(norm.includes(term)), 0);
+  };
 
-  function best<T>(rows: T[], name: (row: T) => string, fallback = false, limit = 6) {
+  function best<T>(rows: T[], name: (row: T) => string, fallback = false, limit = 6, scopeMatch?: (row: T) => boolean) {
     return rows
-      .map((row) => ({ row, score: relevance(name(row)) }))
+      .map((row) => ({
+        row,
+        score: relevance(name(row)) + (scopeMatch?.(row) ? 25 : 0),
+      }))
       .filter((item) => item.score || fallback)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
@@ -102,8 +140,9 @@ export function workspaceContext(
     if (rows.length) sections.push({ name, rows });
   };
 
-  const memory = relevantPreferences(prompt, app.preferences?.pipMemory);
+  const memory = relevantPreferences(cleanPrompt || prompt, app.preferences?.pipMemory);
   if (Object.keys(memory).length) add('Preferences set by the student', [memory]);
+
   const asksAnalysisOrAdvice =
     /\b(analy[sz]e|advice|overview|summary|summarize|how am i doing|progress|workload|priorit|rebalance|recommend|suggest|what should i|study next|plan my|plan this|coach|weak|behind|overdue|ready|review my|check my|my work|my week|my day|today|this week|improve)\b/i.test(
       lower,
@@ -112,55 +151,112 @@ export function workspaceContext(
   const asksDestructive =
     /\b(delete|remove|cancel|clear|drop|wipe|erase|purge|uncheck|reopen|undo|reset)\b/i.test(lower);
 
-  const asksCalendar =
+  const detectedCalendar =
     asksAnalysisOrAdvice ||
     asksDestructive ||
     page === 'planner' ||
     /\b(calendar|schedule|reschedule|session|event|class|block|slot|free time|busy|book|move|shift|put|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|what.?s next|what.?s on|upcoming|rebalance|planner)\b/i.test(
       lower,
-    );
+    ) ||
+    matchesAnyRecordTitle(lower, app.sessions.map((s) => s.title));
 
-  const asksTasks =
+  const detectedTasks =
     asksAnalysisOrAdvice ||
     asksDestructive ||
     page === 'tasks' ||
     /\b(goals?|milestones?)\b/i.test(lower) ||
-    /\b(tasks?|to-?do|assignments?|deadlines?|homework|complete|finish|overdue|remind|priority|extract)\b/i.test(lower);
+    /\b(tasks?|to-?do|assignments?|deadlines?|homework|complete|finish|overdue|remind|priority|extract)\b/i.test(lower) ||
+    matchesAnyRecordTitle(lower, app.tasks.map((t) => t.title));
 
-  const asksExams =
-    asksAnalysisOrAdvice ||
+  const detectedExams =
+    (asksAnalysisOrAdvice && app.exams.length > 0) ||
     asksDestructive ||
     page === 'exams' ||
-    /\b(exams?|finals?|midterms?|tests?|prep|grade|weight|mock|cheat sheet)\b/i.test(lower);
+    /\b(exams?|finals?|midterms?|tests?|prep|grade|weight|mock|cheat sheet)\b/i.test(lower) ||
+    matchesAnyRecordTitle(lower, app.exams.map((e) => e.title));
 
-  const asksGoals =
-    asksAnalysisOrAdvice ||
+  const detectedGoals =
+    (asksAnalysisOrAdvice && app.goals.length > 0) ||
     asksDestructive ||
     page === 'goals' ||
-    /\b(goals?|targets?|milestones?)\b/i.test(lower);
+    /\b(goals?|targets?|milestones?)\b/i.test(lower) ||
+    matchesAnyRecordTitle(
+      lower,
+      app.goals.flatMap((g) => [g.title, ...g.milestones.map((m) => m.label)]),
+    );
 
-  const asksNote =
-    /\b(notes?|flashcards?|cards?|decks?|quiz|quizzes|practice tests?|practice|selected section|syllabus|summarize|summary|from my|study guide|cheat sheet|explain|passage|extract|concepts?|formulas?)\b/i.test(
+  const detectedNotes =
+    /\b(notes?|selected section|summarize|summary|from my|study guide|cheat sheet|explain|passage|extract|concepts?|formulas?)\b/i.test(
       lower,
     ) ||
-    page === 'notes';
+    page === 'notes' ||
+    matchesAnyRecordTitle(lower, app.notes.map((n) => n.title));
 
-  const asksFlashcards =
-    asksAnalysisOrAdvice ||
+  const detectedFlashcards =
+    (asksAnalysisOrAdvice && app.decks.length > 0) ||
     asksDestructive ||
     page === 'flashcards' ||
-    /\b(flashcards?|decks?|cards?|spaced repetition|recall|due)\b/i.test(lower);
+    /\b(flashcards?|decks?|cards?|spaced repetition|recall|due)\b/i.test(lower) ||
+    matchesAnyRecordTitle(lower, app.decks.map((d) => d.title));
 
-  const asksPractice =
-    asksAnalysisOrAdvice ||
+  const detectedPractice =
+    (asksAnalysisOrAdvice && app.quizzes.length > 0) ||
     asksDestructive ||
     page === 'practice' ||
-    /\b(practice|quiz|quizzes|mock|test|weak topics?|score)\b/i.test(lower);
+    /\b(practice|quiz|quizzes|mock|practice tests?|weak topics?|score)\b/i.test(lower) ||
+    matchesAnyRecordTitle(lower, app.quizzes.map((q) => q.title));
 
-  const asksFocus =
-    asksAnalysisOrAdvice ||
+  const detectedFocus =
+    (asksAnalysisOrAdvice && (app.focusTimer.running || app.focusHistory.length > 0)) ||
     page === 'focus' ||
     /\b(focus|pomodoro|timer|stopwatch|deep work|hours|streak)\b/i.test(lower);
+
+  const activeSubjects = app.subjects.filter((s) => !s.archived);
+  const detectedSyllabus =
+    page === 'subjects' ||
+    Boolean(options.subjectId) ||
+    /\b(syllabus|curriculum|subjects?|chapters?|units?|topics?)\b/i.test(lower) ||
+    matchesAnyRecordTitle(
+      lower,
+      activeSubjects.flatMap((s) => [s.name, s.code, ...s.chapters.filter((c) => !isChapterArchived(s, c)).map((c) => c.title)]),
+    );
+
+  const rawAutoChannels: WorkspaceChannelId[] = [];
+  if (detectedTasks) rawAutoChannels.push('tasks');
+  if (detectedGoals) rawAutoChannels.push('goals');
+  if (detectedCalendar) rawAutoChannels.push('calendar');
+  if (detectedExams) rawAutoChannels.push('exams');
+  if (detectedNotes) rawAutoChannels.push('notes');
+  if (detectedFlashcards) rawAutoChannels.push('flashcards');
+  if (detectedPractice) rawAutoChannels.push('practice');
+  if (detectedFocus) rawAutoChannels.push('focus');
+  if (detectedSyllabus) rawAutoChannels.push('syllabus');
+
+  const autoChannels = rawAutoChannels.filter((id) => !includedSet.has(id));
+  const activeChannelSet = new Set<WorkspaceChannelId>(
+    [...includedSet, ...autoChannels].filter((id) => !excludedSet.has(id)),
+  );
+  const activeChannels = [...activeChannelSet];
+
+  const asksCalendar = activeChannelSet.has('calendar');
+  const asksTasks = activeChannelSet.has('tasks');
+  const asksExams = activeChannelSet.has('exams');
+  const asksGoals = activeChannelSet.has('goals');
+  const asksNote = activeChannelSet.has('notes');
+  const asksFlashcards = activeChannelSet.has('flashcards');
+  const asksPractice = activeChannelSet.has('practice');
+  const asksFocus = activeChannelSet.has('focus');
+  const asksSyllabus = activeChannelSet.has('syllabus');
+
+  const scopedSubject = options.subjectId ? activeSubjects.find((s) => s.id === options.subjectId) : undefined;
+  const scopedSyllabusScope = scopedSubject
+    ? {
+        subjectId: scopedSubject.id,
+        chapterId: options.chapterId,
+      }
+    : undefined;
+  const matchesSubject = <T extends { subjectId?: string }>(row: T) =>
+    Boolean(scopedSubject && row.subjectId === scopedSubject.id);
 
   const diag = computeWorkspaceDiagnostics(
     {
@@ -181,23 +277,39 @@ export function workspaceContext(
     currentHour,
   );
 
-  // Always include compact workspace summary for analysis/advice/planning queries
-  if (asksAnalysisOrAdvice) {
+  // Include compact workspace summary only for analysis/advice/planning queries, respecting excluded channels
+  if (asksAnalysisOrAdvice && activeChannels.length > 0) {
     add('Workspace Overview', [
       {
         today: diag.today,
-        todayPlannedHours: diag.todayPlannedHours,
-        recordedStudyHoursToday: diag.recordedStudyHoursToday,
-        dailyGoalHours: diag.dailyGoalHours,
-        weeklyGoalHours: diag.weeklyGoalHours,
-        openSlotsToday: diag.openSlotsToday.map((s) => s.label),
-        openTasksCount: diag.openTasksCount,
-        overdueTasksCount: diag.overdueTasksCount,
-        dueFlashcardsCount: diag.dueFlashcardsCount,
-        completedFocusSessions: diag.completedFocusSessions,
-        focusMinutesLogged: diag.focusMinutesLogged,
-        avgFocusQuality: diag.avgFocusQuality,
-        weakQuizTopics: diag.weakQuizTopics,
+        ...(asksCalendar
+          ? {
+              todayPlannedHours: diag.todayPlannedHours,
+              openSlotsToday: diag.openSlotsToday.map((s) => s.label),
+            }
+          : {}),
+        ...(asksFocus
+          ? {
+              recordedStudyHoursToday: diag.recordedStudyHoursToday,
+              completedFocusSessions: diag.completedFocusSessions,
+              focusMinutesLogged: diag.focusMinutesLogged,
+              avgFocusQuality: diag.avgFocusQuality,
+            }
+          : {}),
+        ...(asksGoals
+          ? {
+              dailyGoalHours: diag.dailyGoalHours,
+              weeklyGoalHours: diag.weeklyGoalHours,
+            }
+          : {}),
+        ...(asksTasks
+          ? {
+              openTasksCount: diag.openTasksCount,
+              overdueTasksCount: diag.overdueTasksCount,
+            }
+          : {}),
+        ...(asksFlashcards ? { dueFlashcardsCount: diag.dueFlashcardsCount } : {}),
+        ...(asksPractice ? { weakQuizTopics: diag.weakQuizTopics } : {}),
       },
     ]);
   }
@@ -227,6 +339,7 @@ export function workspaceContext(
       (row) => row.title,
       false,
       asksDestructive ? 8 : 4,
+      matchesSubject,
     );
     const targetDaySessions = asksDestructive
       ? chronological.filter((session) => session.date === tonight)
@@ -273,7 +386,13 @@ export function workspaceContext(
       }
       return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
     });
-    const picked = best(openFirst, (row) => `${row.title} ${row.description}`, true, asksDestructive ? 14 : asksGoals ? 40 : 10);
+    const picked = best(
+      openFirst,
+      (row) => `${row.title} ${row.description}`,
+      true,
+      asksDestructive ? 14 : asksGoals ? 40 : 12,
+      matchesSubject,
+    );
     add(
       'Tasks',
       picked.map(({ id, title, status, priority, dueDate, subjectId, estimatedMinutes }) => ({
@@ -291,45 +410,51 @@ export function workspaceContext(
   if (asksExams) {
     add(
       'Exams',
-      best(app.exams, (row) => row.title, true, 6).map(({ id, title, date, time, subjectId, prepProgress, weightPercent }) => ({
-        id,
-        title: clip(title),
-        date,
-        time,
-        subjectId,
-        prepProgress,
-        weightPercent,
-      })),
+      best(app.exams, (row) => row.title, true, 6, matchesSubject).map(
+        ({ id, title, date, time, subjectId, prepProgress, weightPercent }) => ({
+          id,
+          title: clip(title),
+          date,
+          time,
+          subjectId,
+          prepProgress,
+          weightPercent,
+        }),
+      ),
     );
   }
 
   if (asksGoals) {
     add(
       'Goals',
-      best(app.goals, (row) => row.title, true, 6).map(({ id, title, current, target, unit, deadline, subjectId, milestones }) => ({
-        id,
-        title: clip(title),
-        current,
-        target,
-        unit,
-        deadline,
-        subjectId,
-        milestones: milestones?.map(({ id, label, date, done, taskId }) => ({ id, label: clip(label), date, done, taskId })),
-      })),
+      best(app.goals, (row) => row.title, true, 6, matchesSubject).map(
+        ({ id, title, current, target, unit, deadline, subjectId, milestones }) => ({
+          id,
+          title: clip(title),
+          current,
+          target,
+          unit,
+          deadline,
+          subjectId,
+          milestones: milestones?.map(({ id, label, date, done, taskId }) => ({ id, label: clip(label), date, done, taskId })),
+        }),
+      ),
     );
   }
 
   if (asksNote) {
     const selected = app.notes.find((note) => note.id === app.selectedNoteId);
+    const scopeNotes = scopedSyllabusScope
+      ? app.notes.filter((note) => matchesSyllabusScope(note, scopedSubject, scopedSyllabusScope))
+      : app.notes;
     const matched = best(
-      app.notes.filter((note) => note.id !== selected?.id),
+      scopeNotes.filter((note) => note.id !== selected?.id),
       (row) => `${row.title} ${row.tags.join(' ')}`,
-      false,
+      Boolean(scopedSyllabusScope),
       3,
     );
-    const notesToSend = [...(selected ? [selected] : []), ...matched];
-    // If user asked about notes/flashcards/quiz without naming a specific note, include up to 3 most recent notes!
-    if (notesToSend.length < 2 && app.notes.length > 0) {
+    const notesToSend = [...(selected && (!scopedSyllabusScope || matchesSyllabusScope(selected, scopedSubject, scopedSyllabusScope)) ? [selected] : []), ...matched];
+    if (notesToSend.length < 2 && app.notes.length > 0 && !scopedSyllabusScope) {
       for (const note of app.notes) {
         if (!notesToSend.some((n) => n.id === note.id)) {
           notesToSend.push(note);
@@ -360,10 +485,10 @@ export function workspaceContext(
         };
       }),
     );
-  } else if ((asksAnalysisOrAdvice || asksDestructive) && app.notes.length > 0) {
+  } else if ((asksAnalysisOrAdvice || asksDestructive) && app.notes.length > 0 && !excludedSet.has('notes')) {
     add(
       'Notes Catalog',
-      best(app.notes, (row) => row.title, true, asksDestructive ? 10 : 6).map((note) => ({
+      best(app.notes, (row) => row.title, true, asksDestructive ? 10 : 6, matchesSubject).map((note) => ({
         id: note.id,
         title: clip(note.title),
         subjectId: note.subjectId,
@@ -373,13 +498,17 @@ export function workspaceContext(
   }
 
   if (asksFlashcards) {
+    const deckRows = diag.decksSummary
+      .map((d) => ({ summary: d, deck: app.decks.find((deck) => deck.id === d.id) }))
+      .sort((a, b) => Number(scopedSubject && b.deck?.subjectId === scopedSubject.id) - Number(scopedSubject && a.deck?.subjectId === scopedSubject.id))
+      .slice(0, 8);
     add(
       'Decks',
-      diag.decksSummary.slice(0, 8).map((d) => ({
+      deckRows.map(({ summary: d, deck }) => ({
         id: d.id,
         title: clip(d.title),
-        syllabusLinks: app.decks.find(deck=>deck.id===d.id)?.syllabusLinks,
-        subjectId: app.decks.find(deck=>deck.id===d.id)?.subjectId,
+        syllabusLinks: deck?.syllabusLinks,
+        subjectId: deck?.subjectId,
         due: d.due,
         total: d.total,
       })),
@@ -387,13 +516,16 @@ export function workspaceContext(
   }
 
   if (asksPractice && app.quizzes.length > 0) {
+    const orderedQuizzes = [...app.quizzes].sort(
+      (a, b) => Number(matchesSubject(b)) - Number(matchesSubject(a)),
+    );
     add(
       'Practice Tests',
-      app.quizzes.slice(0, 6).map((q) => ({
+      orderedQuizzes.slice(0, 6).map((q) => ({
         id: q.id,
         title: clip(q.title),
         subjectId: q.subjectId,
-        syllabusLinks:q.syllabusLinks,
+        syllabusLinks: q.syllabusLinks,
         questionCount: q.questions.length,
         lastScore: q.lastScore,
         topics: [...new Set(q.questions.map((item) => item.topic))].slice(0, 4),
@@ -401,18 +533,22 @@ export function workspaceContext(
     );
   }
 
-  // Always provide active subjects so Pip can link calendar/tasks/exams/decks/notes cleanly
-  const activeSubjects = app.subjects.filter((s) => !s.archived);
-  if (activeSubjects.length > 0) {
-    const matchedSubjects = best(activeSubjects, (row) => `${row.code} ${row.name}`, true, 8);
+  // Provide subjects when syllabus channel is active OR when another active channel links records by subjectId (and syllabus isn't explicitly excluded)
+  const needsSubjectIndex =
+    asksSyllabus || (!excludedSet.has('syllabus') && activeChannels.length > 0);
+  if (activeSubjects.length > 0 && needsSubjectIndex) {
+    const matchedSubjects = scopedSubject
+      ? [scopedSubject, ...activeSubjects.filter((s) => s.id !== scopedSubject.id)].slice(0, 8)
+      : best(activeSubjects, (row) => `${row.code} ${row.name}`, true, 8);
     add(
       'Subjects',
       matchedSubjects.map((sub) => {
         const summary = diag.subjectsSummary.find((s) => s.id === sub.id);
+        const includeDetail = asksSyllabus || (scopedSubject && sub.id === scopedSubject.id);
         const focusTopics =
-          asksAnalysisOrAdvice || asksExams || asksPractice || asksFlashcards || page === 'subjects'
+          includeDetail || asksAnalysisOrAdvice || asksExams || asksPractice || asksFlashcards
             ? sub.chapters
-                .filter((ch) => !isChapterArchived(sub, ch))
+                .filter((ch) => !isChapterArchived(sub, ch) && (!options.chapterId || ch.id === options.chapterId))
                 .flatMap((ch) => ch.topics)
                 .filter((tp) => !tp.completed || tp.confidence <= 2)
                 .slice(0, 6)
@@ -425,7 +561,26 @@ export function workspaceContext(
           completionPercent: summary?.completionPercent ?? 0,
           pendingTasks: summary?.pendingTasks ?? 0,
           ...(focusTopics.length ? { weakOrPendingTopics: focusTopics } : {}),
-          ...(asksNote || asksPractice || asksFlashcards || page === 'subjects' ? { syllabus: groupedChapters(sub).filter(({unit}) => !unit.archived).slice(0, 20).map(({unit, number, chapters}) => ({id: unit.id, title: clip(stripSyllabusNumberPrefix(unit.title)), number, chapters: chapters.filter(ch => !ch.archived).slice(0, 30).map(ch => ({id: ch.id, title: clip(stripSyllabusNumberPrefix(ch.title)), number: chapterNumber(sub, ch.id)}))})) } : {}),
+          ...(includeDetail
+            ? {
+                syllabus: groupedChapters(sub)
+                  .filter(({ unit }) => !unit.archived)
+                  .slice(0, 20)
+                  .map(({ unit, number, chapters }) => ({
+                    id: unit.id,
+                    title: clip(stripSyllabusNumberPrefix(unit.title)),
+                    number,
+                    chapters: chapters
+                      .filter((ch) => !ch.archived && (!options.chapterId || sub.id !== scopedSubject?.id || ch.id === options.chapterId))
+                      .slice(0, 30)
+                      .map((ch) => ({
+                        id: ch.id,
+                        title: clip(stripSyllabusNumberPrefix(ch.title)),
+                        number: chapterNumber(sub, ch.id),
+                      })),
+                  })),
+              }
+            : {}),
         };
       }),
     );
@@ -457,5 +612,8 @@ export function workspaceContext(
   return {
     label: sections.length ? `${sections.map((section) => section.name).join(', ')} · ~${tokens} tokens` : 'No workspace records',
     text,
+    channels: activeChannels,
+    autoChannels,
+    explicitChannels: [...includedSet],
   };
 }

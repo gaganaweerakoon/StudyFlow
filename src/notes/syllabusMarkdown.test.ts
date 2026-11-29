@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasBrokenPdfText, syllabusMarkdownBatches } from './syllabusMarkdown';
 
-test('retains valid Unicode and catches sample legacy encodings and missing glyphs', () => {
+test('retains valid Unicode and catches sample legacy encodings, mojibake, and missing glyphs', () => {
   assert.equal(hasBrokenPdfText('මුල් ඒකකය', 'FM Abhaya'), false);
   assert.equal(hasBrokenPdfText('第1課 · Présentation'), false);
+  assert.equal(hasBrokenPdfText('الوحدة الأولى · مبادئ الفيزياء'), false);
   assert.equal(hasBrokenPdfText('mSvklyd', 'ABCDEF+FMAbhaya'), true);
   assert.equal(hasBrokenPdfText('fyan¾pl%h'), true);
   assert.equal(hasBrokenPdfText('Word \uFFFD'), true);
+  assert.equal(hasBrokenPdfText('Ã©cole Ã¨ve â€™'), true);
 });
 
 test('batches page-labelled Markdown within the input budget, including long pages', () => {
