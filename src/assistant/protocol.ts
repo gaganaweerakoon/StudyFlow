@@ -112,7 +112,7 @@ export interface ChatDocument {
   pdfBase64?: string;
 }
 
-export type StudyGenerationKind = 'flashcards' | 'practice' | 'syllabus' | 'syllabus_bundle' | 'grading' | 'overview' | 'turn_intent';
+export type StudyGenerationKind = 'flashcards' | 'practice' | 'syllabus' | 'syllabus_bundle' | 'syllabus_page_markdown' | 'grading' | 'overview' | 'turn_intent';
 
 export interface ChatRequest {
   provider: Provider;

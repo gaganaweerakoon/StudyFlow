@@ -2620,7 +2620,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           maxOutput: 0,
           ...(image ? { image } : {}),
           studyGeneration: kind,
-          clientContext: kind === 'syllabus_bundle'
+          clientContext: kind === 'syllabus_bundle' || kind === 'syllabus_page_markdown'
             ? 'Preserve the source’s visible language, script, and bilingual ordering for every extracted title and topic.'
             : `Current local date and time: ${clock.label}. Default response language: ${settings.language ?? 'match the source'}.`,
         },

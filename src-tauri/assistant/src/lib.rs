@@ -80,7 +80,7 @@ fn validate(request: &ChatRequest, key: &str) -> Result<(), String> {
         || request.max_output > 65536
         || request.prompt.trim().is_empty()
 
-        || request.study_generation.as_deref().is_some_and(|kind| !matches!(kind, "flashcards" | "practice" | "syllabus" | "syllabus_bundle" | "grading" | "overview" | "turn_intent"))
+        || request.study_generation.as_deref().is_some_and(|kind| !matches!(kind, "flashcards" | "practice" | "syllabus" | "syllabus_bundle" | "syllabus_page_markdown" | "grading" | "overview" | "turn_intent"))
 
         || request.history.iter().any(|turn| {
             !matches!(turn.role.as_str(), "user" | "assistant")

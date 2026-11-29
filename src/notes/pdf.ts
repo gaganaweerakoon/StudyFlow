@@ -1,3 +1,4 @@
+import { hasBrokenPdfText } from './syllabusMarkdown';
 import { invoke } from '@tauri-apps/api/core';
 import {
   extractPageMarkdown,
@@ -27,6 +28,7 @@ export interface PdfPageData {
   hasText?: boolean;
   ocrComplete?: boolean;
   fontFamily?: string;
+  unreliableText?: boolean;
 }
 
 export interface PdfSource {
@@ -217,6 +219,7 @@ export async function preparePages(
   doc: PdfDocument,
   previews = true,
   onProgress?: (page: number, total: number) => void,
+  inspectFonts = false,
 ) {
   const pages: PdfPageData[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
@@ -237,6 +240,7 @@ export async function preparePages(
       figures = await extractFigures(page, canvas, viewport, scale, n);
       canvas.width = canvas.height = 0;
     }
+    if (inspectFonts && !previews) await page.getOperatorList().catch(() => undefined);
     const resolvedFonts = resolvePageFontNames(page, items);
     const hasText = items.some((item) => item.str?.trim());
     const extracted = hasText
@@ -249,6 +253,11 @@ export async function preparePages(
       structured: true,
       hasText,
       fontFamily: extracted.detectedFont,
+      ...(inspectFonts ? {
+        unreliableText: hasBrokenPdfText(extracted.markdown, extracted.detectedFont) ||
+          items.some(item => item.str && item.fontName &&
+            hasBrokenPdfText(item.str, resolvedFonts.get(item.fontName) ?? styles?.[item.fontName]?.fontFamily)),
+      } : {}),
     });
   }
   return pages;
