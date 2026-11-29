@@ -1,16 +1,19 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { createContext, useContext, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Info,
+  Maximize2,
   Minus,
+  PanelRight,
   Plus,
   RotateCcw,
   Send,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   buildDefaultControlValues,
@@ -25,11 +28,21 @@ import {
 import { evaluateNumericExpression, evaluateSafeExpression, type EvalScope } from './safeMath';
 import { SafeSvgRenderer } from './SafeSvgRenderer';
 
-interface InteractiveWidgetProps {
+export interface InteractiveWidgetProps {
   spec: InteractiveSpec;
+  visualId?: string;
   onSendPrompt?: (text: string) => void;
   busy?: boolean;
+  variant?: 'inline' | 'panel' | 'modal';
+  onOpenInSidePanel?: () => void;
+  isOpenedInSidePanel?: boolean;
+  onShowInline?: () => void;
 }
+
+export const InteractiveValuesContext = createContext<{
+  values: Record<string, ControlValues>;
+  setValues: React.Dispatch<React.SetStateAction<Record<string, ControlValues>>>;
+} | null>(null);
 
 const DEFAULT_CURVE_COLORS = ['#4f46e5', '#059669', '#e11d48', '#d97706', '#0284c7', '#7c3aed'];
 
@@ -487,19 +500,54 @@ const StepperControl: React.FC<{
 
 export const InteractiveWidget: React.FC<InteractiveWidgetProps> = ({
   spec,
+  visualId,
   onSendPrompt,
   busy = false,
+  variant = 'inline',
+  onOpenInSidePanel,
+  isOpenedInSidePanel = false,
+  onShowInline,
 }) => {
-  const [values, setValues] = useState<ControlValues>(() => buildDefaultControlValues(spec));
+  const defaults = useMemo(() => buildDefaultControlValues(spec), [spec]);
+  const [localValues, setLocalValues] = useState<ControlValues>(defaults);
+  const shared = useContext(InteractiveValuesContext);
+  const values = shared && visualId ? shared.values[visualId] ?? defaults : localValues;
+  const [modalOpen, setModalOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const evaluated = useMemo(() => evaluateInteractiveState(spec, values), [spec, values]);
 
+  function updateValues(update: (previous: ControlValues) => ControlValues) {
+    if (shared && visualId) {
+      shared.setValues((previous) => ({
+        ...previous,
+        [visualId]: update(previous[visualId] ?? defaults),
+      }));
+    } else {
+      setLocalValues(update);
+    }
+  }
+
   const setControl = (id: string, next: number | string | boolean) => {
-    setValues((prev) => ({ ...prev, [id]: next }));
+    updateValues((prev) => ({ ...prev, [id]: next }));
   };
 
   const resetDefaults = () => {
-    setValues(buildDefaultControlValues(spec));
+    updateValues(() => defaults);
+  };
+
+  const openExpandedDialog = () => {
+    setModalOpen(true);
+    if (dialogRef.current && !dialogRef.current.open) {
+      dialogRef.current.showModal();
+    }
+  };
+
+  const closeExpandedDialog = () => {
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+    }
+    setModalOpen(false);
   };
 
   const stateToneStyles = {
@@ -510,301 +558,493 @@ export const InteractiveWidget: React.FC<InteractiveWidgetProps> = ({
     accent: { bg: 'var(--accent-soft)', border: 'var(--accent-border)', color: 'var(--accent)', Icon: Sparkles },
   } as const;
 
-  return (
-    <section
-      className="my-3 rounded-xl overflow-hidden not-prose"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        border: '1px solid var(--border-subtle)',
-      }}
-      aria-label={spec.title}
-    >
-      {/* Header */}
+  const renderVisualStage = (isWide: boolean) => {
+    if (!spec.visual) return null;
+    return (
       <div
-        className="flex items-start justify-between gap-3 px-4 py-3"
+        className={isWide ? 'bg-white p-4 sm:p-5' : 'bg-white p-3'}
+        style={{ borderBottom: '1px solid var(--border-subtle)' }}
+      >
+        {spec.visual.type === 'svg' && evaluated.renderedSvg && (
+          <SafeSvgRenderer markup={evaluated.renderedSvg} />
+        )}
+        {spec.visual.type === 'plot' && (
+          <PlotVisual visual={spec.visual} scope={evaluated.scope} />
+        )}
+        {spec.visual.type === 'bars' && (
+          <BarsVisual visual={spec.visual} scope={evaluated.scope} />
+        )}
+      </div>
+    );
+  };
+
+  const renderReadouts = () => {
+    if (evaluated.readouts.length === 0) return null;
+    return (
+      <div
+        className="grid grid-cols-2 sm:grid-cols-3 divide-x divide-y divide-[var(--border-subtle)]"
         style={{
           backgroundColor: 'var(--bg-surface-subtle)',
           borderBottom: '1px solid var(--border-subtle)',
         }}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)] font-display">
-            <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span className="truncate">{spec.title}</span>
+        {evaluated.readouts.map((readout, idx) => (
+          <div key={idx} className="px-3.5 py-2.5 min-w-0">
+            <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
+              {readout.label}
+            </div>
+            <div className="font-mono-num tabular-nums text-[14.5px] font-semibold text-[var(--text-primary)] mt-0.5 truncate">
+              {readout.formattedValue}
+              {readout.unit && (
+                <span className="text-[11.5px] font-normal text-[var(--text-muted)] ml-1">
+                  {readout.unit}
+                </span>
+              )}
+            </div>
           </div>
-          {spec.subtitle && (
-            <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5 leading-snug">
-              {spec.subtitle}
-            </p>
+        ))}
+      </div>
+    );
+  };
+
+  const renderActiveState = () => {
+    if (!evaluated.activeState) return null;
+    const tone = stateToneStyles[evaluated.activeState.tone ?? 'info'];
+    const StateIcon = tone.Icon;
+    return (
+      <div
+        className="mx-4 mt-3.5 rounded-lg px-3 py-2 flex items-start gap-2.5"
+        style={{ backgroundColor: tone.bg, border: `1px solid ${tone.border}` }}
+      >
+        <StateIcon className="w-4 h-4 shrink-0 mt-0.5" style={{ color: tone.color }} />
+        <div className="min-w-0">
+          <div className="text-[12.5px] font-semibold" style={{ color: tone.color }}>
+            {evaluated.activeState.label}
+          </div>
+          {evaluated.activeState.detail && (
+            <div className="text-[11.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+              {evaluated.activeState.detail}
+            </div>
           )}
         </div>
+      </div>
+    );
+  };
+
+  const renderControls = (singleColumn = false) => {
+    if (spec.controls.length === 0) return null;
+    return (
+      <div className={singleColumn ? 'p-4 grid grid-cols-1 gap-4' : 'p-4 grid grid-cols-1 sm:grid-cols-2 gap-4'}>
+        {spec.controls.map((ctrl) => {
+          if (ctrl.type === 'segmented') {
+            const currentVal = String(values[ctrl.id] ?? ctrl.default);
+            return (
+              <div key={ctrl.id} className={singleColumn ? 'space-y-1.5' : 'sm:col-span-2 space-y-1.5'}>
+                <div className="text-[12px] font-medium text-[var(--text-secondary)]">
+                  {ctrl.label}
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label={ctrl.label}
+                  className="grid gap-1 p-1 rounded-lg"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.min(ctrl.options.length, 4)}, minmax(0, 1fr))`,
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {ctrl.options.map((opt) => {
+                    const active = opt.value === currentVal;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setControl(ctrl.id, opt.value)}
+                        className="px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors truncate"
+                        style={{
+                          backgroundColor: active ? 'var(--accent)' : 'transparent',
+                          color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                        }}
+                        title={opt.label}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (ctrl.type === 'select') {
+            const currentVal = String(values[ctrl.id] ?? ctrl.default);
+            return (
+              <label key={ctrl.id} className="block space-y-1.5">
+                <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
+                  {ctrl.label}
+                </span>
+                <select
+                  value={currentVal}
+                  onChange={(event) => setControl(ctrl.id, event.target.value)}
+                  className="w-full px-3 py-2 rounded-lg text-[12.5px] font-medium outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {ctrl.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          }
+
+          if (ctrl.type === 'slider') {
+            const currentNum = Number(values[ctrl.id] ?? ctrl.default);
+            const decimals = stepPrecision(ctrl.step);
+            return (
+              <div key={ctrl.id} className={singleColumn ? 'space-y-1.5' : 'sm:col-span-2 space-y-1.5'}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                    {ctrl.label}
+                  </label>
+                  <span className="font-mono-num tabular-nums text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    {decimals > 0 ? currentNum.toFixed(decimals) : currentNum}
+                    {ctrl.unit ? ` ${ctrl.unit}` : ''}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={ctrl.label}
+                  min={ctrl.min}
+                  max={ctrl.max}
+                  step={ctrl.step}
+                  value={currentNum}
+                  onChange={(event) => setControl(ctrl.id, Number(event.target.value))}
+                  className="w-full h-1.5 rounded-lg cursor-pointer accent-[var(--accent)]"
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono-num tabular-nums text-[var(--text-muted)]">
+                  <span>
+                    {ctrl.minLabel ?? `${ctrl.min}${ctrl.unit ? ` ${ctrl.unit}` : ''}`}
+                  </span>
+                  <span>
+                    {ctrl.maxLabel ?? `${ctrl.max}${ctrl.unit ? ` ${ctrl.unit}` : ''}`}
+                  </span>
+                </div>
+              </div>
+            );
+          }
+
+          if (ctrl.type === 'stepper') {
+            const currentNum = Number(values[ctrl.id] ?? ctrl.default);
+            return (
+              <StepperControl
+                key={ctrl.id}
+                control={ctrl}
+                value={currentNum}
+                onChange={(next) => setControl(ctrl.id, next)}
+              />
+            );
+          }
+
+          if (ctrl.type === 'toggle') {
+            const checked = Boolean(values[ctrl.id] ?? ctrl.default);
+            return (
+              <div
+                key={ctrl.id}
+                className={
+                  singleColumn
+                    ? 'flex items-center justify-between gap-3 py-1'
+                    : 'sm:col-span-2 flex items-center justify-between gap-3 py-1'
+                }
+              >
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                    {ctrl.label}
+                  </div>
+                  {ctrl.description && (
+                    <div className="text-[11.5px] text-[var(--text-muted)]">
+                      {ctrl.description}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  aria-label={ctrl.label}
+                  onClick={() => setControl(ctrl.id, !checked)}
+                  className="w-9 h-5 rounded-full p-0.5 transition-colors shrink-0"
+                  style={{
+                    backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)',
+                  }}
+                >
+                  <span
+                    className="block w-4 h-4 rounded-full bg-white transition-transform"
+                    style={{ transform: checked ? 'translateX(16px)' : 'translateX(0px)' }}
+                  />
+                </button>
+              </div>
+            );
+          }
+
+          return null;
+        })}
+      </div>
+    );
+  };
+
+  const renderFooterCta = (closeModalOnSend = false) => {
+    if (!onSendPrompt) return null;
+    return (
+      <div
+        className="px-4 py-2.5 flex items-center justify-between gap-3"
+        style={{
+          backgroundColor: 'var(--bg-surface-subtle)',
+          borderTop: '1px solid var(--border-subtle)',
+        }}
+      >
+        <span className="text-[11.5px] text-[var(--text-muted)]">
+          Adjust any control above, then continue with Pip
+        </span>
         <button
           type="button"
-          onClick={resetDefaults}
-          title="Reset parameters"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors shrink-0"
+          disabled={busy}
+          onClick={() => {
+            if (closeModalOnSend) closeExpandedDialog();
+            onSendPrompt(formatInteractiveFollowUp(spec, values, evaluated));
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
         >
-          <RotateCcw className="w-3 h-3" />
-          Reset
+          <Send className="w-3.5 h-3.5" />
+          Ask Pip about this
         </button>
       </div>
+    );
+  };
 
-      {/* Live Visual Stage */}
-      {spec.visual && (
-        <div
-          className="bg-white p-3"
-          style={{ borderBottom: '1px solid var(--border-subtle)' }}
-        >
-          {spec.visual.type === 'svg' && evaluated.renderedSvg && (
-            <SafeSvgRenderer markup={evaluated.renderedSvg} />
+  if (variant === 'inline' && isOpenedInSidePanel) {
+    return (
+      <section
+        className="my-3 rounded-xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 not-prose"
+        style={{
+          backgroundColor: 'var(--bg-surface-subtle)',
+          border: '1px solid var(--accent-border)',
+        }}
+        aria-label={`${spec.title} open in Visual Window`}
+      >
+        <div className="min-w-0 flex items-start gap-2.5">
+          <SlidersHorizontal
+            className="w-4 h-4 shrink-0 mt-0.5"
+            style={{ color: 'var(--accent)' }}
+          />
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold text-[var(--text-primary)] font-display truncate">
+              {spec.title}
+            </div>
+            <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+              Open in Visual Window{spec.subtitle ? ` · ${spec.subtitle}` : ''}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenInSidePanel && (
+            <button
+              type="button"
+              onClick={onOpenInSidePanel}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                border: '1px solid var(--accent-border)',
+              }}
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+              Focus window
+            </button>
           )}
-          {spec.visual.type === 'plot' && (
-            <PlotVisual visual={spec.visual} scope={evaluated.scope} />
-          )}
-          {spec.visual.type === 'bars' && (
-            <BarsVisual visual={spec.visual} scope={evaluated.scope} />
+          {onShowInline && (
+            <button
+              type="button"
+              onClick={onShowInline}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
+            >
+              Show inline
+            </button>
           )}
         </div>
-      )}
+      </section>
+    );
+  }
 
-      {/* Live Readout Strip */}
-      {evaluated.readouts.length > 0 && (
+  const hasSidebarInModal = spec.controls.length > 0 || Boolean(evaluated.activeState);
+
+  return (
+    <>
+      <section
+        className={`${variant === 'panel' ? 'rounded-xl' : 'my-3 rounded-xl'} overflow-hidden not-prose`}
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+        }}
+        aria-label={spec.title}
+      >
+        {/* Header */}
         <div
-          className="grid grid-cols-2 sm:grid-cols-3 divide-x divide-y divide-[var(--border-subtle)]"
+          className="flex flex-wrap items-start justify-between gap-2.5 px-4 py-3"
           style={{
             backgroundColor: 'var(--bg-surface-subtle)',
             borderBottom: '1px solid var(--border-subtle)',
           }}
         >
-          {evaluated.readouts.map((readout, idx) => (
-            <div key={idx} className="px-3.5 py-2.5 min-w-0">
-              <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-                {readout.label}
-              </div>
-              <div className="font-mono-num tabular-nums text-[14.5px] font-semibold text-[var(--text-primary)] mt-0.5 truncate">
-                {readout.formattedValue}
-                {readout.unit && (
-                  <span className="text-[11.5px] font-normal text-[var(--text-muted)] ml-1">
-                    {readout.unit}
-                  </span>
-                )}
-              </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)] font-display">
+              <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <span className="truncate">{spec.title}</span>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* Active Conditional State Callout */}
-      {evaluated.activeState && (() => {
-        const tone = stateToneStyles[evaluated.activeState.tone ?? 'info'];
-        const StateIcon = tone.Icon;
-        return (
-          <div
-            className="mx-4 mt-3.5 rounded-lg px-3 py-2 flex items-start gap-2.5"
-            style={{ backgroundColor: tone.bg, border: `1px solid ${tone.border}` }}
-          >
-            <StateIcon className="w-4 h-4 shrink-0 mt-0.5" style={{ color: tone.color }} />
-            <div className="min-w-0">
-              <div className="text-[12.5px] font-semibold" style={{ color: tone.color }}>
-                {evaluated.activeState.label}
-              </div>
-              {evaluated.activeState.detail && (
-                <div className="text-[11.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  {evaluated.activeState.detail}
-                </div>
-              )}
-            </div>
+            {spec.subtitle && (
+              <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                {spec.subtitle}
+              </p>
+            )}
           </div>
-        );
-      })()}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={resetDefaults}
+              title="Reset parameters"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset
+            </button>
+            {variant === 'inline' && onOpenInSidePanel && (
+              <button
+                type="button"
+                onClick={onOpenInSidePanel}
+                title="Open in side Visual Window"
+                aria-label="Open in side Visual Window"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
+              >
+                <PanelRight className="w-3 h-3" />
+                Side window
+              </button>
+            )}
+            {variant !== 'modal' && (
+              <button
+                type="button"
+                onClick={openExpandedDialog}
+                title="Open in larger window"
+                aria-label="Open in larger window"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
+              >
+                <Maximize2 className="w-3 h-3" />
+                Expand
+              </button>
+            )}
+          </div>
+        </div>
 
-      {/* Controls Deck */}
-      {spec.controls.length > 0 && (
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {spec.controls.map((ctrl) => {
-            if (ctrl.type === 'segmented') {
-              const currentVal = String(values[ctrl.id] ?? ctrl.default);
-              return (
-                <div key={ctrl.id} className="sm:col-span-2 space-y-1.5">
-                  <div className="text-[12px] font-medium text-[var(--text-secondary)]">
-                    {ctrl.label}
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label={ctrl.label}
-                    className="grid gap-1 p-1 rounded-lg"
-                    style={{
-                      gridTemplateColumns: `repeat(${Math.min(ctrl.options.length, 4)}, minmax(0, 1fr))`,
-                      backgroundColor: 'var(--bg-surface-subtle)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    {ctrl.options.map((opt) => {
-                      const active = opt.value === currentVal;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => setControl(ctrl.id, opt.value)}
-                          className="px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors truncate"
-                          style={{
-                            backgroundColor: active ? 'var(--accent)' : 'transparent',
-                            color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                          }}
-                          title={opt.label}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            }
+        {/* Live Visual Stage */}
+        {renderVisualStage(variant === 'panel')}
 
-            if (ctrl.type === 'select') {
-              const currentVal = String(values[ctrl.id] ?? ctrl.default);
-              return (
-                <label key={ctrl.id} className="block space-y-1.5">
-                  <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
-                    {ctrl.label}
-                  </span>
-                  <select
-                    value={currentVal}
-                    onChange={(event) => setControl(ctrl.id, event.target.value)}
-                    className="w-full px-3 py-2 rounded-lg text-[12.5px] font-medium outline-none focus:ring-1 focus:ring-[var(--accent)]"
-                    style={{
-                      backgroundColor: 'var(--bg-surface-subtle)',
-                      border: '1px solid var(--border-subtle)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {ctrl.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            }
+        {/* Live Readout Strip */}
+        {renderReadouts()}
 
-            if (ctrl.type === 'slider') {
-              const currentNum = Number(values[ctrl.id] ?? ctrl.default);
-              const decimals = stepPrecision(ctrl.step);
-              return (
-                <div key={ctrl.id} className="sm:col-span-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">
-                      {ctrl.label}
-                    </label>
-                    <span className="font-mono-num tabular-nums text-[12.5px] font-semibold text-[var(--text-primary)]">
-                      {decimals > 0 ? currentNum.toFixed(decimals) : currentNum}
-                      {ctrl.unit ? ` ${ctrl.unit}` : ''}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label={ctrl.label}
-                    min={ctrl.min}
-                    max={ctrl.max}
-                    step={ctrl.step}
-                    value={currentNum}
-                    onChange={(event) => setControl(ctrl.id, Number(event.target.value))}
-                    className="w-full h-1.5 rounded-lg cursor-pointer accent-[var(--accent)]"
+        {/* Active Conditional State Callout */}
+        {renderActiveState()}
+
+        {/* Controls Deck */}
+        {renderControls(false)}
+
+        {/* Footer CTA to continue conversation with live parameters */}
+        {renderFooterCta(false)}
+      </section>
+
+      {/* Spacious Full-Viewport Interactive Window (iframe-safe native <dialog>) */}
+      {variant !== 'modal' && (
+        <dialog
+          ref={dialogRef}
+          aria-label={`${spec.title} expanded interactive window`}
+          className="pip-interactive-dialog not-prose"
+          onClose={() => setModalOpen(false)}
+          onClick={(event) => {
+            if (event.target === dialogRef.current) closeExpandedDialog();
+          }}
+        >
+          {modalOpen && (
+            <div className="pip-interactive-dialog-shell">
+              <div className="pip-interactive-dialog-head">
+                <div className="min-w-0 flex items-center gap-2.5">
+                  <SlidersHorizontal
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: 'var(--accent)' }}
                   />
-                  <div className="flex items-center justify-between text-[11px] font-mono-num tabular-nums text-[var(--text-muted)]">
-                    <span>
-                      {ctrl.minLabel ?? `${ctrl.min}${ctrl.unit ? ` ${ctrl.unit}` : ''}`}
-                    </span>
-                    <span>
-                      {ctrl.maxLabel ?? `${ctrl.max}${ctrl.unit ? ` ${ctrl.unit}` : ''}`}
-                    </span>
-                  </div>
-                </div>
-              );
-            }
-
-            if (ctrl.type === 'stepper') {
-              const currentNum = Number(values[ctrl.id] ?? ctrl.default);
-              return (
-                <StepperControl
-                  key={ctrl.id}
-                  control={ctrl}
-                  value={currentNum}
-                  onChange={(next) => setControl(ctrl.id, next)}
-                />
-              );
-            }
-
-            if (ctrl.type === 'toggle') {
-              const checked = Boolean(values[ctrl.id] ?? ctrl.default);
-              return (
-                <div
-                  key={ctrl.id}
-                  className="sm:col-span-2 flex items-center justify-between gap-3 py-1"
-                >
                   <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                      {ctrl.label}
+                    <div className="text-[14.5px] font-semibold text-[var(--text-primary)] font-display truncate">
+                      {spec.title}
                     </div>
-                    {ctrl.description && (
-                      <div className="text-[11.5px] text-[var(--text-muted)]">
-                        {ctrl.description}
+                    {spec.subtitle && (
+                      <div className="text-[12px] text-[var(--text-muted)] truncate">
+                        {spec.subtitle}
                       </div>
                     )}
                   </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={checked}
-                    aria-label={ctrl.label}
-                    onClick={() => setControl(ctrl.id, !checked)}
-                    className="w-9 h-5 rounded-full p-0.5 transition-colors shrink-0"
-                    style={{
-                      backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)',
-                    }}
+                    onClick={resetDefaults}
+                    title="Reset parameters"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
                   >
-                    <span
-                      className="block w-4 h-4 rounded-full bg-white transition-transform"
-                      style={{ transform: checked ? 'translateX(16px)' : 'translateX(0px)' }}
-                    />
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeExpandedDialog}
+                    aria-label="Close expanded interactive window"
+                    title="Close (Esc)"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              );
-            }
+              </div>
 
-            return null;
-          })}
-        </div>
-      )}
+              <div
+                className={
+                  hasSidebarInModal
+                    ? 'pip-interactive-dialog-grid'
+                    : 'pip-interactive-dialog-single'
+                }
+              >
+                <div className="pip-interactive-dialog-stage">
+                  {renderVisualStage(true)}
+                  {renderReadouts()}
+                </div>
 
-      {/* Footer CTA to continue conversation with live parameters */}
-      {onSendPrompt && (
-        <div
-          className="px-4 py-2.5 flex items-center justify-between gap-3"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
-          <span className="text-[11.5px] text-[var(--text-muted)]">
-            Adjust any control above, then continue with Pip
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onSendPrompt(formatInteractiveFollowUp(spec, values, evaluated))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-          >
-            <Send className="w-3.5 h-3.5" />
-            Ask Pip about this
-          </button>
-        </div>
+                {hasSidebarInModal && (
+                  <div className="pip-interactive-dialog-controls">
+                    {renderActiveState()}
+                    {renderControls(true)}
+                  </div>
+                )}
+              </div>
+
+              {renderFooterCta(true)}
+            </div>
+          )}
+        </dialog>
       )}
-    </section>
+    </>
   );
 };

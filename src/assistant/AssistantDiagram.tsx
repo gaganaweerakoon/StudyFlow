@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clipboard, Download, FilePlus2, Maximize2, PenTool, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Clipboard, Download, FilePlus2, Maximize2, PanelRight, PenTool, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { sanitizeSvgDiagram } from './svgDiagram';
 
@@ -7,7 +7,19 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
 const ZOOM_STEP = 0.25;
 
-export function AssistantDiagram({ markup }: { markup: string }) {
+export function AssistantDiagram({
+  markup,
+  variant = 'inline',
+  onOpenInSidePanel,
+  isOpenedInSidePanel = false,
+  onShowInline,
+}: {
+  markup: string;
+  variant?: 'inline' | 'panel';
+  onOpenInSidePanel?: () => void;
+  isOpenedInSidePanel?: boolean;
+  onShowInline?: () => void;
+}) {
   const app = useApp();
   const svg = useMemo(() => sanitizeSvgDiagram(markup), [markup]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -67,8 +79,55 @@ export function AssistantDiagram({ markup }: { markup: string }) {
     setInsertedNote(true);
   }
 
+  if (variant === 'inline' && isOpenedInSidePanel) {
+    return (
+      <figure
+        className="my-3 rounded-xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 not-prose"
+        style={{
+          backgroundColor: 'var(--bg-surface-subtle)',
+          border: '1px solid var(--accent-border)',
+        }}
+      >
+        <div className="min-w-0">
+          <div className="text-[13px] font-semibold text-[var(--text-primary)] font-display">
+            SVG Diagram
+          </div>
+          <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+            Open in Visual Window
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenInSidePanel && (
+            <button
+              type="button"
+              onClick={onOpenInSidePanel}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                border: '1px solid var(--accent-border)',
+              }}
+            >
+              <PanelRight size={13} />
+              Focus window
+            </button>
+          )}
+          {onShowInline && (
+            <button
+              type="button"
+              onClick={onShowInline}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
+            >
+              Show inline
+            </button>
+          )}
+        </div>
+      </figure>
+    );
+  }
+
   return (
-    <figure className="pip-diagram-card">
+    <figure className={`pip-diagram-card${variant === 'panel' ? ' pip-diagram-card-panel' : ''}`}>
       <div className="pip-diagram-toolbar">
         <span className="pip-diagram-label">SVG Diagram</span>
         <div className="pip-diagram-controls">
@@ -149,6 +208,18 @@ export function AssistantDiagram({ markup }: { markup: string }) {
             <Download size={13} />
             <span>SVG</span>
           </a>
+          {variant === 'inline' && onOpenInSidePanel && (
+            <button
+              type="button"
+              className="pip-diagram-btn"
+              onClick={onOpenInSidePanel}
+              aria-label="Open diagram in side Visual Window"
+              title="Open in side Visual Window"
+            >
+              <PanelRight size={13} />
+              <span>Side window</span>
+            </button>
+          )}
           <button
             type="button"
             className="pip-diagram-btn"

@@ -22,17 +22,20 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clipboard,
   FileCode2,
   FilePlus2,
   FileSpreadsheet,
   FileText,
-  GraduationCap,
   Image as ImageIcon,
   Layers,
   Loader2,
   Maximize2,
+  MessageSquare,
   PanelLeft,
+  PanelRight,
   Paperclip,
   Pencil,
   Plus,
@@ -59,6 +62,16 @@ import {
 } from './documentAttachments';
 import { CHAT_LIMITS, GEMINI_CHAT_MODELS, isModelId } from './protocol';
 import { CompanionInbox } from './CompanionInbox';
+import { InteractiveValuesContext, InteractiveWidget } from './InteractiveWidget';
+import type { ControlValues } from './interactiveSchema';
+import { AssistantDiagram } from './AssistantDiagram';
+import {
+  extractConversationVisuals,
+  readVisualWindowAutoOpen,
+  writeVisualWindowAutoOpen,
+  type PipVisualArtifact,
+} from './visualPanel';
+import type { ActivityStarterItem, StarterKind } from './starterSuggestions';
 import './assistant.css';
 
 export function PetFace({ mood = 'ready' }: { mood?: 'ready' | 'working' | 'focus' | 'break' }) {
@@ -421,6 +434,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageDraft, setEditingMessageDraft] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [autoOpenVisualWindow, setAutoOpenVisualWindow] = useState<boolean>(() =>
+    readVisualWindowAutoOpen(),
+  );
+  const [visualPanelOpen, setVisualPanelOpen] = useState(false);
+  const [activeVisualId, setActiveVisualId] = useState<string | null>(null);
+  const [inlineVisualIds, setInlineVisualIds] = useState<Set<string>>(() => new Set());
+  const [visualValues, setVisualValues] = useState<Record<string, ControlValues>>({});
+  const sharedVisualValues = useMemo(
+    () => ({ values: visualValues, setValues: setVisualValues }),
+    [visualValues],
+  );
 
   const picker = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -428,6 +452,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const follow = useRef(true);
   const fileRequest = useRef(0);
   const dragDepth = useRef(0);
+  const knownVisualsRef = useRef<{ chatId: string; ids: Set<string> }>({
+    chatId: '',
+    ids: new Set(),
+  });
 
   const configured = assistant.configured.includes(assistant.settings.provider);
   const processing = Boolean(processingLabel);
@@ -463,6 +491,109 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         chat.messages.some((m) => m.text.toLowerCase().includes(q)),
     );
   }, [assistant.conversations, historyQuery]);
+
+  const conversationVisuals = useMemo(
+    () => extractConversationVisuals(assistant.active.messages),
+    [assistant.active.messages],
+  );
+
+  const activeVisualIndex = useMemo(() => {
+    if (!conversationVisuals.length) return -1;
+    if (!activeVisualId) return conversationVisuals.length - 1;
+    const idx = conversationVisuals.findIndex((item) => item.id === activeVisualId);
+    return idx >= 0 ? idx : conversationVisuals.length - 1;
+  }, [conversationVisuals, activeVisualId]);
+
+  const activeVisual = activeVisualIndex >= 0 ? conversationVisuals[activeVisualIndex] : null;
+
+  useEffect(() => {
+    if (floating) return;
+    const currentChatId = assistant.activeId;
+    const idsNow = conversationVisuals.map((item) => item.id);
+
+    if (knownVisualsRef.current.chatId !== currentChatId) {
+      knownVisualsRef.current = { chatId: currentChatId, ids: new Set(idsNow) };
+      setInlineVisualIds(new Set());
+      if (conversationVisuals.length > 0) {
+        const latest = conversationVisuals[conversationVisuals.length - 1];
+        setActiveVisualId(latest.id);
+        if (autoOpenVisualWindow) {
+          setVisualPanelOpen(true);
+          if (typeof window !== 'undefined' && window.innerWidth < 1340) {
+            setHistoryOpen(false);
+          }
+        }
+      } else {
+        setActiveVisualId(null);
+      }
+      return;
+    }
+
+    const newlyAdded = conversationVisuals.filter(
+      (item) => !knownVisualsRef.current.ids.has(item.id),
+    );
+    if (newlyAdded.length > 0) {
+      for (const item of newlyAdded) {
+        knownVisualsRef.current.ids.add(item.id);
+      }
+      const newest = newlyAdded[newlyAdded.length - 1];
+      if (autoOpenVisualWindow || visualPanelOpen) {
+        setActiveVisualId(newest.id);
+        setVisualPanelOpen(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 1340) {
+          setHistoryOpen(false);
+        }
+      }
+    } else if (activeVisualId && !idsNow.includes(activeVisualId)) {
+      setActiveVisualId(conversationVisuals[conversationVisuals.length - 1]?.id ?? null);
+    }
+  }, [assistant.activeId, conversationVisuals, autoOpenVisualWindow, floating, visualPanelOpen, activeVisualId]);
+
+  function toggleAutoOpenVisualWindow() {
+    setAutoOpenVisualWindow((prev) => {
+      const next = !prev;
+      writeVisualWindowAutoOpen(next);
+      return next;
+    });
+  }
+
+  function handleOpenVisualInPanel(visual: PipVisualArtifact) {
+    if (floating) return;
+    setInlineVisualIds((prev) => {
+      if (!prev.has(visual.id)) return prev;
+      const next = new Set(prev);
+      next.delete(visual.id);
+      return next;
+    });
+    setActiveVisualId(visual.id);
+    setVisualPanelOpen(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1340) {
+      setHistoryOpen(false);
+    }
+  }
+
+  function handleShowVisualInline(visualId: string) {
+    setInlineVisualIds((prev) => {
+      const next = new Set(prev);
+      next.add(visualId);
+      return next;
+    });
+  }
+
+  function toggleVisualWindow() {
+    if (floating) return;
+    if (visualPanelOpen) {
+      setVisualPanelOpen(false);
+      return;
+    }
+    if (!activeVisualId && conversationVisuals.length > 0) {
+      setActiveVisualId(conversationVisuals[conversationVisuals.length - 1].id);
+    }
+    setVisualPanelOpen(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1340) {
+      setHistoryOpen(false);
+    }
+  }
 
   useEffect(() => {
     if (scroller.current && follow.current) {
@@ -586,101 +717,35 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     if (!processing) void assistant.send();
   }
 
-  const starterCards = useMemo(() => {
-    const nextExam = [...app.exams]
-      .filter((e) => Boolean(e.date))
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
-    const activeNote =
-      app.notes.find((n) => n.id === app.selectedNoteId && (n.content.trim() || n.pdf?.pages?.length)) ??
-      app.notes.find((n) => n.content.trim() || n.pdf?.pages?.length);
-    const urgentTask =
-      app.tasks.find((t) => t.status !== 'done' && t.priority === 'high') ??
-      app.tasks.find((t) => t.status !== 'done');
+  function starterIconForKind(kind: StarterKind) {
+    switch (kind) {
+      case 'file':
+        return Upload;
+      case 'quiz':
+        return BookOpen;
+      case 'note':
+        return FileText;
+      case 'schedule':
+        return CalendarClock;
+      case 'chat':
+        return MessageSquare;
+      case 'plan':
+      default:
+        return Sparkles;
+    }
+  }
 
-    return [
-      {
-        icon: Upload,
-        title: 'Study a PDF or document',
-        description: 'Drop PDFs, Word docs, slides, or images for summaries & quizzes',
-        action: () => picker.current?.click(),
-      },
-      nextExam
-        ? {
-            icon: GraduationCap,
-            title: `Prep for ${nextExam.title}`,
-            description: `Target weak syllabus topics and build a prep plan for ${nextExam.date}`,
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                `Build a focused exam prep plan for "${nextExam.title}" (${nextExam.date}) using my weak syllabus topics, open calendar slots, and create 5 targeted practice questions.`,
-              );
-            },
-          }
-        : {
-            icon: Sparkles,
-            title: 'Analyze my week',
-            description: 'Review overdue tasks, upcoming exams, and top study priorities',
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                'Analyze my workload, upcoming exams, and due tasks, and give me a focused study plan.',
-              );
-            },
-          },
-      activeNote
-        ? {
-            icon: BookOpen,
-            title: `Quiz me on ${activeNote.title.length > 26 ? `${activeNote.title.slice(0, 26)}…` : activeNote.title}`,
-            description: 'Turn your note into high-yield flashcards or exam-style questions',
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                `From my note "${activeNote.title}", summarize the core concepts concisely and create 6 high-yield flashcards in a matching deck.`,
-              );
-            },
-          }
-        : {
-            icon: BookOpen,
-            title: 'Generate flashcards from notes',
-            description: 'Turn your StudyFlow notes into active-recall cards',
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                'Create 6 high-yield flashcards from my study notes and add them to a deck.',
-              );
-            },
-          },
-      urgentTask
-        ? {
-            icon: CalendarClock,
-            title: `Schedule "${urgentTask.title.length > 24 ? `${urgentTask.title.slice(0, 24)}…` : urgentTask.title}"`,
-            description: 'Book a focused block in your next open slot today',
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                `Find my next open calendar slot today and schedule a focused study session to complete "${urgentTask.title}".`,
-              );
-            },
-          }
-        : {
-            icon: CalendarClock,
-            title: 'Schedule next study block',
-            description: 'Find an open slot today and book a focused session on your calendar',
-            action: () => {
-              follow.current = true;
-              void assistant.send(
-                false,
-                'Schedule a 1h study session for my highest-priority subject in my next open slot today.',
-              );
-            },
-          },
-    ];
-  }, [app.exams, app.notes, app.selectedNoteId, app.tasks, assistant]);
+  function handleStarterClick(item: ActivityStarterItem) {
+    if (item.kind === 'file') {
+      picker.current?.click();
+      return;
+    }
+    if (!item.prompt.trim()) return;
+    const draft = assistant.draft.trimEnd();
+    const next = draft ? `${draft}\n\n${item.prompt}` : item.prompt;
+    assistant.setDraft(next.slice(0, CHAT_LIMITS.prompt));
+    input.current?.focus();
+  }
 
   async function saveReplyAsNote(messageId: string, markdown: string) {
     const clean = markdown.trim();
@@ -716,8 +781,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const isCompanionTab = assistant.pipTab === 'companion';
 
   return (
+    <InteractiveValuesContext.Provider value={sharedVisualValues}>
     <section
-      className={`pip-chat ${floating ? 'pip-chat-floating' : 'pip-chat-page'}`}
+      className={`pip-chat ${floating ? 'pip-chat-floating' : 'pip-chat-page'}${
+        !floating && !isCompanionTab && visualPanelOpen ? ' pip-visual-open' : ''
+      }`}
       aria-label="StudyFlow Assistant"
       onDragEnter={isCompanionTab ? undefined : handleDragEnter}
       onDragOver={isCompanionTab ? undefined : handleDragOver}
@@ -772,56 +840,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         </div>
 
         <div className="pip-actions">
-          {/* Study Chats | Companion Segmented Tab Switcher */}
-          <div
-            role="tablist"
-            aria-label="Pip inbox mode"
-            className="inline-flex items-center p-0.5 rounded-lg shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isCompanionTab}
-              onClick={() => assistant.setPipTab('study')}
-              className="px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap"
-              style={{
-                backgroundColor: !isCompanionTab ? 'var(--bg-surface)' : 'transparent',
-                color: !isCompanionTab ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              {floating ? 'Study' : 'Study Chats'}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isCompanionTab}
-              onClick={() => {
-                assistant.setPipTab('companion');
-                assistant.markCompanionThreadRead();
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap"
-              style={{
-                backgroundColor: isCompanionTab ? 'var(--bg-surface)' : 'transparent',
-                color: isCompanionTab ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <span>Companion</span>
-              {assistant.companionUnreadCount > 0 && (
-                <span
-                  aria-label={`${assistant.companionUnreadCount} unread Companion messages`}
-                  className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded text-[10.5px] font-mono-num font-semibold"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  {assistant.companionUnreadCount}
-                </span>
-              )}
-            </button>
-          </div>
-
           {!isCompanionTab && (
             <>
               <button
@@ -838,6 +856,23 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <Layers size={14} className="shrink-0" />
                 {!floating && <span>Workspace</span>}
               </button>
+
+              {!floating && (
+                <button
+                  type="button"
+                  aria-pressed={visualPanelOpen}
+                  onClick={toggleVisualWindow}
+                  aria-label="Toggle visual window"
+                  title={
+                    visualPanelOpen
+                      ? 'Close side Visual Window'
+                      : `Open side Visual Window${conversationVisuals.length > 0 ? ` (${conversationVisuals.length})` : ''}`
+                  }
+                  className={`pip-icon ${visualPanelOpen ? 'pip-icon-active' : ''}`}
+                >
+                  <PanelRight size={16} />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -890,21 +925,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         </div>
       </header>
 
-      {isCompanionTab ? (
-        <CompanionInbox
-          floating={floating}
-          upcomingFollowUps={app.companionFollowUps}
-          onAcceptSuggestion={assistant.acceptCompanionSuggestion}
-          onDismissSuggestion={assistant.dismissCompanionSuggestion}
-          onAcceptFollowUpOffer={assistant.acceptCompanionFollowUpOffer}
-          onDismissFollowUpOffer={assistant.dismissCompanionFollowUpOffer}
-          onRescheduleFollowUp={assistant.rescheduleCompanionFollowUp}
-          onCancelFollowUp={assistant.cancelCompanionFollowUp}
-        />
-      ) : (
-      <div className={`pip-chat-body${historyOpen ? ' pip-history-open' : ''}`}>
+      <div className={`pip-chat-body${!isCompanionTab && historyOpen ? ' pip-history-open' : ''}`}>
         {/* Threads Sidebar */}
-        {historyOpen && (
+        {!isCompanionTab && historyOpen && (
           <aside className="pip-history" aria-label="Chat history">
             <div className="pip-history-top">
               <button
@@ -1059,8 +1082,55 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           </aside>
         )}
 
-        {/* Main Chat Canvas + Floating Jump + Dismissible Failed Tray + Docked Composer */}
+        {/* Main Chat Window (Inside Mode Switcher + Study Chat or Companion Stream) */}
         <div className="pip-chat-content">
+          <div className="pip-mode-strip">
+            <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isCompanionTab}
+                onClick={() => assistant.setPipTab('study')}
+                className={`pip-mode-tab ${!isCompanionTab ? 'pip-mode-tab-active' : ''}`}
+              >
+                Study Chats
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isCompanionTab}
+                onClick={() => {
+                  assistant.setPipTab('companion');
+                  assistant.markCompanionThreadRead();
+                }}
+                className={`pip-mode-tab ${isCompanionTab ? 'pip-mode-tab-active' : ''}`}
+              >
+                <span>Companion</span>
+                {assistant.companionUnreadCount > 0 && (
+                  <span
+                    aria-label={`${assistant.companionUnreadCount} unread Companion messages`}
+                    className="pip-mode-badge"
+                  >
+                    {assistant.companionUnreadCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {isCompanionTab ? (
+            <CompanionInbox
+              floating={floating}
+              upcomingFollowUps={app.companionFollowUps}
+              onAcceptSuggestion={assistant.acceptCompanionSuggestion}
+              onDismissSuggestion={assistant.dismissCompanionSuggestion}
+              onAcceptFollowUpOffer={assistant.acceptCompanionFollowUpOffer}
+              onDismissFollowUpOffer={assistant.dismissCompanionFollowUpOffer}
+              onRescheduleFollowUp={assistant.rescheduleCompanionFollowUp}
+              onCancelFollowUp={assistant.cancelCompanionFollowUp}
+            />
+          ) : (
+          <>
           <div
             className="pip-messages"
             ref={scroller}
@@ -1078,8 +1148,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <PetFace />
                     <h3>What are we studying today?</h3>
                     <p>
-                      Attach PDFs, Word docs, lecture slides, or screenshots — or ask Pip to explain concepts with
-                      diagrams, build study sets, and organize your week.
+                      Attach PDFs, Word docs, lecture slides, or screenshots — or pick a suggestion below to get
+                      started.
                     </p>
                   </div>
 
@@ -1092,30 +1162,57 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       Configure AI provider
                     </button>
                   ) : (
-                    <>
-                      <div className={`pip-starter-grid ${floating ? 'pip-starter-grid-compact' : ''}`}>
-                        {starterCards.map((card) => {
-                          const Icon = card.icon;
+                    <div className="pip-starter-wrap">
+                      <div className="pip-starter-list-head">
+                        <span>Quick actions &amp; recent activity</span>
+                        {assistant.hasActivityStarters && (
+                          <button
+                            type="button"
+                            className="pip-starter-refresh"
+                            disabled={assistant.startersLoading}
+                            onClick={() => void assistant.refreshActivityStarters(true)}
+                            title="Refresh AI activity suggestions"
+                          >
+                            <RefreshCw
+                              size={11}
+                              className={assistant.startersLoading ? 'animate-spin' : ''}
+                            />
+                            <span>{assistant.startersLoading ? 'Updating…' : 'Refresh'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="pip-starter-list">
+                        {assistant.activityStarters.map((item) => {
+                          const Icon = starterIconForKind(item.kind);
                           return (
                             <button
-                              key={card.title}
+                              key={item.id}
                               type="button"
-                              className="pip-starter-card"
-                              onClick={card.action}
+                              className="pip-starter-row"
+                              onClick={() => handleStarterClick(item)}
                             >
-                              <Icon className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
-                              <div className="min-w-0">
-                                <div className="pip-starter-title">{card.title}</div>
-                                {!floating && <div className="pip-starter-desc">{card.description}</div>}
-                              </div>
+                              <span className="pip-starter-row-main">
+                                <Icon className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+                                <span className="pip-starter-row-title">{item.title}</span>
+                              </span>
+                              <span className="pip-starter-row-right">
+                                {!floating && (
+                                  <span className="pip-starter-row-meta">
+                                    {item.source === 'activity' ? 'From activity' : 'Quick'}
+                                  </span>
+                                )}
+                                <ChevronRight size={14} className="pip-starter-row-arrow" />
+                              </span>
                             </button>
                           );
                         })}
                       </div>
+
                       <p className="pip-formats-note">
                         PDF, DOCX, PPTX, Markdown, CSV, TXT, code &amp; images · Drag &amp; drop anywhere
                       </p>
-                    </>
+                    </div>
                   )}
                 </div>
               )}
@@ -1251,8 +1348,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
                             <AssistantMarkdown
                               text={bubbles[0] ?? message.text}
+                              messageId={message.id}
                               diagrams={message.state !== 'streaming'}
                               busy={assistant.busy}
+                              visualPanelOpen={!floating && visualPanelOpen}
+                              activeVisualPanelId={activeVisual?.id ?? null}
+                              inlineVisualIds={inlineVisualIds}
+                              onOpenVisualInPanel={floating ? undefined : handleOpenVisualInPanel}
+                              onShowVisualInline={floating ? undefined : handleShowVisualInline}
                               onSendPrompt={(promptText) => {
                                 follow.current = true;
                                 void assistant.send(false, promptText);
@@ -1412,8 +1515,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
                           <AssistantMarkdown
                             text={bubble}
+                            messageId={message.id}
                             diagrams={message.state !== 'streaming'}
                             busy={assistant.busy}
+                            visualPanelOpen={!floating && visualPanelOpen}
+                            activeVisualPanelId={activeVisual?.id ?? null}
+                            inlineVisualIds={inlineVisualIds}
+                            onOpenVisualInPanel={floating ? undefined : handleOpenVisualInPanel}
+                            onShowVisualInline={floating ? undefined : handleShowVisualInline}
                             onSendPrompt={(promptText) => {
                               follow.current = true;
                               void assistant.send(false, promptText);
@@ -1742,9 +1851,122 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               </div>
             </div>
           </form>
+          </>
+          )}
         </div>
+
+        {/* Dedicated Side Visual Window for Interactive Diagrams & Graphs */}
+        {!floating && !isCompanionTab && visualPanelOpen && (
+          <aside className="pip-visual-pane" aria-label="Visual window">
+            <div className="pip-visual-pane-head">
+              <div className="pip-visual-pane-title-group">
+                <PanelRight size={15} className="shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="pip-visual-pane-title">Visual window</span>
+                {conversationVisuals.length > 1 && (
+                  <div className="pip-visual-pane-nav" aria-label="Switch diagram">
+                    <button
+                      type="button"
+                      className="pip-icon"
+                      disabled={activeVisualIndex <= 0}
+                      onClick={() => {
+                        const prevItem = conversationVisuals[activeVisualIndex - 1];
+                        if (prevItem) setActiveVisualId(prevItem.id);
+                      }}
+                      aria-label="Previous diagram"
+                      title="Previous diagram"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span className="pip-visual-pane-counter tabular-nums">
+                      {activeVisualIndex + 1} / {conversationVisuals.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="pip-icon"
+                      disabled={activeVisualIndex >= conversationVisuals.length - 1}
+                      onClick={() => {
+                        const nextItem = conversationVisuals[activeVisualIndex + 1];
+                        if (nextItem) setActiveVisualId(nextItem.id);
+                      }}
+                      aria-label="Next diagram"
+                      title="Next diagram"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="pip-visual-pane-actions">
+                <button
+                  type="button"
+                  aria-pressed={autoOpenVisualWindow}
+                  onClick={toggleAutoOpenVisualWindow}
+                  title="Automatically open new interactive diagrams and graphs in this side window"
+                  className={`pip-visual-auto-btn ${autoOpenVisualWindow ? 'pip-visual-auto-active' : ''}`}
+                >
+                  {autoOpenVisualWindow && <Check size={12} className="shrink-0" />}
+                  <span>Auto-open</span>
+                </button>
+                <button
+                  type="button"
+                  className="pip-icon"
+                  onClick={() => setVisualPanelOpen(false)}
+                  aria-label="Close visual window"
+                  title="Close visual window"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="pip-visual-pane-body">
+              {activeVisual?.kind === 'interactive' && activeVisual.spec ? (
+                <InteractiveWidget
+                  key={activeVisual.id}
+                  spec={activeVisual.spec}
+                  visualId={activeVisual.id}
+                  variant="panel"
+                  busy={assistant.busy}
+                  onSendPrompt={(promptText) => {
+                    follow.current = true;
+                    void assistant.send(false, promptText);
+                  }}
+                />
+              ) : activeVisual?.kind === 'svg' && activeVisual.svgMarkup ? (
+                <AssistantDiagram
+                  key={activeVisual.id}
+                  markup={activeVisual.svgMarkup}
+                  variant="panel"
+                />
+              ) : (
+                <div className="pip-visual-empty">
+                  <PanelRight size={22} style={{ color: 'var(--accent)' }} />
+                  <h3>Dedicated space for interactive diagrams</h3>
+                  <p>
+                    Interactive graphs, sliders, and diagrams can open here beside the chat so
+                    live readouts and controls stay completely visible while you talk with Pip.
+                  </p>
+                  <button
+                    type="button"
+                    aria-pressed={autoOpenVisualWindow}
+                    onClick={toggleAutoOpenVisualWindow}
+                    className={`pip-toggle-btn ${autoOpenVisualWindow ? 'pip-toggle-active' : ''}`}
+                  >
+                    {autoOpenVisualWindow && <Check size={13} className="shrink-0" />}
+                    <span>
+                      {autoOpenVisualWindow
+                        ? 'Auto-open new diagrams enabled'
+                        : 'Auto-open new diagrams here'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
       </div>
-      )}
     </section>
+    </InteractiveValuesContext.Provider>
   );
 }

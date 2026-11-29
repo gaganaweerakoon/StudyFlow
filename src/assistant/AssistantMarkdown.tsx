@@ -10,10 +10,12 @@ import { NoteDiagram } from './NoteDiagram';
 import { PromptOptionsCard } from './PromptOptionsCard';
 import { parseInteractiveSpec, parsePromptSpec } from './interactiveSchema';
 import { normalizeMarkdownForDisplay } from './markdownNormalize';
+import { buildVisualArtifactId, type PipVisualArtifact } from './visualPanel';
 import type { PdfFigure } from '../notes/pdfMarkdown';
 
 interface AssistantMarkdownProps {
   text: string;
+  messageId?: string;
   diagrams?: boolean;
   noteDiagrams?: boolean;
   figures?: PdfFigure[];
@@ -21,12 +23,42 @@ interface AssistantMarkdownProps {
   dirAuto?: boolean;
   onSendPrompt?: (text: string) => void;
   busy?: boolean;
+  visualPanelOpen?: boolean;
+  activeVisualPanelId?: string | null;
+  inlineVisualIds?: ReadonlySet<string>;
+  onOpenVisualInPanel?: (visual: PipVisualArtifact) => void;
+  onShowVisualInline?: (visualId: string) => void;
 }
 
-const CodeBlockContext = createContext<Pick<AssistantMarkdownProps, 'diagrams' | 'noteDiagrams' | 'onSendPrompt' | 'busy'>>({});
+const CodeBlockContext = createContext<
+  Pick<
+    AssistantMarkdownProps,
+    | 'messageId'
+    | 'diagrams'
+    | 'noteDiagrams'
+    | 'onSendPrompt'
+    | 'busy'
+    | 'visualPanelOpen'
+    | 'activeVisualPanelId'
+    | 'inlineVisualIds'
+    | 'onOpenVisualInPanel'
+    | 'onShowVisualInline'
+  >
+>({});
 
 function AssistantCodeBlock({ children }: { children?: ReactNode }) {
-  const { diagrams, noteDiagrams, onSendPrompt, busy } = useContext(CodeBlockContext);
+  const {
+    messageId,
+    diagrams,
+    noteDiagrams,
+    onSendPrompt,
+    busy,
+    visualPanelOpen,
+    activeVisualPanelId,
+    inlineVisualIds,
+    onOpenVisualInPanel,
+    onShowVisualInline,
+  } = useContext(CodeBlockContext);
   const child = Children.toArray(children)[0];
   if (
     isValidElement<{ className?: string; children?: unknown }>(child) &&
@@ -45,11 +77,37 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
       }
       const spec = parseInteractiveSpec(rawCode);
       if (spec) {
+        const visualId = messageId ? buildVisualArtifactId(messageId, 'interactive', rawCode) : undefined;
+        const isOpenedInSidePanel = Boolean(
+          !noteDiagrams &&
+            visualPanelOpen &&
+            visualId &&
+            activeVisualPanelId === visualId &&
+            !inlineVisualIds?.has(visualId),
+        );
         return (
           <InteractiveWidget
             spec={spec}
+            visualId={noteDiagrams ? undefined : visualId}
             onSendPrompt={noteDiagrams ? undefined : onSendPrompt}
             busy={busy}
+            isOpenedInSidePanel={isOpenedInSidePanel}
+            onOpenInSidePanel={
+              !noteDiagrams && onOpenVisualInPanel && visualId && messageId
+                ? () =>
+                    onOpenVisualInPanel({
+                      id: visualId,
+                      messageId,
+                      kind: 'interactive',
+                      title: spec.title,
+                      subtitle: spec.subtitle,
+                      spec,
+                    })
+                : undefined
+            }
+            onShowInline={
+              visualId && onShowVisualInline ? () => onShowVisualInline(visualId) : undefined
+            }
           />
         );
       }
@@ -87,7 +145,34 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
       const hasClosingTag = /<\/svg>\s*$/i.test(rawCode);
       if (noteDiagrams) return <NoteDiagram markup={rawCode} />;
       if (diagrams && hasClosingTag) {
-        return <AssistantDiagram markup={rawCode} />;
+        const visualId = messageId ? buildVisualArtifactId(messageId, 'svg', rawCode) : undefined;
+        const isOpenedInSidePanel = Boolean(
+          visualPanelOpen &&
+            visualId &&
+            activeVisualPanelId === visualId &&
+            !inlineVisualIds?.has(visualId),
+        );
+        return (
+          <AssistantDiagram
+            markup={rawCode}
+            isOpenedInSidePanel={isOpenedInSidePanel}
+            onOpenInSidePanel={
+              onOpenVisualInPanel && visualId && messageId
+                ? () =>
+                    onOpenVisualInPanel({
+                      id: visualId,
+                      messageId,
+                      kind: 'svg',
+                      title: 'SVG Diagram',
+                      svgMarkup: rawCode,
+                    })
+                : undefined
+            }
+            onShowInline={
+              visualId && onShowVisualInline ? () => onShowVisualInline(visualId) : undefined
+            }
+          />
+        );
       }
       if (!diagrams) {
         return (
@@ -103,6 +188,7 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
 
 export default memo(function AssistantMarkdown({
   text,
+  messageId,
   diagrams = false,
   noteDiagrams = false,
   figures,
@@ -110,12 +196,30 @@ export default memo(function AssistantMarkdown({
   dirAuto = false,
   onSendPrompt,
   busy = false,
+  visualPanelOpen = false,
+  activeVisualPanelId = null,
+  inlineVisualIds,
+  onOpenVisualInPanel,
+  onShowVisualInline,
 }: AssistantMarkdownProps) {
   const dirProp = dirAuto ? ({ dir: 'auto' as const } as const) : {};
   const normalized = useMemo(() => normalizeMarkdownForDisplay(text), [text]);
 
   return (
-    <CodeBlockContext.Provider value={{ diagrams, noteDiagrams, onSendPrompt, busy }}>
+    <CodeBlockContext.Provider
+      value={{
+        messageId,
+        diagrams,
+        noteDiagrams,
+        onSendPrompt,
+        busy,
+        visualPanelOpen,
+        activeVisualPanelId,
+        inlineVisualIds,
+        onOpenVisualInPanel,
+        onShowVisualInline,
+      }}
+    >
       <Markdown
         skipHtml
         remarkPlugins={[remarkGfm, remarkMath]}

@@ -10,7 +10,14 @@ import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  buildActivityDigest,
+  buildGenericStarters,
+  buildStarterPrompt,
+  parseAiStarterResponse,
+  type ActivityStarterItem,
+} from './starterSuggestions';
 import { useApp } from '../context/AppContext';
 import type { NavRoute } from '../types/studyflow';
 import {
@@ -138,6 +145,7 @@ export interface DesktopHistory {
 const historyKey = 'studyflow.assistant.conversations.v1';
 const companionKey = 'studyflow.assistant.companion.v1';
 const overviewCacheKey = 'studyflow.assistant.dashboardOverview.v1';
+const starterCacheKey = 'studyflow.assistant.starters.v1';
 const historyLimit = 20;
 
 function browserCompanionHistory(key: string): CompanionThreadState {
@@ -192,6 +200,23 @@ function readCachedOverview(key: string): DashboardAiOverview | null {
   }
 }
 
+interface CachedStarters {
+  fingerprint: string;
+  items: ActivityStarterItem[];
+}
+
+function readCachedStarters(key: string): CachedStarters | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedStarters;
+    if (!parsed || typeof parsed.fingerprint !== 'string' || !Array.isArray(parsed.items)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 const imagePrompt = 'Explain what is shown in this image.';
 const documentPrompt = 'Summarize the key concepts, important formulas/tables, and main takeaways from the attached document(s).';
 const initial: Conversation = { id: 'first', title: 'New chat', titleSource: 'default', messages: [] };
@@ -202,6 +227,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const scopedHistoryKey = `${historyKey}.${browserScope}`;
   const scopedCompanionKey = `${companionKey}.${browserScope}`;
   const scopedOverviewKey = `${overviewCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
+  const scopedStarterKey = `${starterCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
   const currentApp = useRef(app);
   currentApp.current = app;
   const cooldowns = useRef<Partial<Record<Provider, number>>>({});
@@ -256,7 +282,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [failedAttempts, setFailedAttempts] = useState<FailedAttempt[]>([]);
   const [petOpen, setPetOpen] = useState(false);
   const [settingsRequested, setSettingsRequested] = useState(false);
-  const [includeContext, setIncludeContext] = useState(true);
+  const [includeContext, setIncludeContextState] = useState(true);
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
   const unsavedResults = useRef(new Map<string, {summaries: string[]; links: AppliedActionLink[]}>());
@@ -280,6 +306,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(() => readCachedOverview(scopedOverviewKey));
   const [dashboardOverviewLoading, setDashboardOverviewLoading] = useState(false);
   const [dashboardOverviewError, setDashboardOverviewError] = useState('');
+  const [aiStartersState, setAiStartersState] = useState<CachedStarters | null>(() => readCachedStarters(scopedStarterKey));
+  const [startersLoading, setStartersLoading] = useState(false);
+  const starterRequest = useRef<AbortController | null>(null);
+  const lastStarterAttemptRef = useRef<string>('');
+
+  function setIncludeContext(enabled: boolean) {
+    if (!enabled) {
+      starterRequest.current?.abort();
+      lastStarterAttemptRef.current = '';
+    }
+    setIncludeContextState(enabled);
+  }
   const pastMilestones = useRef<Set<string> | undefined>(undefined);
   const outreachInFlight = useRef(false);
   const outreachRetryAfter = useRef(0);
@@ -352,6 +390,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       window.removeEventListener('storage', syncUsage);
       activeRequest.current?.abort();
       companionRequest.current?.abort();
+      starterRequest.current?.abort();
     };
   }, [desktopUsage]);
 
@@ -448,6 +487,124 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     requestClock(settings.timezone),
   );
   const available = isAssistantAvailable();
+
+  const activitySummary = useMemo(
+    () =>
+      buildActivityDigest({
+        conversations,
+        subjects: app.subjects,
+        notes: app.notes,
+        selectedNoteId: app.selectedNoteId,
+        tasks: app.tasks,
+        exams: app.exams,
+        sessions: app.sessions,
+        focusHistory: app.focusHistory,
+        quizzes: app.quizzes,
+      }),
+    [
+      conversations,
+      app.subjects,
+      app.notes,
+      app.selectedNoteId,
+      app.tasks,
+      app.exams,
+      app.sessions,
+      app.focusHistory,
+      app.quizzes,
+    ],
+  );
+
+  const refreshActivityStarters = useCallback(
+    async (force = false) => {
+      if (!includeContext || !activitySummary.hasActivity || !available || !online || keyStorage === 'loading') return;
+      const provider = settings.provider;
+      if (!configured.includes(provider)) return;
+      if (!force && aiStartersState?.fingerprint === activitySummary.fingerprint && aiStartersState.items.length > 0) {
+        return;
+      }
+      if (!force && lastStarterAttemptRef.current === `${activitySummary.fingerprint}:${model}`) {
+        return;
+      }
+      lastStarterAttemptRef.current = `${activitySummary.fingerprint}:${model}`;
+      starterRequest.current?.abort();
+      const control = new AbortController();
+      starterRequest.current = control;
+      setStartersLoading(true);
+      let rawText = '';
+      try {
+        for await (const event of sendChat(
+          {
+            provider,
+            model,
+            maxOutput: 650,
+            workspaceActions: false,
+            context: '',
+            history: [],
+            prompt: buildStarterPrompt(activitySummary.digest),
+          },
+          keys.current[provider],
+          control.signal,
+        )) {
+          if (event.type === 'text') rawText += event.text;
+          if (event.type === 'error') return;
+        }
+        if (control.signal.aborted) return;
+        const parsed = parseAiStarterResponse(rawText);
+        if (parsed.length > 0) {
+          const nextCache: CachedStarters = {
+            fingerprint: activitySummary.fingerprint,
+            items: parsed,
+          };
+          setAiStartersState(nextCache);
+          try {
+            sessionStorage.setItem(scopedStarterKey, JSON.stringify(nextCache));
+          } catch {
+            // Ignore storage quota issues for ephemeral session cache
+          }
+        }
+      } catch {
+        // Silently retain deterministic activity fallbacks if AI starter generation fails
+      } finally {
+        if (starterRequest.current === control) {
+          starterRequest.current = null;
+          setStartersLoading(false);
+        }
+      }
+    },
+    [
+      activitySummary.digest,
+      activitySummary.fingerprint,
+      activitySummary.hasActivity,
+      aiStartersState?.fingerprint,
+      aiStartersState?.items.length,
+      available,
+      configured,
+      includeContext,
+      keyStorage,
+      model,
+      online,
+      scopedStarterKey,
+      settings.provider,
+    ],
+  );
+
+  const welcomeVisible = (app.route === 'assistant' || petOpen) && pipTab === 'study' && active.messages.length === 0;
+  useEffect(() => {
+    if (!welcomeVisible) return;
+    void refreshActivityStarters(false);
+  }, [welcomeVisible, refreshActivityStarters]);
+
+  const activityStarters = useMemo(() => {
+    const generic = buildGenericStarters(includeContext && !activitySummary.hasActivity)
+      .filter((item) => includeContext || item.kind === 'file');
+    if (!includeContext) return generic;
+    if (!activitySummary.hasActivity) return generic;
+    const dynamic =
+      aiStartersState?.fingerprint === activitySummary.fingerprint && aiStartersState.items.length > 0
+        ? aiStartersState.items
+        : activitySummary.fallbackActivityStarters;
+    return [...generic, ...dynamic];
+  }, [activitySummary, aiStartersState, includeContext]);
 
   function updateSettings(next: AssistantSettings) {
     setSettings(next);
@@ -2673,6 +2830,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     dashboardOverviewLoading,
     dashboardOverviewError,
     refreshDashboardOverview,
+    activityStarters,
+    startersLoading,
+    hasActivityStarters: includeContext && activitySummary.hasActivity,
+    refreshActivityStarters,
     available,
     cooldown,
     settings,

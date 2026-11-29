@@ -47,11 +47,23 @@ async function main() {
     let graphRepairs = 0;
     const contextOffPrompt = 'What is oxidation?';
     let contextOffCalls = 0;
+    let starterRequests = 0;
+    const starterTitle = 'Review my plan';
+    const starterPrompt = 'Schedule a calendar event at 7 PM tomorrow.';
+    let starterPromptCalls = 0;
     let attempts = 0;
     if (!native) {
       await page.route('**/api/study-assistant/status', route => route.fulfill({json:{geminiConfigured:true}}));
       await page.route('**/api/study-assistant/chat', route => {
         const req = route.request().postDataJSON();
+        if (req.prompt.startsWith('Generate 2 or 3 concise, single-line starter action buttons')) {
+          starterRequests++;
+          return route.fulfill({contentType:'application/x-ndjson',body:[
+            {type:'text',text:JSON.stringify([{title:starterTitle,prompt:starterPrompt,kind:'chat'}])},
+            {type:'done'},
+          ].map(e=>JSON.stringify(e)).join('\n')+'\n'});
+        }
+        if (req.prompt === starterPrompt) starterPromptCalls++;
         if (req.prompt === contextOffPrompt) {
           contextOffCalls++;
           assert.equal(req.studyGeneration, undefined);
@@ -222,6 +234,13 @@ async function main() {
       await until(() => readout.textContent(), text => /^20\s*m$/.test(text), 'updated displacement');
       assert.notEqual(await plot.innerHTML(), priorPlot);
       assert.equal(await page.evaluate(() => window.pipScriptRan), undefined);
+      await velocityWidget.getByRole('button',{name:'Open in side Visual Window'}).click();
+      const sideWindow = page.getByRole('complementary',{name:'Visual window'});
+      const sideSlider = sideWindow.getByRole('slider',{name:'Final speed'});
+      assert.equal(await sideSlider.inputValue(), '10');
+      await sideSlider.fill('9');
+      await sideWindow.getByRole('button',{name:'Close visual window'}).click();
+      assert.equal(await velocityWidget.getByRole('slider',{name:'Final speed'}).inputValue(), '9');
 
       await box.fill(invalidGraphPrompt);
       await box.press('Enter');
@@ -235,6 +254,20 @@ async function main() {
       await until(() => contextOffCalls, count => count === 1, 'context-off reply request');
       await page.getByText('Redox review', {exact:true}).last().waitFor();
       assert.equal(contextOffCalls, 1);
+      const previousStarterRequests = starterRequests;
+      await page.getByRole('button',{name:'New chat',exact:true}).click();
+      await page.getByRole('button',{name:/Study a PDF or document/}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(), 0);
+      assert.equal(starterRequests, previousStarterRequests);
+      await page.getByRole('button',{name:'Workspace',exact:true}).click();
+      const starter = page.getByRole('button',{name:new RegExp(starterTitle)});
+      await starter.waitFor();
+      assert.equal(starterRequests, previousStarterRequests + 1);
+      const workspaceBeforeStarter = await read();
+      await starter.click();
+      assert.equal(await box.inputValue(), starterPrompt);
+      assert.equal(starterPromptCalls, 0);
+      assert.deepEqual(await read(), workspaceBeforeStarter);
       console.log('PASS: the interactive stepper keeps its value through chat renders and supports keyboard controls.');
     }
     console.log('PASS: single Sinhala note, verified subject/unit and exact-item link, unchanged calendar after reopen.');
