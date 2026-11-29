@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptySyllabus, mergeSyllabus, parseNumberedSyllabusMarkdown, splitSyllabus } from './syllabusParsing';
+import { emptySyllabus, mergeSyllabus, mergeSyllabusPage, parseNumberedSyllabusMarkdown, splitSyllabus, unmatchedContents } from './syllabusParsing';
 
 test('local Markdown preserves bilingual competency titles and ignores source notes', () => {
   const source = [
@@ -32,4 +32,35 @@ test('chunk merge avoids duplicate chapters and topics', () => {
   mergeSyllabus(target, { ...emptySyllabus(), chapters: [{title:' vectors ',topics:['Magnitude','Direction']}] });
   assert.equal(target.chapters.length, 1);
   assert.deepEqual(target.chapters[0].topics, ['Magnitude','Direction']);
+});
+
+
+test('PDF chapter continuations retain native-text titles, their parent and both source pages', () => {
+  const bundle = emptySyllabus();
+  const previous = mergeSyllabusPage(bundle, {
+    ...emptySyllabus(), pageStatus: 'read',
+    chapters: [{ title: 'ලිවීම', unitTitle: 'භාෂා භාවිතය', topics: ['වාක්‍ය'] }],
+  }, 2, undefined);
+  mergeSyllabusPage(bundle, {
+    ...emptySyllabus(), pageStatus: 'read',
+    chapters: [
+      { title: 'continuation', continuesPrevious: true, topics: ['ඡේද'] },
+      { title: 'කථනය', unitTitle: 'භාෂා භාවිතය', topics: ['සංවාදය'] },
+    ],
+  }, 3, previous);
+  assert.deepEqual(bundle.chapters, [
+    { title: 'ලිවීම', unitTitle: 'භාෂා භාවිතය', topics: ['වාක්‍ය', 'ඡේද'], sourcePages: [2, 3] },
+    { title: 'කථනය', unitTitle: 'භාෂා භාවිතය', topics: ['සංවාදය'], sourcePages: [3] },
+  ]);
+  assert.deepEqual(unmatchedContents(['1. ලිවීම', '2. කථනය', '3. කියවීම'], bundle.chapters), ['3. කියවීම']);
+});
+
+test('unreadable pages and orphaned chapter continuations cannot advance to review', () => {
+  const bundle = emptySyllabus();
+  assert.throws(() => mergeSyllabusPage(bundle, { ...emptySyllabus(), pageStatus: 'unreadable' }, 1, undefined), /readable/);
+  assert.throws(() => mergeSyllabusPage(bundle, {
+    ...emptySyllabus(), pageStatus: 'read',
+    chapters: [{ title: 'Continuation', continuesPrevious: true, topics: ['Example'] }],
+  }, 1, undefined), /preceding|previous/);
+  assert.deepEqual(bundle, emptySyllabus());
 });

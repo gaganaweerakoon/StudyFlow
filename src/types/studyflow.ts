@@ -224,6 +224,7 @@ export interface SyllabusExtractedTask {
 }
 
 export interface SyllabusExtractedChapter {
+  sourcePages?: number[];
   unitTitle?: string;
   title: string;
   topics: string[];

@@ -172,6 +172,25 @@ async function extractFigures(
   return figures;
 }
 
+export async function syllabusPageImage(doc: PdfDocument, pageNumber: number, maxBytes: number): Promise<string> {
+  const page = await doc.getPage(pageNumber);
+  const original = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(3, 2600 / Math.max(original.width, original.height)) });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  try {
+    await page.render({ canvas, viewport, background: '#ffffff' }).promise;
+    for (const quality of [0.92, 0.8, 0.65]) {
+      const data = canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? '';
+      if (data && (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <= maxBytes) return data;
+    }
+    throw new Error('The rendered page exceeds Pip’s image size limit.');
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 export async function recognizePage(doc: PdfDocument, pageNumber: number): Promise<string> {
   const page = await doc.getPage(pageNumber);
   const original = page.getViewport({ scale: 1 });

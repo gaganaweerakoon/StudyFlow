@@ -2571,7 +2571,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }
 
-  async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string): Promise<T> {
+  async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string, image?: ChatRequest["image"]): Promise<T> {
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
@@ -2618,8 +2618,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           context: trimmedSource,
           history: [],
           maxOutput: 0,
+          ...(image ? { image } : {}),
           studyGeneration: kind,
-          clientContext: `Current local date and time: ${clock.label}. Default response language: ${settings.language ?? 'match the source'}.`,
+          clientContext: kind === 'syllabus_bundle'
+            ? 'Preserve the source’s visible language, script, and bilingual ordering for every extracted title and topic.'
+            : `Current local date and time: ${clock.label}. Default response language: ${settings.language ?? 'match the source'}.`,
         },
         key,
         control.signal,

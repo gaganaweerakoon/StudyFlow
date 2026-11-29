@@ -64,8 +64,9 @@ export function mergeSyllabus(target: SyllabusExtractionBundle, next: SyllabusEx
     }
     const unitTitle = typeof chapter.unitTitle === 'string' ? chapter.unitTitle.trim() : undefined;
     const existing = target.chapters.find(c => key(c.title) === key(chapter.title) && key(c.unitTitle ?? '') === key(unitTitle ?? ''));
-    if (!existing) target.chapters.push({ title: chapter.title, ...(unitTitle ? {unitTitle} : {}), topics: [...new Set(chapter.topics)] });
+    if (!existing) target.chapters.push({ title: chapter.title, ...(unitTitle ? {unitTitle} : {}), topics: [...new Set(chapter.topics)], ...(chapter.sourcePages ? { sourcePages: chapter.sourcePages } : {}) });
     else {
+      if (chapter.sourcePages) existing.sourcePages = [...new Set([...(existing.sourcePages ?? []), ...chapter.sourcePages])];
       const known = new Set(existing.topics.map(key));
       for (const t of chapter.topics) if (!known.has(key(t))) { existing.topics.push(t); known.add(key(t)); }
     }
@@ -73,4 +74,39 @@ export function mergeSyllabus(target: SyllabusExtractionBundle, next: SyllabusEx
   for (const e of next.exams) if (typeof e.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && !target.exams.some(v => key(v.title) === key(e.title) && v.date === e.date)) target.exams.push(e);
   for (const t of next.tasks) if (typeof t.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate) && !target.tasks.some(v => key(v.title) === key(t.title) && v.dueDate === t.dueDate)) target.tasks.push(t);
   for (const g of next.goals) if (typeof g.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) && !target.goals.some(v => key(v.title) === key(g.title) && v.deadline === g.deadline)) target.goals.push(g);
+}
+
+export interface SyllabusPage extends SyllabusExtractionBundle {
+  pageStatus?: 'read' | 'unreadable';
+  contentsChapters?: string[];
+  chapters: Array<SyllabusExtractionBundle['chapters'][number] & { continuesPrevious?: boolean }>;
+}
+
+export function mergeSyllabusPage(target: SyllabusExtractionBundle, result: SyllabusPage, page: number,
+  previous: SyllabusExtractionBundle['chapters'][number] | undefined) {
+  if (result?.pageStatus !== 'read' || !Array.isArray(result.chapters)) {
+    throw new Error('Pip could not verify that the page was readable.');
+  }
+  let last: typeof previous;
+  const chapters = result.chapters.map((chapter, index) => {
+    if (chapter.continuesPrevious) {
+      if (index !== 0 || !previous) throw new Error('The chapter continuation could not be matched to the previous page.');
+      last = { title: previous.title, unitTitle: previous.unitTitle, topics: chapter.topics, sourcePages: [page] };
+    } else {
+      last = { title: chapter.title, unitTitle: chapter.unitTitle, topics: chapter.topics, sourcePages: [page] };
+    }
+    return last;
+  });
+  mergeSyllabus(target, { ...result, chapters });
+  return last;
+}
+
+export function unmatchedContents(contents: string[], chapters: SyllabusExtractionBundle['chapters']) {
+  const key = (title: string) => title.normalize('NFC').replace(/^\s*\d+(?:\.\d+)*[.\s:–-]+/u, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const titles = new Set(chapters.map(chapter => key(chapter.title)));
+  const unmatched = new Map<string, string>();
+  for (const title of contents) {
+    if (typeof title === 'string' && key(title) && !titles.has(key(title))) unmatched.set(key(title), title);
+  }
+  return [...unmatched.values()];
 }
