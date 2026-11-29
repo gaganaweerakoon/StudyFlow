@@ -99,24 +99,26 @@ async function inspectActualPdf(browser) {
     if (!process.env.PIP_SYLLABUS_LIVE) return;
 
     const measured = { textRequests: 0, imageRequests: 0, inputTokens: 0, outputTokens: 0 };
-    const usage = [];
-    page.on('response', response => {
-      if (!response.url().endsWith('/api/study-assistant/chat')) return;
-      const req = response.request().postDataJSON();
+    await page.route(chatEndpoint, async route => {
+      const req = route.request().postDataJSON();
       if (req.studyGeneration === 'syllabus_bundle') measured.textRequests++;
       else if (req.studyGeneration === 'syllabus_page_markdown') measured.imageRequests++;
-      else return;
-      usage.push(response.text().then(text => {
-        for (const line of text.trim().split('\n')) {
-          try {
-            const event = JSON.parse(line);
-            if (event.type === 'usage') {
-              measured.inputTokens += event.usage.input;
-              measured.outputTokens += event.usage.output;
-            }
-          } catch { /* An HTTP provider error is handled in the importer. */ }
-        }
-      }));
+      else return route.continue();
+      // Buffer the live server result for measurement. Chromium can discard the body of a
+      // streaming response before Playwright's response observer asks DevTools for it.
+      const response = await route.fetch({ timeout: 120_000 });
+      const body = await response.text();
+      console.log('Live syllabus request', req.studyGeneration, 'HTTP', response.status(), 'characters', req.context.length);
+      for (const line of body.trim().split('\n')) {
+        try {
+          const event = JSON.parse(line);
+          if (event.type === 'usage') {
+            measured.inputTokens += event.usage.input;
+            measured.outputTokens += event.usage.output;
+          }
+        } catch { /* An HTTP provider error is handled in the importer. */ }
+      }
+      await route.fulfill({ response, body });
     });
     await page.getByRole('button', { name: 'Analyze with Pip', exact: true }).click();
     await page.getByText(/Analyzed .*69 PDF pages/).or(page.getByRole('alert')).first().waitFor({ timeout: 540_000 });
@@ -131,7 +133,6 @@ async function inspectActualPdf(browser) {
     const missing = expected.filter(code => !actual.has(code));
     const extra = byCode.filter(row => !expected.includes(row.code));
     const units = [...new Set(unitNames)];
-    await Promise.all(usage);
     const report = { expectedUnits: 14, expectedChapters: expected.length, extractedUnits: units.length,
       extractedChapters: titles.length, missing, extra, units, byCode, measured };
     writeFileSync('syllabus-validation.json', JSON.stringify(report, null, 2));
