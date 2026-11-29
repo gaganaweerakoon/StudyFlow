@@ -16,6 +16,14 @@ test('migration preserves chapter and topic identities, progress, and archive fl
   assert.equal(normalizeSyllabus(migrated), migrated);
   assert.deepEqual(normalizeSyllabus(JSON.parse(JSON.stringify(migrated))), migrated);
 });
+test('an empty syllabus stays empty and the first real unit and chapter start at 1 and 1.1', () => {
+  const empty = normalizeSyllabus(subject([]));
+  assert.deepEqual(groupedChapters(empty), []);
+  const imported = mergeImportedChapters(empty, [{ ...chapter('first'), unitTitle: 'First Unit' }]);
+  assert.deepEqual(groupedChapters(imported).map(({ unit, number }) => [unit.title, number]), [['First Unit', 1]]);
+  assert.equal(chapterNumber(imported, 'first'), '1.1');
+});
+
 test('numbering follows unit and sibling order without changing IDs', () => {
   const original = subject([chapter('a','A','u1'),chapter('b','B','u2'),chapter('c','C','u1')], [{id:'u1',title:'One'},{id:'u2',title:'Two'}]);
   const moved = moveChapter(original,'c',-1);

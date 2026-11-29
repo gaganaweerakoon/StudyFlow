@@ -1,5 +1,5 @@
 import type { NoteItem, Subject } from '../types/studyflow';
-import { chapterNumber, isChapterArchived, normalizeSyllabus, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
+import { chapterNumber, isChapterArchived, normalizeSyllabus, stripSyllabusNumberPrefix, type SyllabusScope } from '../utils/syllabusHierarchy';
 
 type DestinationLevel = 'unit' | 'chapter';
 
@@ -16,6 +16,7 @@ export function noteDestination(
   previous?: NoteItem,
   selectedSubjectId?: string,
   requiredLevel?: DestinationLevel,
+  focused?: SyllabusScope,
 ): NoteDestination {
   const normalize = (value: string) => value.normalize('NFC').toLocaleLowerCase().trim();
   const text = ' ' + normalize(prompt).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ') + ' ';
@@ -55,6 +56,12 @@ export function noteDestination(
   // A named unit may share a title with one of its chapters. An explicit unit request takes precedence.
   if (chapters.length === 1 && (chapterRequested || (!unit && requiredLevel !== 'unit' && !/\bunit\b/i.test(prompt)))) {
     return { subjectId: subject.id, chapterId: chapters[0].id };
+  }
+  if (!unit && chapters.length === 0 && !chapterRef && !sameUnit && focused?.subjectId === subject.id) {
+    if (focused.chapterId && requiredLevel !== 'unit' && (!/\bunit\b/i.test(prompt) || chapterRequested)) {
+      return { subjectId: subject.id, chapterId: focused.chapterId };
+    }
+    if (focused.unitId && !chapterRequested) return { subjectId: subject.id, unitId: focused.unitId };
   }
   if (chapterRequested || (!unit && chapters.length > 1)) {
     return { subjectId: subject.id, question: 'Which chapter in ' + subject.name + ' should hold this note?' };

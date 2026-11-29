@@ -1183,22 +1183,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const newSub: Subject = {
         ...s,
         id: `sub-${Date.now()}`,
-        chapters: [
-          {
-            id: `ch-${Date.now()}`,
-            title: '1. Foundations & Core Concepts',
-            topics: [
-              {
-                id: `tp-${Date.now()}`,
-                title: 'Syllabus Overview & Key Readings',
-                completed: false,
-                difficulty: 'medium',
-                confidence: 3,
-                revisionStatus: 'not_started',
-              },
-            ],
-          },
-        ],
+        chapters: [],
       };
       setSubjects((prev) => [...prev, normalizeSyllabus(newSub)]);
       pushToast(`Added ${s.code} — ${s.name}`);

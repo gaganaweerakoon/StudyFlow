@@ -1,6 +1,6 @@
 import type { ChapterItem, Subject, UnitItem } from '../types/studyflow';
-import { formatUnitTitle, groupedChapters, isChapterArchived } from '../utils/syllabusHierarchy';
-import { chapterOptions, commands, mentionToken, parseCommand, visibleSubjects, type CommandName } from './commands';
+import { isChapterArchived } from '../utils/syllabusHierarchy';
+import { chapterOptions, commands, mentionToken, parseCommand, unitOptions, visibleSubjects, type CommandName } from './commands';
 
 export type WorkspaceChannelId =
   | 'tasks'
@@ -141,6 +141,7 @@ export function removeChannelTokenFromText(text: string, channelId: WorkspaceCha
 
 export interface PinnedMentionScope {
   subject?: { id: string; label: string };
+  unit?: { id: string; subjectId: string; label: string };
   chapter?: { id: string; subjectId: string; label: string; path: string };
 }
 
@@ -149,6 +150,7 @@ export interface ResolvedInlineMentions {
   subjectToken?: string;
   chapter?: ChapterItem;
   unit?: UnitItem;
+  unitToken?: string;
   chapterPath?: string;
   chapterToken?: string;
   explicitChannels: WorkspaceChannelId[];
@@ -274,11 +276,22 @@ export function resolveInlineMentions(
     return { explicitChannels };
   }
 
-  // 3. Resolve chapter under the resolved subject
-  const subjectChapters = chapterOptions(subject);
+  const subjectEnd = text.indexOf(subjectToken ?? '') + (subjectToken?.length ?? 0);
+  const nestedText = text.slice(subjectEnd);
+  const units = unitOptions(subject);
+  const unitMatches = units.flatMap(({ unit, label }) => {
+    const token = findInlineTokenForLabel(nestedText, label, unit.id) ?? findInlineTokenForLabel(nestedText, unit.title);
+    return token ? [{ unit, label, token }] : [];
+  });
+  const pickedUnit = unitMatches.find(({ unit }) => unit.id === pinned?.unit?.id)
+    ?? (unitMatches.length === 1 ? unitMatches[0] : undefined);
+  let unit = pickedUnit?.unit;
+  const unitToken = pickedUnit?.token;
+  const unitEnd = unitToken ? subjectEnd + nestedText.indexOf(unitToken) + unitToken.length : subjectEnd;
+  const chapterText = text.slice(unitEnd);
+  const subjectChapters = chapterOptions(subject).filter(entry => !unit || entry.unit.id === unit.id);
   let chapter: ChapterItem | undefined;
-  let unit: UnitItem | undefined;
-  let chapterPath: string | undefined;
+  let chapterPath = pickedUnit ? `${subject.name} / ${pickedUnit.label}` : undefined;
   let chapterToken: string | undefined;
   let ambiguousChapters: ResolvedInlineMentions['ambiguousChapters'];
 
@@ -286,8 +299,8 @@ export function resolveInlineMentions(
     const found = subjectChapters.find((entry) => entry.chapter.id === pinned.chapter!.id);
     if (found) {
       const token =
-        findInlineTokenForLabel(text, found.chapter.title, found.chapter.id) ??
-        findInlineTokenForLabel(text, pinned.chapter.label, found.chapter.id);
+        findInlineTokenForLabel(chapterText, found.chapter.title, found.chapter.id) ??
+        findInlineTokenForLabel(chapterText, pinned.chapter.label, found.chapter.id);
       if (token) {
         chapter = found.chapter;
         unit = found.unit;
@@ -302,10 +315,7 @@ export function resolveInlineMentions(
       (a, b) => Math.max(b.chapter.title.length, b.label.length) - Math.max(a.chapter.title.length, a.label.length),
     );
     for (const spot of atSpots) {
-      const rawAt = `@${spot.rest}`;
-      if (subjectToken && rawAt.toLowerCase().startsWith(subjectToken.toLowerCase()) && (spot.rest.length === subjectToken.length - 1 || /^[\s.,!?;:)]/.test(spot.rest.slice(subjectToken.length - 1)))) {
-        continue;
-      }
+      if (spot.index < unitEnd) continue;
       const idMatch = spot.rest.match(/^\{([^}]+)\}(?=$|\s)/);
       if (idMatch) {
         const found = subjectChapters.find((entry) => mentionToken(entry.chapter.id).slice(1) === `{${idMatch[1]}}`);
@@ -372,6 +382,7 @@ export function resolveInlineMentions(
     subjectToken,
     chapter,
     unit,
+    unitToken,
     chapterPath,
     chapterToken,
     explicitChannels,
@@ -380,7 +391,7 @@ export function resolveInlineMentions(
 }
 
 /**
- * Normalizes a slash command draft (which may contain clean inline @Subject, @Chapter, and #channel mentions)
+ * Normalizes a slash command draft (which may contain inline subject, unit, chapter, and #channel mentions)
  * into a canonical command string with stable `@{id}` refs for `parseCommand` / `executeReadCommand`.
  */
 export function buildCanonicalCommandInput(
@@ -416,24 +427,28 @@ export function buildCanonicalCommandInput(
     };
   }
 
-  // If the command already starts with valid parseCommand @{id} tokens and passes resolveCommandScope,
-  // still strip #channel tokens from instructions so filters like "today" work cleanly.
-  let body = rawText.trimStart().slice(cmdMatch[0].length);
-  if (resolved.subjectToken) {
-    body = body.replace(resolved.subjectToken, ' ');
-  }
-  if (resolved.chapterToken) {
-    body = body.replace(resolved.chapterToken, ' ');
-  }
-  // Also strip literal prefix @{id} refs if any
   const parsedExisting = parseCommand(rawText);
-  if (parsedExisting && !resolved.subjectToken && parsedExisting.refs.length > 0) {
-    body = parsedExisting.instructions;
+  if (parsedExisting?.refs.length && (
+    parsedExisting.refs.every(ref => ref.startsWith('{')) || !resolved.subjectToken
+  )) {
+    const refs = parsedExisting.refs.map(ref => ref.startsWith('{') ? '@' + ref : '@"' + ref + '"');
+    return {
+      canonicalPrompt: [`/${commandName}`, ...refs, stripRecognizedChannels(parsedExisting.instructions)].filter(Boolean).join(' '),
+      displayText: rawText.trim(),
+      resolved,
+      commandName,
+    };
+  }
+
+  let body = rawText.trimStart().slice(cmdMatch[0].length);
+  for (const token of [resolved.subjectToken, resolved.unitToken, resolved.chapterToken]) {
+    if (token) body = body.replace(token, ' ');
   }
 
   const instructions = stripRecognizedChannels(body).replace(/\s{2,}/g, ' ').trim();
   const refs: string[] = [];
   if (resolved.subject) refs.push(mentionToken(resolved.subject.id));
+  if (resolved.unitToken && resolved.unit) refs.push(mentionToken(resolved.unit.id));
   if (resolved.chapter) refs.push(mentionToken(resolved.chapter.id));
 
   const canonicalPrompt = [`/${commandName}`, ...refs, instructions].filter(Boolean).join(' ').trim();
@@ -445,14 +460,13 @@ export function buildCanonicalCommandInput(
   };
 }
 
-export type PopoverMode = 'command' | 'subject' | 'chapter' | 'channel';
+export type PopoverMode = 'command' | 'subject' | 'unit' | 'chapter' | 'channel';
 
 export interface PopoverItem {
   key: string;
   mode: PopoverMode;
   label: string;
   detail: string;
-  group?: string;
   badge?: string;
   color?: string;
   id?: string;
@@ -494,8 +508,10 @@ export function buildComposerPopover(params: {
   resolved: ResolvedInlineMentions;
   channelCounts?: ChannelCountsSummary;
   forceSubjectPicker?: boolean;
+  nextScope?: 'unit' | 'chapter';
+  nextScopeStart?: number;
 }): ComposerPopoverState | null {
-  const { draft, cursorIndex, subjects, resolved, channelCounts, forceSubjectPicker } = params;
+  const { draft, cursorIndex, subjects, resolved, channelCounts, forceSubjectPicker, nextScope, nextScopeStart } = params;
   const clampedCursor = Math.max(0, Math.min(cursorIndex, draft.length));
   const beforeCursor = draft.slice(0, clampedCursor);
 
@@ -563,65 +579,44 @@ export function buildComposerPopover(params: {
     };
   }
 
-  // 3. Discord-style @subject -> @chapter two-stage inline picker anywhere after whitespace or start
-  const atMatch = beforeCursor.match(/(?:^|\s)@([^\n@]*)$/);
-  if (atMatch) {
-    const rawSearch = atMatch[1];
-    const atStart = beforeCursor.length - rawSearch.length - 1;
-    const term = rawSearch.normalize('NFC').trim().toLowerCase();
+  // An optional next step opens at the caret, without putting a dangling @ in the message.
+  const atMatch = nextScope ? null : beforeCursor.match(/(?:^|\s)@([^\n@]*)$/);
+  if (atMatch || nextScope) {
+    const atStart = atMatch
+      ? clampedCursor - atMatch[1].length - 1 : nextScopeStart ?? clampedCursor;
+    const rawSearch = atMatch?.[1] ?? beforeCursor.slice(atStart);
+    const term = normalize(rawSearch);
+    const matches = (value: string) => !term || normalize(value).includes(term);
+    const completedTokens = [resolved.subjectToken, resolved.unitToken, resolved.chapterToken];
+    if (atMatch && completedTokens.some(token => token &&
+      (normalize(token.slice(1)) === term || rawSearch.toLowerCase().startsWith(token.slice(1).toLowerCase() + ' ')))) return null;
 
-    // If this @ spot starts right at an already-resolved subject/chapter and user already typed whitespace after it,
-    // don't keep the popover open while they write the rest of their message.
-    const startsAtResolvedSubject =
-      resolved.subject &&
-      (rawSearch.toLowerCase().startsWith(resolved.subject.name.toLowerCase() + ' ') ||
-        rawSearch.toLowerCase() === resolved.subject.name.toLowerCase() ||
-        (resolved.subjectToken && rawSearch.startsWith(resolved.subjectToken.slice(1) + ' ')));
-    const startsAtResolvedChapter =
-      resolved.chapter &&
-      (rawSearch.toLowerCase().startsWith(resolved.chapter.title.toLowerCase() + ' ') ||
-        rawSearch.toLowerCase() === resolved.chapter.title.toLowerCase() ||
-        (resolved.chapterToken && rawSearch.startsWith(resolved.chapterToken.slice(1) + ' ')));
-    if (startsAtResolvedSubject || startsAtResolvedChapter) {
-      return null;
-    }
-
-    const pickChapter = Boolean(resolved.subject) && !forceSubjectPicker;
-    if (pickChapter && resolved.subject) {
-      const subject = resolved.subject;
-      const items: PopoverItem[] = [];
-      for (const { unit, number, chapters } of groupedChapters(subject)) {
-        const unitLabel = formatUnitTitle(number, unit.title);
-        for (const ch of chapters) {
-          if (isChapterArchived(subject, ch)) continue;
-          const detail = `${unitLabel} / ${ch.title}`;
-          if (
-            term &&
-            !(ch.title + ' ' + unitLabel).normalize('NFC').toLowerCase().includes(term)
-          ) {
-            continue;
-          }
-          items.push({
-            key: `chap-${ch.id}`,
-            mode: 'chapter',
-            id: ch.id,
-            subjectId: subject.id,
-            label: ch.title,
-            detail: unitLabel,
-            group: unitLabel,
-            path: `${subject.name} / ${detail}`,
-            insertText: `@${ch.title} `,
-            replaceStart: atStart,
-            replaceEnd: clampedCursor,
-          });
-        }
-      }
-      // Avoid popping open an empty "No matches" menu if user just typed random multi-word text after @
-      if (!items.length && /\s/.test(rawSearch.trim())) return null;
+    const subject = forceSubjectPicker ? undefined : resolved.subject;
+    if (subject) {
+      const unit = resolved.unitToken ? resolved.unit : undefined;
+      const mode = unit ? 'chapter' : 'unit';
+      const options = unit
+        ? chapterOptions(subject).filter(entry => entry.unit.id === unit.id).map(entry => ({
+          id: entry.chapter.id, label: entry.chapter.title, detail: unit.title, path: `${subject.name} / ${entry.label}`,
+        }))
+        : unitOptions(subject).map(entry => ({
+          id: entry.unit.id, label: entry.unit.title, detail: entry.label,
+          path: `${subject.name} / ${entry.label}`,
+        }));
+      const items: PopoverItem[] = options.filter(option => matches(option.label) || matches(option.detail)).map(option => ({
+        ...option,
+        key: `${mode}-${option.id}`,
+        mode,
+        subjectId: subject.id,
+        insertText: `@${option.label} `,
+        replaceStart: atStart,
+        replaceEnd: clampedCursor,
+      }));
+      if (!items.length && (Boolean(term && nextScope) || /\s/.test(rawSearch.trim()))) return null;
       return {
-        mode: 'chapter',
-        title: `Chapters in ${subject.name}`,
-        subtitle: 'Choose a chapter or switch subject',
+        mode,
+        title: unit ? `Chapters in ${unit.title}` : `Units in ${subject.name}`,
+        subtitle: unit ? 'Optional chapter' : 'Optional unit',
         query: rawSearch,
         replaceStart: atStart,
         replaceEnd: clampedCursor,
@@ -651,7 +646,7 @@ export function buildComposerPopover(params: {
     return {
       mode: 'subject',
       title: 'Mention a subject',
-      subtitle: 'Pick a subject, then @ again to narrow by chapter',
+      subtitle: 'Choose a subject, then optionally a unit and chapter',
       query: rawSearch,
       replaceStart: atStart,
       replaceEnd: clampedCursor,

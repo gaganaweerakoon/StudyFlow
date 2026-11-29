@@ -12,6 +12,7 @@ export interface WorkspaceContextOptions {
   excludedChannels?: WorkspaceChannelId[];
   subjectId?: string;
   chapterId?: string;
+  unitId?: string;
 }
 
 export function localDay(date = new Date()) {
@@ -253,6 +254,7 @@ export function workspaceContext(
     ? {
         subjectId: scopedSubject.id,
         chapterId: options.chapterId,
+        unitId: options.unitId,
       }
     : undefined;
   const matchesSubject = <T extends { subjectId?: string }>(row: T) =>
@@ -538,7 +540,7 @@ export function workspaceContext(
     asksSyllabus || (!excludedSet.has('syllabus') && activeChannels.length > 0);
   if (activeSubjects.length > 0 && needsSubjectIndex) {
     const matchedSubjects = scopedSubject
-      ? [scopedSubject, ...activeSubjects.filter((s) => s.id !== scopedSubject.id)].slice(0, 8)
+      ? [scopedSubject]
       : best(activeSubjects, (row) => `${row.code} ${row.name}`, true, 8);
     add(
       'Subjects',
@@ -548,7 +550,8 @@ export function workspaceContext(
         const focusTopics =
           includeDetail || asksAnalysisOrAdvice || asksExams || asksPractice || asksFlashcards
             ? sub.chapters
-                .filter((ch) => !isChapterArchived(sub, ch) && (!options.chapterId || ch.id === options.chapterId))
+                .filter((ch) => !isChapterArchived(sub, ch) && (sub.id !== scopedSubject?.id ||
+                  ((!options.unitId || ch.unitId === options.unitId) && (!options.chapterId || ch.id === options.chapterId))))
                 .flatMap((ch) => ch.topics)
                 .filter((tp) => !tp.completed || tp.confidence <= 2)
                 .slice(0, 6)
@@ -564,7 +567,7 @@ export function workspaceContext(
           ...(includeDetail
             ? {
                 syllabus: groupedChapters(sub)
-                  .filter(({ unit }) => !unit.archived)
+                  .filter(({ unit }) => !unit.archived && (sub.id !== scopedSubject?.id || !options.unitId || unit.id === options.unitId))
                   .slice(0, 20)
                   .map(({ unit, number, chapters }) => ({
                     id: unit.id,

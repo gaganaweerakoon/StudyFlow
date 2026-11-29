@@ -36,6 +36,7 @@ async function verifyExclusions(browser) {
     await page.getByRole('button', { name: 'Open chat fixture' }).click();
     const editor = page.getByRole('textbox', { name: 'Message Pip' });
     await editor.fill('/explain @Fixture Subject #notes fixture request');
+    await page.getByLabel('Request context', { exact: true }).click();
     await page.getByRole('button', { name: /Remove #notes/i }).click();
     await page.getByRole('button', { name: 'Send message' }).click();
     await page.getByRole('button', { name: /Retry/i }).first().click();
@@ -51,6 +52,100 @@ async function verifyExclusions(browser) {
       assert.ok(!request.clientContext.includes('#notes'), 'Excluded note channel was reintroduced');
     }
     console.log('Verified note exclusion on send, Retry, and Regenerate.');
+  } finally { await page.close(); }
+}
+
+async function verifyScopePicker(browser) {
+  const page = await browser.newPage({ viewport: { width: 860, height: 900 } });
+  page.setDefaultTimeout(8_000);
+  const requests = [];
+  try {
+    await page.route('**/api/study-assistant/status', route => route.fulfill({ json: { geminiConfigured: true } }));
+    await page.route(chatEndpoint, async route => {
+      const request = route.request().postDataJSON();
+      if (request.studyGeneration === 'turn_intent' || request.prompt.startsWith('Write a crisp 3 to 6 word title')) {
+        return route.fulfill(eventResponse([{ type: 'text', text: JSON.stringify({
+          routingText: request.prompt, explicitWrite: false, detailed: false, reminder: 'none',
+        }) }, { type: 'done' }]));
+      }
+      if (request.prompt.startsWith('Generate 2 or 3 concise')) {
+        return route.fulfill(eventResponse([{ type: 'text', text: '[]' }, { type: 'done' }]));
+      }
+      requests.push(request);
+      return route.fulfill(eventResponse([{ type: 'text', text: 'Pip fixture reply ' + requests.length }, { type: 'done' }]));
+    });
+    await page.goto(fixtureUrl + '?mentions');
+    await page.getByRole('button', { name: 'Create clean subject' }).click();
+    const created = JSON.parse(await page.getByTestId('created-subject').textContent());
+    assert.equal(created.name, 'New Subject');
+    assert.deepEqual(created.chapters, []);
+    assert.equal(created.units?.length ?? 0, 0);
+
+    await page.getByRole('button', { name: 'Open chat fixture' }).click();
+    const editor = page.getByRole('textbox', { name: 'Message Pip' });
+    const send = page.getByRole('button', { name: 'Send message' });
+    // Chromium's minimal headless shell does not always apply text-editing defaults.
+    const draft = value => editor.evaluate((input, next) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, next);
+      input.focus();
+      input.setSelectionRange(next.length, next.length);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+    await draft('/explain @');
+    const subjectPicker = page.getByRole('listbox', { name: 'Mention a subject' });
+    await subjectPicker.getByRole('option', { name: /Fixture Subject/ }).click();
+    const units = page.getByRole('listbox', { name: 'Units in Fixture Subject' });
+    await units.waitFor();
+    assert.equal(await units.getByRole('option').count(), 2);
+    await editor.press('Tab');
+    await units.waitFor({ state: 'hidden' });
+    assert.equal((await editor.inputValue()).trim(), '/explain @Fixture Subject');
+
+    await draft('/explain @Fixture Subject @');
+    await units.getByRole('option', { name: /Spoken Japanese/ }).click();
+    const chapters = page.getByRole('listbox', { name: 'Chapters in Spoken Japanese' });
+    await chapters.waitFor();
+    assert.equal(await chapters.getByRole('option').count(), 1);
+    const label = chapters.locator('.pip-popover-option-label');
+    assert.deepEqual(await label.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.textOverflow, style.whiteSpace, style.overflowX];
+    }), ['ellipsis', 'nowrap', 'hidden']);
+    const fullTitle = await chapters.getByRole('option').getAttribute('title');
+    assert.ok(fullTitle.includes('挨拶と自己紹介') && fullTitle.length > 320);
+    await editor.press('Enter');
+    await chapters.waitFor({ state: 'hidden' });
+    assert.match(await editor.inputValue(), /@Fixture Subject @Spoken Japanese @挨拶と自己紹介/);
+    assert.equal(await page.locator('.pip-context-popover[open]').count(), 0);
+    await send.click();
+    await page.getByText('Pip fixture reply 1', { exact: true }).waitFor({ state: 'attached' });
+    assert.match(requests[0].clientContext, /Fixture Subject \/ 1\. Spoken Japanese \/ 1\.1 挨拶と自己紹介/);
+
+    await editor.fill('Could you give another example?');
+    await send.click();
+    await page.getByText('Pip fixture reply 2', { exact: true }).waitFor({ state: 'attached' });
+    assert.match(requests[1].clientContext, /Spoken Japanese \/ 1\.1 挨拶と自己紹介/);
+    assert.equal(await page.locator('.pip-sent-mentions').count(), 0);
+
+    await editor.fill('/save Follow-up note');
+    await send.click();
+    await page.getByText(/Review the note from the previous reply/).waitFor({ state: 'attached' });
+    await page.getByText(/Destination · Fixture Subject \/ 1\. Spoken Japanese/).waitFor({ state: 'attached' });
+
+    await draft('/syllabus @Fixture Subject @');
+    await units.getByRole('option', { name: /Written Japanese/ }).click();
+    await editor.press('Tab');
+    await send.click();
+    const syllabusReply = page.getByLabel('Pip', { exact: true }).getByText(/Writing systems/);
+    await syllabusReply.waitFor({ state: 'attached' });
+    assert.ok(!(await syllabusReply.textContent()).includes('Spoken Japanese'));
+
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    await editor.fill('/explain A new unrelated topic');
+    await send.click();
+    await page.getByText('Pip fixture reply 3', { exact: true }).waitFor({ state: 'attached' });
+    assert.ok(!requests[2].clientContext.includes('Focused syllabus scope'));
+    console.log('Verified optional pickers, truncation, scoped follow-ups, inherited note destination, and empty new subjects.');
   } finally { await page.close(); }
 }
 
@@ -155,6 +250,7 @@ async function inspectActualPdf(browser) {
   const browser = await chromium.launch({ executablePath: process.env.PIP_CHROMIUM, args: ['--no-sandbox'] });
   try {
     await verifyExclusions(browser);
+    await verifyScopePicker(browser);
     await inspectActualPdf(browser);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

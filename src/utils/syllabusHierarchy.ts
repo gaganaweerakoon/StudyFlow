@@ -4,7 +4,7 @@ export function normalizeSyllabus(subject: Subject): Subject {
   const units = [...(subject.units ?? [])];
   const valid = new Set(units.map(unit => unit.id));
   const needsDefault = subject.chapters.some(chapter => !chapter.unitId || !valid.has(chapter.unitId));
-  if (needsDefault || !units.length) {
+  if (needsDefault) {
     const id = `unit-default-${subject.id}`;
     if (!valid.has(id)) units.push({ id, title: 'General' });
     return { ...subject, units, chapters: subject.chapters.map(chapter => chapter.unitId && valid.has(chapter.unitId) ? chapter : { ...chapter, unitId: id }) };

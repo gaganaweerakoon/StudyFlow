@@ -10,7 +10,7 @@ import {
   removeMentionTokenFromText,
   resolveInlineMentions,
 } from './mentions';
-import { parseCommand } from './commands';
+import { executeReadCommand, parseCommand, resolveCommandScope } from './commands';
 import { workspaceContext } from './workspaceContext';
 
 const subjects: Subject[] = [
@@ -106,6 +106,26 @@ test('canonical command builder converts inline mentions and strips #channels fr
   assert.equal(parsed.instructions, 'today');
 });
 
+test('scope resolution keeps the full hierarchy and limits syllabus results to the requested unit', () => {
+  const { canonicalPrompt } = buildCanonicalCommandInput('/syllabus @Biology @Genetics @Cell Structure', subjects);
+  const part = parseCommand(canonicalPrompt)!;
+  const scope = resolveCommandScope(part, subjects);
+  assert.deepEqual(scope.scope, { subjectId: 'sub-bio', unitId: 'u2', chapterId: 'c2' });
+
+  const unitPart = parseCommand(buildCanonicalCommandInput('/syllabus @Biology @Genetics', subjects).canonicalPrompt)!;
+  const unit = resolveCommandScope(unitPart, subjects);
+  assert.equal(unit.scope?.unitId, 'u2');
+  assert.equal(unit.scope?.chapterId, undefined);
+  assert.equal(unit.error, undefined);
+  if (unit.error) return;
+  const result = executeReadCommand(unitPart, unit, { subjects, tasks: [], notes: [], decks: [], quizzes: [], sessions: [] }, '2026-11-29');
+  assert.ok('text' in result && result.text.includes('DNA Replication'));
+  assert.ok('text' in result && !result.text.includes('Foundations'));
+
+  const stale = buildCanonicalCommandInput('/explain @{sub-bio} @{missing} clarify', subjects);
+  assert.ok(resolveCommandScope(parseCommand(stale.canonicalPrompt)!, subjects).error);
+});
+
 test('composer popover switches cleanly between /, @subject, @chapter, and #channel at caret', () => {
   const slash = buildComposerPopover({
     draft: '/su',
@@ -125,16 +145,24 @@ test('composer popover switches cleanly between /, @subject, @chapter, and #chan
   assert.equal(subPop?.mode, 'subject');
   assert.equal(subPop?.items[0]?.id, 'sub-bio');
 
-  const resolvedBio = resolveInlineMentions('Explain @Biology ', subjects);
-  const chapPop = buildComposerPopover({
-    draft: 'Explain @Biology @DNA',
-    cursorIndex: 21,
-    subjects,
-    resolved: resolvedBio,
+  const subjectDraft = 'Explain @Biology ';
+  const resolvedBio = resolveInlineMentions(subjectDraft, subjects);
+  const unitPopover = buildComposerPopover({
+    draft: subjectDraft, cursorIndex: subjectDraft.length, subjects,
+    resolved: resolvedBio, nextScope: 'unit',
   });
-  assert.equal(chapPop?.mode, 'chapter');
-  assert.equal(chapPop?.items[0]?.id, 'c3');
-  assert.equal(chapPop?.canSwitchSubject, true);
+  assert.equal(unitPopover?.mode, 'unit');
+  assert.deepEqual(unitPopover?.items.map(item => item.id), ['u1', 'u2']);
+  assert.equal(unitPopover?.replaceStart, subjectDraft.length);
+
+  const unitDraft = subjectDraft + '@Genetics ';
+  const chapterPopover = buildComposerPopover({
+    draft: unitDraft, cursorIndex: unitDraft.length, subjects,
+    resolved: resolveInlineMentions(unitDraft, subjects), nextScope: 'chapter',
+  });
+  assert.equal(chapterPopover?.mode, 'chapter');
+  assert.deepEqual(chapterPopover?.items.map(item => item.id), ['c2', 'c3']);
+  assert.equal(chapterPopover?.canSwitchSubject, true);
 
   const chPop = buildComposerPopover({
     draft: 'Check my @Biology #go',

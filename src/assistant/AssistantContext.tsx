@@ -1,4 +1,5 @@
-import { commandDisplay, commands, executeReadCommand, mentionToken, parseCommand, resolveCommandScope, type CommandLink, type CommandPart } from './commands';
+import type { SyllabusScope } from '../utils/syllabusHierarchy';
+import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, type CommandLink, type CommandPart } from './commands';
 import { commandSources, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
 import { replyHistory } from './replyHistory';
@@ -113,7 +114,20 @@ interface TurnContextSelection {
   excludedChannels: WorkspaceChannelId[];
   explicitChannels: WorkspaceChannelId[];
   pinnedMentions?: PinnedMentionScope;
+  scope?: SyllabusScope;
   includeWorkspace: boolean;
+}
+
+function conversationScope(messages: ChatMessage[], subjects: ReturnType<typeof useApp>['subjects']) {
+  for (const message of messages.slice().reverse()) {
+    if (message.role !== 'user') continue;
+    const stored = message.turnContext?.scope;
+    if (stored) return stored;
+    const priorCommand = message.commandInput && parseCommand(message.commandInput);
+    if (priorCommand && priorCommand.refs.length) return resolveCommandScope(priorCommand, subjects).scope;
+    const inline = resolveInlineMentions(message.text, subjects, message.turnContext?.pinnedMentions);
+    if (inline.subject) return { subjectId: inline.subject.id, unitId: inline.unit?.id, chapterId: inline.chapter?.id };
+  }
 }
 
 export interface ChatMessage extends ChatTurn {
@@ -133,6 +147,7 @@ export interface ChatMessage extends ChatTurn {
   turnContext?: TurnContextSelection;
   sentMentions?: {
     subjectName?: string;
+    unitTitle?: string;
     chapterTitle?: string;
     chapterPath?: string;
     channels?: WorkspaceChannelId[];
@@ -522,14 +537,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   useEffect(() => {
     if (!draft.trim()) {
       if (dismissedChannels.length) setDismissedChannels([]);
-      if (pinnedMentions.subject || pinnedMentions.chapter) setPinnedMentions({});
+      if (pinnedMentions.subject || pinnedMentions.unit || pinnedMentions.chapter) setPinnedMentions({});
     }
-  }, [draft, dismissedChannels.length, pinnedMentions.subject, pinnedMentions.chapter]);
+  }, [draft, dismissedChannels.length, pinnedMentions.subject, pinnedMentions.unit, pinnedMentions.chapter]);
 
   const draftResolution = useMemo(
     () => resolveInlineMentions(draft, app.subjects, pinnedMentions),
     [draft, app.subjects, pinnedMentions],
   );
+
+  const draftInheritedScope = useMemo(() => {
+    if (draftResolution.subject || !includeContext || dismissedChannels.includes('syllabus')) return;
+    const scope = conversationScope(active.messages, app.subjects);
+    if (!scope) return;
+    const target = resolveCommandScope({ name: 'syllabus', refs: scopeReferences(scope), instructions: '' }, app.subjects);
+    return target.error === undefined ? target : undefined;
+  }, [active.messages, app.subjects, dismissedChannels, draftResolution.subject, includeContext]);
 
   useEffect(() => {
     if (!dismissedChannels.length || !draftResolution.explicitChannels.length) return;
@@ -549,8 +572,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           includedChannels: draftResolution.explicitChannels,
           excludedChannels: dismissedChannels,
-          subjectId: draftResolution.subject?.id,
-          chapterId: draftResolution.chapter?.id,
+          subjectId: draftResolution.subject?.id ?? draftInheritedScope?.subject?.id,
+          unitId: draftResolution.unit?.id ?? draftInheritedScope?.unit?.id,
+          chapterId: draftResolution.chapter?.id ?? draftInheritedScope?.chapter?.id,
         },
       ),
     [
@@ -561,7 +585,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       settings.timezone,
       draftResolution.explicitChannels,
       draftResolution.subject?.id,
+      draftResolution.unit?.id,
       draftResolution.chapter?.id,
+      draftInheritedScope,
       dismissedChannels,
     ],
   );
@@ -574,6 +600,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const activeChannels = includeContext ? context.channels : explicitFiltered;
     return {
       subject: draftResolution.subject,
+      unit: draftResolution.unitToken ? draftResolution.unit : undefined,
+      inheritedScope: draftInheritedScope,
       chapter: draftResolution.chapter,
       chapterPath: draftResolution.chapterPath,
       ambiguousChapters: draftResolution.ambiguousChapters,
@@ -595,6 +623,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           if (draftResolution.chapter) {
             next = removeMentionTokenFromText(next, draftResolution.chapter.title, draftResolution.chapter.id);
           }
+          if (draftResolution.unitToken && draftResolution.unit) {
+            next = removeMentionTokenFromText(next, draftResolution.unit.title, draftResolution.unit.id);
+          }
           if (draftResolution.subject) {
             next = removeMentionTokenFromText(next, draftResolution.subject.name, draftResolution.subject.id);
           }
@@ -602,16 +633,25 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         });
         setPinnedMentions({});
       },
+      removeUnitMention: () => {
+        setDraft(prev => {
+          const withoutChapter = draftResolution.chapter
+            ? removeMentionTokenFromText(prev, draftResolution.chapter.title, draftResolution.chapter.id) : prev;
+          return draftResolution.unit
+            ? removeMentionTokenFromText(withoutChapter, draftResolution.unit.title, draftResolution.unit.id) : withoutChapter;
+        });
+        setPinnedMentions(prev => ({ subject: prev.subject }));
+      },
       removeChapterMention: () => {
         setDraft((prev) =>
           draftResolution.chapter
             ? removeMentionTokenFromText(prev, draftResolution.chapter.title, draftResolution.chapter.id)
             : prev,
         );
-        setPinnedMentions((prev) => (prev.chapter ? { subject: prev.subject } : prev));
+        setPinnedMentions((prev) => (prev.chapter ? { ...prev, chapter: undefined } : prev));
       },
     };
-  }, [context, dismissedChannels, includeContext, draftResolution, pinnedMentions]);
+  }, [context, dismissedChannels, includeContext, draftResolution, draftInheritedScope, pinnedMentions]);
   const available = isAssistantAvailable();
 
   const activitySummary = useMemo(
@@ -978,14 +1018,25 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const command = generateImage ? undefined : parseCommand(canonical.canonicalPrompt);
     const entry = command && commands[command.name];
     const baseMsgs = options?.baseMessages ?? active.messages;
-    const selection = command ? resolveCommandScope(command, localWorkspace.subjects) : undefined;
-    if (selection?.error !== undefined) { setNotice(selection.error); return; }
-    if (!command && canonical.resolved.ambiguousChapters) {
-      setNotice(
-        `Choose a specific chapter path: ${canonical.resolved.ambiguousChapters.options.map((o) => o.label).join(' · ')}`,
-      );
+    if (canonical.resolved.ambiguousChapters) {
+      setNotice('Open the context details or pick the unit first to choose a specific chapter.');
       return;
     }
+    const inline = canonical.resolved;
+    const explicitScope = inline.subject ? { subjectId: inline.subject.id, unitId: inline.unit?.id, chapterId: inline.chapter?.id } : undefined;
+    const inheritedScope = !generateImage && includeWorkspace && !activeExcluded.includes('syllabus') &&
+      (!command || entry?.scope)
+      ? (options?.turnContext ? options.turnContext.scope : conversationScope(baseMsgs, localWorkspace.subjects))
+      : undefined;
+    const resolvedScope = command?.refs.length ? undefined : explicitScope ?? inheritedScope;
+    const scopePart = command ?? { name: 'syllabus' as const, refs: [], instructions: '' };
+    const selected = resolveCommandScope(
+      resolvedScope ? { ...scopePart, refs: scopeReferences(resolvedScope) } : scopePart,
+      localWorkspace.subjects,
+    );
+    if (selected.error && (explicitScope || command?.refs.length)) { setNotice(selected.error); return; }
+    const selectedScope = selected.error === undefined ? selected : undefined;
+    const selection = command ? selectedScope : undefined;
     const explicitChannelsForTurn = [...new Set([
       ...canonical.resolved.explicitChannels, ...(options?.turnContext?.explicitChannels ?? []),
     ])].filter(id => !activeExcluded.includes(id));
@@ -993,9 +1044,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       excludedChannels: activeExcluded,
       explicitChannels: explicitChannelsForTurn,
       pinnedMentions: activePinned,
+      scope: selectedScope?.scope.subjectId ? selectedScope.scope : undefined,
       includeWorkspace,
     };
-    const display = command && selection ? commandDisplay(command, selection) : typed;
+    const display = command && command.refs.length && selection && /@\{[^}]+\}/.test(typed)
+      ? commandDisplay(command, selection) : typed;
     const finishCommand = (replyFields: Partial<ChatMessage>) => {
       if (overridePrompt === undefined) {
         setDraft('');
@@ -1012,6 +1065,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         selection?.subject || selection?.chapter || explicitChannelsForTurn.length
           ? {
               subjectName: selection?.subject?.name,
+              unitTitle: selection?.unit?.title,
               chapterTitle: selection?.chapter?.title,
               chapterPath: selection?.chapterPath,
               channels: explicitChannelsForTurn.length ? explicitChannelsForTurn : undefined,
@@ -1023,7 +1077,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         text: display,
         commandInput: canonical.canonicalPrompt,
         sentMentions: cmdSentMentions,
-        turnContext,
+        turnContext: replyFields.readScope?.refs.length
+          ? { ...turnContext, scope: resolveCommandScope(replyFields.readScope, localWorkspace.subjects).scope }
+          : turnContext,
       };
       setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
         ...chat,
@@ -1057,8 +1113,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         const result = executeReadCommand(command, selection, localWorkspace, localDay());
         if ('error' in result) { setNotice(result.error); return; }
         finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
-          readScope: { ...command, refs: [selection.subject?.id, selection.chapter?.id]
-            .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) } });
+          readScope: { ...command, refs: scopeReferences(selection.scope) } });
       } else {
         if (options?.readOnly || options?.regenerating) { setNotice('Send /save again to review a new save.'); return; }
         const source = baseMsgs.at(-1);
@@ -1070,12 +1125,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         const raw = JSON.stringify({
           action: 'create_note', title, content: source.text,
           subjectId: selection.scope.subjectId,
-          syllabusLinks: selection.chapter ? { chapterIds: [selection.chapter.id] } : undefined,
+          syllabusLinks: selection.chapter ? { chapterIds: [selection.chapter.id] }
+            : selection.unit ? { unitIds: [selection.unit.id] } : undefined,
         });
         const note = parseWorkspaceEdit(raw, localWorkspace);
         if (!note) { setNotice('Choose a valid destination and use a title under 201 characters.'); return; }
-        const bound = { ...command, refs: [selection.subject?.id, selection.chapter?.id]
-          .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) };
+        const bound = { ...command, refs: scopeReferences(selection.scope) };
         finishCommand({ text: 'Review the note from the previous reply. Destination · ' +
           (selection.chapterPath ?? selection.subject?.name ?? 'Unclassified'), commandReview: { raw: [raw], scope: bound } });
       }
@@ -1208,16 +1263,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!command && meaning.workspaceRead && !blockedLocalRead && !currentAttachments.length && !meaning.noteClarification) {
       const { command: name, subject, chapter, filter, followUp } = meaning.workspaceRead;
       const previous = followUp ? lastRead : undefined;
-      const inlineSubjectRef = canonical.resolved.subject ? mentionToken(canonical.resolved.subject.id).slice(1) : undefined;
-      const inlineChapterRef = canonical.resolved.chapter ? mentionToken(canonical.resolved.chapter.id).slice(1) : undefined;
-      const subjectRef = subject || inlineSubjectRef || previous?.refs[0];
-      const chapterRef = chapter || (!subject ? inlineChapterRef : undefined) || (!subject ? previous?.refs[1] : undefined);
-      const part: CommandPart = { name, refs: [subjectRef, chapterRef].filter((value): value is string => Boolean(value)),
+      const storedRefs = selectedScope ? scopeReferences(selectedScope.scope) : [];
+      const subjectRef = explicitScope ? storedRefs[0] : subject || previous?.refs[0] || storedRefs[0];
+      const refs = explicitScope ? storedRefs
+        : chapter ? [subjectRef, chapter].filter((ref): ref is string => Boolean(ref))
+        : subject ? [subject] : previous?.refs.length ? previous.refs : storedRefs;
+      const part: CommandPart = { name, refs,
         instructions: filter ?? (previous?.name === name ? previous.instructions : '') };
       const target = resolveCommandScope(part, currentApp.current.subjects);
       activeRequest.current = null;
       setBusy(false);
-      if (chapterRef && !subjectRef) {
+      if (chapter && !subjectRef) {
         setNotice('Select the subject and chapter using the @ picker.');
         return;
       }
@@ -1225,8 +1281,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const result = executeReadCommand(part, target, currentApp.current, localDay());
       if ('error' in result) { setNotice(result.error); return; }
       finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
-        readScope: { ...part, refs: [target.subject?.id, target.chapter?.id]
-          .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) } });
+        readScope: { ...part, refs: scopeReferences(target.scope) } });
       return;
     }
 
@@ -1293,7 +1348,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : undefined;
     const destination = clarification && replyToClarification
       ? resolveNoteClarification(meaning.routingText, workspace.subjects, clarification.routingText, clarification.subjectId)
-      : allowedTools.includes('create_note') ? noteDestination(meaning.routingText, workspace.subjects, previousNote) : undefined;
+      : allowedTools.includes('create_note')
+        ? noteDestination(meaning.routingText, workspace.subjects, previousNote, selectedScope?.subject?.id, undefined, selectedScope?.scope)
+        : undefined;
     const syllabusLinks = destination?.chapterId ? { chapterIds: [destination.chapterId] }
       : { unitIds: destination?.unitId ? [destination.unitId] : [] };
     if (destination?.question) {
@@ -1321,9 +1378,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const allChannelIds: WorkspaceChannelId[] = [
       'tasks', 'goals', 'calendar', 'exams', 'notes', 'flashcards', 'practice', 'focus', 'syllabus',
     ];
-    const scopedSubject = selection?.subject ?? canonical.resolved.subject;
-    const scopedChapter = selection?.chapter ?? canonical.resolved.chapter;
-    const scopedPath = selection?.chapterPath ?? canonical.resolved.chapterPath;
+    const scopedSubject = selectedScope?.subject;
+    const scopedChapter = selectedScope?.chapter;
+    const scopedPath = selectedScope?.chapterPath;
     const explicitOnly = Boolean(command) || !toolsAllowed;
     const sendContextResult = generateImage
       ? null
@@ -1337,6 +1394,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               includedChannels: explicitChannelsForTurn,
               excludedChannels: activeExcluded,
               subjectId: scopedSubject?.id,
+              unitId: selectedScope?.unit?.id,
               chapterId: scopedChapter?.id,
             },
           )
@@ -1350,6 +1408,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 includedChannels: explicitChannelsForTurn,
                 excludedChannels: allChannelIds.filter((id) => !explicitChannelsForTurn.includes(id)),
                 subjectId: scopedSubject?.id,
+                unitId: selectedScope?.unit?.id,
                 chapterId: scopedChapter?.id,
               },
             )
@@ -1454,6 +1513,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       scopedSubject || scopedChapter || sentChannelsList.length > 0
         ? {
             subjectName: scopedSubject?.name,
+            unitTitle: selectedScope?.unit?.title,
             chapterTitle: scopedChapter?.title,
             chapterPath: scopedPath,
             channels: sentChannelsList.length > 0 ? sentChannelsList : undefined,
@@ -1554,7 +1614,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           const resourceArgs = sourceForResource ? { ...args, noteId: sourceForResource } : args;
           const withScope = scoped ? {
             ...resourceArgs, subjectId: selection.scope.subjectId,
-            ...(selection.chapter && command.name !== 'plan' ? { syllabusLinks: { chapterIds: [selection.chapter.id] } } : {}),
+            ...(command.name !== 'plan' && selection.unit ? {
+              syllabusLinks: selection.chapter ? { chapterIds: [selection.chapter.id] } : { unitIds: [selection.unit.id] },
+            } : {}),
           } : resourceArgs;
           const serialized = JSON.stringify({ ...withScope, action: event.action });
           if (!seenActions.has(serialized)) {
@@ -1658,8 +1720,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               if (confirmRequired.length > 0) {
                 proposedEdits = command ? undefined : confirmRequired;
                 if (command) commandReview = { raw: allRawCommands, scope: selection ? {
-                  ...command, refs: [selection.subject?.id, selection.chapter?.id]
-                    .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)),
+                  ...command, refs: scopeReferences(selection.scope),
                 } : undefined };
                 if (!finalText) {
                   const hasDestructive = confirmRequired.some(

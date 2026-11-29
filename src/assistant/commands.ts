@@ -1,4 +1,4 @@
-import type { ChapterItem, NavRoute, Subject, TaskItem, StudySession } from '../types/studyflow';
+import type { ChapterItem, NavRoute, Subject, TaskItem, StudySession, UnitItem } from '../types/studyflow';
 import { filterAndSortTasks, OPEN_DUE_SCOPES, type TaskScope } from '../utils/studyLogic';
 import { formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, matchesSyllabusScope, type SyllabusScope } from '../utils/syllabusHierarchy';
 import type { SyllabusResource } from '../utils/syllabusResources';
@@ -34,7 +34,7 @@ export function parseCommand(text: string): CommandPart | undefined {
   let instructions = text.trimStart().slice(match[0].length).trimStart();
   const refs: string[] = [];
   if (commands[name as CommandName].scope) {
-    while (refs.length < 2) {
+    while (refs.length < 3) {
       const mention = instructions.match(/^@(?:\{([^}]+)\}|"([^"]+)"|([^\s@]+))(?=\s|$)/);
       if (!mention) break;
       refs.push(mention[1] ? '{' + mention[1] + '}' : mention[2] ?? mention[3]);
@@ -62,27 +62,46 @@ function matchesReference(ref: string, id: string, title: string) {
   return ref.startsWith('{') ? ref === mentionToken(id).slice(1) : normalize(ref) === normalize(title);
 }
 
-export type CommandScope = { scope: SyllabusScope; subject?: Subject; chapter?: ChapterItem; chapterPath?: string; error?: never };
-type MissingScope = { error: string; scope?: never; subject?: never; chapter?: never; chapterPath?: never };
+export function unitOptions(subject: Subject) {
+  return groupedChapters(subject).filter(({ unit }) => !unit.archived)
+    .map(({ unit, number }) => ({ unit, label: formatUnitTitle(number, unit.title) }));
+}
+
+export type CommandScope = { scope: SyllabusScope; subject?: Subject; unit?: UnitItem; chapter?: ChapterItem; chapterPath?: string; error?: never };
+type MissingScope = { error: string; scope?: never; subject?: never; unit?: never; chapter?: never; chapterPath?: never };
 
 export function resolveCommandScope(part: CommandPart, subjects: Subject[]): CommandScope | MissingScope {
-  const [subjectRef, chapterRef] = part.refs;
-  if (!subjectRef) return { scope: { subjectId: '' } as SyllabusScope };
+  const [subjectRef, unitRef, chapterRef] = part.refs;
+  if (!subjectRef) return { scope: { subjectId: '' } };
   const matches = visibleSubjects(subjects).filter(subject => matchesReference(subjectRef, subject.id, subject.name));
-  if (matches.length !== 1) return { error: 'Choose a subject from the first @ picker. Subject names with spaces can be quoted.' };
+  if (matches.length !== 1) return { error: 'Choose a subject from the @ picker.' };
   const [subject] = matches;
-  if (!chapterRef) return { subject, scope: { subjectId: subject.id } as SyllabusScope };
-  const chapters = chapterOptions(subject).filter(({ chapter, label }) =>
-    matchesReference(chapterRef, chapter.id, chapter.title) || normalize(chapterRef) === normalize(label));
-  if (chapters.length !== 1) {
-    const paths = chapters.map(({ label }) => subject.name + ' / ' + label);
-    return { error: paths.length
-      ? 'Choose a chapter using its full path. ' + paths.join(' · ')
-      : 'Choose an available chapter from the second @ picker.' };
+  if (!unitRef) return { subject, scope: { subjectId: subject.id } };
+  const units = unitOptions(subject).filter(({ unit, label }) =>
+    matchesReference(unitRef, unit.id, unit.title) || normalize(unitRef) === normalize(label));
+  if (units.length > 1) return { error: 'Choose a specific unit from the picker.' };
+  const pickedUnit = units[0];
+  if (pickedUnit && !chapterRef) {
+    return { subject, unit: pickedUnit.unit, chapterPath: subject.name + ' / ' + pickedUnit.label,
+      scope: { subjectId: subject.id, unitId: pickedUnit.unit.id } };
   }
+  if (chapterRef && !pickedUnit) return { error: 'Choose an available unit before choosing a chapter.' };
+  const ref = chapterRef ?? unitRef;
+  // Older commands stored a chapter immediately after the subject.
+  const chapters = chapterOptions(subject).filter(({ chapter, unit, label }) =>
+    (!pickedUnit || unit.id === pickedUnit.unit.id) &&
+    (matchesReference(ref, chapter.id, chapter.title) || normalize(ref) === normalize(label)));
+  if (chapters.length !== 1) return { error: chapters.length
+    ? 'Choose a specific chapter from its unit. ' + chapters.map(({ label }) => label).join(' · ')
+    : 'Choose an available unit or chapter from the picker.' };
   const [{ chapter, unit, label }] = chapters;
-  return { subject, chapter, chapterPath: subject.name + ' / ' + label,
-    scope: { subjectId: subject.id, unitId: unit.id, chapterId: chapter.id } as SyllabusScope };
+  return { subject, unit, chapter, chapterPath: subject.name + ' / ' + label,
+    scope: { subjectId: subject.id, unitId: unit.id, chapterId: chapter.id } };
+}
+
+export function scopeReferences(scope: SyllabusScope): string[] {
+  return [scope.subjectId, scope.unitId, scope.chapterId].filter((id): id is string => Boolean(id))
+    .map(id => mentionToken(id).slice(1));
 }
 
 export type CommandLink = { route: NavRoute; itemId?: string; label: string; taskScope?: TaskScope; subjectId?: string };
@@ -91,7 +110,8 @@ export type CommandReply = { text: string; links?: CommandLink[] } | { error: st
 export function commandDisplay(part: CommandPart, selection: CommandScope) {
   const subject = selection.subject ? ' @' + selection.subject.name : '';
   const chapter = selection.chapter ? ' @' + selection.chapter.title : '';
-  return ('/' + part.name + subject + chapter + ' ' + part.instructions).trimEnd();
+  const unit = selection.unit && (part.refs.length === 3 || !selection.chapter) ? ' @' + selection.unit.title : '';
+  return ('/' + part.name + subject + unit + chapter + ' ' + part.instructions).trimEnd();
 }
 
 const dueOptions = {
@@ -126,10 +146,9 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
   switch (name) {
     case 'help':
       return { text: Object.entries(commands).map(([key, value]) => '/' + key + ' — ' + value.description).join('\n') +
-        '\n\nUse the first @ to select a subject and the second @ to select a chapter.' };
+        '\n\nType @ to choose a subject, then optionally choose a unit and chapter. Press Tab to finish choosing.' };
     case 'due':
     case 'tasks': {
-      if (chapter) return { error: 'Tasks are linked by subject. Remove the chapter to see this subject’s tasks.' };
       const due = name === 'due';
       const selectedFilter = filter || (due ? 'today' : 'all');
       if (due ? !Object.hasOwn(dueOptions, selectedFilter) : !['all', 'open', 'completed', 'undated'].includes(selectedFilter)) {
@@ -138,7 +157,7 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
       const taskScope: TaskScope = due ? dueOptions[selectedFilter as keyof typeof dueOptions] : selectedFilter as TaskScope;
       const tasks = filterAndSortTasks(app.tasks, { subjectId, scope: taskScope, todayIso: today });
       const label = due ? OPEN_DUE_SCOPES[dueOptions[selectedFilter as keyof typeof dueOptions]] : selectedFilter;
-      const heading = [due ? 'Open tasks' : 'Tasks', label, scopeTitle, tasks.length].filter(value => value !== undefined).join(' · ');
+      const heading = [due ? 'Open tasks' : 'Tasks', label, subject?.name, tasks.length].filter(value => value !== undefined).join(' · ');
       const rows = tasks.slice(0, 10).map(task => '• ' + task.title + (task.dueDate ? ' (' + task.dueDate + ')' : ''));
       if (rows.length < tasks.length) rows.unshift('Showing ' + rows.length + ' of ' + tasks.length);
       return { text: [heading, ...rows].join('\n'),
@@ -146,14 +165,14 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
           ...tasks.slice(0, 10).map(task => ({ label: task.title, route: 'tasks' as const, itemId: task.id, taskScope, subjectId }))] };
     }
     case 'syllabus': {
-      if (query) return { error: 'Select a subject or chapter using @ to browse its syllabus.' };
+      if (query) return { error: 'Select a subject, unit, or chapter using @ to browse its syllabus.' };
       const subjects = subject ? [subject] : visibleSubjects(app.subjects);
       if (chapter) return { text: [chapterPath, ...chapter.topics.map(topic => '• ' + topic.title),
         '', ...resources.map(({ item, kind }) => kind + ' · ' + item.title)].join('\n'),
         links: [{ route: 'subjects', itemId: chapter.id, subjectId, label: 'Open chapter' },
           ...resources.map(({ item, route }) => ({ route, itemId: item.id, label: item.title, subjectId }))] };
       return { text: subjects.length ? subjects.map(item => [item.name, ...groupedChapters(item)
-        .filter(({ unit }) => !unit.archived).flatMap(({ unit, number, chapters }) => [
+        .filter(({ unit }) => !unit.archived && (!scope.unitId || unit.id === scope.unitId)).flatMap(({ unit, number, chapters }) => [
           '  ' + formatUnitTitle(number, unit.title),
           ...chapters.filter(ch => !ch.archived).map(ch => '    ' + formatChapterTitle(item, ch)),
         ])].join('\n')).join('\n\n') : 'No subjects in the workspace yet.',
@@ -162,7 +181,7 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
     case 'find': {
       if (!query) return { error: 'Add a title or search term after /find.' };
       const hits: { item: SyllabusResource; kind: string; route: NavRoute }[] = resources.map(({ item, kind, route }) => ({ item, kind, route }));
-      if (!chapter) hits.push(...app.tasks.filter(task => !subjectId || task.subjectId === subjectId)
+      if (!scope.unitId) hits.push(...app.tasks.filter(task => !subjectId || task.subjectId === subjectId)
         .map(item => ({ item, route: 'tasks' as const, kind: 'Task' })));
       const matches = hits.filter(({ item }) => normalize(item.title).includes(normalize(query)));
       const rows = matches.slice(0, 20);
@@ -171,7 +190,6 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
         links: rows.map(({ item, route }) => ({ route, itemId: item.id, subjectId: item.subjectId, label: item.title })) };
     }
     case 'agenda': {
-      if (chapter) return { error: 'Agenda records are linked by subject. Remove the chapter to see this subject’s agenda.' };
       const tomorrow = new Date(today + 'T00:00:00Z');
       tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
       const date = !query || filter === 'today' ? today : filter === 'tomorrow' ? tomorrow.toISOString().slice(0, 10) : query;
@@ -179,7 +197,7 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
       const sessions = app.sessions.filter(item => item.date === date && (!subjectId || item.subjectId === subjectId))
         .sort((a, b) => a.startHour - b.startHour);
       const tasks = filterAndSortTasks(app.tasks, { subjectId, scope: 'due-today', todayIso: date });
-      return { text: ['Agenda · ' + date, 'Scheduled sessions · ' + sessions.length,
+      return { text: ['Agenda · ' + date + (subject ? ' · ' + subject.name : ''), 'Scheduled sessions · ' + sessions.length,
         ...sessions.map(item => {
           const minutes = Math.round(item.startHour * 60);
           return '• ' + String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0') + ' · ' + item.title;
@@ -188,12 +206,12 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
     }
     case 'progress': {
       const subjects = subject ? [subject] : visibleSubjects(app.subjects);
-      const topics = chapter ? chapter.topics : subjects.flatMap(item => chapterOptions(item).flatMap(({ chapter: ch }) => ch.topics));
+      const topics = chapter ? chapter.topics : subjects.flatMap(item => chapterOptions(item).filter(({ unit }) => !scope.unitId || unit.id === scope.unitId).flatMap(({ chapter: ch }) => ch.topics));
       const tasks = app.tasks.filter(item => !subjectId || item.subjectId === subjectId);
       return { text: [
         'Progress' + (scopeTitle ? ' · ' + scopeTitle : ''),
         'Completed topics · ' + topics.filter(item => item.completed).length + ' of ' + topics.length,
-        ...(chapter ? [] : ['Completed tasks · ' + tasks.filter(item => item.status === 'done').length + ' of ' + tasks.length]),
+        ...(scope.unitId ? [] : ['Completed tasks · ' + tasks.filter(item => item.status === 'done').length + ' of ' + tasks.length]),
       ].join('\n') };
     }
     default:

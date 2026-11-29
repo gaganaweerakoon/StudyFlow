@@ -14,18 +14,30 @@ const privateNote = {
 };
 const subject = { ...INITIAL_SUBJECTS[0], id: 'syllabus-test', name: 'Fixture Subject', chapters: [], units: [] };
 
+const withSyllabus = new URLSearchParams(location.search).has('mentions');
+const mentionSubject = {
+  ...subject,
+  units: [{ id: 'fixture-unit-1', title: 'Spoken Japanese' }, { id: 'fixture-unit-2', title: 'Written Japanese' }],
+  chapters: [
+    { id: 'fixture-chapter-1', unitId: 'fixture-unit-1', title: '挨拶と自己紹介 Introduction and conversation practice '.repeat(12).trim(), topics: [] },
+    { id: 'fixture-chapter-2', unitId: 'fixture-unit-2', title: 'Writing systems', topics: [] },
+  ],
+};
+
 function Fixture() {
   const workspace = useApp();
   return <main className="min-h-screen p-4">
     <SyllabusImport subject={subject.id} />
     <button type="button" className="h-9 min-w-40" onClick={() => workspace.setRoute('assistant')}>Open chat fixture</button>
+    {withSyllabus && <button type="button" className="h-9 min-w-40" onClick={() => workspace.addSubject({ ...subject, name: 'New Subject' })}>Create clean subject</button>}
+    <output hidden data-testid="created-subject">{JSON.stringify(workspace.subjects.at(-1))}</output>
     <output hidden data-testid="subject-tree">{JSON.stringify(workspace.subjects[0])}</output>
     {workspace.route === 'assistant' && <div style={{ height: 720 }}><AssistantChat /></div>}
   </main>;
 }
 
 createRoot(document.getElementById('root')!).render(
-  <AppProvider workspace={{ initial: { subjects: [subject], notes: [privateNote] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
+  <AppProvider workspace={{ initial: { subjects: [withSyllabus ? mentionSubject : subject], notes: [privateNote] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
     <AuthProvider><AssistantProvider><Fixture /></AssistantProvider></AuthProvider>
   </AppProvider>,
 );
