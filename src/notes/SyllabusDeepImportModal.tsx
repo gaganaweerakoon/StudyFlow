@@ -418,7 +418,7 @@ export function SyllabusDeepImportModal({
 
     void app.saveWorkspace();
     app.pushToast(
-      `Imported ${chosenExams.length} exams, ${chosenTasks.length} tasks, ${chosenChapters.length} units, and ${chosenGoals.length} goals`,
+      `Imported ${chosenChapters.length} selected chapters`,
     );
     onClose();
   }
@@ -447,10 +447,10 @@ export function SyllabusDeepImportModal({
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
           <div className="min-w-0">
             <h3 className="font-display text-[16px] font-bold text-[var(--text-primary)]">
-              Syllabus Deep-Parser &amp; Auto-Milestone Extractor
+              Import syllabus
             </h3>
             <p className="text-[12px] text-[var(--text-muted)]">
-              Upload a course syllabus PDF or Word doc, review every extracted item, and approve what gets added.
+              Review the units and chapters before adding them to your subject.
             </p>
           </div>
           <button
@@ -555,7 +555,7 @@ export function SyllabusDeepImportModal({
             <>
               {pageReview && (
                 <div className="space-y-1 text-[12px] text-[var(--text-secondary)]">
-                  <p>Analyzed {pageReview.total} PDF pages and found {new Set(chapters.map(chapter => chapter.unitTitle.trim()).filter(Boolean)).size} named units and {chapters.length} chapters. Check the headings against your document before importing.</p>
+                  <p className="leading-normal" style={{ minHeight: '1.125rem' }}>Analyzed {pageReview.total} PDF pages and found {new Set(chapters.map(chapter => chapter.unitTitle.trim()).filter(Boolean)).size} named units and {chapters.length} chapters. Check the headings against your document before importing.</p>
                   {pageReview.unmatched.length > 0 && (
                     <label className="block">
                       <input type="checkbox" checked={confirmedCoverage} onChange={event => setConfirmedCoverage(event.target.checked)} />

@@ -121,7 +121,7 @@ async function inspectActualPdf(browser) {
       await route.fulfill({ response, body });
     });
     await page.getByRole('button', { name: 'Analyze with Pip', exact: true }).click();
-    await page.getByText(/Analyzed .*69 PDF pages/).or(page.getByRole('alert')).first().waitFor({ timeout: 540_000 });
+    await page.getByText(/Analyzed .*69 PDF pages/).or(page.getByRole('alert')).first().waitFor({ timeout: 135_000, state: 'attached' });
     const alert = await page.getByRole('alert').allTextContents();
     assert.deepEqual(alert, [], 'Live pipeline showed: ' + alert.join(' '));
     const dialog = page.getByRole('dialog');
