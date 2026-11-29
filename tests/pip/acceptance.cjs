@@ -30,6 +30,10 @@ async function main() {
       visual: { type:'svg', template:'<svg viewBox="0 0 100 80"><style>.disc {fill: #168aad}</style><circle class="disc" cx="50" cy="40" r="{{m + 4}}"/></svg>' },
     };
     const notePrompt = 'Save a Sinhala note from the attached PDF in Chemistry Unit 1. Explain oxidation and reduction in Sinhala.';
+    const explanationPrompt = 'ඔක්සිකරණ අංකය කියන්නේ මොකක්ද?';
+    const explanation = 'ඔක්සිකරණ අංකය යනු පරමාණුවකට පවරන ආරෝපණ අගයකි.';
+    const saveReplyPrompt = 'මේ explanation එක “PIP QA – Sinhala” කියලා Chemistry එකේ note එකක් විදිහට save කරන්න. Tag it under the correct chapter.';
+    const chapterReply = 'Chemistry Chemical Calculations';
     const contextOffPrompt = 'What is oxidation?';
     let contextOffCalls = 0;
     let attempts = 0;
@@ -46,13 +50,19 @@ async function main() {
         let events = [{type:'text',text:'Redox review'}];
         if (req.studyGeneration === 'turn_intent') {
           const tool = req.prompt.startsWith('Schedule a Chemistry event') ? 'create_event'
-            : req.prompt.startsWith('Save a Sinhala note') ? 'create_note' : undefined;
+            : req.prompt.startsWith('Save a Sinhala note') || req.prompt === saveReplyPrompt ? 'create_note' : undefined;
           events = [{type:'text',text:JSON.stringify({
-            routingText:req.prompt, explicitWrite:Boolean(tool), tool, detailed:false, reminder:'none',
+            routingText: req.prompt === saveReplyPrompt ? 'Save this explanation to a note in Chemistry under the correct chapter' : req.prompt,
+            explicitWrite:Boolean(tool), tool, detailed:false, reminder:'none',
+            ...(req.prompt === saveReplyPrompt ? {savePreviousReply:{title:'PIP QA – Sinhala'}} : {}),
+            ...(req.prompt === chapterReply ? {noteClarification:'destination'} : {}),
+            ...(req.prompt === 'Never mind' ? {noteClarification:'cancel'} : {}),
           })}];
           return route.fulfill({contentType:'application/x-ndjson',
             body:[...events,{type:'done'}].map(e=>JSON.stringify(e)).join('\n')+'\n'});
         }
+        if (req.prompt === explanationPrompt) events = [{type:'text',text:explanation}];
+        assert.ok(!req.prompt.startsWith(saveReplyPrompt), 'Saving the exact earlier reply should not ask Gemini to rewrite it');
         if (req.prompt === simulatorPrompt) {
           events = [{type:'text',text:'```pip-interactive\n' + JSON.stringify(simulator) + '\n```'}];
         }
@@ -134,6 +144,38 @@ async function main() {
       await page.getByText('Which subject should I save the note in?', {exact:true}).waitFor();
       assert.deepEqual((await read()).sessions, scheduled.sessions);
       assert.equal((await read()).notes.length, 1);
+
+      await box.fill('Never mind');
+      await box.press('Enter');
+      await page.getByText('Note request cancelled.', {exact:true}).waitFor();
+      await box.fill('Okay');
+      await box.press('Enter');
+      await page.getByText('Redox review', {exact:true}).last().waitFor();
+
+      await box.fill(explanationPrompt);
+      await box.press('Enter');
+      await page.getByText(explanation,{exact:true}).last().waitFor();
+      await page.getByRole('button',{name:'Regenerate reply'}).last().waitFor();
+      await box.fill(saveReplyPrompt);
+      await box.press('Enter');
+      await page.getByText('Which chapter in Chemistry should hold this note?',{exact:true}).waitFor();
+      await page.evaluate(() => sessionStorage.setItem('failSave', 'yes'));
+      await box.fill(chapterReply);
+      await box.press('Enter');
+      const retryChapterSave = page.getByRole('button',{name:'Retry saving',exact:true});
+      await retryChapterSave.waitFor();
+      assert.equal((await read()).notes.length, 1);
+      assert.equal(await page.getByRole('button',{name:'Open note',exact:true}).count(), 1);
+      await page.evaluate(() => sessionStorage.removeItem('failSave'));
+      await retryChapterSave.click();
+      const chapterSaved = await until(read,s=>s?.notes?.length === 2,'durable chapter note');
+      const chapterNote = chapterSaved.notes.find(n=>n.title === 'PIP QA – Sinhala');
+      assert.deepEqual(chapterNote.syllabusLinks.chapterIds,['calculations']);
+      assert.equal(chapterNote.content, explanation);
+      assert.deepEqual(chapterSaved.sessions,scheduled.sessions);
+      await page.getByRole('button',{name:'Open note',exact:true}).last().click();
+      assert.equal(await page.locator('output').getAttribute('data-note'),chapterNote.id);
+      await page.getByText('Back to Pip').click();
 
       await box.fill(simulatorPrompt);
       await box.press('Enter');

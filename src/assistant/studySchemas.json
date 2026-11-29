@@ -8,6 +8,7 @@
       "detailed": { "type": "boolean" },
       "reminder": { "type": "string", "enum": ["none", "request", "accept"] },
       "tool": { "type": "string" },
+      "savePreviousReply": { "type": "object", "properties": { "title": { "type": "string" } } },
       "noteClarification": { "type": "string", "enum": ["destination", "cancel"] },
       "timing": {
         "type": "object",

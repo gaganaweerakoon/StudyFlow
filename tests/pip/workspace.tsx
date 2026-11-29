@@ -18,7 +18,7 @@ function Surface() {
 async function start() {
   const native = isTauri();
   const saved = native ? await loadSnapshot<WorkspaceSnapshot>('workspace') : null;
-  const synthetic = { subjects:[{...INITIAL_SUBJECTS[0],id:'chem',name:'Chemistry',code:'CHEM',chapters:[],units:isTauri()?[{id:'first',title:'Foundations'},{id:'second',title:'Bonding'},{id:'redox',title:'Redox'}]:[{id:'redox',title:'Redox'}]}] };
+  const synthetic = { subjects:[{...INITIAL_SUBJECTS[0],id:'chem',name:'Chemistry',code:'CHEM',chapters:isTauri()?[]:[{id:'calculations',unitId:'redox',title:'Chemical Calculations',topics:[]},{id:'oxidation',unitId:'redox',title:'Oxidation Numbers',topics:[]}],units:isTauri()?[{id:'first',title:'Foundations'},{id:'second',title:'Bonding'},{id:'redox',title:'Redox'}]:[{id:'redox',title:'Redox'}]}] };
   const initial = saved?.data ?? (native ? null : JSON.parse(localStorage.getItem('disposable') ?? 'null')) ?? synthetic;
   const writer = native ? snapshotWriter<WorkspaceSnapshot>('workspace', saved?.revision ?? 0) : {
     async flush() {},

@@ -1022,3 +1022,36 @@ test('note clarification binds a unit-only answer to its known subject', async (
     { subjectId: 'chem210', unitId: 'redox' },
   );
 });
+
+
+test('note clarification resolves a bilingual chapter without substituting its unit', async () => {
+  const { noteDestination, resolveNoteClarification } = await import('./noteDestination');
+  const ws = createMockWorkspace();
+  const subject = ws.subjects[0];
+  subject.name = 'රසායන විද්‍යාව – Chemistry';
+  subject.units = [{ id: 'calculations-unit', title: 'Chemical Calculations' }];
+  subject.chapters = [
+    { ...subject.chapters[0], id: 'calculations', title: '1.1 රසායනික ගණනය – Chemical Calculations', unitId: 'calculations-unit' },
+    { ...subject.chapters[0], id: 'oxidation', title: 'Oxidation Numbers', unitId: 'calculations-unit' },
+  ];
+  const request = 'Save the preceding explanation in Chemistry under the correct chapter';
+  const initial = noteDestination(request, ws.subjects);
+  assert.match(initial.question ?? '', /Which chapter/);
+  const destination = resolveNoteClarification('Chemistry Chemical Calculations', ws.subjects, request, initial.subjectId);
+  assert.deepEqual(destination, { subjectId: subject.id, chapterId: 'calculations' });
+  const calendar = structuredClone(ws.sessions);
+  const content = 'ඔක්සිකරණ අංකය යනු පරමාණුවකට පවරන ආරෝපණ අගයකි.';
+  const apply = parseWorkspaceEdit(JSON.stringify({
+    action: 'create_note', title: 'PIP QA – Sinhala', content, subjectId: destination.subjectId,
+    syllabusLinks: { chapterIds: [destination.chapterId] },
+  }), ws, true);
+  assert.ok(apply && !apply.confirmation);
+  const before = ws.notes.length;
+  assert.ok(apply.apply(ws));
+  assert.ok(apply.apply(ws));
+  assert.equal(ws.notes.length, before + 1);
+  const saved = ws.notes.find(note => note.id === apply.itemId?.());
+  assert.equal(saved?.content, content);
+  assert.deepEqual(saved?.syllabusLinks?.chapterIds, ['calculations']);
+  assert.deepEqual(ws.sessions, calendar);
+});

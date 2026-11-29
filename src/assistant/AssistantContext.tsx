@@ -117,6 +117,7 @@ export interface Conversation {
 
 export interface FailedAttempt {
   sourceNoteId?: string;
+  retryClarification?: boolean;
   readOnly?: boolean;
   regenerating?: { message: ChatMessage; user: ChatMessage };
   id: string;
@@ -265,6 +266,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     prompt: string;
     routingText: string;
     subjectId?: string;
+    replyNote?: { title: string; content: string };
     attachments: PipAttachment[];
     expiresAt: number;
   } | null>(null);
@@ -632,6 +634,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     overridePrompt?: string,
     options?: {
       overrideAttachments?: PipAttachment[];
+      retryClarification?: boolean;
       sourceNoteId?: string;
       baseMessages?: ChatMessage[];
       readOnly?: boolean;
@@ -647,7 +650,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const targetChatId = active.id;
     let hasDocs = currentAttachments.some((item) => item.kind !== 'image');
     let prompt = typed || (hasDocs ? documentPrompt : imagePrompt);
-    const recordFailedAttempt = (message: string) => {
+    const recordFailedAttempt = (message: string, retryClarification = false) => {
       setFailedAttempts((items) => [
         ...items,
         {
@@ -656,8 +659,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           sourceNoteId: options?.sourceNoteId,
           regenerating: options?.regenerating,
           conversationId: targetChatId,
-          prompt,
-          attachments: currentAttachments,
+          prompt: retryClarification ? typed : prompt,
+          retryClarification,
+          attachments: retryClarification ? [] : currentAttachments,
           errorMessage: message,
           createdAt: Date.now(),
         },
@@ -699,7 +703,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     activeRequest.current = control;
     setBusy(true);
     const pending = pendingNote.current;
-    const clarification = toolsAllowed && !options?.readOnly && overridePrompt === undefined &&
+    const clarification = toolsAllowed && !options?.readOnly && (overridePrompt === undefined || options?.retryClarification) &&
       !currentAttachments.length && pending?.chatId === targetChatId &&
       pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
       ? pending : null;
@@ -773,9 +777,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
     const previousNote = workspace.notes.find(note => note.id === previousNoteId);
+    const previousReply = baseMsgs.at(-1);
+    const replyNote = clarification && replyToClarification ? clarification.replyNote
+      : allowedTools.includes('create_note') && meaning.savePreviousReply && !currentAttachments.length &&
+        previousReply?.role === 'assistant' && previousReply.state === 'complete' &&
+        !previousReply.edit && !previousReply.appliedActions?.length && previousReply.text.trim()
+        ? { title: meaning.savePreviousReply.title ?? 'Study note', content: previousReply.text }
+        : undefined;
     const destination = clarification && replyToClarification
       ? resolveNoteClarification(meaning.routingText, workspace.subjects, clarification.routingText, clarification.subjectId)
       : allowedTools.includes('create_note') ? noteDestination(meaning.routingText, workspace.subjects, previousNote) : undefined;
+    const syllabusLinks = destination?.chapterId ? { chapterIds: [destination.chapterId] }
+      : { unitIds: destination?.unitId ? [destination.unitId] : [] };
     if (destination?.question) {
       const questionId = createId();
       pendingNote.current = {
@@ -785,6 +798,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: replyToClarification && clarification ? clarification.prompt : prompt,
         routingText: replyToClarification && clarification ? clarification.routingText : meaning.routingText,
         subjectId: destination.subjectId,
+        replyNote,
         attachments: currentAttachments,
         expiresAt: Date.now() + 15 * 60_000,
       };
@@ -813,8 +827,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           content: [sourceNote.content, ...(sourceNote.pdf?.pages ?? []).map(page => page.text)]
             .filter(Boolean).join('\n\n').slice(0, 16_000),
         })
-        : destination?.subjectId && hasDocs
-        ? JSON.stringify({ destination, preferences: relevantPreferences(meaning.routingText, workspace.preferences.pipMemory) })
+        : destination?.subjectId
+        ? JSON.stringify({ destination: { subjectId: destination.subjectId, syllabusLinks }, preferences: relevantPreferences(meaning.routingText, workspace.preferences.pipMemory) })
         : toolsAllowed ? workspaceContext(workspace, currentPage, meaning.routingText, clock).text : '',
       clientContext: generateImage
         ? undefined
@@ -889,8 +903,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let errorMessage: string | undefined;
     let errorStatus: number | undefined;
     let status: UsageEntryStatus = 'error';
+    async function* noteFromReply(): AsyncIterable<ChatEvent> {
+      yield { type: 'action', action: 'create_note', arguments: replyNote! };
+      yield { type: 'done' };
+    }
     try {
-      for await (const event of sendChat(request, key, control.signal)) {
+      const events = replyNote && destination?.subjectId ? noteFromReply() : sendChat(request, key, control.signal);
+      for await (const event of events) {
         if (event.type === 'text') {
           responseText += event.text;
           if (!allowedTools.length) updateMessage((message) => ({ ...message, text: splitWorkspaceResponse(responseText).text }));
@@ -901,7 +920,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             continue;
           }
           let args = destination?.subjectId && event.action === 'create_note'
-            ? { ...event.arguments, subjectId: destination.subjectId, syllabusLinks: { unitIds: destination.unitId ? [destination.unitId] : [] } }
+            ? { ...event.arguments, subjectId: destination.subjectId, syllabusLinks }
             : event.arguments;
           if (sourceNote) {
             const currentNote = currentApp.current.notes.find(note => note.id === sourceNote.id);
@@ -940,6 +959,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           const { text } = splitWorkspaceResponse(responseText, true);
           const allRawCommands = actionCalls;
 
+          if (allowedTools.includes('create_note') &&
+              (event.truncated || invalidAction || allRawCommands.length !== 1)) {
+            status = 'error';
+            errorMessage = 'No note was saved. Retry to complete the note request.';
+            break;
+          }
           if (invalidAction || !allRawCommands.length) {
             finalAssistantText = allowedTools.length && !text.trim().endsWith('?')
               ? 'No change was saved. Which item and destination should I use?'
@@ -1044,7 +1069,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             messages: remaining,
           };
         });
-        recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.');
+        if (clarification && replyToClarification) pendingNote.current = clarification;
+        recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.', replyToClarification);
       } else {
         updateMessage((message) => ({
           ...message,
@@ -1093,9 +1119,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function retryFailedAttempt(id: string) {
     if (busy || activeRequest.current || cooldownUntil > Date.now()) return;
     const target = failedAttempts.find((item) => item.id === id);
-    if (!target) return;
+    if (!target || target.conversationId !== active.id) return;
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
-    void send(false, target.prompt, { overrideAttachments: target.attachments, sourceNoteId: target.sourceNoteId, readOnly: target.readOnly, regenerating: target.regenerating });
+    void send(false, target.prompt, { overrideAttachments: target.attachments, retryClarification: target.retryClarification, sourceNoteId: target.sourceNoteId, readOnly: target.readOnly, regenerating: target.regenerating });
   }
 
   function editFailedAttempt(id: string) {
