@@ -8,6 +8,17 @@
       "detailed": { "type": "boolean" },
       "reminder": { "type": "string", "enum": ["none", "request", "accept"] },
       "tool": { "type": "string" },
+      "workspaceRead": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+          "command": { "type": "string", "enum": ["due", "tasks", "syllabus", "find", "agenda", "progress"] },
+          "filter": { "type": "string" },
+          "subject": { "type": "string" },
+          "chapter": { "type": "string" },
+          "followUp": { "type": "boolean" }
+        }
+      },
       "savePreviousReply": { "type": "object", "properties": { "title": { "type": "string" } } },
       "noteClarification": { "type": "string", "enum": ["destination", "cancel"] },
       "timing": {

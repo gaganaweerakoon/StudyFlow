@@ -1,54 +1,94 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { TaskItem } from '../types/studyflow';
+import type { Subject, TaskItem } from '../types/studyflow';
 import { filterAndSortTasks } from '../utils/studyLogic';
-import { isLocalCommand, runLocalCommand } from './localCommands';
+import { executeReadCommand, isLocalCommand, mentionToken, parseCommand, resolveCommandScope } from './commands';
+import { commandComposer } from './commandComposer';
+
+const subject: Subject = {
+  id: 'subject-x', code: 'LANG', name: '日本語 会話', instructor: '', color: '', icon: 'brain',
+  totalHours: 0, weeklyTargetHours: 0, lastStudied: '', nextExamDate: '', nextExamTitle: '',
+  currentGrade: '', targetGrade: '',
+  units: [{ id: 'unit-x', title: '第一課' }, { id: 'unit-y', title: '第二課' }],
+  chapters: [
+    { id: 'chapter-x', unitId: 'unit-x', title: '挨拶', topics: [] },
+    { id: 'chapter-y', unitId: 'unit-y', title: '挨拶', topics: [] },
+    ...Array.from({ length: 45 }, (_, index) => ({ id: 'other-' + index, title: 'Chapter ' + index, unitId: 'unit-x', topics: [] })),
+  ],
+};
 
 function task(title: string, dueDate: string, status: TaskItem['status'] = 'todo'): TaskItem {
-  return { id: title, title, dueDate, status, subjectId: '', dueLabel: '',
+  return { id: title, title, dueDate, status, subjectId: subject.id, dueLabel: '',
     priority: 'medium', estimatedMinutes: 0, description: '', subtasks: [] };
 }
 
-test('due commands share open-task rules with Tasks and respect date rollover', () => {
+function text(reply: ReturnType<typeof run>) {
+  return 'text' in reply ? reply.text : '';
+}
+
+function run(prompt: string, tasks: TaskItem[] = [], today = '2026-11-29', subjects = [subject]) {
+  const part = parseCommand(prompt);
+  assert.ok(part);
+  const scope = resolveCommandScope(part, subjects);
+  if (scope.error !== undefined) return scope;
+  return executeReadCommand(part, scope, { tasks, notes: [], decks: [], quizzes: [], subjects, sessions: [] }, today);
+}
+
+test('Pip shares deadline rules and sorting with Tasks and recomputes the date', () => {
   const tasks = [
-    task('Past', '2026-11-28'),
-    task('Read the dialogue', '2026-11-29', 'review'),
-    task('Completed', '2026-11-29', 'done'),
-    task('Vocabulary practice', '2026-11-30', 'in_progress'),
-    task('Undated', ''),
+    task('Past', '2026-11-28'), task('Read the dialogue', '2026-11-29', 'review'),
+    task('Completed', '2026-11-29', 'done'), task('Vocabulary practice', '2026-11-30', 'in_progress'), task('Undated', ''),
   ];
   const sunday = '2026-11-29';
-  const filters = [
-    ['today', 'due-today', ['Read the dialogue']],
-    ['overdue', 'overdue', ['Past']],
-    ['tomorrow', 'tomorrow', ['Vocabulary practice']],
-    ['this week', 'this-week', ['Read the dialogue']],
+  const options = [
+    ['today', 'due-today', 'Read the dialogue'],
+    ['overdue', 'overdue', 'Past'],
+    ['tomorrow', 'tomorrow', 'Vocabulary practice'],
+    ['this week', 'this-week', 'Read the dialogue'],
   ] as const;
-
-  for (const [option, scope, titles] of filters) {
-    const result = runLocalCommand('/due ' + option, tasks, sunday);
-    assert.equal(result?.scope, scope);
-    assert.deepEqual(filterAndSortTasks(tasks, { scope, todayIso: sunday }).map(item => item.title), [...titles]);
-    assert.deepEqual(result?.text?.split('\n').slice(1), titles.map(title =>
-      `• ${title} (${tasks.find(item => item.title === title)?.dueDate})`));
+  for (const [option, scope, title] of options) {
+    const result = run('/due ' + mentionToken(subject.id) + ' ' + option, tasks, sunday);
+    assert.ok('links' in result);
+    assert.equal(result.links?.[0]?.subjectId, subject.id);
+    assert.equal(result.links?.[0]?.taskScope, scope);
+    assert.deepEqual(result.links?.slice(1).map(item => item.itemId),
+      filterAndSortTasks(tasks, { scope, todayIso: sunday }).map(item => item.id));
+    assert.equal(result.links?.[1]?.label, title);
   }
-  assert.match(runLocalCommand('/due', tasks, '2026-11-30')?.text ?? '', /Vocabulary practice/);
-  assert.match(runLocalCommand('/due', [], sunday)?.text ?? '', /Today · 0/);
+  assert.match(text(run('/due', tasks, '2026-11-30')), /Vocabulary practice/);
+  assert.match(text(run('/due')), /Today · 0/);
+  assert.match(text(run('/tasks undated', tasks)), /Undated/);
 });
 
-test('due reports the exact total and preserves Unicode titles', () => {
-  const today = '2026-11-29';
-  const tasks = Array.from({ length: 24 }, (_, index) => task(`読解 ${index}`, today));
-  const result = runLocalCommand('/due', tasks, today);
-  assert.match(result?.text ?? '', /Today · 24\nShowing 10 of 24\n• 読解 0/);
-  assert.equal(result?.text?.split('\n').length, 12);
+test('due reports exact totals and preserves Unicode titles', () => {
+  const result = run('/due', Array.from({ length: 24 }, (_, index) => task('読解 ' + index, '2026-11-29')));
+  assert.match(text(result), /Today · 24\nShowing 10 of 24\n• 読解 0/);
+  assert.equal(text(result).split('\n').length, 12);
 });
 
-test('only registered slash commands bypass ordinary chat', () => {
+test('composer selects stable subject and chapter IDs with disambiguating paths', () => {
+  const first = commandComposer('/syllabus @日本', [subject]);
+  assert.equal(first.menu[0].label, subject.name);
+  const scoped = commandComposer(first.menu[0].value, [subject]);
+  const second = commandComposer(scoped.update('/syllabus @挨拶'), [subject]);
+  assert.equal(second.chips?.subject?.id, subject.id);
+  assert.equal(second.menu.length, 2);
+  assert.match(second.menu[1].detail, /第二課/);
+  const picked = second.menu[1].value;
+  assert.match(text(run(picked)), /第二課/);
+  assert.match(text(run(picked, [], undefined, [{ ...subject, name: 'Renamed' }])), /Renamed/);
+  const ambiguous = run('/syllabus @"日本語 会話" @挨拶');
+  assert.ok('error' in ambiguous);
+  assert.match(ambiguous.error ?? '', /第一課.*第二課/);
+  assert.match(text(run('/syllabus @"日本語 会話"')), /Chapter 44/);
+});
+
+test('registered command handling keeps prose and tutoring outside local reads', () => {
   assert.equal(isLocalCommand('/DUE tomorrow'), true);
   assert.equal(isLocalCommand('/help'), true);
   assert.equal(isLocalCommand('/due/path'), false);
   assert.equal(isLocalCommand('Tell me about /due'), false);
-  assert.equal(isLocalCommand('/unknown'), false);
-  assert.ok(runLocalCommand('/due yesterday', [], '2026-11-29')?.error);
+  assert.equal(isLocalCommand('/explain subject'), false);
+  assert.equal(parseCommand('/feedback I emailed name@example.test')?.instructions, 'I emailed name@example.test');
+  assert.ok('error' in run('/due yesterday'));
 });

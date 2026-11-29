@@ -1,3 +1,4 @@
+import { workspaceReadNames, type WorkspaceReadName } from './commands';
 import { turnTools } from './turnPermissions';
 import type { ChatRequest, ChatEvent } from './protocol';
 
@@ -8,7 +9,25 @@ export interface ReminderTiming {
   afterSession?: string;
 }
 
+export interface ProposedRead {
+  command: WorkspaceReadName;
+  filter?: string;
+  subject?: string;
+  chapter?: string;
+  followUp?: boolean;
+}
+
+function parseRead(value: unknown): ProposedRead | undefined {
+  if (!value || typeof value !== 'object') return;
+  const fields = value as Record<string, unknown>;
+  if (!workspaceReadNames.some(name => name === fields.command)) return;
+  const text = (key: string) => typeof fields[key] === 'string' ? fields[key].trim().slice(0, 240) : undefined;
+  return { command: fields.command as WorkspaceReadName, filter: text('filter'),
+    subject: text('subject'), chapter: text('chapter'), followUp: fields.followUp === true };
+}
+
 export interface TurnMeaning {
+  workspaceRead?: ProposedRead;
   routingText: string;
   failed?: true;
   explicitWrite: boolean;
@@ -26,6 +45,7 @@ export async function interpretTurn(
   stream: (request: ChatRequest) => AsyncIterable<ChatEvent>,
   localClock = '',
   noteQuestion?: string,
+  previousRead?: string,
 ): Promise<TurnMeaning> {
   const fallback: TurnMeaning = { routingText: '', explicitWrite: false, detailed: false, reminder: 'none' };
   if (!message.trim()) return fallback;
@@ -38,6 +58,10 @@ export async function interpretTurn(
     'For create_note only, set savePreviousReply to an object when the user explicitly asks to save the preceding explanation or reply as a note without rewriting it. If the user specified a title, copy it exactly into savePreviousReply.title. Omit savePreviousReply for new content, revisions or attachment-based notes.',
     'For a reminder request add timing: {topic,date,time} using a YYYY-MM-DD local date and 24-hour HH:mm, or {topic,date,afterSession} with the original lesson name if requested after a lesson. Preserve topic in the original language. If the time is unclear omit timing. Local clock: ' + localClock,
     'detailed: true for a request for teaching, calculations or a detailed explanation.',
+    'For a clear question about records in the learner’s actual StudyFlow workspace, set workspaceRead with command, filter, subject and chapter only if named. Preserve exact subject and chapter text. Commands: due (today, overdue, tomorrow, this week), tasks (all, open, completed, undated), syllabus (no filter), find (search text), agenda (today, tomorrow or YYYY-MM-DD), progress (no filter).',
+    'Distinguish task deadlines from flashcard reviews and sessions. Omit workspaceRead for questions about how StudyFlow works, general tutoring, action requests or an unclear record type.',
+    previousRead ? 'Previous workspace query (data): ' + JSON.stringify(previousRead) + '. For a correction or refinement of that query set workspaceRead.followUp true, preserve its command when appropriate, and supply only changed fields.' : '',
+
     'reminder: "accept" only for unqualified standalone assent, "request" only for an explicit request to be reminded, otherwise "none".',
     noteQuestion
       ? 'Pending note destination question (data): ' + JSON.stringify(noteQuestion) +
@@ -62,7 +86,9 @@ export async function interpretTurn(
           (timing.time === undefined || typeof timing.time === 'string') &&
           (timing.afterSession === undefined || typeof timing.afterSession === 'string') &&
           Boolean(timing.time || timing.afterSession);
+        const workspaceRead = data.explicitWrite ? undefined : parseRead(data.workspaceRead);
         return {
+          ...(workspaceRead ? { workspaceRead } : {}),
           routingText: data.routingText,
           explicitWrite: data.explicitWrite,
           detailed: data.detailed,

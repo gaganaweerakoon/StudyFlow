@@ -212,7 +212,7 @@ function addTaskLinks(goal: GoalItem, tasks: TaskItem[]): GoalItem {
   return next;
 }
 
-export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDestination = false): WorkspaceEdit | undefined {
+export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDestination = false, checkPlanAvailability = false): WorkspaceEdit | undefined {
   try {
     const edit = JSON.parse(raw) as Record<string, unknown>;
     if (!edit || typeof edit !== 'object' || Array.isArray(edit) || typeof edit.action !== 'string') return;
@@ -296,15 +296,19 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         const item = rawItem as Record<string, unknown>;
         const evTitle = typeof item.title === 'string' ? item.title.trim().slice(0, 160) : '';
         const evDate = validDate(item.date) ? item.date : undefined;
-        const evStart = parseHour(item.startHour ?? item.startTime) ?? 15;
+        const start = parseHour(item.startHour ?? item.startTime);
+        const evStart = start ?? 15;
         const evDur =
           typeof item.durationHours === 'number' && Number.isFinite(item.durationHours) && item.durationHours > 0 && item.durationHours <= 12
             ? item.durationHours
             : 1;
-        if (!evTitle || !evDate) continue;
+        if (!evTitle || !evDate || (checkPlanAvailability && (start === undefined || evStart + evDur > 24))) {
+          if (checkPlanAvailability) return;
+          continue;
+        }
         const blockType =
           item.blockType === 'sleep' || item.blockType === 'free' ? item.blockType : 'study';
-        const subjectId = blockType === 'study' ? resolveSubjectId(item.subjectId, app) : '';
+        const subjectId = blockType === 'study' ? resolveSubjectId(edit.subjectId || item.subjectId, app) : '';
         const location = typeof item.location === 'string' ? item.location.trim().slice(0, 120) : undefined;
         const notes = typeof item.notes === 'string' ? item.notes.trim().slice(0, 400) : undefined;
         const itemId = `ev-${parsedItems.length}`;
@@ -328,19 +332,30 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         });
       }
       if (!parsedItems.length) return;
+      let firstSessionId: string | undefined;
+      const minutes = (event: Pick<StudySession, 'date' | 'startHour'>) =>
+        Date.parse(event.date + 'T00:00:00Z') / 60_000 + Math.round(event.startHour * 60);
+      const overlaps = (left: Omit<StudySession, 'id'>, right: Omit<StudySession, 'id'>) =>
+        minutes(left) < minutes(right) + Math.round(right.durationHours * 60) &&
+        minutes(right) < minutes(left) + Math.round(left.durationHours * 60);
       const applySubset = (current: Workspace, selectedSet?: Set<string>) => {
         const chosen = selectedSet
           ? parsedItems.filter((item) => selectedSet.has(item.id))
           : parsedItems;
         if (!chosen.length) return false;
+        if (checkPlanAvailability && chosen.some(({ event }, index) =>
+          current.sessions.some(existing => overlaps(event, existing)) ||
+          chosen.slice(0, index).some(other => overlaps(event, other.event)))) return false;
         for (const item of chosen) {
-          current.addSession(item.event, []);
+          const id = current.addSession(item.event, []);
+          if (!firstSessionId) firstSessionId = id;
         }
         return true;
       };
       return {
         action,
         confirmation: true,
+        itemId: () => firstSessionId,
         reviewKind: 'approval',
         title: `Schedule ${parsedItems.length} calendar ${parsedItems.length === 1 ? 'session' : 'sessions'}`,
         reviewItems: parsedItems.map(({ id: itemId, label, meta }) => ({ id: itemId, label, meta })),
@@ -722,6 +737,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       if(fallbackDeck&&subjectId&&fallbackDeck.subjectId!==subjectId)return;
       const indexedCards = cards.map((card, idx) => ({ id: `card-${idx}`, card }));
 
+      let savedDeckId: string | undefined;
       const applySubset = (current: Workspace, selectedSet?: Set<string>) => {
         if(!parseSyllabusLinks(current.subjects.find(s=>s.id===subjectId),parsed.links).valid)return false;
         const chosen = selectedSet
@@ -733,6 +749,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         if (!deckId) {
           deckId = current.addDeck({title: targetDeckName,subjectId,syllabusLinks:parsed.links,description:note ? `Generated from note: ${note.title}` : 'Generated with Pip'});
         }
+        savedDeckId = deckId;
         const saved = new Set(
           current.flashcards
             .filter((card) => card.deckId === deckId)
@@ -760,6 +777,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         })),
         success: `Saved flashcards to “${targetDeckName}” in Flashcards.`,
         route: 'flashcards',
+        itemId: () => savedDeckId,
         routeLabel: 'Open Flashcards',
         apply: (current) => applySubset(current),
         applySelected: (current, selectedIds) => applySubset(current, new Set(selectedIds)),
@@ -793,14 +811,16 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         typeof edit.sourceSection === 'string' ? edit.sourceSection.trim().slice(0, 120) : undefined;
       const indexedQuestions = questions.map((q, idx) => ({ id: `q-${idx}`, q }));
 
+      let savedQuizId: string | undefined;
       const applySubset = (current: Workspace, selectedSet?: Set<string>) => {
         if(!parseSyllabusLinks(current.subjects.find(s=>s.id===subjectId),parsed.links).valid)return false;
         const chosen = selectedSet
           ? indexedQuestions.filter((item) => selectedSet.has(item.id)).map((item) => item.q)
           : questions;
         if (!chosen.length) return false;
+        savedQuizId = crypto.randomUUID();
         current.addQuiz({
-          id: crypto.randomUUID(),
+          id: savedQuizId,
           title: name,
           subjectId,
           difficulty,
@@ -826,6 +846,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         })),
         success: `Saved “${name}” in Practice Tests.`,
         route: 'practice',
+        itemId: () => savedQuizId,
         routeLabel: 'Open Practice Tests',
         apply: (current) => applySubset(current),
         applySelected: (current, selectedIds) => applySubset(current, new Set(selectedIds)),

@@ -52,7 +52,7 @@ import type { snapshotWriter } from '../desktop/storage';
 import { chooseLegacyBackup, legacyOccurrences, mapLegacyWorkspace, type LegacyArchive } from '../desktop/legacy';
 import { localDay } from '../assistant/workspaceContext';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
-import { scheduleFlashcardReview, type OpenDueScope, type ReviewRating } from '../utils/studyLogic';
+import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
 import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
@@ -145,7 +145,13 @@ export interface UserPreferences {
   goalsPrefs?: GoalViewPreferences;
 }
 
+export interface PipWriteReceipt {
+  summary: string;
+  link?: { route: NavRoute; label: string; itemId?: string };
+}
 interface AppContextValue {
+  pipWriteReceipts: Record<string, PipWriteReceipt>;
+  recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
   durableWorkspace: boolean;
   saveWorkspace: () => Promise<void>;
   recurringSeries: LegacyArchive[string];
@@ -161,8 +167,12 @@ interface AppContextValue {
   // Navigation & Shell
   route: NavRoute;
   setRoute: (r: NavRoute) => void;
-  taskDueView: { scope: OpenDueScope } | null;
-  setTaskDueView: (view: { scope: OpenDueScope } | null) => void;
+  taskDueView: { scope: TaskScope; subjectId?: string; taskId?: string } | null;
+  setTaskDueView: (view: { scope: TaskScope; subjectId?: string; taskId?: string } | null) => void;
+  studyResourceToOpen: { route: 'flashcards' | 'practice'; id: string } | null;
+  setStudyResourceToOpen: (target: { route: 'flashcards' | 'practice'; id: string } | null) => void;
+  chapterToOpen: string | null;
+  setChapterToOpen: (id: string | null) => void;
   selectedSubjectId: string | null;
   setSelectedSubjectId: (id: string | null) => void;
   selectedNoteId: string;
@@ -332,6 +342,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 export interface WorkspaceSnapshot {
+  pipWriteReceipts?: Record<string, PipWriteReceipt>;
   legacyArchive?: LegacyArchive;
   rewardLedger?: RewardLedger;
   cardReviews?: Record<string, number>;
@@ -372,14 +383,20 @@ function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerS
 
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
-  const desktop = !!workspace;
+  const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
+  const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
+    setPipWriteReceipts(previous => ({ ...previous, [key]: receipt }));
+  }, []);
+  const desktop = !!workspace && !browserUserId;
   const browserScope = demo ? 'demo' : browserUserId ? `account.${browserUserId}` : undefined;
   const outreachKey = `studyflow.companion.ledger.v1.${browserScope}`;
   const followUpsKey = `studyflow.companion.followups.v1.${browserScope}`;
-  const [taskDueView, setTaskDueView] = useState<{ scope: OpenDueScope } | null>(null);
+  const [taskDueView, setTaskDueView] = useState<{ scope: TaskScope; subjectId?: string; taskId?: string } | null>(null);
   const [route, setRoute] = useState<NavRoute>('dashboard');
   const [calendarEventToOpen, setCalendarEventToOpen] = useState<{ id: string; date: string } | null>(null);
   const clearCalendarEventToOpen = useCallback(() => setCalendarEventToOpen(null), []);
+  const [studyResourceToOpen, setStudyResourceToOpen] = useState<AppContextValue['studyResourceToOpen']>(null);
+  const [chapterToOpen, setChapterToOpen] = useState<string | null>(null);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedNoteId, setSelectedNoteId] = useState<string>(() => (initial?.notes ?? (!demo ? [] : INITIAL_NOTES))[0]?.id ?? '');
   const [notesSyllabusScope, setNotesSyllabusScope] = useState<SyllabusScope>({subjectId: ''});
@@ -544,9 +561,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
-    focusClock, legacyArchive: archive, previousWorkspace: initial?.previousWorkspace, removedOccurrences,
+    pipWriteReceipts, focusClock, legacyArchive: archive, previousWorkspace: initial?.previousWorkspace, removedOccurrences,
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [focusClock, archive, initial?.previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [pipWriteReceipts, focusClock, archive, initial?.previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const savedSnapshot = useRef(initial?.focusClock?.timer.running && !focusTimer.running ? undefined : snapshot);
 
@@ -1931,6 +1948,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   return (
     <AppContext.Provider
       value={{
+        pipWriteReceipts,
+        recordPipWriteReceipt,
         durableWorkspace: Boolean(workspace),
         saveWorkspace,
         recurringSeries: archive?.recurring_events ?? [],
@@ -1947,6 +1966,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setRoute,
         taskDueView,
         setTaskDueView,
+        studyResourceToOpen,
+        setStudyResourceToOpen,
+        chapterToOpen,
+        setChapterToOpen,
         selectedSubjectId,
         setSelectedSubjectId,
         selectedNoteId,

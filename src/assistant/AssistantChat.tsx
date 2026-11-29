@@ -1,4 +1,6 @@
-import { isLocalCommand, localCommands } from './localCommands';
+import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
+import { commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
+import { commandComposer } from './commandComposer';
 import { replyBubbles } from './replyBubbles';
 import { flushSync } from 'react-dom';
 import { isDestructiveEdit, reviewSelection } from './reviewPolicy';
@@ -712,10 +714,53 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     void attachFiles(event.dataTransfer.files);
   }
 
+  const composer = commandComposer(assistant.draft, app.subjects);
+  const [dismissedMenu, setDismissedMenu] = useState('');
+  const [menuCursor, setMenuCursor] = useState({ draft: '', index: -1 });
+
+  const draftCommand = parseCommand(assistant.draft);
+  const draftScope = draftCommand && resolveCommandScope(draftCommand, app.subjects);
+  const sourceKey = draftCommand ? [assistant.active.id, draftCommand.name, ...draftCommand.refs].join('/') : '';
+  const [chosenSource, setChosenSource] = useState({ key: '', id: '' });
+  const sourceId = chosenSource.key === sourceKey ? chosenSource.id : '';
+  const canChooseSource = draftCommand && (commands[draftCommand.name].kind === 'tutor' ||
+    draftCommand.name === 'quiz' || draftCommand.name === 'flashcards') && draftScope?.error === undefined;
+  const availableSources = canChooseSource && draftScope ? app.notes.filter(note =>
+    matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
+  const sendDraft = () => assistant.send(false, undefined, sourceId ? { sourceNoteId: sourceId } : undefined);
+
+  function chooseCommand(value: string) {
+    setDismissedMenu('');
+    assistant.setDraft(value);
+    input.current?.focus();
+  }
+
+  function openCommandLink(link: CommandLink) {
+    if (link.route === 'tasks') {
+      app.setTaskDueView({ scope: link.taskScope ?? 'all', subjectId: link.subjectId, taskId: link.itemId });
+    } else if (link.route === 'subjects') {
+      app.setSelectedSubjectId(link.subjectId ?? null);
+      app.setChapterToOpen(link.itemId ?? null);
+    } else if (link.route === 'notes' && link.itemId) {
+      const note = app.notes.find(item => item.id === link.itemId);
+      if (!note) { app.pushToast('This note is no longer available.'); return; }
+      app.setNotesSyllabusScope({ subjectId: note.subjectId });
+      app.setSelectedNoteId(note.id);
+    } else if (link.route === 'planner' && link.itemId) {
+      const session = app.sessions.find(item => item.id === link.itemId);
+      if (!session) { app.pushToast('This session is no longer available.'); return; }
+      app.openCalendarEvent(session.id, session.date);
+    } else if (link.itemId && (link.route === 'flashcards' || link.route === 'practice')) {
+      app.setStudyResourceToOpen({ route: link.route, id: link.itemId });
+    }
+    app.setRoute(link.route);
+    onClose?.();
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     follow.current = true;
-    if (!processing) void assistant.send();
+    if (!processing) void sendDraft();
   }
 
   function starterIconForKind(kind: StarterKind) {
@@ -879,12 +924,18 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 type="button"
                 className="pip-icon"
                 onClick={assistant.newChat}
-                disabled={assistant.busy || !assistant.active.messages.length}
+                disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
                 aria-label="New chat"
                 title="New chat"
               >
                 <Plus size={16} />
               </button>
+              {!assistant.active.temporary ? (
+                <button type="button" className="pip-toggle-btn" disabled={assistant.busy}
+                  onClick={assistant.newTemporaryChat} title="Temporary chat stays out of saved history">
+                  Temporary chat
+                </button>
+              ) : <span className="pip-muted">Temporary · History off</span>}
             </>
           )}
 
@@ -1219,11 +1270,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               )}
 
               {assistant.active.messages.map((message) => {
-                const pending = message.pendingEdits?.length
-                  ? message.pendingEdits
-                  : message.edit
-                    ? [message.edit]
-                    : [];
+                const pending = assistant.readCommandReview(message);
                 const msgAttachments = message.attachments?.length
                   ? message.attachments
                   : message.attachment
@@ -1347,14 +1394,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       {message.localCommand ? (
                         <div className="pip-markdown">
                           <p style={{ whiteSpace: 'pre-wrap' }}>{message.text}</p>
-                          {message.taskDueScope && (
-                            <button type="button" className="pip-connect-btn" onClick={() => {
-                              if (!message.taskDueScope) return;
-                              app.setTaskDueView({ scope: message.taskDueScope });
-                              app.setRoute('tasks');
-                              onClose?.();
-                            }}>Open in Tasks</button>
-                          )}
                         </div>
                       ) : message.text ? (
                         <div className="pip-markdown">
@@ -1444,6 +1483,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                       app.setNotesSyllabusScope({ subjectId: note.subjectId, unitId: note.syllabusLinks?.unitIds?.[0] });
                                       app.setSelectedNoteId(note.id);
                                     }
+                                    if (link.itemId && (link.route === 'flashcards' || link.route === 'practice')) {
+                                      app.setStudyResourceToOpen({ route: link.route, id: link.itemId });
+                                    }
                                     app.setRoute(link.route);
                                     if (onClose) onClose();
                                   }}
@@ -1456,6 +1498,24 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         </div>
                       )}
 
+                      {Boolean(message.commandLinks?.length) && (
+                        <div className="pip-actions flex-wrap" aria-label="Open StudyFlow records">
+                          {message.commandLinks?.map((link, index) => (
+                            <button key={index} type="button" className="pip-connect-btn" onClick={() => openCommandLink(link)}>
+                              {link.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {Boolean(message.recallLinks?.length) && (
+                        <div className="pip-actions flex-wrap" aria-label="Saved conversations">
+                          {message.recallLinks?.map(link => (
+                            <button key={link.id} type="button" className="pip-connect-btn"
+                              onClick={() => assistant.switchChat(link.id)}>{link.title}</button>
+                          ))}
+                        </div>
+                      )}
                       {pending.length > 0 && (
                         <PendingReviewCard
                           key={message.id}
@@ -1695,17 +1755,34 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
               {/* Elevated Studio Composer Card */}
               <div className="pip-input">
-                {assistant.draft.trim() === '/' && (
-                  <div className="pip-actions" role="group" aria-label="Pip commands">
-                    {Object.entries(localCommands).map(([name, description]) => (
-                      <button key={name} type="button" className="pip-connect-btn" title={description}
+                {composer.chips?.subject && (
+                  <div className="pip-actions" aria-label="Syllabus scope">
+                    <button type="button" className="pip-connect-btn" title="Remove subject and chapter"
+                      onClick={() => assistant.setDraft(composer.text)}>
+                      @{composer.chips.subject.name} <X size={12} />
+                    </button>
+                    {composer.chips.chapter && (
+                      <button type="button" className="pip-connect-btn" title={composer.chips.chapterPath}
+                        aria-label={composer.chips.chapterPath + ' · Remove chapter'}
                         onClick={() => {
-                          assistant.setDraft('/' + name + ' ');
-                          input.current?.focus();
+                          const parsed = parseCommand(assistant.draft);
+                          if (parsed) assistant.setDraft('/' + parsed.name + ' @' + parsed.refs[0] + ' ' + parsed.instructions);
                         }}>
-                        /{name}
+                        @{composer.chips.chapter.title} <X size={12} />
                       </button>
-                    ))}
+                    )}
+                  </div>
+                )}
+                {composer.picking && dismissedMenu !== assistant.draft && (
+                  <div className="pip-command-menu" role="group" aria-label={composer.picking}>
+                    {composer.menu.length ? composer.menu.map((option, index) => (
+                      <button key={option.value} type="button" className="pip-command-option"
+                        data-active={menuCursor.draft === assistant.draft && menuCursor.index === index}
+                        onClick={() => chooseCommand(option.value)}>
+                        <strong>{option.label}</strong>
+                        <small>{option.detail}</small>
+                      </button>
+                    )) : <p className="pip-muted">No matches</p>}
                   </div>
                 )}
                 <textarea
@@ -1717,15 +1794,38 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       : 'Ask Pip anything, request a diagram, attach a PDF, or plan your week…'
                   }
                   rows={1}
-                  value={assistant.draft}
+                  value={composer.text}
                   maxLength={CHAT_LIMITS.prompt}
-                  onChange={(event) => assistant.setDraft(event.target.value)}
+                  onChange={(event) => {
+                    setDismissedMenu('');
+                    assistant.setDraft(composer.update(event.target.value));
+                  }}
                   onKeyDown={(event) => {
+                    if (composer.picking && dismissedMenu !== assistant.draft && !event.nativeEvent.isComposing) {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setDismissedMenu(assistant.draft);
+                        return;
+                      }
+                      const cursor = menuCursor.draft === assistant.draft ? menuCursor.index : -1;
+                      if (composer.menu.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                        event.preventDefault();
+                        const next = cursor < 0 ? (event.key === 'ArrowDown' ? 0 : composer.menu.length - 1)
+                          : (cursor + (event.key === 'ArrowDown' ? 1 : -1) + composer.menu.length) % composer.menu.length;
+                        setMenuCursor({ draft: assistant.draft, index: next });
+                        return;
+                      }
+                      if (event.key === 'Enter' && !event.shiftKey && composer.menu.length) {
+                        event.preventDefault();
+                        chooseCommand(composer.menu[Math.max(0, cursor)].value);
+                        return;
+                      }
+                    }
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       if (!assistant.busy && !processing) {
                         follow.current = true;
-                        void assistant.send();
+                        void sendDraft();
                       }
                     }
                   }}
@@ -1738,6 +1838,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   }}
                 />
 
+                {canChooseSource && availableSources.length > 0 && (
+                  <label className="pip-command-source">
+                    Source
+                    <select aria-label="Pip study source" value={sourceId} onChange={event => setChosenSource({ key: sourceKey, id: event.target.value })}>
+                      <option value="">{draftScope?.scope?.subjectId ? 'Use linked notes' : 'Automatic or text in this message'}</option>
+                      {availableSources.map(note => <option key={note.id} value={note.id}>{note.title}</option>)}
+                    </select>
+                  </label>
+                )}
                 <div className="pip-input-bar">
                   <div className="pip-actions">
                     <input
@@ -1861,7 +1970,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         type="submit"
                         className="pip-send"
                         disabled={
-                          (!isLocalCommand(assistant.draft) && (!assistant.available || assistant.cooldown > 0)) ||
+                          (!isLocalCommand(assistant.draft) && parseCommand(assistant.draft)?.name !== 'save' && (!assistant.available || assistant.cooldown > 0)) ||
                           processing ||
                           (!assistant.draft.trim() && !hasAttachments)
                         }

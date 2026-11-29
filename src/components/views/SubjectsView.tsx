@@ -77,6 +77,8 @@ export const SubjectsView: React.FC = () => {
     exams,
     quizzes,
     selectedSubjectId,
+    chapterToOpen,
+    setChapterToOpen,
     setSelectedSubjectId,
     updateSubject,
     deleteSubject,
@@ -168,6 +170,15 @@ export const SubjectsView: React.FC = () => {
     activeSubject && selectedChapterId
       ? activeSubject.chapters.find((c) => c.id === selectedChapterId) ?? null
       : null;
+
+  useEffect(() => {
+    if (!chapterToOpen) return;
+    if (activeSubject?.chapters.some(chapter => chapter.id === chapterToOpen)) {
+      setActiveTab('chapters');
+      setSelectedChapterId(chapterToOpen);
+    }
+    setChapterToOpen(null);
+  }, [activeSubject, chapterToOpen, setChapterToOpen]);
 
   // Reset chapter archive filter when switching subjects
   useEffect(() => {

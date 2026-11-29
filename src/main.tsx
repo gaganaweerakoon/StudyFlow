@@ -7,6 +7,7 @@ import type { CompanionThreadState } from './assistant/companion';
 import type { UsageEntry } from './assistant/usage';
 import type { WorkspaceSnapshot } from './context/AppContext';
 import { isTauri, loadSnapshot, snapshotWriter } from './desktop/storage';
+import { isSitesBuild, openSiteWorkspace } from './siteMode';
 import './index.css';
 
 type AssistantHistoryDocument = {
@@ -25,7 +26,14 @@ async function start() {
   }
 
   if (!isTauri()) {
-    root.render(<App />);
+    try {
+      root.render(<App workspace={isSitesBuild ? await openSiteWorkspace() : undefined} />);
+    } catch {
+      root.render(<div className="space-y-3 p-5" role="alert">
+        <p>StudyFlow could not open browser storage.</p>
+        <button type="button" className="underline" onClick={() => void start()}>Try again</button>
+      </div>);
+    }
     return;
   }
 

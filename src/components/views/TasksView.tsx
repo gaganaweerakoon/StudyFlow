@@ -62,7 +62,8 @@ export const TasksView: React.FC = () => {
     setScope(taskDueView.scope);
     setLayout('list');
     setQuery('');
-    setSubjectFilter('all');
+    setSubjectFilter(taskDueView.subjectId ?? 'all');
+    setDrawerTaskId(taskDueView.taskId ?? null);
     setPriorityFilter('all');
     setTaskDueView(null);
   }, [taskDueView, setTaskDueView]);
@@ -178,7 +179,7 @@ export const TasksView: React.FC = () => {
       {/* Filter & Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'today', 'upcoming', 'completed'] as const).map((s) => (
+          {(['all', 'open', 'today', 'upcoming', 'completed', 'undated'] as const).map((s) => (
             <button
               key={s}
               type="button"

@@ -35,6 +35,7 @@ import { AuthProvider, useAuth } from './firebase/AuthContext';
 import { AuthProfileBridge } from './firebase/AuthProfileBridge';
 import { resolveAuthGateState } from './firebase/authGateLogic';
 import { AuthLandingPage, AuthLoadingScreen } from './components/auth/AuthLandingPage';
+import { isSitesBuild } from './siteMode';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
 
 const StudyFlowShell: React.FC = () => {
@@ -154,6 +155,17 @@ const AuthenticatedAppGate: React.FC<{
 };
 
 export default function App({ workspace, desktopUsage, desktopHistory }: { workspace?: WorkspacePersistence; desktopUsage?: DesktopUsage; desktopHistory?: DesktopHistory }) {
+  if (isSitesBuild) return (
+    <ErrorBoundary>
+      <AppProvider workspace={workspace} browserUserId="private-site">
+        <AuthProvider>
+          <AssistantProvider browserScope="private-site">
+            <StudyFlowShell />
+          </AssistantProvider>
+        </AuthProvider>
+      </AppProvider>
+    </ErrorBoundary>
+  );
   return (
     <ErrorBoundary>
       <AppProvider workspace={workspace}>

@@ -125,7 +125,7 @@ export const OPEN_DUE_SCOPES = {
 } as const;
 
 export type OpenDueScope = keyof typeof OPEN_DUE_SCOPES;
-export type TaskScope = 'all' | 'today' | 'upcoming' | 'completed' | OpenDueScope;
+export type TaskScope = 'all' | 'today' | 'upcoming' | 'completed' | 'open' | 'undated' | OpenDueScope;
 
 function matchesOpenDeadline(task: TaskItem, scope: TaskScope, today: string): boolean {
   if (!Object.hasOwn(OPEN_DUE_SCOPES, scope)) return true;
@@ -171,6 +171,8 @@ export function filterAndSortTasks(
     if (opts.scope && !matchesOpenDeadline(t, opts.scope, today)) return false;
     if (opts.scope === 'today' && t.dueDate !== today) return false;
     if (opts.scope === 'upcoming' && (t.dueDate <= today || t.status === 'done')) return false;
+    if (opts.scope === 'open' && t.status === 'done') return false;
+    if (opts.scope === 'undated' && t.dueDate) return false;
     if (opts.scope === 'completed' && t.status !== 'done') return false;
     if (q && !t.title.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) {
       return false;
@@ -185,7 +187,7 @@ export function filterAndSortTasks(
     if (opts.sortBy === 'title') {
       return a.title.localeCompare(b.title);
     }
-    return a.dueDate.localeCompare(b.dueDate);
+    return (a.dueDate ?? '').localeCompare(b.dueDate ?? '');
   });
 }
 

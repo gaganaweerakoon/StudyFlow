@@ -1,3 +1,4 @@
+import { isSitesBuild } from '../siteMode';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import {
   CHAT_ENDPOINT,
@@ -24,7 +25,7 @@ export interface AssistantServerStatus {
 }
 
 export async function fetchAssistantStatus(): Promise<AssistantServerStatus> {
-  if (isTauri()) return { geminiConfigured: false };
+  if (isTauri() || isSitesBuild) return { geminiConfigured: false };
   try {
     const response = await fetch(STATUS_ENDPOINT, {
       method: 'GET',
@@ -73,6 +74,11 @@ export async function fetchDashboardOverview(
       throw new Error('Gemini returned an invalid study overview.');
     }
     return { overview: { ...overview, generatedAt: new Date().toISOString() }, usage };
+  }
+  if (isSitesBuild) {
+    if (!key) throw new Error('Add your Gemini API key in AI Settings.');
+    const { generateDashboardOverview } = await import('../../server/geminiClient');
+    return generateDashboardOverview(payload, key, signal ?? AbortSignal.timeout(90_000));
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -170,6 +176,12 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
   if (!key && request.provider !== 'gemini') {
     throw new Error('Add the API key for this provider in AI Settings.');
   }
+  if (isSitesBuild) {
+    if (!key || request.provider !== 'gemini') throw new Error('Add your Gemini API key in AI Settings.');
+    const { streamProvider } = await import('../../server/studyAssistantProviders');
+    yield* streamProvider(request, key, AbortSignal.any([signal, AbortSignal.timeout(90_000)]));
+    return;
+  }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
 
@@ -222,6 +234,12 @@ export async function* streamNotesRestructureClient(
   key: string | undefined,
   signal: AbortSignal,
 ): AsyncGenerator<ClientRestructureEvent> {
+  if (isSitesBuild) {
+    if (!key) throw new Error('Add your Gemini API key in AI Settings.');
+    const { streamNotesRestructure } = await import('../../server/geminiClient');
+    yield* streamNotesRestructure(payload, key, AbortSignal.any([signal, AbortSignal.timeout(90_000)]));
+    return;
+  }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
 

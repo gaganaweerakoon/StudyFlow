@@ -1725,3 +1725,52 @@
   margin: 0.4em 0;
   padding-left: 1.25em;
 }
+
+.pip-command-menu {
+  display: grid;
+  gap: 2px;
+  max-height: 15rem;
+  overflow: auto;
+  margin: 0.25rem 0;
+  padding: 0.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.65rem;
+  background: var(--bg-surface);
+}
+
+.pip-command-option {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  text-align: start;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.4rem;
+  color: var(--text-primary);
+}
+
+.pip-command-option:is(:hover, :focus-visible, [data-active="true"]) {
+  background: var(--accent-soft);
+}
+
+.pip-command-option small {
+  color: var(--text-secondary);
+}
+
+.pip-command-source {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-inline: 0.65rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.pip-command-source select {
+  min-width: 0;
+  max-width: 22rem;
+  padding: 0.25rem;
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.35rem;
+}

@@ -87,6 +87,8 @@ function RiskLabel({ risk }: { risk: RetentionRiskLevel }) {
 export const FlashcardsView: React.FC = () => {
   const {
     decks,
+    studyResourceToOpen,
+    setStudyResourceToOpen,
     flashcards,
     subjects,
     exams,
@@ -114,6 +116,19 @@ export const FlashcardsView: React.FC = () => {
   const [sessionDone, setSessionDone] = useState(false);
   const [reviewedInSession, setReviewedInSession] = useState(0);
   const [organizingDeckId, setOrganizingDeckId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (studyResourceToOpen?.route !== 'flashcards') return;
+    if (decks.some(deck => deck.id === studyResourceToOpen.id)) {
+      setActiveDeckId(studyResourceToOpen.id);
+      setCardIndex(0);
+      setFlipped(false);
+      setShowHint(false);
+      setSessionDone(false);
+      setReviewedInSession(0);
+    }
+    setStudyResourceToOpen(null);
+  }, [decks, studyResourceToOpen, setStudyResourceToOpen]);
 
   // Micro-review approval state
   const [pendingMicroReviews, setPendingMicroReviews] = useState<ProposedMicroReview[] | null>(null);

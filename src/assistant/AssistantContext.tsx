@@ -1,5 +1,5 @@
-import { isLocalCommand, runLocalCommand } from './localCommands';
-import type { OpenDueScope } from '../utils/studyLogic';
+import { commandDisplay, commands, executeReadCommand, mentionToken, parseCommand, resolveCommandScope, type CommandLink, type CommandPart } from './commands';
+import { commandSources, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
 import { replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
@@ -108,7 +108,12 @@ export interface ChatMessage extends ChatTurn {
   id: string;
   savePending?: boolean;
   localCommand?: boolean;
-  taskDueScope?: OpenDueScope;
+  commandInput?: string;
+  commandSourceId?: string;
+  readScope?: CommandPart;
+  commandLinks?: CommandLink[];
+  recallLinks?: { id: string; title: string }[];
+  commandReview?: { raw: string[]; scope?: CommandPart };
   suggestedTask?: CheckIn['task'];
   suggestedSession?: CheckIn['session'];
   writeLocked?: boolean;
@@ -122,6 +127,7 @@ export interface ChatMessage extends ChatTurn {
 
 export interface Conversation {
   id: string;
+  temporary?: boolean;
   title: string;
   titleSource?: 'default' | 'ai' | 'manual';
   messages: ChatMessage[];
@@ -232,6 +238,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const scopedCompanionKey = `${companionKey}.${browserScope}`;
   const scopedOverviewKey = `${overviewCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
   const scopedStarterKey = `${starterCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
+  const lastStudyReply = useRef(0);
   const currentApp = useRef(app);
   currentApp.current = app;
   const cooldowns = useRef<Partial<Record<Provider, number>>>({});
@@ -400,6 +407,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   const serializeConversations = useCallback((items: Conversation[]) => {
     return items
+      .filter(chat => !chat.temporary)
       .map((chat) => ({
         ...chat,
         // Workspace edit callbacks, images, and failed turns are never persisted to history.
@@ -648,9 +656,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function newChat() {
     if (busy) return;
-    if (!active.messages.length) return;
+    if (!active.messages.length && !active.temporary) return;
     const id = createId();
     setConversations((items) => [{ ...initial, id }, ...items].slice(0, historyLimit + 1));
+    switchChat(id);
+  }
+
+  function newTemporaryChat() {
+    if (busy) return;
+    const id = createId();
+    setConversations(items => [{ ...initial, id, temporary: true, title: 'Temporary chat', titleSource: 'manual' },
+      ...items.filter(chat => !chat.temporary)]);
     switchChat(id);
   }
 
@@ -728,10 +744,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }
 
+  function readCommandReview(message: ChatMessage): WorkspaceEdit[] {
+    const review = message.commandReview;
+    if (!review) return message.pendingEdits ?? (message.edit ? [message.edit] : []);
+    return review.raw.map(raw => {
+      const current = currentApp.current;
+      const edit = parseWorkspaceEdit(raw, current, false, review.scope?.name === 'plan');
+      if (!edit) return {
+        action: 'unavailable', title: 'Destination or source is no longer available', confirmation: true,
+        apply: () => false,
+      };
+      const ready = () => !review.scope || resolveCommandScope(review.scope, currentApp.current.subjects).error === undefined;
+      return { ...edit, confirmation: true,
+        apply: workspace => ready() && edit.apply(workspace),
+        applySelected: edit.applySelected ? (workspace, ids) => ready() && edit.applySelected!(workspace, ids) : undefined };
+    });
+  }
+
   async function applyWorkspaceEdits(
     edits: WorkspaceEdit[],
     messageId: string,
     selection?: Record<number, string[] | boolean>,
+    persistSteps = false,
   ) {
     const appliedSummaries: string[] = [];
     const failedSummaries: string[] = [];
@@ -742,25 +776,32 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         const chosen = selection ? selectedReviewAction(edit, selection[i]) : true;
         if (chosen === false) continue;
 
+        const receiptKey = messageId + '/' + i;
+        const recorded = persistSteps ? currentApp.current.pipWriteReceipts[receiptKey] : undefined;
+        if (recorded) {
+          appliedSummaries.push(recorded.summary);
+          if (recorded.link) links.push(recorded.link);
+          continue;
+        }
+
+        const countLabel = Array.isArray(chosen) && edit.reviewItems && chosen.length < edit.reviewItems.length
+          ? ` (${chosen.length} of ${edit.reviewItems.length} selected)` : '';
+        const summary = `${edit.success ?? `Done. ${edit.title}.`}${countLabel}`;
         let ok = false;
+        let link: AppliedActionLink | undefined;
         flushSync(() => {
-          if (Array.isArray(chosen) && edit.applySelected) {
-            ok = edit.applySelected(currentApp.current, chosen);
-          } else {
-            ok = edit.apply(currentApp.current);
-          }
-        });
-        if (ok) {
-          const countLabel =
-            Array.isArray(chosen) && edit.reviewItems && chosen.length < edit.reviewItems.length
-              ? ` (${chosen.length} of ${edit.reviewItems.length} selected)`
-              : '';
-          appliedSummaries.push(`${edit.success ?? `Done. ${edit.title}.`}${countLabel}`);
+          const current = currentApp.current;
+          ok = Array.isArray(chosen) && edit.applySelected ? edit.applySelected(current, chosen) : edit.apply(current);
+          if (!ok) return;
           if (edit.route && edit.routeLabel) {
-            links.push({ route: edit.route, label: edit.routeLabel, itemId: edit.itemId?.() });
+            link = { route: edit.route, label: edit.routeLabel, itemId: edit.itemId?.() };
           }
-        } else {
-          failedSummaries.push(`Could not apply: ${edit.title}`);
+          if (persistSteps) current.recordPipWriteReceipt(receiptKey, { summary, link });
+        });
+        if (!ok) failedSummaries.push(`Could not apply: ${edit.title}`);
+        else {
+          appliedSummaries.push(summary);
+          if (link) links.push(link);
         }
       }
       if (appliedSummaries.length > 0 && currentApp.current.durableWorkspace) {
@@ -805,54 +846,115 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ) {
     const typed = (overridePrompt ?? draft).trim();
     let currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
-    if (!generateImage && isLocalCommand(typed)) {
-      if (activeRequest.current || busy) return;
-      if (currentAttachments.length) {
-        setNotice('Remove the attachments before running a local workspace command.');
-        return;
-      }
-      const result = runLocalCommand(typed, app.tasks, localDay());
-      if (!result) return;
-      if ('error' in result) {
-        setNotice(result.error ?? 'Choose a different command filter.');
-        return;
-      }
-
+    const command = generateImage ? undefined : parseCommand(typed);
+    const entry = command && commands[command.name];
+    const baseMsgs = options?.baseMessages ?? active.messages;
+    const localWorkspace = currentApp.current;
+    const selection = command ? resolveCommandScope(command, localWorkspace.subjects) : undefined;
+    if (selection?.error !== undefined) { setNotice(selection.error); return; }
+    const display = command && selection ? commandDisplay(command, selection) : typed;
+    const finishCommand = (replyFields: Partial<ChatMessage>) => {
       if (overridePrompt === undefined) setDraft('');
       setNotice('');
       if (pendingNote.current?.chatId === active.id) pendingNote.current = null;
       const regenerate = options?.regenerating;
       const reply: ChatMessage = {
-        id: regenerate?.message.id ?? createId(),
-        role: 'assistant',
-        state: 'complete',
-        text: result.text,
-        localCommand: true,
-        taskDueScope: result.scope,
+        id: regenerate?.message.id ?? createId(), role: 'assistant', state: 'complete', text: '', ...replyFields,
       };
+      const user: ChatMessage = { id: createId(), role: 'user', text: display, commandInput: typed };
       setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
         ...chat,
         messages: regenerate
           ? chat.messages.map(message => message.id === reply.id ? reply : message)
-          : [...(options?.baseMessages ?? chat.messages), { id: createId(), role: 'user', text: typed }, reply],
+          : [...(options?.baseMessages ?? chat.messages), user, reply],
       }));
+    };
+    if (active.temporary && entry?.kind === 'write') {
+      setNotice('Start a regular chat to save or schedule workspace changes.');
       return;
     }
-
+    if (command && entry && selection && (entry.kind === 'read' || command.name === 'save')) {
+      if (activeRequest.current || busy) return;
+      if (currentAttachments.length) { setNotice('Remove the attachments before running this command.'); return; }
+      if (command.name === 'recall') {
+        if (active.temporary) { setNotice('Open a regular chat to search saved conversations.'); return; }
+        const query = command.instructions.trim().normalize('NFC').toLowerCase();
+        if (!query) { setNotice('Add text to search for after /recall.'); return; }
+        const results = conversationsRef.current.filter(chat => chat.id !== active.id && !chat.temporary).flatMap(chat => {
+          const match = chat.messages.slice().reverse().find(message => !message.localCommand && !message.commandReview &&
+            !message.commandInput && message.state !== 'error' && message.text.normalize('NFC').toLowerCase().includes(query));
+          if (!match) return [];
+          const position = match.text.normalize('NFC').toLowerCase().indexOf(query);
+          return [{ chat, passage: match.text.slice(Math.max(0, position - 70), position + 230), author: match.role === 'user' ? 'You' : 'Pip' }];
+        }).slice(0, 8);
+        finishCommand({ text: results.length ? results.map(({ chat, passage, author }) =>
+          chat.title + ' · ' + author + '\n' + passage).join('\n\n') : 'No matching passages in your saved chats.',
+          localCommand: true, recallLinks: results.map(({ chat }) => ({ id: chat.id, title: chat.title })) });
+      } else if (entry.kind === 'read') {
+        const result = executeReadCommand(command, selection, localWorkspace, localDay());
+        if ('error' in result) { setNotice(result.error); return; }
+        finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
+          readScope: { ...command, refs: [selection.subject?.id, selection.chapter?.id]
+            .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) } });
+      } else {
+        if (options?.readOnly || options?.regenerating) { setNotice('Send /save again to review a new save.'); return; }
+        const source = baseMsgs.at(-1);
+        if (!source || source.role !== 'assistant' || source.state !== 'complete' || source.pendingEdits?.length || source.commandReview || source.localCommand || !source.text.trim()) {
+          setNotice('Use /save immediately after the Pip reply you want to save.');
+          return;
+        }
+        const title = command.instructions.trim() || 'Study note';
+        const raw = JSON.stringify({
+          action: 'create_note', title, content: source.text,
+          subjectId: selection.scope.subjectId,
+          syllabusLinks: selection.chapter ? { chapterIds: [selection.chapter.id] } : undefined,
+        });
+        const note = parseWorkspaceEdit(raw, localWorkspace);
+        if (!note) { setNotice('Choose a valid destination and use a title under 201 characters.'); return; }
+        const bound = { ...command, refs: [selection.subject?.id, selection.chapter?.id]
+          .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) };
+        finishCommand({ text: 'Review the note from the previous reply. Destination · ' +
+          (selection.chapterPath ?? selection.subject?.name ?? 'Unclassified'), commandReview: { raw: [raw], scope: bound } });
+      }
+      return;
+    }
+    const explicitSourceId = options?.sourceNoteId ?? (currentPage === 'notes' && !selection?.scope.subjectId
+      ? localWorkspace.selectedNoteId : undefined);
+    if (command && options?.sourceNoteId && !localWorkspace.notes.some(note => note.id === options.sourceNoteId)) {
+      setNotice('The source note is no longer available. Choose another source.');
+      return;
+    }
+    const selectedSources = command && selection ? commandSources(localWorkspace.notes, selection, explicitSourceId) : undefined;
+    if (command?.name === 'summarize' && !selectedSources?.used.length && !currentAttachments.length &&
+      (!command.instructions.trim() || (selection?.scope.subjectId && !command.instructions.startsWith('-- ')))) {
+      setNotice('Attach a document or select a chapter with readable notes. For pasted material with a chapter selected, put -- before your text.');
+      return;
+    }
+    if (command && entry?.kind === 'tutor' && !command.instructions.trim() && !selection?.scope.subjectId &&
+        !selectedSources?.used.length && !currentAttachments.length && !baseMsgs.length) {
+      setNotice('Add a topic, paste your work, or attach material.');
+      return;
+    }
+    if (entry?.kind === 'write' && (!includeContext || options?.readOnly)) {
+      setNotice('Turn on StudyFlow context and send a new command to review a workspace change.');
+      return;
+    }
     if (cooldownUntil > Date.now()) return;
     if ((!typed && !currentAttachments.length) || activeRequest.current || !available) return;
     const { provider } = settings;
     const key = keys.current[provider];
     const targetChatId = active.id;
     let hasDocs = currentAttachments.some((item) => item.kind !== 'image');
-    let prompt = typed || (hasDocs ? documentPrompt : imagePrompt);
+    let prompt = command
+      ? [command.instructions.trim(), selection?.chapterPath ?? selection?.subject?.name].filter(Boolean).join('\n') || tutorInstructions[command.name] || typed
+      : typed || (hasDocs ? documentPrompt : imagePrompt);
     const recordFailedAttempt = (message: string, retryClarification = false) => {
       setFailedAttempts((items) => [
         ...items,
         {
           id: createId(),
           readOnly: options?.readOnly,
-          sourceNoteId: options?.sourceNoteId,
+          sourceNoteId: command ? explicitSourceId : options?.sourceNoteId,
           regenerating: options?.regenerating,
           conversationId: targetChatId,
           prompt: retryClarification ? typed : prompt,
@@ -891,20 +993,23 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     if (generateImage && (!typed || currentAttachments.length > 0 || provider === 'claude')) return;
 
-    const baseMsgs = options?.baseMessages ?? active.messages;
     const clock = requestClock(settings.timezone);
     const toolsAllowed = includeContext && !generateImage;
+    const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
     const pending = pendingNote.current;
-    const clarification = toolsAllowed && !options?.readOnly && (overridePrompt === undefined || options?.retryClarification) &&
+    const clarification = !command && writesAllowed && !options?.readOnly && (overridePrompt === undefined || options?.retryClarification) &&
       !currentAttachments.length && pending?.chatId === targetChatId &&
       pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
       ? pending : null;
-    const meaning = await interpretTurn(toolsAllowed ? typed : '', { provider, model },
-      request => sendChat(request, key, control.signal), clock.label, clarification?.question);
+    const lastRead = baseMsgs.at(-1)?.readScope;
+    const lastScope = lastRead ? resolveCommandScope(lastRead, localWorkspace.subjects) : undefined;
+    const meaning = await interpretTurn(!command && toolsAllowed ? typed : '', { provider, model },
+      request => sendChat(request, key, control.signal), clock.label, clarification?.question,
+      lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined);
     if (control.signal.aborted) {
       activeRequest.current = null;
       setBusy(false);
@@ -921,6 +1026,29 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Pip could not interpret this request. Your draft is ready to send again.');
       activeRequest.current = null;
       setBusy(false);
+      return;
+    }
+
+    if (!command && meaning.workspaceRead && !currentAttachments.length && !meaning.noteClarification) {
+      const { command: name, subject, chapter, filter, followUp } = meaning.workspaceRead;
+      const previous = followUp ? lastRead : undefined;
+      const subjectRef = subject || previous?.refs[0];
+      const chapterRef = chapter || (!subject ? previous?.refs[1] : undefined);
+      const part: CommandPart = { name, refs: [subjectRef, chapterRef].filter((value): value is string => Boolean(value)),
+        instructions: filter ?? (previous?.name === name ? previous.instructions : '') };
+      const target = resolveCommandScope(part, currentApp.current.subjects);
+      activeRequest.current = null;
+      setBusy(false);
+      if (chapterRef && !subjectRef) {
+        setNotice('Select the subject and chapter using the @ picker.');
+        return;
+      }
+      if (target.error !== undefined) { setNotice(target.error); return; }
+      const result = executeReadCommand(part, target, currentApp.current, localDay());
+      if ('error' in result) { setNotice(result.error); return; }
+      finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
+        readScope: { ...part, refs: [target.subject?.id, target.chapter?.id]
+          .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)) } });
       return;
     }
 
@@ -964,8 +1092,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setBusy(false);
       return;
     }
-    const turnTools = replyToClarification ? ['create_note']
-      : toolsAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
+    const turnTools = command ? (entry && 'tool' in entry ? [entry.tool] : []) : replyToClarification ? ['create_note']
+      : writesAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
     const allowedTools = sourceNote
       ? turnTools.filter(tool => tool === 'create_flashcards' || tool === 'create_practice_test')
       : turnTools;
@@ -1014,7 +1142,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       generateImage,
       allowedTools,
       workspaceActions: allowedTools.length > 0 && provider === 'gemini',
-      context: toolsAllowed && sourceNote
+      context: command && selection && command.name !== 'plan'
+        ? JSON.stringify({ scope: selection.chapterPath ?? selection.subject?.name,
+          sources: selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })) })
+        : command?.name === 'plan'
+        ? JSON.stringify({
+          date: clock.date,
+          sessions: workspace.sessions.filter(item => item.date >= clock.date)
+            .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 120).map(({ title, date, startHour, durationHours }) => ({ title, date, startHour, durationHours })),
+          openTasks: workspace.tasks.filter(item => item.status !== 'done' && (!selection?.scope.subjectId || item.subjectId === selection.scope.subjectId))
+            .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? '')).slice(0, 60).map(({ title, dueDate, estimatedMinutes }) => ({ title, dueDate, estimatedMinutes })),
+        }).slice(0, CHAT_LIMITS.context)
+        : toolsAllowed && sourceNote
         ? JSON.stringify({
           sourceNoteId: sourceNote.id,
           title: sourceNote.title,
@@ -1028,7 +1167,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : toolsAllowed ? workspaceContext(workspace, currentPage, meaning.routingText, clock).text : '',
       clientContext: generateImage
         ? undefined
-        : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}.`,
+        : `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock. Default response language: ${settings.language ?? 'match the user’s message'}. ${command ? tutorInstructions[command.name] ?? '' : ''}`,
       image: attachedImage,
       documents: attachedDocuments.length ? attachedDocuments : undefined,
       history: generateImage ? [] : replyHistory(baseMsgs),
@@ -1048,7 +1187,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const turn: ChatMessage = {
       id: userTurnId,
       role: 'user',
-      text: replyToClarification ? typed : prompt,
+      text: command ? display : replyToClarification ? typed : prompt,
+      ...(command ? { commandInput: typed, commandSourceId: explicitSourceId } : {}),
       writeLocked: options?.readOnly,
       attachment: currentAttachments[0]?.name,
       attachments: messageAttachments,
@@ -1093,6 +1233,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let invalidAction = false;
     const seenActions = new Set<string>();
     let proposedEdits: WorkspaceEdit[] | undefined;
+    let commandReview: ChatMessage['commandReview'];
     let appliedActions: string[] | undefined;
     let actionLinks: AppliedActionLink[] | undefined;
     let tokens: TokenUsage | undefined;
@@ -1128,7 +1269,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             const { deckId: _deckId, syllabusLinks: _links, subjectId: _subjectId, ...generated } = args;
             args = { ...generated, noteId: currentNote.id };
           }
-          const serialized = JSON.stringify({ ...args, action: event.action });
+          const scoped = command && selection?.scope.subjectId;
+          const sourceForResource = command && ['quiz', 'flashcards'].includes(command.name) && selectedSources?.used.length === 1
+            ? selectedSources.used[0].id : undefined;
+          const resourceArgs = sourceForResource ? { ...args, noteId: sourceForResource } : args;
+          const withScope = scoped ? {
+            ...resourceArgs, subjectId: selection.scope.subjectId,
+            ...(selection.chapter && command.name !== 'plan' ? { syllabusLinks: { chapterIds: [selection.chapter.id] } } : {}),
+          } : resourceArgs;
+          const serialized = JSON.stringify({ ...withScope, action: event.action });
           if (!seenActions.has(serialized)) {
             seenActions.add(serialized);
             actionCalls.push(serialized);
@@ -1190,8 +1339,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           } else if (!event.truncated && toolsAllowed) {
             const parsedEdits: WorkspaceEdit[] = [];
             for (const rawCmd of allRawCommands) {
-              const parsed = parseWorkspaceEdit(rawCmd, currentApp.current, Boolean(destination?.subjectId));
-              if (parsed && allowedTools.includes(parsed.action)) parsedEdits.push(parsed);
+              const parsed = parseWorkspaceEdit(rawCmd, currentApp.current, Boolean(destination?.subjectId), command?.name === 'plan');
+              if (parsed && allowedTools.includes(parsed.action)) parsedEdits.push(command ? { ...parsed, confirmation: true } : parsed);
             }
 
             if (parsedEdits.length !== allRawCommands.length) {
@@ -1228,7 +1377,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               }
 
               if (confirmRequired.length > 0) {
-                proposedEdits = confirmRequired;
+                proposedEdits = command ? undefined : confirmRequired;
+                if (command) commandReview = { raw: allRawCommands, scope: selection ? {
+                  ...command, refs: [selection.subject?.id, selection.chapter?.id]
+                    .filter((id): id is string => Boolean(id)).map(id => mentionToken(id).slice(1)),
+                } : undefined };
                 if (!finalText) {
                   const hasDestructive = confirmRequired.some(
                     (item) => item.destructive || item.action.startsWith('delete_'),
@@ -1247,6 +1400,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 actionLinks,
               }));
             }
+          }
+          if (selectedSources?.used.length) {
+            updateMessage(message => ({ ...message, commandLinks: selectedSources.used.map((source, index) => ({
+              route: 'notes', itemId: source.id,
+              label: 'S' + (index + 1) + ' · ' + source.title + (source.pages ? ' · ' + source.pages + ' PDF pages' : '') + (source.partial ? ' · partial' : ''),
+            })) }));
           }
           if (event.truncated) {
             setNotice('The reply reached its token limit. Ask Pip to continue from where it stopped.');
@@ -1268,6 +1427,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             : 'Could not reach the assistant. Check your connection and try again.';
       }
     } finally {
+      if (status === 'complete' && !allowedTools.length && !generateImage) lastStudyReply.current = Date.now();
       if (status === 'complete' || status === 'error') setGeminiHealth(status === 'complete' ? 'responded' : 'failed');
       if (status === 'error') {
         // Remove BOTH the failed user prompt and failed assistant bubble from the chat thread
@@ -1296,6 +1456,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           state: status,
           edit: proposedEdits?.[0],
           pendingEdits: proposedEdits,
+          commandReview,
           savePending: unsavedResults.current.has(assistantId),
           appliedActions: appliedActions ?? regenerate?.message.appliedActions,
           actionLinks: actionLinks ?? regenerate?.message.actionLinks,
@@ -1379,7 +1540,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const currentChat = conversationsRef.current.find((c) => c.id === active.id);
     if (!currentChat) return;
     const idx = currentChat.messages.findIndex((m) => m.id === messageId && m.role === 'assistant');
-    if (idx <= 0 || currentChat.messages[idx].savePending || currentChat.messages[idx].id.startsWith('pip/')) return;
+    if (idx <= 0 || currentChat.messages[idx].savePending || currentChat.messages[idx].commandReview ||
+      currentChat.messages[idx].appliedActions?.length || currentChat.messages[idx].id.startsWith('pip/')) return;
     let userIdx = idx - 1;
     while (userIdx >= 0 && currentChat.messages[userIdx].role !== 'user') {
       userIdx--;
@@ -1389,7 +1551,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const baseMessages = currentChat.messages.slice(0, userIdx);
     const files = filesFor(userMsg);
     if (userMsg.attachment && !files.length) { setNotice('Attach the original file again to regenerate this reply.'); return; }
-    void send(false, userMsg.text, { baseMessages, overrideAttachments: files, readOnly: true,
+    void send(false, userMsg.commandInput ?? userMsg.text, { baseMessages, overrideAttachments: files, sourceNoteId: userMsg.commandSourceId, readOnly: true,
       regenerating: { message: currentChat.messages[idx], user: userMsg } });
   }
 
@@ -1944,7 +2106,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   );
 
   const runCompanionOutreachCheck = useCallback(async () => {
-    if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current) return;
+    if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current || Date.now() - lastStudyReply.current < 120_000) return;
     const state = currentApp.current;
     const { now, clock } = getEffectiveClock(settings.timezone);
 
@@ -2793,13 +2955,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setNotice('StudyFlow still couldn’t save these changes.');
       } finally { setBusy(false); }
     },
+    readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {
-      const edits = message.pendingEdits?.length ? message.pendingEdits : message.edit ? [message.edit] : [];
+      const edits = readCommandReview(message);
       if (!edits.length || busy || activeRequest.current) return;
       setBusy(true);
       setNotice('');
       try {
-        const result = await applyWorkspaceEdits(edits, message.id, selection);
+        if (message.commandReview && desktopHistory) {
+          try {
+            await desktopHistory.save(serializeConversations(conversationsRef.current), companionThread);
+          } catch {
+            setNotice('Pip could not save this review for recovery. Try approving again.');
+            return;
+          }
+        }
+        const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview));
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);
@@ -2819,7 +2990,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               if (item.id !== message.id) return item;
               const mergedLinks = [...(item.actionLinks ?? [])];
               for (const link of result.links) {
-                if (!mergedLinks.some((existing) => existing.route === link.route)) {
+                if (!mergedLinks.some((existing) => existing.route === link.route && existing.itemId === link.itemId)) {
                   mergedLinks.push(link);
                 }
               }
@@ -2831,6 +3002,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 savePending: unsavedResults.current.has(message.id),
                 edit: undefined,
                 pendingEdits: undefined,
+                commandReview: item.commandReview && result.failedSummaries.length && !unsavedResults.current.has(message.id) ? item.commandReview : undefined,
                 state: 'complete' as const,
               };
             }),
@@ -2853,6 +3025,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                     : 'Cancelled — no changes were made.',
                   edit: undefined,
                   pendingEdits: undefined,
+                  commandReview: undefined,
                 }
               : item,
           ),
@@ -2915,6 +3088,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     cancelCompanionFollowUp,
     switchChat,
     newChat,
+    newTemporaryChat,
     renameChat,
     removeChat,
     petOpen,

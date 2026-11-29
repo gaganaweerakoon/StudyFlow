@@ -193,9 +193,9 @@ export const DashboardView: React.FC = () => {
               </div>
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">
-                  {legacyCalendar ? '—' : '16 days'}
+                  {'—'}
                 </span>
-                <span className="text-[12px] text-[var(--text-muted)]">{legacyCalendar ? '—' : 'Best: 21d'}</span>
+                <span className="text-[12px] text-[var(--text-muted)]"></span>
               </div>
               <div className="mt-1.5 flex items-center gap-1" aria-label="Last 7 days streak">
                 {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (

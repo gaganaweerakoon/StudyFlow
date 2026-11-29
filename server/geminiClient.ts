@@ -1,6 +1,5 @@
 import { PROVIDERS } from '../src/assistant/protocol.ts';
 import studySchemas from '../src/assistant/studySchemas.json' with { type: 'json' };
-import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
 import type { TokenUsage } from '../src/assistant/protocol.ts';
 

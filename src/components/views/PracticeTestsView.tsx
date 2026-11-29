@@ -33,7 +33,7 @@ import { formatTimerSeconds, gradePracticeTest } from '../../utils/studyLogic';
 const AssistantMarkdown = lazy(() => import('../../assistant/AssistantMarkdown'));
 
 export const PracticeTestsView: React.FC = () => {
-  const { quizzes, subjects, deleteQuiz, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
+  const { quizzes, studyResourceToOpen, setStudyResourceToOpen, subjects, deleteQuiz, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
 
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
@@ -60,7 +60,7 @@ export const PracticeTestsView: React.FC = () => {
     return () => window.clearInterval(t);
   }, [activeQuiz, submitted]);
 
-  const startQuiz = (id: string) => {
+  const startQuiz = React.useCallback((id: string) => {
     const q = quizzes.find((x) => x.id === id);
     if (!q) return;
     setActiveQuizId(id);
@@ -72,7 +72,12 @@ export const PracticeTestsView: React.FC = () => {
     setSecondsLeft(q.durationMinutes * 60);
     setSubmitted(false);
     setConfirmSubmit(false);
-  };
+  }, [quizzes]);
+  useEffect(() => {
+    if (studyResourceToOpen?.route !== 'practice') return;
+    startQuiz(studyResourceToOpen.id);
+    setStudyResourceToOpen(null);
+  }, [startQuiz, studyResourceToOpen, setStudyResourceToOpen]);
 
   const handleConfirmSubmit = async (useExactAnswers = false) => {
     if (!activeQuiz || grading) return;
