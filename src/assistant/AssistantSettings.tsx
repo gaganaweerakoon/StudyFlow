@@ -30,6 +30,7 @@ import {
   isModelId,
   type ReplyLimit,
 } from './protocol';
+import { responseTones, type ResponseTone } from './responsePreferences';
 import { memoryFields } from './studyPreferences';
 import {
   computeRateLimitSnapshot,
@@ -340,7 +341,7 @@ export function AssistantSettings() {
             <span>Language &amp; Timezone</span>
           </div>
           <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-            Set Pip’s reply language, optional bilingual casual mix for Companion, and timezone for schedules and quiet hours.
+            Pip follows the language of the referenced resource or syllabus. You can ask for a different language in any message.
           </p>
         </div>
 
@@ -350,16 +351,16 @@ export function AssistantSettings() {
               htmlFor="pip-primary-lang"
               className="block text-[12px] font-medium text-[var(--text-secondary)]"
             >
-              Assistant response language
+              Fallback response language
             </label>
             <LanguageSelector
               id="pip-primary-lang"
-              ariaLabel="Assistant response language"
+              ariaLabel="Fallback response language"
               value={settings.language ?? ''}
               options={ASSISTANT_LANGUAGE_OPTIONS}
               emptyOption={{
                 label: 'Match my message',
-                description: 'Automatic · replies in the language you write',
+                description: 'Used when there is no clear source language',
                 countryCode: 'AUTO',
               }}
               onChange={(nextValue) => {
@@ -583,6 +584,14 @@ export function AssistantSettings() {
         )}
       </div>
 
+      <div className="pt-5 space-y-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+        <label htmlFor="pip-tone" className="block text-[14px] font-semibold text-[var(--text-primary)]">Reply tone</label>
+        <select id="pip-tone" value={settings.tone ?? 'balanced'} className="pip-preference-select"
+          onChange={event => assistant.updateSettings({ ...settings, tone: event.target.value as ResponseTone })}>
+          {Object.entries(responseTones).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
+
       {/* 4. What Pip Remembers */}
       <div
         className="pt-5 space-y-3"
@@ -615,6 +624,13 @@ export function AssistantSettings() {
 
         {memoryExpanded && (
           <div className="pt-1 space-y-3">
+            <SettingsSwitch label="Use saved memory"
+              description="Apply saved preferences to relevant replies. Turning this off keeps your saved entries."
+              checked={preferences.pipMemoryEnabled !== false}
+              onChange={enabled => updatePreferences({ pipMemoryEnabled: enabled })} />
+            <p className="text-xs text-[var(--text-secondary)]">
+              Ask Pip to remember a preference and confirm the update. You can also use <code>/remember field: preference</code> or <code>/forget field</code>.
+            </p>
             {memoryFields.map((field) => {
               const currentValue = preferences.pipMemory?.[field.key] ?? '';
               return (

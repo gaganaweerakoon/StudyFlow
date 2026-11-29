@@ -141,6 +141,7 @@ export interface UserPreferences {
   localBackupAuto: boolean;
   appLanguage?: string;
   pipCheckIns?: import('../assistant/checkIns').CheckInSettings;
+  pipMemoryEnabled?: boolean;
   pipMemory?: import('../assistant/studyPreferences').StudyPreferences;
   goalsPrefs?: GoalViewPreferences;
 }

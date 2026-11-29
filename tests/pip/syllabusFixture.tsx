@@ -5,6 +5,7 @@ import { AssistantProvider } from '../../src/assistant/AssistantContext';
 import { AuthProvider } from '../../src/firebase/AuthContext';
 import { SyllabusImport } from '../../src/notes/SyllabusImport';
 import { AssistantChat } from '../../src/assistant/AssistantChat';
+import { localDay } from '../../src/assistant/workspaceContext';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData';
 import '../../src/index.css';
 
@@ -30,6 +31,15 @@ const fixtureTask = {
   dueLabel: '', description: '', subtasks: [],
 };
 
+const fixtureHistory = [{
+  id: 'fixture-log', subjectId: subject.id, taskTitle: fixtureTask.title, completedAt: localDay(),
+  durationMinutes: 45, mode: 'Countdown', qualityRating: 4,
+}];
+const fixtureSchedule = [{
+  id: 'fixture-session', title: fixtureTask.title, date: localDay(), subjectId: subject.id,
+  dayIndex: (new Date().getDay() + 6) % 7, startHour: 8, durationHours: 2, status: 'scheduled',
+}];
+
 function Fixture() {
   const workspace = useApp();
   return <main className="min-h-screen p-4">
@@ -37,6 +47,7 @@ function Fixture() {
     <button type="button" className="h-9 min-w-40" onClick={() => workspace.setRoute('assistant')}>Open chat fixture</button>
     {withSyllabus && <button type="button" className="h-9 min-w-40" onClick={() => workspace.addSubject({ ...subject, name: 'New Subject' })}>Create clean subject</button>}
     <output hidden data-testid="created-subject">{JSON.stringify(workspace.subjects.at(-1))}</output>
+    <output hidden data-testid="memory-fixture">{JSON.stringify(workspace.preferences.pipMemory ?? {})}</output>
     <output hidden data-testid="command-destination">{JSON.stringify({ route: workspace.route, task: workspace.taskDueView })}</output>
     <output hidden data-testid="subject-tree">{JSON.stringify(workspace.subjects[0])}</output>
     {workspace.route === 'assistant' && <div style={{ height: 720 }}><AssistantChat /></div>}
@@ -44,7 +55,7 @@ function Fixture() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <AppProvider workspace={{ initial: { subjects: [withSyllabus ? mentionSubject : subject], notes: [privateNote], tasks: withSyllabus ? [fixtureTask] : [] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
+  <AppProvider workspace={{ initial: { subjects: [withSyllabus ? mentionSubject : subject], notes: [privateNote], tasks: withSyllabus ? [fixtureTask] : [], focusHistory: withSyllabus ? fixtureHistory : [], sessions: withSyllabus ? fixtureSchedule : [] } as never, writer: { flush: async () => {}, save: async () => {} } }}>
     <AuthProvider><AssistantProvider><Fixture /></AssistantProvider></AuthProvider>
   </AppProvider>,
 );

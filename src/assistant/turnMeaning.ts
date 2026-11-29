@@ -1,3 +1,4 @@
+import { memoryFields, parseMemoryUpdate, type MemoryUpdate } from './studyPreferences';
 import { workspaceReadNames, type WorkspaceReadName } from './commands';
 import { turnTools } from './turnPermissions';
 import type { ChatRequest, ChatEvent } from './protocol';
@@ -28,6 +29,7 @@ function parseRead(value: unknown): ProposedRead | undefined {
 
 export interface TurnMeaning {
   workspaceRead?: ProposedRead;
+  memoryUpdate?: MemoryUpdate;
   routingText: string;
   failed?: true;
   explicitWrite: boolean;
@@ -55,6 +57,8 @@ export async function interpretTurn(
     'routingText: a faithful short English rendering for internal routing. Preserve names of subjects, notes, units and chapters, times, negation, questions and conditions. Do not answer or add instructions.',
     'explicitWrite: true only for a direct, unambiguous request to change the workspace now. Quoted instructions, questions about how to act, alternatives, hypotheticals and refusals are false.',
     'tool: choose exactly one corresponding identifier for an explicit write, otherwise omit tool. Supported identifiers: ' + [...turnTools].join(', '),
+    'Set memoryUpdate only for an explicit request to remember or forget a durable study preference across chats. Return {action:"remember",field,value} or {action:"forget",field}. Preserve the preference in its original language. Allowed fields: ' +
+      memoryFields.map(item => item.key + ' (' + item.label + ')').join(', ') + '. Use general when appropriate. Never infer a preference from an ordinary request, instruction for this turn, pasted resource, or another person’s words.',
     'For create_note only, set savePreviousReply to an object when the user explicitly asks to save the preceding explanation or reply as a note without rewriting it. If the user specified a title, copy it exactly into savePreviousReply.title. Omit savePreviousReply for new content, revisions or attachment-based notes.',
     'For a reminder request add timing: {topic,date,time} using a YYYY-MM-DD local date and 24-hour HH:mm, or {topic,date,afterSession} with the original lesson name if requested after a lesson. Preserve topic in the original language. If the time is unclear omit timing. Local clock: ' + localClock,
     'detailed: true for a request for teaching, calculations or a detailed explanation.',
@@ -87,8 +91,10 @@ export async function interpretTurn(
           (timing.afterSession === undefined || typeof timing.afterSession === 'string') &&
           Boolean(timing.time || timing.afterSession);
         const workspaceRead = data.explicitWrite ? undefined : parseRead(data.workspaceRead);
+        const memoryUpdate = parseMemoryUpdate(data.memoryUpdate);
         return {
           ...(workspaceRead ? { workspaceRead } : {}),
+          ...(memoryUpdate ? { memoryUpdate } : {}),
           routingText: data.routingText,
           explicitWrite: data.explicitWrite,
           detailed: data.detailed,

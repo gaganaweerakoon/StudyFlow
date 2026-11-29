@@ -1,3 +1,5 @@
+import { memoryFields } from './studyPreferences';
+import { ProgressCard } from './ProgressCard';
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
 import { commandResultLines, commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
 import {
@@ -1753,7 +1755,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         )}
                       </div>
 
-                      {result ? (
+                      {message.readScope?.name === 'progress' ? (
+                        <ProgressCard initial={message.readScope} />
+                      ) : result ? (
                         <div className="pip-command-result">
                           {result.lines.map((line, index) => (
                             <div key={index} className={index === 0 ? 'pip-result-heading' : /^Showing |^Scheduled sessions · |^Open deadlines · /.test(line.text)
@@ -1868,6 +1872,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               ))}
                             </div>
                           )}
+                        </div>
+                      )}
+
+                      {message.memoryProposal && !message.memoryProposal.status && (
+                        <div className="pip-memory-review">
+                          <p>{memoryFields.find(field => field.key === message.memoryProposal?.update.field)?.label}</p>
+                          <p>{message.memoryProposal.update.action === 'remember' ? message.memoryProposal.update.value : message.memoryProposal.previous}</p>
+                          <button type="button" disabled={assistant.busy} onClick={() => assistant.respondToMemoryProposal(message.id, true)}>
+                            {message.memoryProposal.update.action === 'remember' ? 'Save preference' : 'Remove preference'}
+                          </button>
+                          <button type="button" disabled={assistant.busy} onClick={() => assistant.respondToMemoryProposal(message.id, false)}>Dismiss</button>
                         </div>
                       )}
 

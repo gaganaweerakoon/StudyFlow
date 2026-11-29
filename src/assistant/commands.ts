@@ -9,7 +9,9 @@ export const commands = {
   syllabus: { kind: 'read', description: 'Browse your subjects, chapters, and linked resources.', scope: true },
   find: { kind: 'read', description: 'Find notes, tasks, decks, and practice tests by title.', scope: true },
   agenda: { kind: 'read', description: 'Show sessions and deadlines for a date.', scope: true },
-  progress: { kind: 'read', description: 'Show completed tasks and syllabus topics.', scope: true },
+  progress: { kind: 'read', description: 'Open a progress card with study time, tasks, and syllabus completion.', scope: true },
+  remember: { kind: 'memory', description: 'Save a preference. Use /remember field: preference.', scope: false },
+  forget: { kind: 'memory', description: 'Remove a saved preference. Use /forget field.', scope: false },
   recall: { kind: 'read', description: 'Find matching passages in your saved chats.', scope: false },
   help: { kind: 'read', description: 'Show commands and examples.', scope: false },
   summarize: { kind: 'tutor', description: 'Summarize selected material or pasted text.', scope: true },
@@ -259,5 +261,5 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
 
 export function isLocalCommand(text: string) {
   const part = parseCommand(text);
-  return part !== undefined && commands[part.name].kind === 'read';
+  return part !== undefined && (commands[part.name].kind === 'read' || commands[part.name].kind === 'memory');
 }

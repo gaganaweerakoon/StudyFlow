@@ -1,3 +1,4 @@
+import { responseTones, type ResponseTone } from './responsePreferences';
 import { CHAT_LIMITS, isModelId, type Provider, type ReplyLimit, type TokenUsage } from './protocol';
 import { isValidAssistantLanguage } from './companion';
 import { localDay, validTimeZone } from './workspaceContext';
@@ -10,6 +11,7 @@ export interface AssistantSettings {
   showUsageInChat: boolean;
   showRateLimits: boolean;
   language?: string;
+  tone?: ResponseTone;
   casualMixLanguage?: string;
   timezone?: string;
 }
@@ -59,6 +61,7 @@ export function readSettings(): AssistantSettings {
     showUsageInChat: typeof saved.showUsageInChat === 'boolean' ? saved.showUsageInChat : defaults.showUsageInChat,
     showRateLimits: typeof saved.showRateLimits === 'boolean' ? saved.showRateLimits : defaults.showRateLimits,
     models,
+    tone: typeof saved.tone === 'string' && Object.hasOwn(responseTones, saved.tone) ? saved.tone : undefined,
     language: isValidAssistantLanguage(saved.language) ? saved.language : undefined,
     casualMixLanguage: isValidAssistantLanguage(saved.casualMixLanguage) ? saved.casualMixLanguage : undefined,
     timezone: validTimeZone(saved.timezone) ? saved.timezone : undefined,

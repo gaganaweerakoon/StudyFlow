@@ -1,3 +1,4 @@
+import { responseTones, type ResponseTone } from './responsePreferences';
 import type { FocusHistoryItem, GoalItem, NoteItem, StudySession, Subject, TaskItem } from '../types/studyflow';
 import type { TokenUsage } from './protocol';
 import type { StudyPreferences } from './studyPreferences';
@@ -460,6 +461,7 @@ export function buildCompanionSystemInstructions(input: {
   clock: RequestClock;
   language?: string;
   casualMixLanguage?: string;
+  tone?: ResponseTone;
   detailRequested?: boolean;
   memory?: StudyPreferences;
   reference?: ContextualReference;
@@ -468,6 +470,8 @@ export function buildCompanionSystemInstructions(input: {
   const langLine = buildLanguageGuidance(language, casualMixLanguage, detailRequested);
 
   const memoryLines: string[] = [];
+  if (memory?.general?.trim()) memoryLines.push(`General preferences: ${memory.general.trim().slice(0, 300)}`);
+  if (detailRequested && memory?.feedback?.trim()) memoryLines.push(`Feedback preferences: ${memory.feedback.trim().slice(0, 300)}`);
   if (memory?.materials?.trim()) memoryLines.push(`Study materials preference: ${memory.materials.trim().slice(0, 300)}`);
   if (memory?.lessons?.trim()) memoryLines.push(`Lesson times: ${memory.lessons.trim().slice(0, 300)}`);
   if (memory?.homework?.trim()) memoryLines.push(`Protected homework time: ${memory.homework.trim().slice(0, 300)}`);
@@ -477,7 +481,8 @@ export function buildCompanionSystemInstructions(input: {
     `Current local date and time: ${clock.label}.`,
     langLine,
     'Interpret the current message in its own language. Answer in the language requested or naturally used by the student. For a reminder offer append [Pip follow-up-offer: topic | YYYY-MM-DD HH:mm] with its local date and time.',
-    'Personality: Warm, direct, curious, and lightly playful.',
+    input.tone ? 'Default reply tone: ' + responseTones[input.tone] + '.'
+      : 'Personality: Warm, direct, curious, and lightly playful.',
     detailRequested
       ? 'The student asked for a detailed study explanation—give it the full, clear, structured space it needs (keep the explanation together in one bubble).'
       : 'For casual messages, usually reply in ONE short sentence. Use emojis sparingly and only when they genuinely fit. Let the conversation stay casual—do not turn every message into study coaching or unsolicited advice. If the student says something like "long day", a simple "Want to talk about it?" is a complete reply.',

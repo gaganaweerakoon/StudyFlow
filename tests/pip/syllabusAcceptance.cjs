@@ -66,6 +66,9 @@ async function verifyScopePicker(browser) {
       if (request.studyGeneration === 'turn_intent' || request.prompt.startsWith('Write a crisp 3 to 6 word title')) {
         return route.fulfill(eventResponse([{ type: 'text', text: JSON.stringify({
           routingText: request.prompt, explicitWrite: false, detailed: false, reminder: 'none',
+          ...(request.prompt === 'Remember to lead with an example' ? {
+            memoryUpdate: { action: 'remember', field: 'general', value: 'Lead with an example' },
+          } : {}),
         }) }, { type: 'done' }]));
       }
       if (request.prompt.startsWith('Generate 2 or 3 concise')) {
@@ -145,6 +148,37 @@ async function verifyScopePicker(browser) {
     await send.click();
     await page.getByText('Pip fixture reply 3', { exact: true }).waitFor({ state: 'attached' });
     assert.ok(!requests[2].clientContext.includes('Focused syllabus scope'));
+    await editor.fill('/progress @Fixture Subject');
+    await send.click();
+    const progress = page.getByRole('region', { name: 'Study progress' });
+    await progress.waitFor({ state: 'attached' });
+    assert.equal(requests.length, 3, 'The local card should not call Gemini');
+    assert.match(await progress.textContent(), /Total logged45m/);
+    assert.match(await progress.textContent(), /Scheduled this week2h/);
+    assert.equal(await progress.getByRole('progressbar', { name: 'Tasks' }).getAttribute('max'), '1');
+    const choice = progress.getByRole('combobox', { name: 'Progress subject' });
+    const alternative = created.id;
+    await choice.selectOption(alternative);
+    assert.match(await progress.textContent(), /Scheduled this week0m/);
+    await choice.selectOption('syllabus-test');
+    await progress.getByRole('combobox', { name: 'AI review focus' }).selectOption('Schedule');
+    await progress.getByRole('button', { name: 'Generate review' }).click();
+    await progress.getByText('Pip fixture reply 4', { exact: true }).waitFor({ state: 'attached' });
+    assert.equal(JSON.parse(requests[3].context).area, 'Schedule');
+    assert.deepEqual(requests[3].allowedTools, []);
+    assert.match(requests[3].clientContext, /language of the referenced learning material/);
+    await editor.fill('Remember to lead with an example');
+    await send.click();
+    const remember = page.getByRole('button', { name: 'Save preference', exact: true });
+    await remember.waitFor({ state: 'attached' });
+    const memory = page.getByTestId('memory-fixture');
+    assert.deepEqual(JSON.parse(await memory.textContent()), {});
+    await remember.evaluate(button => button.click());
+    assert.deepEqual(JSON.parse(await memory.textContent()), { general: 'Lead with an example' });
+    await editor.fill('/forget general');
+    await send.click();
+    await page.getByText('Memory removed · General preferences', { exact: true }).waitFor({ state: 'attached' });
+    assert.deepEqual(JSON.parse(await memory.textContent()), {});
     await editor.fill('/tasks');
     await send.click();
     const taskLink = page.getByRole('link', { name: '読解 · Reading practice', exact: true });

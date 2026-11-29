@@ -1,4 +1,4 @@
-import { relevantPreferences } from './studyPreferences';
+import { enabledMemory, relevantPreferences } from './studyPreferences';
 import { isChapterArchived, chapterNumber, groupedChapters, matchesSyllabusScope, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
 import type { useApp } from '../context/AppContext';
 import { computeWorkspaceDiagnostics, findOpenSlotsForDay } from './workspaceDiagnostics';
@@ -141,7 +141,7 @@ export function workspaceContext(
     if (rows.length) sections.push({ name, rows });
   };
 
-  const memory = relevantPreferences(cleanPrompt || prompt, app.preferences?.pipMemory);
+  const memory = relevantPreferences(cleanPrompt || prompt, enabledMemory(app.preferences));
   if (Object.keys(memory).length) add('Preferences set by the student', [memory]);
 
   const asksAnalysisOrAdvice =
