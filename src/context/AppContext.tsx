@@ -52,7 +52,7 @@ import type { snapshotWriter } from '../desktop/storage';
 import { chooseLegacyBackup, legacyOccurrences, mapLegacyWorkspace, type LegacyArchive } from '../desktop/legacy';
 import { localDay } from '../assistant/workspaceContext';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
-import { scheduleFlashcardReview, type ReviewRating } from '../utils/studyLogic';
+import { scheduleFlashcardReview, type OpenDueScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
 import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
@@ -161,6 +161,8 @@ interface AppContextValue {
   // Navigation & Shell
   route: NavRoute;
   setRoute: (r: NavRoute) => void;
+  taskDueView: { scope: OpenDueScope } | null;
+  setTaskDueView: (view: { scope: OpenDueScope } | null) => void;
   selectedSubjectId: string | null;
   setSelectedSubjectId: (id: string | null) => void;
   selectedNoteId: string;
@@ -374,6 +376,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const browserScope = demo ? 'demo' : browserUserId ? `account.${browserUserId}` : undefined;
   const outreachKey = `studyflow.companion.ledger.v1.${browserScope}`;
   const followUpsKey = `studyflow.companion.followups.v1.${browserScope}`;
+  const [taskDueView, setTaskDueView] = useState<{ scope: OpenDueScope } | null>(null);
   const [route, setRoute] = useState<NavRoute>('dashboard');
   const [calendarEventToOpen, setCalendarEventToOpen] = useState<{ id: string; date: string } | null>(null);
   const clearCalendarEventToOpen = useCallback(() => setCalendarEventToOpen(null), []);
@@ -1942,6 +1945,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         loadDemoData,
         route,
         setRoute,
+        taskDueView,
+        setTaskDueView,
         selectedSubjectId,
         setSelectedSubjectId,
         selectedNoteId,

@@ -1,3 +1,5 @@
+import { isLocalCommand, runLocalCommand } from './localCommands';
+import type { OpenDueScope } from '../utils/studyLogic';
 import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
 import { replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
@@ -105,6 +107,8 @@ export interface ChatMessage extends ChatTurn {
   actionLinks?: AppliedActionLink[];
   id: string;
   savePending?: boolean;
+  localCommand?: boolean;
+  taskDueScope?: OpenDueScope;
   suggestedTask?: CheckIn['task'];
   suggestedSession?: CheckIn['session'];
   writeLocked?: boolean;
@@ -801,6 +805,40 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ) {
     const typed = (overridePrompt ?? draft).trim();
     let currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
+    if (!generateImage && isLocalCommand(typed)) {
+      if (activeRequest.current || busy) return;
+      if (currentAttachments.length) {
+        setNotice('Remove the attachments before running a local workspace command.');
+        return;
+      }
+      const result = runLocalCommand(typed, app.tasks, localDay());
+      if (!result) return;
+      if ('error' in result) {
+        setNotice(result.error ?? 'Choose a different command filter.');
+        return;
+      }
+
+      if (overridePrompt === undefined) setDraft('');
+      setNotice('');
+      if (pendingNote.current?.chatId === active.id) pendingNote.current = null;
+      const regenerate = options?.regenerating;
+      const reply: ChatMessage = {
+        id: regenerate?.message.id ?? createId(),
+        role: 'assistant',
+        state: 'complete',
+        text: result.text,
+        localCommand: true,
+        taskDueScope: result.scope,
+      };
+      setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
+        ...chat,
+        messages: regenerate
+          ? chat.messages.map(message => message.id === reply.id ? reply : message)
+          : [...(options?.baseMessages ?? chat.messages), { id: createId(), role: 'user', text: typed }, reply],
+      }));
+      return;
+    }
+
     if (cooldownUntil > Date.now()) return;
     if ((!typed && !currentAttachments.length) || activeRequest.current || !available) return;
     const { provider } = settings;

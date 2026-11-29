@@ -117,6 +117,32 @@ export function calculateStudyAdherence(
   return { totalPlanned, totalActual, adherencePercent, deltaHours };
 }
 
+export const OPEN_DUE_SCOPES = {
+  'due-today': 'Today',
+  overdue: 'Overdue',
+  tomorrow: 'Tomorrow',
+  'this-week': 'This week',
+} as const;
+
+export type OpenDueScope = keyof typeof OPEN_DUE_SCOPES;
+export type TaskScope = 'all' | 'today' | 'upcoming' | 'completed' | OpenDueScope;
+
+function matchesOpenDeadline(task: TaskItem, scope: TaskScope, today: string): boolean {
+  if (!Object.hasOwn(OPEN_DUE_SCOPES, scope)) return true;
+  if (task.status === 'done' || !/^\d{4}-\d{2}-\d{2}$/.test(task.dueDate)) return false;
+  if (scope === 'due-today') return task.dueDate === today;
+  if (scope === 'overdue') return task.dueDate < today;
+
+  // Calendar-day arithmetic from a date-only value avoids UTC conversion of user time.
+  const end = new Date(today + 'T00:00:00Z');
+  if (scope === 'tomorrow') {
+    end.setUTCDate(end.getUTCDate() + 1);
+    return task.dueDate === end.toISOString().slice(0, 10);
+  }
+  end.setUTCDate(end.getUTCDate() + (7 - end.getUTCDay()) % 7);
+  return task.dueDate >= today && task.dueDate <= end.toISOString().slice(0, 10);
+}
+
 const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 
 export function filterAndSortTasks(
@@ -124,7 +150,7 @@ export function filterAndSortTasks(
   opts: {
     query?: string;
     subjectId?: string;
-    scope?: 'all' | 'today' | 'upcoming' | 'completed';
+    scope?: TaskScope;
     priority?: Priority | 'all';
     sortBy?: 'dueDate' | 'priority' | 'title';
     todayIso?: string;
@@ -142,6 +168,7 @@ export function filterAndSortTasks(
     if (opts.priority && opts.priority !== 'all' && t.priority !== opts.priority) {
       return false;
     }
+    if (opts.scope && !matchesOpenDeadline(t, opts.scope, today)) return false;
     if (opts.scope === 'today' && t.dueDate !== today) return false;
     if (opts.scope === 'upcoming' && (t.dueDate <= today || t.status === 'done')) return false;
     if (opts.scope === 'completed' && t.status !== 'done') return false;

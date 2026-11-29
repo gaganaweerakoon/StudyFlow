@@ -1,5 +1,5 @@
 import { localDay } from '../../assistant/workspaceContext';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Plus,
@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Priority, TaskItem, TaskStatus } from '../../types/studyflow';
-import { filterAndSortTasks } from '../../utils/studyLogic';
+import { filterAndSortTasks, OPEN_DUE_SCOPES, type OpenDueScope, type TaskScope } from '../../utils/studyLogic';
 
 type TasksLayout = 'list' | 'kanban' | 'calendar';
 
@@ -34,6 +34,8 @@ const PRIORITY_STYLE: Record<Priority, { label: string; color: string }> = {
 export const TasksView: React.FC = () => {
   const {
     tasks,
+    taskDueView,
+    setTaskDueView,
     subjects,
     legacyCalendar,
     toggleTaskStatus,
@@ -45,7 +47,7 @@ export const TasksView: React.FC = () => {
   } = useApp();
 
   const [layout, setLayout] = useState<TasksLayout>('list');
-  const [scope, setScope] = useState<'all' | 'today' | 'upcoming' | 'completed'>('all');
+  const [scope, setScope] = useState<TaskScope>(() => taskDueView?.scope ?? 'all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'all'>('all');
   const [sortBy, setSortBy] = useState<'dueDate' | 'priority' | 'title'>('dueDate');
@@ -54,6 +56,16 @@ export const TasksView: React.FC = () => {
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [newSubtaskText, setNewSubtaskText] = useState('');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!taskDueView) return;
+    setScope(taskDueView.scope);
+    setLayout('list');
+    setQuery('');
+    setSubjectFilter('all');
+    setPriorityFilter('all');
+    setTaskDueView(null);
+  }, [taskDueView, setTaskDueView]);
 
   const today = localDay();
   const calendarDates = Array.from({ length: 5 }, (_, index) => {
@@ -181,6 +193,18 @@ export const TasksView: React.FC = () => {
               {s}
             </button>
           ))}
+          <select
+            aria-label="Open task deadlines"
+            className="px-2.5 py-1 rounded-lg text-[12px]"
+            style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+            value={Object.hasOwn(OPEN_DUE_SCOPES, scope) ? scope : ''}
+            onChange={(event) => setScope((event.target.value as OpenDueScope) || 'all')}
+          >
+            <option value="">Open task deadlines</option>
+            {Object.entries(OPEN_DUE_SCOPES).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -1,3 +1,4 @@
+import { isLocalCommand, localCommands } from './localCommands';
 import { replyBubbles } from './replyBubbles';
 import { flushSync } from 'react-dom';
 import { isDestructiveEdit, reviewSelection } from './reviewPolicy';
@@ -1343,7 +1344,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         )}
                       </div>
 
-                      {message.text ? (
+                      {message.localCommand ? (
+                        <div className="pip-markdown">
+                          <p style={{ whiteSpace: 'pre-wrap' }}>{message.text}</p>
+                          {message.taskDueScope && (
+                            <button type="button" className="pip-connect-btn" onClick={() => {
+                              if (!message.taskDueScope) return;
+                              app.setTaskDueView({ scope: message.taskDueScope });
+                              app.setRoute('tasks');
+                              onClose?.();
+                            }}>Open in Tasks</button>
+                          )}
+                        </div>
+                      ) : message.text ? (
                         <div className="pip-markdown">
                           <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
                             <AssistantMarkdown
@@ -1682,6 +1695,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
               {/* Elevated Studio Composer Card */}
               <div className="pip-input">
+                {assistant.draft.trim() === '/' && (
+                  <div className="pip-actions" role="group" aria-label="Pip commands">
+                    {Object.entries(localCommands).map(([name, description]) => (
+                      <button key={name} type="button" className="pip-connect-btn" title={description}
+                        onClick={() => {
+                          assistant.setDraft('/' + name + ' ');
+                          input.current?.focus();
+                        }}>
+                        /{name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   ref={input}
                   aria-label="Message Pip"
@@ -1835,8 +1861,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         type="submit"
                         className="pip-send"
                         disabled={
-                          !assistant.available ||
-                          assistant.cooldown > 0 ||
+                          (!isLocalCommand(assistant.draft) && (!assistant.available || assistant.cooldown > 0)) ||
                           processing ||
                           (!assistant.draft.trim() && !hasAttachments)
                         }
