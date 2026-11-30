@@ -30,6 +30,9 @@ async function main() {
       visual: { type:'svg', template:'<svg viewBox="0 0 100 80"><style>.disc {fill: #168aad}</style><circle class="disc" cx="50" cy="40" r="{{m + 4}}"/></svg>' },
     };
     const notePrompt = 'Save a Sinhala note from the attached PDF in Chemistry Unit 1. Explain oxidation and reduction in Sinhala.';
+    const futureTurnPrompt = 'Follow-up question AFTER_SAVED_NOTE_SENTINEL';
+    const futureTurnReply = 'Follow-up answer AFTER_SAVED_NOTE_REPLY';
+    const afterCancelReply = 'Acknowledged after cancellation';
     const explanationPrompt = 'ඔක්සිකරණ අංකය කියන්නේ මොකක්ද?';
     const explanation = 'ඔක්සිකරණ අංකය යනු පරමාණුවකට පවරන ආරෝපණ අගයකි.';
     const saveReplyPrompt = 'මේ explanation එක “PIP QA – Sinhala” කියලා Chemistry එකේ note එකක් විදිහට save කරන්න. Tag it under the correct chapter.';
@@ -52,10 +55,14 @@ async function main() {
     const starterPrompt = 'Schedule a calendar event at 7 PM tomorrow.';
     let starterPromptCalls = 0;
     let attempts = 0;
+    let chatCalls = 0;
+    let intentCalls = 0;
+    let regenerateAttempts = 0;
     if (!native) {
       await page.route('**/api/study-assistant/status', route => route.fulfill({json:{geminiConfigured:true}}));
       await page.route('**/api/study-assistant/chat', route => {
         const req = route.request().postDataJSON();
+        chatCalls++;
         if (req.prompt.startsWith('Generate 2 or 3 concise, single-line starter action buttons')) {
           starterRequests++;
           return route.fulfill({contentType:'application/x-ndjson',body:[
@@ -72,6 +79,7 @@ async function main() {
         }
         let events = [{type:'text',text:'Redox review'}];
         if (req.studyGeneration === 'turn_intent') {
+          intentCalls++;
           const tool = req.prompt.startsWith('Schedule a Chemistry event') ? 'create_event'
             : req.prompt.startsWith('Save a Sinhala note') || req.prompt === saveReplyPrompt ? 'create_note' : undefined;
           events = [{type:'text',text:JSON.stringify({
@@ -94,14 +102,26 @@ async function main() {
           events = [{type:'text',text:repairing && req.prompt === graphPrompt
             ? '```pip-interactive\n' + JSON.stringify(velocityGraph) + '\n```' : badGraph}];
         }
+        if (req.prompt === 'Okay') events = [{type:'text',text:afterCancelReply}];
         if (req.prompt === explanationPrompt) events = [{type:'text',text:explanation}];
+        if (req.prompt === futureTurnPrompt) events = [{type:'text',text:futureTurnReply}];
         assert.ok(!req.prompt.startsWith(saveReplyPrompt), 'Saving the exact earlier reply should not ask Gemini to rewrite it');
         if (req.prompt === simulatorPrompt) {
           events = [{type:'text',text:'```pip-interactive\n' + JSON.stringify(simulator) + '\n```'}];
         }
         if (req.prompt === notePrompt && !req.workspaceActions) {
-          events = [{type:'text',text:'Redox review\n\n' + '```pip-edit\n' +
-            JSON.stringify({action:'create_event',title:'Untrusted text action',date:'2027-01-11',startHour:9,durationHours:1}) + '\n```'}];
+          assert.deepEqual(req.allowedTools, []);
+          assert.equal(req.workspaceActions, false);
+          assert.ok(req.documents?.[0]?.pdfBase64?.startsWith('JVBER'));
+          if (++regenerateAttempts <= 2) {
+            return route.fulfill({status:502,json:{message:`Temporary regenerate outage #${regenerateAttempts}`}});
+          }
+          events = [
+            {type:'action',action:'create_note',arguments:{title:'Duplicate fake note',content:'Should never save',subjectId:'chem'}},
+            {type:'action',action:'create_event',arguments:{title:'Forced fake event',date:'2027-01-12',startHour:10,durationHours:1}},
+            {type:'text',text:'Redox review\n\n' + '```pip-edit\n' +
+              JSON.stringify({action:'create_event',title:'Untrusted text action',date:'2027-01-11',startHour:9,durationHours:1}) + '\n```'},
+          ];
         }
         if (req.allowedTools?.includes('create_event')) events = [{type:'action',action:'create_event',arguments:{title:'Sample lesson',date:'2027-01-10',startHour:9,durationHours:1,subjectId:'chem'}}];
         if (req.prompt === notePrompt && req.workspaceActions) {
@@ -122,12 +142,12 @@ async function main() {
       finally { db.close(); }
     }
     const box = page.getByRole('textbox',{name:'Message Pip'});
-    await page.getByText('Gemini configured',{exact:true}).waitFor();
+    await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
     await box.fill('Schedule a Chemistry event named Sample lesson on January 10 2027 at 09:00 for one hour.');
     await box.press('Enter');
     const scheduled = await until(read, s=>s?.sessions?.length === 1,'durable event');
     await page.locator('input[type=file]').setInputFiles(path.join(__dirname,'redox.pdf'));
-    await page.getByText('redox.pdf',{exact:true}).first().waitFor();
+    await page.getByText('redox.pdf',{exact:true}).first().waitFor({state:'attached'});
     await box.fill(notePrompt);
     await box.press('Enter');
     if (!native) {
@@ -148,30 +168,100 @@ async function main() {
     assert.match(note.content,/[\u0D80-\u0DFF]/u);
     await page.getByRole('button',{name:'Open note',exact:true}).click();
     assert.equal(await page.locator('output').getAttribute('data-note'), note.id);
+    const beforeRegen = await read();
     if (!native) {
       assert.equal(attempts, 2);
       await page.getByText('Back to Pip').click();
-      const request = page.waitForRequest(r => {
+      // Add a later conversation turn with a sentinel before regenerating the earlier saved PDF reply.
+      await box.fill(futureTurnPrompt);
+      await box.press('Enter');
+      await page.getByText(futureTurnReply,{exact:true}).waitFor();
+
+      const savedNoteArticle = page.locator('article').filter({has: page.getByRole('button',{name:'Open note',exact:true})}).first();
+      const intentBeforeRegen = intentCalls;
+      const firstRegenRequest = page.waitForRequest(r => {
         if (!r.url().endsWith('/chat')) return false;
         const payload = r.postDataJSON();
         return payload?.prompt === notePrompt && !payload.studyGeneration;
       });
-      await page.getByRole('button',{name:'Regenerate reply'}).last().click();
-      const replay = (await request).postDataJSON();
+      await savedNoteArticle.getByRole('button',{name:'Regenerate reply'}).click();
+      const firstReplay = (await firstRegenRequest).postDataJSON();
+      assert.deepEqual(firstReplay.allowedTools, []);
+      assert.equal(firstReplay.workspaceActions, false);
+      assert.equal(firstReplay.history.length, 2);
+      assert.equal(JSON.stringify(firstReplay.history).includes('AFTER_SAVED_NOTE'), false);
+      assert.ok(firstReplay.documents[0].pdfBase64.startsWith('JVBER'));
+      assert.match(firstReplay.clientContext ?? '', /Follow any explicit response-language request/);
+      assert.equal(intentCalls, intentBeforeRegen);
+
+      // First Retry hits a second consecutive mocked 502 and must preserve exact 2-message history & payload.
+      const retryRegen1 = page.getByRole('button',{name:'Retry',exact:true});
+      await retryRegen1.waitFor();
+      assert.equal(await page.getByRole('button',{name:'Open note',exact:true}).count(), 1);
+      assert.deepEqual(await read(), beforeRegen);
+
+      const secondRegenRequest = page.waitForRequest(r => {
+        if (!r.url().endsWith('/chat')) return false;
+        const payload = r.postDataJSON();
+        return payload?.prompt === notePrompt && !payload.studyGeneration;
+      });
+      await retryRegen1.click();
+      const secondReplay = (await secondRegenRequest).postDataJSON();
+      assert.deepEqual(secondReplay.allowedTools, []);
+      assert.equal(secondReplay.workspaceActions, false);
+      assert.deepEqual(secondReplay.history, firstReplay.history);
+      assert.equal(JSON.stringify(secondReplay.history).includes('AFTER_SAVED_NOTE'), false);
+      assert.deepEqual(secondReplay.documents, firstReplay.documents);
+      assert.equal(secondReplay.context, firstReplay.context);
+      assert.equal(secondReplay.clientContext, firstReplay.clientContext);
+      assert.equal(intentCalls, intentBeforeRegen);
+
+      // Second Retry succeeds with forced fake writes while still preserving exact prefix, receipt, and state.
+      const retryRegen2 = page.getByRole('button',{name:'Retry',exact:true});
+      await retryRegen2.waitFor();
+      assert.equal(await page.getByRole('button',{name:'Open note',exact:true}).count(), 1);
+      assert.deepEqual(await read(), beforeRegen);
+
+      const thirdRegenRequest = page.waitForRequest(r => {
+        if (!r.url().endsWith('/chat')) return false;
+        const payload = r.postDataJSON();
+        return payload?.prompt === notePrompt && !payload.studyGeneration;
+      });
+      await retryRegen2.click();
+      const replay = (await thirdRegenRequest).postDataJSON();
       assert.deepEqual(replay.allowedTools, []);
-      assert.ok(replay.documents[0].pdfBase64);
-      await page.getByText('Redox review',{exact:true}).last().waitFor();
-      assert.equal((await read()).notes.length, 1);
+      assert.equal(replay.workspaceActions, false);
+      assert.deepEqual(replay.history, firstReplay.history);
+      assert.equal(JSON.stringify(replay.history).includes('AFTER_SAVED_NOTE'), false);
+      assert.deepEqual(replay.documents, firstReplay.documents);
+      assert.equal(replay.context, firstReplay.context);
+      assert.equal(replay.clientContext, firstReplay.clientContext);
+      assert.equal(intentCalls, intentBeforeRegen);
+
+      await savedNoteArticle.getByText('Redox review',{exact:true}).waitFor();
+      await page.getByText(futureTurnReply,{exact:true}).waitFor();
+      assert.equal(await page.getByText('Untrusted text action').count(), 0);
+      assert.deepEqual(await read(), beforeRegen);
+      await savedNoteArticle.getByRole('button',{name:'Open note',exact:true}).click();
+      assert.equal(await page.locator('output').getAttribute('data-note'), note.id);
+      await page.getByText('Back to Pip').click();
     }
     await page.reload();
     const reopened = await read();
-    assert.equal(reopened.notes.length,1);
-    assert.deepEqual(reopened.sessions,scheduled.sessions);
+    assert.deepEqual(reopened, beforeRegen);
     if (!native) {
       await page.getByRole('button',{name:/Redox review/}).first().click();
-      await page.getByRole('button',{name:'Regenerate reply'}).last().click();
+      const savedNoteArticleReloaded = page.locator('article').filter({has: page.getByRole('button',{name:'Open note',exact:true})}).first();
+      const callsBeforeReloadRegen = chatCalls;
+      const intentBeforeReloadRegen = intentCalls;
+      await savedNoteArticleReloaded.getByRole('button',{name:'Regenerate reply'}).click();
       await page.getByText('Attach the original file again to regenerate this reply.',{exact:true}).waitFor();
-      assert.equal((await read()).notes.length, 1);
+      assert.equal(chatCalls, callsBeforeReloadRegen);
+      assert.equal(intentCalls, intentBeforeReloadRegen);
+      assert.deepEqual(await read(), beforeRegen);
+      await savedNoteArticleReloaded.getByRole('button',{name:'Open note',exact:true}).click();
+      assert.equal(await page.locator('output').getAttribute('data-note'), note.id);
+      await page.getByText('Back to Pip').click();
       await box.fill('Save a Sinhala note');
       await box.press('Enter');
       await page.getByText('Which subject should I save the note in?', {exact:true}).waitFor();
@@ -183,7 +273,8 @@ async function main() {
       await page.getByText('Note request cancelled.', {exact:true}).waitFor();
       await box.fill('Okay');
       await box.press('Enter');
-      await page.getByText('Redox review', {exact:true}).last().waitFor();
+      // Wait for this turn, not an existing Redox message from earlier in the chat.
+      await page.getByText(afterCancelReply, {exact:true}).waitFor();
 
       await box.fill(explanationPrompt);
       await box.press('Enter');

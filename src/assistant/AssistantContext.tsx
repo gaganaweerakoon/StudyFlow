@@ -11,6 +11,18 @@ import { validToolArguments } from './toolArguments';
 import type { CheckIn } from './checkIns';
 import { noteDestination, resolveNoteClarification } from './noteDestination';
 import { allowedTurnTools } from './turnPermissions';
+import {
+  allowWorkspaceActions,
+  canRegenerateMessage,
+  finalizeRegeneratedReceipt,
+  MISSING_REGENERATE_ATTACHMENT_NOTICE,
+  MISSING_REGENERATE_CONTEXT_NOTICE,
+  requiresOriginalAttachments,
+  resolveRegenerateBaseMessages,
+  resolveTurnAllowedTools,
+  shouldRunTurnIntent,
+  streamingRegenerateMessage,
+} from './regeneration';
 import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -179,6 +191,7 @@ export interface FailedAttempt {
   sourceNoteId?: string;
   retryClarification?: boolean;
   readOnly?: boolean;
+  baseMessages?: ChatMessage[];
   regenerating?: { message: ChatMessage; user: ChatMessage };
   id: string;
   conversationId: string;
@@ -1020,7 +1033,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       : buildCanonicalCommandInput(typed, localWorkspace.subjects, activePinned);
     const command = generateImage ? undefined : parseCommand(canonical.canonicalPrompt);
     const entry = command && commands[command.name];
-    const baseMsgs = options?.baseMessages ?? active.messages;
+    const resolvedBaseMsgs = resolveRegenerateBaseMessages(active.messages, options);
+    if (resolvedBaseMsgs === null) {
+      setNotice(MISSING_REGENERATE_CONTEXT_NOTICE);
+      return;
+    }
+    const baseMsgs = resolvedBaseMsgs;
     if (canonical.resolved.ambiguousChapters) {
       setNotice('Open the context details or pick the unit first to choose a specific chapter.');
       return;
@@ -1194,6 +1212,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           id: createId(),
           readOnly: options?.readOnly,
+          baseMessages: options?.regenerating ? baseMsgs : undefined,
           sourceNoteId: command ? explicitSourceId : requestedSourceId,
           turnContext,
           regenerating: options?.regenerating,
@@ -1253,10 +1272,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ? pending : null;
     const lastRead = activeExcluded.length ? undefined : baseMsgs.at(-1)?.readScope;
     const lastScope = lastRead ? resolveCommandScope(lastRead, localWorkspace.subjects) : undefined;
-    const meaningInput = !command && toolsAllowed ? (stripRecognizedChannels(typed) || typed) : '';
-    const meaning = await interpretTurn(meaningInput, { provider, model },
-      request => sendChat(request, key, control.signal), clock.label, clarification?.question,
-      lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined);
+    const meaningInput = shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
+      ? (stripRecognizedChannels(typed) || typed)
+      : '';
+    const meaning = options?.readOnly
+      ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' as const }
+      : await interpretTurn(meaningInput, { provider, model },
+          request => sendChat(request, key, control.signal), clock.label, clarification?.question,
+          lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined);
     if (control.signal.aborted) {
       activeRequest.current = null;
       setBusy(false);
@@ -1366,11 +1389,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setBusy(false);
       return;
     }
-    const turnTools = command ? (entry && 'tool' in entry ? [entry.tool] : []) : replyToClarification ? ['create_note']
-      : writesAllowed && !options?.readOnly ? allowedTurnTools(meaning.tool, meaning.explicitWrite) : [];
-    const allowedTools = sourceNote
-      ? turnTools.filter(tool => tool === 'create_flashcards' || tool === 'create_practice_test')
-      : turnTools;
+    const allowedTools = resolveTurnAllowedTools({
+      readOnly: options?.readOnly,
+      commandTool: command && entry && 'tool' in entry ? entry.tool : undefined,
+      replyToClarification,
+      writesAllowed,
+      candidateTools: allowedTurnTools(meaning.tool, meaning.explicitWrite),
+      hasSourceNote: Boolean(sourceNote),
+    });
     const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
@@ -1532,7 +1558,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       maxOutput: settings.maxOutput,
       generateImage,
       allowedTools,
-      workspaceActions: allowedTools.length > 0 && provider === 'gemini',
+      workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
       context: requestContext,
       clientContext: generateImage ? undefined : clientContextParts.join(' '),
       image: attachedImage,
@@ -1575,6 +1601,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
     const started = new Date();
     const shouldAutoTitle =
+      !regenerate &&
       active.titleSource !== 'manual' &&
       active.titleSource !== 'ai' &&
       baseMsgs.length === 0;
@@ -1601,11 +1628,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     updateChat((chat) => ({
       ...chat,
       title:
-        baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
+        regenerate || baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
           ? chat.title
           : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
       messages: regenerate
-        ? chat.messages.map(message => message.id === assistantId ? { ...message, text: '', state: 'streaming' } : message)
+        ? chat.messages.map(message => message.id === assistantId ? streamingRegenerateMessage(message) : message)
         : [...baseMsgs, turn, { id: assistantId, role: 'assistant', text: '', state: 'streaming' }],
     }));
 
@@ -1633,7 +1660,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           responseText += event.text;
           if (!allowedTools.length) updateMessage((message) => ({ ...message, text: splitWorkspaceResponse(responseText).text }));
         }
-        if (event.type === 'action' && allowedTools.includes(event.action)) {
+        if (event.type === 'action' && allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, action: event.action })) {
           if (!validToolArguments(event.action, event.arguments)) {
             invalidAction = true;
             continue;
@@ -1720,7 +1747,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               ? 'No change was saved. Which item and destination should I use?'
               : text;
             updateMessage((message) => ({ ...message, text: finalAssistantText }));
-          } else if (!event.truncated && toolsAllowed) {
+          } else if (!event.truncated && toolsAllowed && !options?.readOnly) {
             const parsedEdits: WorkspaceEdit[] = [];
             for (const rawCmd of allRawCommands) {
               const parsed = parseWorkspaceEdit(rawCmd, currentApp.current, Boolean(destination?.subjectId), command?.name === 'plan');
@@ -1832,17 +1859,23 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (clarification && replyToClarification) pendingNote.current = clarification;
         recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.', replyToClarification);
       } else {
+        const finalReceipt = finalizeRegeneratedReceipt({
+          readOnly: options?.readOnly,
+          appliedActions,
+          actionLinks,
+          previous: regenerate?.message,
+        });
         updateMessage((message) => ({
           ...message,
           tokens,
           errorMessage,
           state: status,
-          edit: proposedEdits?.[0],
-          pendingEdits: proposedEdits,
-          commandReview,
-          savePending: unsavedResults.current.has(assistantId),
-          appliedActions: appliedActions ?? regenerate?.message.appliedActions,
-          actionLinks: actionLinks ?? regenerate?.message.actionLinks,
+          edit: options?.readOnly ? undefined : proposedEdits?.[0],
+          pendingEdits: options?.readOnly ? undefined : proposedEdits,
+          commandReview: options?.readOnly ? undefined : commandReview,
+          savePending: options?.readOnly ? false : unsavedResults.current.has(assistantId),
+          appliedActions: finalReceipt.appliedActions,
+          actionLinks: finalReceipt.actionLinks,
         }));
         if (status === 'complete' && shouldAutoTitle && !isTauri()) {
           void generateAiChatTitle(targetChatId, prompt, finalAssistantText || responseText, provider, model, key);
@@ -1882,7 +1915,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const target = failedAttempts.find((item) => item.id === id);
     if (!target || target.conversationId !== active.id) return;
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
-    void send(false, target.prompt, { overrideAttachments: target.attachments, retryClarification: target.retryClarification, sourceNoteId: target.sourceNoteId, turnContext: target.turnContext, readOnly: target.readOnly, regenerating: target.regenerating });
+    void send(false, target.prompt, {
+      baseMessages: target.baseMessages,
+      overrideAttachments: target.attachments,
+      retryClarification: target.retryClarification,
+      sourceNoteId: target.sourceNoteId,
+      turnContext: target.turnContext,
+      readOnly: target.readOnly,
+      regenerating: target.regenerating,
+    });
   }
 
   function editFailedAttempt(id: string) {
@@ -1925,8 +1966,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const currentChat = conversationsRef.current.find((c) => c.id === active.id);
     if (!currentChat) return;
     const idx = currentChat.messages.findIndex((m) => m.id === messageId && m.role === 'assistant');
-    if (idx <= 0 || currentChat.messages[idx].savePending || currentChat.messages[idx].commandReview ||
-      currentChat.messages[idx].appliedActions?.length || currentChat.messages[idx].id.startsWith('pip/')) return;
+    if (idx < 0 || !canRegenerateMessage(currentChat.messages[idx], idx, false)) return;
     let userIdx = idx - 1;
     while (userIdx >= 0 && currentChat.messages[userIdx].role !== 'user') {
       userIdx--;
@@ -1935,9 +1975,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const userMsg = currentChat.messages[userIdx];
     const baseMessages = currentChat.messages.slice(0, userIdx);
     const files = filesFor(userMsg);
-    if (userMsg.attachment && !files.length) { setNotice('Attach the original file again to regenerate this reply.'); return; }
-    void send(false, userMsg.commandInput ?? userMsg.text, { baseMessages, overrideAttachments: files, sourceNoteId: userMsg.commandSourceId, turnContext: userMsg.turnContext, readOnly: true,
-      regenerating: { message: currentChat.messages[idx], user: userMsg } });
+    if (requiresOriginalAttachments(userMsg) && !files.length) {
+      setNotice(MISSING_REGENERATE_ATTACHMENT_NOTICE);
+      return;
+    }
+    void send(false, userMsg.commandInput ?? userMsg.text, {
+      baseMessages,
+      overrideAttachments: files,
+      sourceNoteId: userMsg.commandSourceId,
+      turnContext: userMsg.turnContext,
+      readOnly: true,
+      regenerating: { message: currentChat.messages[idx], user: userMsg },
+    });
   }
 
   const markCompanionThreadRead = useCallback(() => {

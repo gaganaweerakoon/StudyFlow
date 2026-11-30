@@ -16,6 +16,7 @@ import {
 import { localDay } from './workspaceContext';
 import { replyBubbles } from './replyBubbles';
 import { flushSync } from 'react-dom';
+import { canRegenerateMessage } from './regeneration';
 import { isDestructiveEdit, reviewSelection } from './reviewPolicy';
 import {
   lazy,
@@ -1628,7 +1629,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 </div>
               )}
 
-              {assistant.active.messages.map((message) => {
+              {assistant.active.messages.map((message, messageIndex) => {
                 const pending = assistant.readCommandReview(message);
                 const msgAttachments = message.attachments?.length
                   ? message.attachments
@@ -1953,7 +1954,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           <button
                             type="button"
                             className="pip-copy-btn"
-                            disabled={assistant.busy || message.savePending || message.id.startsWith('pip/')}
+                            disabled={!canRegenerateMessage(message, messageIndex, assistant.busy)}
                             aria-label="Regenerate reply"
                             title="Regenerate this reply"
                             onClick={() => {
