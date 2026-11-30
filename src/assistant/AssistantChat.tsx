@@ -820,9 +820,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     [assistant.draft, app.subjects, assistant.draftMentions.pinnedMentions],
   );
   const draftCommand = parseCommand(canonicalDraft.canonicalPrompt);
-  const draftScope = draftCommand && (draftCommand.refs.length || !commands[draftCommand.name].scope
-    ? resolveCommandScope(draftCommand, app.subjects)
-    : assistant.draftMentions.inheritedScope ?? resolveCommandScope(draftCommand, app.subjects));
+  const draftScope = assistant.draftMentions.ambiguousSubjects
+    ? undefined
+    : draftCommand && (draftCommand.refs.length || !commands[draftCommand.name].scope
+      ? resolveCommandScope(draftCommand, app.subjects)
+      : assistant.draftMentions.inheritedScope ?? { scope: { subjectId: '' } });
   const nextPicker = nextScope && nextScope.chatId === assistant.active.id && nextScope.caret <= cursorIndex &&
     assistant.draft.trim() && !/[@#\n]/.test(assistant.draft.slice(nextScope.caret, cursorIndex))
     ? nextScope : undefined;
@@ -881,7 +883,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       assistant.draftMentions.subject ||
         assistant.draftMentions.unit ||
         assistant.draftMentions.inheritedScope ||
+        assistant.draftMentions.skippedScope ||
         assistant.draftMentions.chapter ||
+        assistant.draftMentions.ambiguousSubjects ||
         assistant.draftMentions.ambiguousChapters ||
         visibleChannels.length > 0,
     );
@@ -893,11 +897,65 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             <span className="pip-context-name">
               {assistant.draftMentions.inheritedScope.chapterPath ?? assistant.draftMentions.inheritedScope.subject.name}
             </span>
-            <button type="button" className="pip-mention-chip-x"
+            <button
+              type="button"
+              className="pip-mention-chip-action"
+              title="Skip conversation scope for this message"
               aria-label="Skip conversation scope for this message"
-              onClick={() => assistant.draftMentions.dismissChannel('syllabus')}>
-              <X size={11} />
+              onClick={() => assistant.draftMentions.skipConversationScope()}
+            >
+              Skip once
             </button>
+            <button
+              type="button"
+              className="pip-mention-chip-action"
+              title="Clear conversation scope for this chat"
+              aria-label="Clear conversation scope"
+              onClick={() => assistant.draftMentions.clearConversationScope()}
+            >
+              Clear
+            </button>
+          </span>
+        )}
+
+        {assistant.draftMentions.skippedScope?.subject && (
+          <span
+            className="pip-mention-chip pip-mention-chip-auto"
+            title={`Skipping ${assistant.draftMentions.skippedScope.chapterPath ?? assistant.draftMentions.skippedScope.subject.name} for this message only`}
+          >
+            <span className="pip-context-name">Scope skipped for this message</span>
+            <button
+              type="button"
+              className="pip-mention-chip-action"
+              aria-label="Restore conversation scope"
+              onClick={() => assistant.draftMentions.restoreSkippedScope()}
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              className="pip-mention-chip-action"
+              aria-label="Clear conversation scope"
+              onClick={() => assistant.draftMentions.clearConversationScope()}
+            >
+              Clear
+            </button>
+          </span>
+        )}
+
+        {assistant.draftMentions.ambiguousSubjects && (
+          <span className="pip-mention-chip pip-mention-chip-warn" title="Multiple subjects match this name or alias">
+            <span>Pick subject for @{assistant.draftMentions.ambiguousSubjects.query}:</span>
+            {assistant.draftMentions.ambiguousSubjects.options.slice(0, 4).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                className="pip-mention-disambiguate-btn"
+                onClick={() => assistant.draftMentions.resolveAmbiguousSubject(sub)}
+              >
+                {sub.name}
+              </button>
+            ))}
           </span>
         )}
 

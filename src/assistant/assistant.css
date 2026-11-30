@@ -1999,6 +1999,24 @@
   color: var(--text-primary);
 }
 
+.pip-mention-chip-action {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.pip-mention-chip-action:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
 /* Composer Trigger Buttons (@ and #) */
 .pip-trigger-btn {
   display: inline-grid;

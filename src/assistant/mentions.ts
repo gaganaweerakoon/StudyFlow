@@ -1,6 +1,7 @@
 import type { ChapterItem, Subject, UnitItem } from '../types/studyflow';
 import { isChapterArchived } from '../utils/syllabusHierarchy';
 import { chapterOptions, commands, mentionToken, parseCommand, unitOptions, visibleSubjects, type CommandName } from './commands';
+import { matchInlineSubjectAliasPrefix, resolveSubjectReference, subjectMatchesAliasQuery } from './subjectAliases';
 
 export type WorkspaceChannelId =
   | 'tasks'
@@ -154,6 +155,7 @@ export interface ResolvedInlineMentions {
   chapterPath?: string;
   chapterToken?: string;
   explicitChannels: WorkspaceChannelId[];
+  ambiguousSubjects?: { query: string; token: string; options: Subject[] };
   ambiguousChapters?: { query: string; options: { chapter: ChapterItem; label: string }[] };
 }
 
@@ -235,6 +237,7 @@ export function resolveInlineMentions(
   // 2. Otherwise match inline @Subject tokens in the text
   const atSpots = matchAtPositions(text);
   const sortedSubjects = [...activeSubjects].sort((a, b) => b.name.length - a.name.length);
+  let ambiguousSubjects: ResolvedInlineMentions['ambiguousSubjects'];
   if (!subject) {
     for (const spot of atSpots) {
       const idMatch = spot.rest.match(/^\{([^}]+)\}(?=$|\s)/);
@@ -248,10 +251,18 @@ export function resolveInlineMentions(
       }
       const quotedMatch = spot.rest.match(/^"([^"]+)"(?=$|[\s.,!?;:])/);
       if (quotedMatch) {
-        const candidate = activeSubjects.find((s) => normalize(s.name) === normalize(quotedMatch[1]));
-        if (candidate) {
-          subject = candidate;
+        const match = resolveSubjectReference(quotedMatch[1], activeSubjects);
+        if (match.kind === 'matched') {
+          subject = match.subject;
           subjectToken = `@"${quotedMatch[1]}"`;
+          break;
+        }
+        if (match.kind === 'ambiguous') {
+          ambiguousSubjects = {
+            query: match.query,
+            token: `@"${quotedMatch[1]}"`,
+            options: match.candidates,
+          };
           break;
         }
       }
@@ -263,13 +274,43 @@ export function resolveInlineMentions(
           lowerRest.startsWith(target) &&
           (lowerRest.length === target.length || /^[\s.,!?;:)]/.test(spot.rest.slice(candidate.name.length)))
         ) {
-          subject = candidate;
-          subjectToken = `@${spot.rest.slice(0, candidate.name.length)}`;
+          const sameName = activeSubjects.filter((s) => normalize(s.name) === normalize(candidate.name));
+          if (sameName.length === 1) {
+            subject = candidate;
+            subjectToken = `@${spot.rest.slice(0, candidate.name.length)}`;
+          } else {
+            ambiguousSubjects = {
+              query: candidate.name,
+              token: `@${spot.rest.slice(0, candidate.name.length)}`,
+              options: sameName,
+            };
+          }
           break;
         }
       }
-      if (subject) break;
+      if (subject || ambiguousSubjects) break;
+
+      const aliasHit = matchInlineSubjectAliasPrefix(spot.rest, activeSubjects);
+      if (aliasHit) {
+        if (aliasHit.match.kind === 'matched') {
+          subject = aliasHit.match.subject;
+          subjectToken = `@${spot.rest.slice(0, aliasHit.tokenLength)}`;
+          break;
+        }
+        if (aliasHit.match.kind === 'ambiguous') {
+          ambiguousSubjects = {
+            query: aliasHit.match.query,
+            token: `@${spot.rest.slice(0, aliasHit.tokenLength)}`,
+            options: aliasHit.match.candidates,
+          };
+          break;
+        }
+      }
     }
+  }
+
+  if (ambiguousSubjects) {
+    return { explicitChannels, ambiguousSubjects };
   }
 
   if (!subject) {
@@ -421,6 +462,15 @@ export function buildCanonicalCommandInput(
     const canonical = (`/${commandName}` + (cleanInstructions ? ` ${cleanInstructions}` : '')).trim();
     return {
       canonicalPrompt: canonical,
+      displayText: rawText.trim(),
+      resolved,
+      commandName,
+    };
+  }
+
+  if (resolved.ambiguousSubjects) {
+    return {
+      canonicalPrompt: rawText.trim(),
       displayText: rawText.trim(),
       resolved,
       commandName,
@@ -627,7 +677,7 @@ export function buildComposerPopover(params: {
 
     const activeSubs = visibleSubjects(subjects);
     const items: PopoverItem[] = activeSubs
-      .filter((s) => !term || `${s.name} ${s.code}`.normalize('NFC').toLowerCase().includes(term))
+      .filter((s) => subjectMatchesAliasQuery(s, rawSearch))
       .map((s) => {
         const chCount = s.chapters.filter((ch) => !isChapterArchived(s, ch)).length;
         return {

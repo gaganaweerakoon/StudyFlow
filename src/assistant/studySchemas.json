@@ -21,6 +21,15 @@
       },
       "savePreviousReply": { "type": "object", "properties": { "title": { "type": "string" } } },
       "noteClarification": { "type": "string", "enum": ["destination", "cancel"] },
+      "scopeIntent": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {
+          "action": { "type": "string", "enum": ["clear_all", "drop_subject"] },
+          "subject": { "type": "string" },
+          "subjectEnglish": { "type": "string" }
+        }
+      },
       "timing": {
         "type": "object",
         "required": ["topic", "date"],

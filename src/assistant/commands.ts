@@ -2,6 +2,7 @@ import type { ChapterItem, NavRoute, Subject, TaskItem, StudySession, UnitItem }
 import { filterAndSortTasks, OPEN_DUE_SCOPES, type TaskScope } from '../utils/studyLogic';
 import { formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, matchesSyllabusScope, type SyllabusScope } from '../utils/syllabusHierarchy';
 import type { SyllabusResource } from '../utils/syllabusResources';
+import { resolveSubjectReference } from './subjectAliases';
 
 export const commands = {
   due: { kind: 'read', description: 'List open deadlines. Today, overdue, tomorrow, or this week.', scope: true },
@@ -75,9 +76,14 @@ type MissingScope = { error: string; scope?: never; subject?: never; unit?: neve
 export function resolveCommandScope(part: CommandPart, subjects: Subject[]): CommandScope | MissingScope {
   const [subjectRef, unitRef, chapterRef] = part.refs;
   if (!subjectRef) return { scope: { subjectId: '' } };
-  const matches = visibleSubjects(subjects).filter(subject => matchesReference(subjectRef, subject.id, subject.name));
-  if (matches.length !== 1) return { error: 'Choose a subject from the @ picker.' };
-  const [subject] = matches;
+  const subjectMatch = resolveSubjectReference(subjectRef, subjects);
+  if (subjectMatch.kind === 'ambiguous') {
+    return {
+      error: `Multiple subjects match “${subjectMatch.query}”: ${subjectMatch.candidates.map(item => item.name).join(' · ')}. Choose a specific subject from the @ picker.`,
+    };
+  }
+  if (subjectMatch.kind !== 'matched') return { error: 'Choose a subject from the @ picker.' };
+  const subject = subjectMatch.subject;
   if (!unitRef) return { subject, scope: { subjectId: subject.id } };
   const units = unitOptions(subject).filter(({ unit, label }) =>
     matchesReference(unitRef, unit.id, unit.title) || normalize(unitRef) === normalize(label));

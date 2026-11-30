@@ -23,6 +23,16 @@ import {
   shouldRunTurnIntent,
   streamingRegenerateMessage,
 } from './regeneration';
+import {
+  formatAmbiguousSubjectNotice,
+  isScopeTurnCommitValid,
+  resolveConversationTurnScope,
+  resolveLastReadScope,
+  SCOPE_CLEARED_REPLY,
+  validateStructuredScopeIntent,
+  type ConversationScopeBoundary,
+  type ScopeTurnGuardSnapshot,
+} from './conversationScope';
 import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -129,19 +139,8 @@ interface TurnContextSelection {
   explicitChannels: WorkspaceChannelId[];
   pinnedMentions?: PinnedMentionScope;
   scope?: SyllabusScope;
+  scopeSkipped?: boolean;
   includeWorkspace: boolean;
-}
-
-function conversationScope(messages: ChatMessage[], subjects: ReturnType<typeof useApp>['subjects']) {
-  for (const message of messages.slice().reverse()) {
-    if (message.role !== 'user') continue;
-    const stored = message.turnContext?.scope;
-    if (stored) return stored;
-    const priorCommand = message.commandInput && parseCommand(message.commandInput);
-    if (priorCommand && priorCommand.refs.length) return resolveCommandScope(priorCommand, subjects).scope;
-    const inline = resolveInlineMentions(message.text, subjects, message.turnContext?.pinnedMentions);
-    if (inline.subject) return { subjectId: inline.subject.id, unitId: inline.unit?.id, chapterId: inline.chapter?.id };
-  }
 }
 
 export interface ChatMessage extends ChatTurn {
@@ -152,6 +151,7 @@ export interface ChatMessage extends ChatTurn {
   id: string;
   savePending?: boolean;
   localCommand?: boolean;
+  scopeClearBoundary?: boolean;
   commandInput?: string;
   commandSourceId?: string;
   readScope?: CommandPart;
@@ -183,6 +183,7 @@ export interface Conversation {
   temporary?: boolean;
   title: string;
   titleSource?: 'default' | 'ai' | 'manual';
+  scopeClearBoundary?: ConversationScopeBoundary;
   messages: ChatMessage[];
 }
 
@@ -352,6 +353,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [draft, setDraft] = useState('');
   const [dismissedChannels, setDismissedChannels] = useState<WorkspaceChannelId[]>([]);
   const [pinnedMentions, setPinnedMentions] = useState<PinnedMentionScope>({});
+  const [skipScopeForTurn, setSkipScopeForTurn] = useState(false);
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
   const unsavedResults = useRef(new Map<string, {summaries: string[]; links: AppliedActionLink[]}>());
   const pendingNote = useRef<{
@@ -400,9 +402,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, [app.focusTimer.running, app.tasks, app.sessions, app.goals, app.focusHistory, app.preferences.pipCheckIns]);
   const keys = useRef<Partial<Record<Provider, string>>>({});
   const activeRequest = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const scopeEpochRef = useRef(0);
   const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string } | null>(null);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
 
   useEffect(() => {
     let cancelled = false;
@@ -562,13 +568,58 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     [draft, app.subjects, pinnedMentions],
   );
 
-  const draftInheritedScope = useMemo(() => {
-    if (draftResolution.subject || !includeContext || dismissedChannels.includes('syllabus')) return;
-    const scope = conversationScope(active.messages, app.subjects);
-    if (!scope) return;
-    const target = resolveCommandScope({ name: 'syllabus', refs: scopeReferences(scope), instructions: '' }, app.subjects);
-    return target.error === undefined ? target : undefined;
-  }, [active.messages, app.subjects, dismissedChannels, draftResolution.subject, includeContext]);
+  useEffect(() => {
+    if (skipScopeForTurn && (draftResolution.subject || draftResolution.ambiguousSubjects)) {
+      setSkipScopeForTurn(false);
+    }
+  }, [skipScopeForTurn, draftResolution.subject, draftResolution.ambiguousSubjects]);
+
+  const draftScopeResolution = useMemo(
+    () =>
+      resolveConversationTurnScope({
+        baseMessages: active.messages,
+        subjects: app.subjects,
+        scopeClearBoundary: active.scopeClearBoundary,
+        includeWorkspace: includeContext,
+        excludedChannels: dismissedChannels,
+        skipScopeForTurn,
+        inline: draftResolution,
+      }),
+    [
+      active.messages,
+      active.scopeClearBoundary,
+      app.subjects,
+      includeContext,
+      dismissedChannels,
+      skipScopeForTurn,
+      draftResolution,
+    ],
+  );
+
+  const draftInheritedScope =
+    draftScopeResolution.status === 'active' ? draftScopeResolution.selection : undefined;
+  const draftSkippedScope =
+    draftScopeResolution.status === 'skipped' ? draftScopeResolution.skippedSelection : undefined;
+
+  const clearConversationScope = useCallback(() => {
+    if (busy || activeRequest.current) return;
+    const targetId = active.id;
+    scopeEpochRef.current += 1;
+    setSkipScopeForTurn(false);
+    setConversations((items) =>
+      items.map((chat) =>
+        chat.id !== targetId
+          ? chat
+          : {
+              ...chat,
+              scopeClearBoundary: {
+                afterMessageId: chat.messages.at(-1)?.id ?? null,
+                clearedAt: Date.now(),
+              },
+            },
+      ),
+    );
+  }, [active.id, busy]);
 
   useEffect(() => {
     if (!dismissedChannels.length || !draftResolution.explicitChannels.length) return;
@@ -588,9 +639,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           includedChannels: draftResolution.explicitChannels,
           excludedChannels: dismissedChannels,
-          subjectId: draftResolution.subject?.id ?? draftInheritedScope?.subject?.id,
-          unitId: draftResolution.unit?.id ?? draftInheritedScope?.unit?.id,
-          chapterId: draftResolution.chapter?.id ?? draftInheritedScope?.chapter?.id,
+          subjectId: draftScopeResolution.selection?.subject?.id,
+          unitId: draftScopeResolution.selection?.unit?.id,
+          chapterId: draftScopeResolution.selection?.chapter?.id,
         },
       ),
     [
@@ -600,10 +651,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       fallbackAttachmentPrompt,
       settings.timezone,
       draftResolution.explicitChannels,
-      draftResolution.subject?.id,
-      draftResolution.unit?.id,
-      draftResolution.chapter?.id,
-      draftInheritedScope,
+      draftScopeResolution.selection?.subject?.id,
+      draftScopeResolution.selection?.unit?.id,
+      draftScopeResolution.selection?.chapter?.id,
       dismissedChannels,
     ],
   );
@@ -618,8 +668,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       subject: draftResolution.subject,
       unit: draftResolution.unitToken ? draftResolution.unit : undefined,
       inheritedScope: draftInheritedScope,
+      skippedScope: draftSkippedScope,
+      scopeStatus: draftScopeResolution.status,
       chapter: draftResolution.chapter,
       chapterPath: draftResolution.chapterPath,
+      ambiguousSubjects: draftResolution.ambiguousSubjects,
       ambiguousChapters: draftResolution.ambiguousChapters,
       explicitChannels: explicitFiltered,
       autoChannels: autoFiltered,
@@ -627,6 +680,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       dismissedChannels,
       pinnedMentions,
       setPinnedMentions,
+      skipConversationScope: () => {
+        scopeEpochRef.current += 1;
+        setSkipScopeForTurn(true);
+      },
+      restoreSkippedScope: () => {
+        scopeEpochRef.current += 1;
+        setSkipScopeForTurn(false);
+      },
+      clearConversationScope,
+      resolveAmbiguousSubject: (chosen: ReturnType<typeof useApp>['subjects'][number]) => {
+        const token = draftResolution.ambiguousSubjects?.token;
+        if (token) {
+          setDraft((prev) => prev.replace(token, `@${chosen.name}`));
+        }
+        setPinnedMentions({ subject: { id: chosen.id, label: chosen.name } });
+        setSkipScopeForTurn(false);
+        setNotice('');
+      },
       unDismissChannel: (id: WorkspaceChannelId) =>
         setDismissedChannels((prev) => prev.filter((item) => item !== id)),
       dismissChannel: (id: WorkspaceChannelId) => {
@@ -667,7 +738,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setPinnedMentions((prev) => (prev.chapter ? { ...prev, chapter: undefined } : prev));
       },
     };
-  }, [context, dismissedChannels, includeContext, draftResolution, draftInheritedScope, pinnedMentions]);
+  }, [
+    context,
+    dismissedChannels,
+    includeContext,
+    draftResolution,
+    draftInheritedScope,
+    draftSkippedScope,
+    draftScopeResolution.status,
+    pinnedMentions,
+    clearConversationScope,
+  ]);
   const available = isAssistantAvailable();
 
   const activitySummary = useMemo(
@@ -816,11 +897,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function switchChat(id: string) {
     if (busy) return;
+    scopeEpochRef.current += 1;
     if (pendingNote.current?.chatId !== id) pendingNote.current = null;
     setActiveId(id);
     setDraft('');
     setDismissedChannels([]);
     setPinnedMentions({});
+    setSkipScopeForTurn(false);
     setAttachments([]);
     setPreviousAttachments([]);
     setNotice('');
@@ -829,6 +912,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function newChat() {
     if (busy) return;
     if (!active.messages.length && !active.temporary) return;
+    scopeEpochRef.current += 1;
     const id = createId();
     setConversations((items) => [{ ...initial, id }, ...items].slice(0, historyLimit + 1));
     switchChat(id);
@@ -836,6 +920,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function newTemporaryChat() {
     if (busy) return;
+    scopeEpochRef.current += 1;
     const id = createId();
     setConversations(items => [{ ...initial, id, temporary: true, title: 'Temporary chat', titleSource: 'manual' },
       ...items.filter(chat => !chat.temporary)]);
@@ -852,6 +937,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function removeChat(id: string) {
     if (busy) return;
+    scopeEpochRef.current += 1;
     const remaining = conversations.filter((chat) => chat.id !== id);
     const next = remaining.length ? remaining : [{ ...initial, id: createId() }];
     setConversations(next);
@@ -1045,18 +1131,32 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const inline = canonical.resolved;
     const explicitScope = inline.subject ? { subjectId: inline.subject.id, unitId: inline.unit?.id, chapterId: inline.chapter?.id } : undefined;
-    const inheritedScope = !generateImage && includeWorkspace && !activeExcluded.includes('syllabus') &&
-      (!command || entry?.scope)
-      ? (options?.turnContext ? options.turnContext.scope : conversationScope(baseMsgs, localWorkspace.subjects))
-      : undefined;
-    const resolvedScope = command?.refs.length ? undefined : explicitScope ?? inheritedScope;
-    const scopePart = command ?? { name: 'syllabus' as const, refs: [], instructions: '' };
-    const selected = resolveCommandScope(
-      resolvedScope ? { ...scopePart, refs: scopeReferences(resolvedScope) } : scopePart,
-      localWorkspace.subjects,
-    );
-    if (selected.error && (explicitScope || command?.refs.length)) { setNotice(selected.error); return; }
-    const selectedScope = selected.error === undefined ? selected : undefined;
+    const activeSkipScope = options?.turnContext
+      ? Boolean(options.turnContext.scopeSkipped)
+      : overridePrompt === undefined
+        ? skipScopeForTurn
+        : false;
+    const isHistoricalSnapshot = Boolean(options?.regenerating || options?.baseMessages);
+    const turnScope = resolveConversationTurnScope({
+      baseMessages: baseMsgs,
+      subjects: localWorkspace.subjects,
+      scopeClearBoundary: active.scopeClearBoundary,
+      includeWorkspace,
+      generateImage,
+      excludedChannels: activeExcluded,
+      skipScopeForTurn: activeSkipScope,
+      command,
+      commandAllowsScope: entry?.scope,
+      inline,
+      turnContextSnapshot: options?.turnContext,
+      isHistoricalSnapshot,
+    });
+    if (turnScope.status === 'ambiguous') {
+      setNotice(turnScope.error ?? 'Choose a specific subject from the @ picker.');
+      return;
+    }
+
+    const selectedScope = turnScope.selection ?? (command ? { scope: { subjectId: '' } } : undefined);
     const selection = command ? selectedScope : undefined;
     const explicitChannelsForTurn = [...new Set([
       ...canonical.resolved.explicitChannels, ...(options?.turnContext?.explicitChannels ?? []),
@@ -1065,7 +1165,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       excludedChannels: activeExcluded,
       explicitChannels: explicitChannelsForTurn,
       pinnedMentions: activePinned,
-      scope: selectedScope?.scope.subjectId ? selectedScope.scope : undefined,
+      scope: turnScope.scope?.subjectId ? turnScope.scope : undefined,
+      ...(activeSkipScope ? { scopeSkipped: true } : {}),
       includeWorkspace,
     };
     const display = command && command.refs.length && selection && /@\{[^}]+\}/.test(typed)
@@ -1075,6 +1176,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setDraft('');
         setDismissedChannels([]);
         setPinnedMentions({});
+        setSkipScopeForTurn(false);
       }
       setNotice('');
       if (pendingNote.current?.chatId === active.id) pendingNote.current = null;
@@ -1247,6 +1349,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setDraft('');
         setDismissedChannels([]);
         setPinnedMentions({});
+        setSkipScopeForTurn(false);
         setAttachments([]);
       }
       recordFailedAttempt(
@@ -1270,18 +1373,53 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !currentAttachments.length && pending?.chatId === targetChatId &&
       pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
       ? pending : null;
-    const lastRead = activeExcluded.length ? undefined : baseMsgs.at(-1)?.readScope;
+    const lastRead = resolveLastReadScope(
+      baseMsgs,
+      active.scopeClearBoundary,
+      activeSkipScope,
+      activeExcluded,
+      isHistoricalSnapshot,
+    );
     const lastScope = lastRead ? resolveCommandScope(lastRead, localWorkspace.subjects) : undefined;
+    const scopeTurnEligible =
+      !command &&
+      toolsAllowed &&
+      !options?.readOnly &&
+      !options?.regenerating &&
+      !options?.baseMessages &&
+      !requestedSourceId &&
+      !currentAttachments.length &&
+      !clarification &&
+      !generateImage &&
+      !inline.subject &&
+      !inline.ambiguousSubjects &&
+      !explicitChannelsForTurn.length;
+    const requestId = ++requestSeqRef.current;
+    const capturedScopeGuard: ScopeTurnGuardSnapshot = {
+      requestId,
+      chatId: targetChatId,
+      epoch: scopeEpochRef.current,
+      baseLength: baseMsgs.length,
+      tailId: baseMsgs.at(-1)?.id ?? null,
+      boundaryAfterId: active.scopeClearBoundary?.afterMessageId ?? null,
+      boundaryClearedAt: active.scopeClearBoundary?.clearedAt ?? null,
+    };
     const meaningInput = shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
       ? (stripRecognizedChannels(typed) || typed)
       : '';
     const meaning = options?.readOnly
       ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' as const }
-      : await interpretTurn(meaningInput, { provider, model },
-          request => sendChat(request, key, control.signal), clock.label, clarification?.question,
-          lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined);
+      : await interpretTurn(
+          meaningInput,
+          { provider, model },
+          request => sendChat(request, key, control.signal),
+          clock.label,
+          clarification?.question,
+          lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined,
+          { allowScopeIntent: scopeTurnEligible },
+        );
     if (control.signal.aborted) {
-      activeRequest.current = null;
+      if (activeRequest.current === control) activeRequest.current = null;
       setBusy(false);
       return;
     }
@@ -1294,9 +1432,132 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setAttachments(currentAttachments);
       }
       setNotice('Pip could not interpret this request. Your draft is ready to send again.');
-      activeRequest.current = null;
+      if (activeRequest.current === control) activeRequest.current = null;
       setBusy(false);
       return;
+    }
+
+    if (scopeTurnEligible && meaning.scopeIntent) {
+      const liveChat = conversationsRef.current.find((chat) => chat.id === targetChatId);
+      const commitValid =
+        Boolean(liveChat) &&
+        isScopeTurnCommitValid(capturedScopeGuard, {
+          aborted: control.signal.aborted,
+          isCurrentRequest:
+            activeRequest.current === control && requestSeqRef.current === capturedScopeGuard.requestId,
+          activeChatId: activeIdRef.current,
+          epoch: scopeEpochRef.current,
+          baseLength: liveChat!.messages.length,
+          tailId: liveChat!.messages.at(-1)?.id ?? null,
+          boundaryAfterId: liveChat!.scopeClearBoundary?.afterMessageId ?? null,
+          boundaryClearedAt: liveChat!.scopeClearBoundary?.clearedAt ?? null,
+        });
+      if (!commitValid || !liveChat) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      const liveSubjects = currentApp.current.subjects;
+      const liveTurnScope = resolveConversationTurnScope({
+        baseMessages: liveChat.messages,
+        subjects: liveSubjects,
+        scopeClearBoundary: liveChat.scopeClearBoundary,
+        includeWorkspace,
+        generateImage,
+        excludedChannels: activeExcluded,
+        skipScopeForTurn: activeSkipScope,
+        inline,
+      });
+      const liveActiveSubjectId =
+        liveTurnScope.status === 'active' ? liveTurnScope.scope?.subjectId : undefined;
+      const hasCompetingMeaning = Boolean(
+        meaning.failed ||
+          meaning.explicitWrite ||
+          meaning.tool ||
+          meaning.memoryUpdate ||
+          meaning.workspaceRead ||
+          meaning.noteClarification ||
+          meaning.reminder !== 'none' ||
+          meaning.timing ||
+          meaning.detailed,
+      );
+      const validatedScope = validateStructuredScopeIntent({
+        rawText: typed,
+        scopeIntent: meaning.scopeIntent,
+        subjects: liveSubjects,
+        currentActiveSubjectId: liveActiveSubjectId,
+        hasCommand: Boolean(command),
+        generateImage,
+        readOnly: options?.readOnly,
+        regenerating: Boolean(options?.regenerating),
+        isHistoricalSnapshot,
+        hasAttachments: currentAttachments.length > 0,
+        hasSourceNote: Boolean(requestedSourceId),
+        hasClarification: Boolean(clarification),
+        hasInlineScopeOrChannel: Boolean(
+          inline.subject || inline.ambiguousSubjects || explicitChannelsForTurn.length > 0,
+        ),
+        hasCompetingMeaning,
+      });
+
+      if (validatedScope.kind === 'ambiguous') {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        setNotice(formatAmbiguousSubjectNotice(validatedScope.query, validatedScope.candidates));
+        return;
+      }
+
+      if (validatedScope.kind === 'clear') {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        if (overridePrompt === undefined) {
+          setDraft('');
+          setDismissedChannels([]);
+          setPinnedMentions({});
+          setSkipScopeForTurn(false);
+        }
+        setNotice('');
+        if (pendingNote.current?.chatId === targetChatId) pendingNote.current = null;
+        scopeEpochRef.current += 1;
+        const userId = createId();
+        const replyId = createId();
+        const clearTurnContext: TurnContextSelection = {
+          excludedChannels: activeExcluded,
+          explicitChannels: [],
+          includeWorkspace,
+        };
+        const clearUser: ChatMessage = {
+          id: userId,
+          role: 'user',
+          text: typed,
+          scopeClearBoundary: true,
+          turnContext: clearTurnContext,
+        };
+        const clearReply: ChatMessage = {
+          id: replyId,
+          role: 'assistant',
+          state: 'complete',
+          localCommand: true,
+          scopeClearBoundary: true,
+          text: SCOPE_CLEARED_REPLY,
+        };
+        setConversations((items) =>
+          items.map((chat) =>
+            chat.id !== targetChatId
+              ? chat
+              : {
+                  ...chat,
+                  scopeClearBoundary: {
+                    afterMessageId: replyId,
+                    clearedAt: Date.now(),
+                  },
+                  messages: [...liveChat.messages, clearUser, clearReply],
+                },
+          ),
+        );
+        return;
+      }
     }
 
     if (meaning.memoryUpdate && !meaning.tool && writesAllowed && !options?.readOnly && !currentAttachments.length && !clarification) {
@@ -1353,6 +1614,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setDraft('');
         setDismissedChannels([]);
         setPinnedMentions({});
+        setSkipScopeForTurn(false);
         setAttachments([]);
       }
       const userId = createId();
@@ -1622,6 +1884,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setDraft('');
       setDismissedChannels([]);
       setPinnedMentions({});
+      setSkipScopeForTurn(false);
       setAttachments([]);
     }
     if (currentAttachments.length) setPreviousAttachments(currentAttachments);
@@ -1933,6 +2196,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     setDraft(target.prompt);
     setDismissedChannels(target.turnContext?.excludedChannels ?? []);
     setPinnedMentions(target.turnContext?.pinnedMentions ?? {});
+    setSkipScopeForTurn(Boolean(target.turnContext?.scopeSkipped));
     setAttachments(target.attachments);
   }
 
@@ -3642,7 +3906,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     editAndResendMessage,
     regenerateMessage,
     send,
-    stop: () => activeRequest.current?.abort(),
+    stop: () => {
+      scopeEpochRef.current += 1;
+      activeRequest.current?.abort();
+    },
   };
 }
 
