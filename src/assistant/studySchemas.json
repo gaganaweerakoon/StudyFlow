@@ -30,6 +30,10 @@
           "subjectEnglish": { "type": "string" }
         }
       },
+      "priorReference": {
+        "type": "string",
+        "enum": ["none", "prior_item_tutor", "language_restatement"]
+      },
       "timing": {
         "type": "object",
         "required": ["topic", "date"],

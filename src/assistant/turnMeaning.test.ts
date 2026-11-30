@@ -236,3 +236,119 @@ test('standalone scopeIntent takes priority over bare echo workspaceRead.followU
     assert.equal(res.scopeIntent, undefined, `Expected scopeIntent stripped for ${JSON.stringify(raw)}`);
   }
 });
+
+test('priorReference is strictly opt-in, sends zero task/history data, and keeps default turn_intent byte-identical', async () => {
+  const mkStream = (obj: Record<string, unknown>, onReq?: (req: { clientContext?: string; context: string; history: unknown[]; allowedTools?: string[]; workspaceActions?: boolean; documents?: unknown; studyGeneration?: string }) => void) =>
+    async function* (req: { clientContext?: string; context: string; history: unknown[]; allowedTools?: string[]; workspaceActions?: boolean; documents?: unknown; studyGeneration?: string }) {
+      onReq?.(req);
+      yield { type: 'text' as const, text: JSON.stringify(obj) };
+      yield { type: 'done' as const };
+    };
+
+  let defaultInstructions = '';
+  const withoutOptIn = await interpretTurn(
+    'Teach me that',
+    model,
+    mkStream(
+      { routingText: 'Teach me that', explicitWrite: false, detailed: true, reminder: 'none', priorReference: 'prior_item_tutor' },
+      (req) => {
+        defaultInstructions = req.clientContext ?? '';
+        assert.equal(req.context, '');
+        assert.deepEqual(req.history, []);
+        assert.deepEqual(req.allowedTools, []);
+        assert.equal(req.workspaceActions, false);
+        assert.equal(req.documents, undefined);
+        assert.equal(req.studyGeneration, 'turn_intent');
+      },
+    ),
+    '2026-11-30 00:15 (Asia/Colombo, GMT+05:30)',
+    undefined,
+    '/due @භෞතික විද්‍යාව today',
+    { allowScopeIntent: true },
+  );
+  assert.doesNotMatch(defaultInstructions, /priorReference/);
+  assert.equal(withoutOptIn.priorReference, undefined);
+
+  // Opt-in candidate_task mode accepts prior_item_tutor only (rejects language_restatement)
+  let candidateInstructions = '';
+  const tutorResult = await interpretTurn(
+    'Teach me that',
+    model,
+    mkStream(
+      { routingText: 'Teach me that', explicitWrite: false, detailed: true, reminder: 'none', priorReference: 'prior_item_tutor' },
+      (req) => {
+        candidateInstructions = req.clientContext ?? '';
+        assert.equal(req.context, '');
+        assert.deepEqual(req.history, []);
+        assert.equal(req.studyGeneration, 'turn_intent');
+      },
+    ),
+    '2026-11-30 00:15 (Asia/Colombo, GMT+05:30)',
+    undefined,
+    '/due @භෞතික විද්‍යාව today',
+    { allowScopeIntent: true, allowPriorReference: 'candidate_task' },
+  );
+  assert.match(candidateInstructions, /priorReference to "prior_item_tutor"/);
+  assert.equal(tutorResult.priorReference, 'prior_item_tutor');
+
+  const wrongModeInCandidate = await interpretTurn(
+    'Say it in English',
+    model,
+    mkStream({ routingText: 'Say it in English', explicitWrite: false, detailed: false, reminder: 'none', priorReference: 'language_restatement' }),
+    '',
+    undefined,
+    undefined,
+    { allowScopeIntent: true, allowPriorReference: 'candidate_task' },
+  );
+  assert.equal(wrongModeInCandidate.priorReference, undefined);
+
+  // Opt-in bound_discussion mode accepts language_restatement only (rejects prior_item_tutor)
+  let discussionInstructions = '';
+  const restateResult = await interpretTurn(
+    'Say it in English',
+    model,
+    mkStream(
+      { routingText: 'Say it in English', explicitWrite: false, detailed: false, reminder: 'none', priorReference: 'language_restatement' },
+      (req) => {
+        discussionInstructions = req.clientContext ?? '';
+        assert.equal(req.context, '');
+        assert.deepEqual(req.history, []);
+      },
+    ),
+    '2026-11-30 00:15 (Asia/Colombo, GMT+05:30)',
+    undefined,
+    undefined,
+    { allowScopeIntent: true, allowPriorReference: 'bound_discussion' },
+  );
+  assert.match(discussionInstructions, /priorReference to "language_restatement"/);
+  assert.equal(restateResult.priorReference, 'language_restatement');
+
+  const wrongModeInDiscussion = await interpretTurn(
+    'Teach me that',
+    model,
+    mkStream({ routingText: 'Teach me that', explicitWrite: false, detailed: true, reminder: 'none', priorReference: 'prior_item_tutor' }),
+    '',
+    undefined,
+    undefined,
+    { allowScopeIntent: true, allowPriorReference: 'bound_discussion' },
+  );
+  assert.equal(wrongModeInDiscussion.priorReference, undefined);
+
+  // Competing intents (write, tool, workspaceRead, scopeIntent, memoryUpdate, reminder, invalid value) strip priorReference
+  const competing: Record<string, unknown>[] = [
+    { routingText: 'Delete that task', explicitWrite: true, tool: 'delete_tasks', detailed: false, reminder: 'none', priorReference: 'prior_item_tutor' },
+    { routingText: 'Show tomorrow due', explicitWrite: false, detailed: false, reminder: 'none', workspaceRead: { command: 'due', filter: 'tomorrow' }, priorReference: 'prior_item_tutor' },
+    { routingText: 'Clear scope', explicitWrite: false, detailed: false, reminder: 'none', scopeIntent: { action: 'clear_all' }, priorReference: 'prior_item_tutor' },
+    { routingText: 'Remember concise', explicitWrite: false, detailed: false, reminder: 'none', memoryUpdate: { action: 'remember', field: 'general', value: 'brief' }, priorReference: 'prior_item_tutor' },
+    { routingText: 'Remind me', explicitWrite: false, detailed: false, reminder: 'request', priorReference: 'prior_item_tutor' },
+    { routingText: 'None value', explicitWrite: false, detailed: false, reminder: 'none', priorReference: 'none' },
+  ];
+  for (const raw of competing) {
+    const res = await interpretTurn('test', model, mkStream(raw), '', undefined, undefined, {
+      allowScopeIntent: true,
+      allowPriorReference: 'candidate_task',
+    });
+    assert.equal(res.priorReference, undefined, `Expected priorReference stripped for ${JSON.stringify(raw)}`);
+  }
+});
+

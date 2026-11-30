@@ -33,6 +33,16 @@ import {
   type ConversationScopeBoundary,
   type ScopeTurnGuardSnapshot,
 } from './conversationScope';
+import {
+  BOUND_TASK_UNAVAILABLE_NOTICE,
+  BOUND_TASK_UNAVAILABLE_REPLY,
+  buildBoundTaskPayload,
+  extractSingleCandidateTaskLink,
+  revalidateBoundTaskSnapshotForReplay,
+  validateBoundTaskTurn,
+  type BoundTaskSnapshot,
+  type ValidatedBoundTask,
+} from './boundTask';
 import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -141,6 +151,7 @@ interface TurnContextSelection {
   scope?: SyllabusScope;
   scopeSkipped?: boolean;
   includeWorkspace: boolean;
+  boundTask?: BoundTaskSnapshot;
 }
 
 export interface ChatMessage extends ChatTurn {
@@ -350,8 +361,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [petOpen, setPetOpen] = useState(false);
   const [settingsRequested, setSettingsRequested] = useState(false);
   const [includeContext, setIncludeContextState] = useState(true);
+  const includeContextRef = useRef(includeContext);
+  includeContextRef.current = includeContext;
   const [draft, setDraft] = useState('');
   const [dismissedChannels, setDismissedChannels] = useState<WorkspaceChannelId[]>([]);
+  const dismissedChannelsRef = useRef(dismissedChannels);
+  dismissedChannelsRef.current = dismissedChannels;
   const [pinnedMentions, setPinnedMentions] = useState<PinnedMentionScope>({});
   const [skipScopeForTurn, setSkipScopeForTurn] = useState(false);
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
@@ -382,6 +397,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const lastStarterAttemptRef = useRef<string>('');
 
   function setIncludeContext(enabled: boolean) {
+    scopeEpochRef.current += 1;
+    includeContextRef.current = enabled;
     if (!enabled) {
       starterRequest.current?.abort();
       lastStarterAttemptRef.current = '';
@@ -698,11 +715,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setSkipScopeForTurn(false);
         setNotice('');
       },
-      unDismissChannel: (id: WorkspaceChannelId) =>
-        setDismissedChannels((prev) => prev.filter((item) => item !== id)),
+      unDismissChannel: (id: WorkspaceChannelId) => {
+        scopeEpochRef.current += 1;
+        setDismissedChannels((prev) => {
+          const next = prev.filter((item) => item !== id);
+          dismissedChannelsRef.current = next;
+          return next;
+        });
+      },
       dismissChannel: (id: WorkspaceChannelId) => {
+        scopeEpochRef.current += 1;
         setDraft((prev) => removeChannelTokenFromText(prev, id));
-        setDismissedChannels((prev) => (prev.includes(id) ? prev : [...prev, id]));
+        setDismissedChannels((prev) => {
+          const next = prev.includes(id) ? prev : [...prev, id];
+          dismissedChannelsRef.current = next;
+          return next;
+        });
       },
       removeSubjectMention: () => {
         setDraft((prev) => {
@@ -1250,7 +1278,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           chat.title + ' · ' + author + '\n' + passage).join('\n\n') : 'No matching passages in your saved chats.',
           localCommand: true, recallLinks: results.map(({ chat }) => ({ id: chat.id, title: chat.title })) });
       } else if (entry.kind === 'read') {
-        const result = executeReadCommand(command, selection, localWorkspace, localDay());
+        const result = executeReadCommand(command, selection, localWorkspace, requestClock(settings.timezone).date);
         if ('error' in result) { setNotice(result.error); return; }
         finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
           readScope: { ...command, refs: scopeReferences(selection.scope) } });
@@ -1394,6 +1422,41 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !inline.subject &&
       !inline.ambiguousSubjects &&
       !explicitChannelsForTurn.length;
+    const replayBoundSnapshot = options?.turnContext?.boundTask;
+    let resolvedBoundTask: ValidatedBoundTask | undefined;
+    if (replayBoundSnapshot) {
+      const effectiveReplayExcluded = [
+        ...new Set([...activeExcluded, ...dismissedChannelsRef.current]),
+      ];
+      const revalidated = revalidateBoundTaskSnapshotForReplay({
+        snapshot: replayBoundSnapshot,
+        baseMessages: baseMsgs,
+        scopeClearBoundary: active.scopeClearBoundary,
+        workspace: currentApp.current,
+        includeWorkspace: includeWorkspace && includeContextRef.current,
+        isTemporaryChat: active.temporary,
+        generateImage,
+        excludedChannels: effectiveReplayExcluded,
+        skipScopeForTurn: activeSkipScope,
+        scopedSubjectId: selectedScope?.subject?.id,
+        hasAttachments: currentAttachments.length > 0,
+      });
+      if (!revalidated) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        setNotice(BOUND_TASK_UNAVAILABLE_NOTICE);
+        return;
+      }
+      resolvedBoundTask = revalidated;
+    }
+
+    const priorTaskCandidate =
+      !resolvedBoundTask &&
+      scopeTurnEligible &&
+      !active.temporary &&
+      !activeSkipScope
+        ? extractSingleCandidateTaskLink(baseMsgs, active.scopeClearBoundary, isHistoricalSnapshot)
+        : null;
     const requestId = ++requestSeqRef.current;
     const capturedScopeGuard: ScopeTurnGuardSnapshot = {
       requestId,
@@ -1404,20 +1467,26 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       boundaryAfterId: active.scopeClearBoundary?.afterMessageId ?? null,
       boundaryClearedAt: active.scopeClearBoundary?.clearedAt ?? null,
     };
-    const meaningInput = shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
-      ? (stripRecognizedChannels(typed) || typed)
-      : '';
-    const meaning = options?.readOnly
-      ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' as const }
-      : await interpretTurn(
-          meaningInput,
-          { provider, model },
-          request => sendChat(request, key, control.signal),
-          clock.label,
-          clarification?.question,
-          lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined,
-          { allowScopeIntent: scopeTurnEligible },
-        );
+    const meaningInput =
+      !resolvedBoundTask &&
+      shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
+        ? (stripRecognizedChannels(typed) || typed)
+        : '';
+    const meaning =
+      options?.readOnly || resolvedBoundTask
+        ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' as const }
+        : await interpretTurn(
+            meaningInput,
+            { provider, model },
+            request => sendChat(request, key, control.signal),
+            clock.label,
+            clarification?.question,
+            lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined,
+            {
+              allowScopeIntent: scopeTurnEligible,
+              ...(priorTaskCandidate ? { allowPriorReference: priorTaskCandidate.kind } : {}),
+            },
+          );
     if (control.signal.aborted) {
       if (activeRequest.current === control) activeRequest.current = null;
       setBusy(false);
@@ -1598,11 +1667,102 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return;
       }
       if (target.error !== undefined) { setNotice(target.error); return; }
-      const result = executeReadCommand(part, target, currentApp.current, localDay());
+      const result = executeReadCommand(part, target, currentApp.current, requestClock(settings.timezone).date);
       if ('error' in result) { setNotice(result.error); return; }
       finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
         readScope: { ...part, refs: scopeReferences(target.scope) } });
       return;
+    }
+
+    if (!resolvedBoundTask && priorTaskCandidate && meaning.priorReference) {
+      const liveChat = conversationsRef.current.find((chat) => chat.id === targetChatId);
+      const commitValid =
+        Boolean(liveChat) &&
+        isScopeTurnCommitValid(capturedScopeGuard, {
+          aborted: control.signal.aborted,
+          isCurrentRequest:
+            activeRequest.current === control && requestSeqRef.current === capturedScopeGuard.requestId,
+          activeChatId: activeIdRef.current,
+          epoch: scopeEpochRef.current,
+          baseLength: liveChat!.messages.length,
+          tailId: liveChat!.messages.at(-1)?.id ?? null,
+          boundaryAfterId: liveChat!.scopeClearBoundary?.afterMessageId ?? null,
+          boundaryClearedAt: liveChat!.scopeClearBoundary?.clearedAt ?? null,
+        });
+      if (!commitValid || !liveChat) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      const liveWorkspace = currentApp.current;
+      const liveIncludeWorkspace = includeWorkspace && includeContextRef.current;
+      const liveExcluded = [
+        ...new Set([...activeExcluded, ...dismissedChannelsRef.current]),
+      ];
+      const liveTurnScope = resolveConversationTurnScope({
+        baseMessages: liveChat.messages,
+        subjects: liveWorkspace.subjects,
+        scopeClearBoundary: liveChat.scopeClearBoundary,
+        includeWorkspace: liveIncludeWorkspace,
+        generateImage,
+        excludedChannels: liveExcluded,
+        skipScopeForTurn: activeSkipScope,
+        inline,
+      });
+      const liveScopedSubjectId =
+        liveTurnScope.status === 'active' || liveTurnScope.status === 'explicit'
+          ? liveTurnScope.scope?.subjectId
+          : undefined;
+      const liveCandidate = extractSingleCandidateTaskLink(
+        liveChat.messages,
+        liveChat.scopeClearBoundary,
+        isHistoricalSnapshot,
+      );
+      const hasBoundCompetingMeaning = Boolean(
+        meaning.failed ||
+          meaning.explicitWrite ||
+          meaning.tool ||
+          meaning.memoryUpdate ||
+          meaning.workspaceRead ||
+          meaning.scopeIntent ||
+          meaning.noteClarification ||
+          meaning.reminder !== 'none' ||
+          meaning.timing,
+      );
+      const boundOutcome = validateBoundTaskTurn({
+        rawText: typed,
+        candidate: liveCandidate,
+        priorReference: meaning.priorReference,
+        workspace: liveWorkspace,
+        includeWorkspace: liveIncludeWorkspace,
+        isTemporaryChat: liveChat.temporary,
+        generateImage,
+        excludedChannels: liveExcluded,
+        skipScopeForTurn: activeSkipScope,
+        scopedSubjectId: liveScopedSubjectId,
+        hasCommand: Boolean(command),
+        hasAttachments: currentAttachments.length > 0,
+        hasSourceNote: Boolean(requestedSourceId),
+        hasClarification: Boolean(clarification),
+        hasInlineScopeOrChannel: Boolean(
+          inline.subject || inline.ambiguousSubjects || explicitChannelsForTurn.length > 0,
+        ),
+        hasCompetingMeaning: hasBoundCompetingMeaning,
+      });
+      if (boundOutcome.kind === 'unavailable') {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        finishCommand({ localCommand: true, text: BOUND_TASK_UNAVAILABLE_REPLY });
+        return;
+      }
+      if (boundOutcome.kind === 'bound') {
+        resolvedBoundTask = boundOutcome.validated;
+      }
+    }
+
+    if (resolvedBoundTask) {
+      turnContext.boundTask = resolvedBoundTask.snapshot;
     }
 
     const replyToClarification = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'destination');
@@ -1651,14 +1811,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setBusy(false);
       return;
     }
-    const allowedTools = resolveTurnAllowedTools({
-      readOnly: options?.readOnly,
-      commandTool: command && entry && 'tool' in entry ? entry.tool : undefined,
-      replyToClarification,
-      writesAllowed,
-      candidateTools: allowedTurnTools(meaning.tool, meaning.explicitWrite),
-      hasSourceNote: Boolean(sourceNote),
-    });
+    const allowedTools = resolvedBoundTask
+      ? []
+      : resolveTurnAllowedTools({
+          readOnly: options?.readOnly,
+          commandTool: command && entry && 'tool' in entry ? entry.tool : undefined,
+          replyToClarification,
+          writesAllowed,
+          candidateTools: allowedTurnTools(meaning.tool, meaning.explicitWrite),
+          hasSourceNote: Boolean(sourceNote),
+        });
     const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
@@ -1706,7 +1868,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const scopedChapter = selectedScope?.chapter;
     const scopedPath = selectedScope?.chapterPath;
     const explicitOnly = Boolean(command) || !toolsAllowed;
-    const sendContextResult = generateImage
+    const boundTaskPayload = resolvedBoundTask ? buildBoundTaskPayload(resolvedBoundTask) : null;
+
+    const sendContextResult = generateImage || boundTaskPayload
       ? null
       : !explicitOnly
         ? workspaceContext(
@@ -1738,7 +1902,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             )
           : null;
 
-    const sentChannelsList: WorkspaceChannelId[] = command && selection && command.name !== 'plan'
+    const sentChannelsList: WorkspaceChannelId[] = boundTaskPayload
+      ? boundTaskPayload.channels
+      : command && selection && command.name !== 'plan'
       ? [...new Set([
           ...explicitChannelsForTurn,
           ...(selectedSources?.used.length ? (['notes'] as WorkspaceChannelId[]) : []),
@@ -1751,8 +1917,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ])]
         : sendContextResult?.channels ?? [];
 
-    const requestContext =
-      command && selection && command.name !== 'plan'
+    const requestContext = boundTaskPayload
+      ? boundTaskPayload.context
+      : command && selection && command.name !== 'plan'
         ? JSON.stringify({
             scope: selection.chapterPath ?? selection.subject?.name,
             sources: selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })),
@@ -1798,20 +1965,30 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const commandMemory = command && includeWorkspace
       ? relevantPreferences(typed, enabledMemory(workspace.preferences)) : {};
-    const clientContextParts = [
-      `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
-      responsePreferences(settings, {
-        resource: Boolean(sourceNote || selectedSources?.used.length || attachedDocuments.length || attachedImage),
-        title: scopedSubject?.name,
-      }),
-      scopedSubject ? `Focused syllabus scope: ${scopedPath ?? scopedSubject.name}.` : '',
-      explicitChannelsForTurn.length > 0
-        ? `Explicitly tagged workspace channels: ${explicitChannelsForTurn.map((id) => '#' + id).join(', ')}.`
-        : '',
-      command ? tutorInstructions[command.name] ?? '' : '',
-      Object.keys(commandMemory).length ? 'Optional preferences explicitly saved by the user: ' + JSON.stringify(commandMemory) : '',
-      'Never claim to have changed saved memory in ordinary reply text. The app handles memory changes through a confirmation or explicit memory commands.',
-    ].filter(Boolean);
+    const clientContextParts = boundTaskPayload
+      ? [
+          `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
+          responsePreferences(settings, {
+            resource: false,
+            title: boundTaskPayload.languageTitle,
+          }),
+          boundTaskPayload.clientContextLine,
+          'Never claim to have changed saved memory in ordinary reply text. The app handles memory changes through a confirmation or explicit memory commands.',
+        ]
+      : [
+          `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
+          responsePreferences(settings, {
+            resource: Boolean(sourceNote || selectedSources?.used.length || attachedDocuments.length || attachedImage),
+            title: scopedSubject?.name,
+          }),
+          scopedSubject ? `Focused syllabus scope: ${scopedPath ?? scopedSubject.name}.` : '',
+          explicitChannelsForTurn.length > 0
+            ? `Explicitly tagged workspace channels: ${explicitChannelsForTurn.map((id) => '#' + id).join(', ')}.`
+            : '',
+          command ? tutorInstructions[command.name] ?? '' : '',
+          Object.keys(commandMemory).length ? 'Optional preferences explicitly saved by the user: ' + JSON.stringify(commandMemory) : '',
+          'Never claim to have changed saved memory in ordinary reply text. The app handles memory changes through a confirmation or explicit memory commands.',
+        ].filter(Boolean);
 
     const request: ChatRequest = {
       prompt,
@@ -1823,10 +2000,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
       context: requestContext,
       clientContext: generateImage ? undefined : clientContextParts.join(' '),
-      image: attachedImage,
-      documents: attachedDocuments.length ? attachedDocuments : undefined,
-      // A prior reply can quote records from an excluded channel.
-      history: generateImage || activeExcluded.length || !includeWorkspace ? [] : replyHistory(baseMsgs),
+      image: boundTaskPayload ? undefined : attachedImage,
+      documents: boundTaskPayload ? undefined : (attachedDocuments.length ? attachedDocuments : undefined),
+      // A prior reply can quote records from an excluded channel, and bound-task tutoring
+      // stays isolated from older conversation history.
+      history: boundTaskPayload || generateImage || activeExcluded.length || !includeWorkspace ? [] : replyHistory(baseMsgs),
     };
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
@@ -2212,7 +2390,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const files = filesFor(original);
     if (original.attachment && !files.length) { setDraft(clean); setNotice('Attach the original file again to edit this request.'); return; }
     const completed = Boolean(original.writeLocked || currentChat.messages[idx + 1]?.savePending || currentChat.messages[idx + 1]?.appliedActions?.length);
-    void send(false, clean, { baseMessages, overrideAttachments: files, turnContext: original.turnContext, readOnly: completed });
+    const editTurnContext = original.turnContext
+      ? { ...original.turnContext, boundTask: undefined }
+      : undefined;
+    void send(false, clean, { baseMessages, overrideAttachments: files, turnContext: editTurnContext, readOnly: completed });
   }
 
   function filesFor(turn: ChatMessage) {
