@@ -86,6 +86,10 @@ export class MockGoogleDriveAppDataAdapter implements DriveTransport {
     this.offline = offline;
   }
 
+  hasMockSession(accountSub: string): boolean {
+    return this.auth?.accountSub === accountSub;
+  }
+
   setAuthContext(auth: DriveAuthContext | null): void {
     this.auth = auth;
   }

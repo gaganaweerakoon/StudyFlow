@@ -23,10 +23,8 @@ import {
   Trash2,
   AlertTriangle,
   X,
-  Calendar,
 } from 'lucide-react';
-import { CalendarSyncSettingsCard } from '../../integrations/googleCalendar/CalendarSyncSettingsCard';
-import { DriveBackupSettingsCard } from '../../integrations/googleDrive/DriveBackupSettingsCard';
+import { GoogleWorkspaceSettingsCard } from '../../integrations/GoogleWorkspaceSettingsCard';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../firebase/AuthContext';
 import { useAssistant } from '../../assistant/AssistantContext';
@@ -42,7 +40,6 @@ type SettingsSection =
   | 'appearance'
   | 'themes'
   | 'study'
-  | 'calendar_sync'
   | 'timer'
   | 'notifications'
   | 'companion'
@@ -58,7 +55,6 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<
   { id: 'appearance', label: 'Appearance', icon: Monitor },
   { id: 'themes', label: 'Themes', icon: Palette },
   { id: 'study', label: 'Study Preferences', icon: BookOpen },
-  { id: 'calendar_sync', label: 'Calendar Sync', icon: Calendar },
   { id: 'timer', label: 'Focus Timer', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'companion', label: 'Mobile companion', icon: Smartphone },
@@ -168,10 +164,7 @@ export const SettingsView: React.FC = () => {
           className="lg:col-span-3 rounded-xl p-2 space-y-0.5"
           style={surfaceStyle}
         >
-          {SECTIONS.filter(item => {
-            if (item.id === 'calendar_sync') return showMockIntegrations;
-            return item.id !== 'companion' || isTauri();
-          }).map((s) => {
+          {SECTIONS.filter(item => item.id !== 'companion' || isTauri()).map((s) => {
             const Icon = s.icon;
             const active = section === s.id;
             return (
@@ -196,7 +189,6 @@ export const SettingsView: React.FC = () => {
         <div className="lg:col-span-9 rounded-xl p-5 space-y-5" style={surfaceStyle}>
           {section === 'companion' && <DesktopPairing />}
           {section === 'assistant' && <AssistantSettings />}
-          {showMockIntegrations && section === 'calendar_sync' && <CalendarSyncSettingsCard />}
           {section === 'language' && (
             <div className="space-y-6">
               <div>
@@ -738,7 +730,7 @@ export const SettingsView: React.FC = () => {
                   <Database className="w-3.5 h-3.5" /> Import
                 </button>}
               </div>
-              {showMockIntegrations && <DriveBackupSettingsCard />}
+              {showMockIntegrations && <GoogleWorkspaceSettingsCard />}
               {wipeData && (
                 <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
                   <div>

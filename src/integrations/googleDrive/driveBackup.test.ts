@@ -10,6 +10,10 @@ import {
   type PdfNoteRecoveryJournal,
 } from '../../assistant/pdfNoteContinuation';
 import { snapshotWriter } from '../../desktop/storage';
+import { MockGoogleCalendarAdapter } from '../googleCalendar/mockAdapter';
+import { createDefaultCalendarSyncLedger, executeCalendarSync } from '../googleCalendar/syncEngine';
+import { GOOGLE_CALENDAR_APP_CREATED_SCOPE } from '../googleCalendar/types';
+import { MOCK_GOOGLE_WORKSPACE_ACCOUNT, setMockGoogleWorkspaceConnection } from '../mockGoogleWorkspaceSession';
 import {
   assertAppDataSpace,
   assertLeastPrivilegeDriveAuth,
@@ -502,6 +506,52 @@ function createJapaneseGermanWorkspaceFixture(): WorkspaceSnapshot {
     },
   };
 }
+
+test('shared mock connection only authorizes both services and preserves manual data on disconnect', async () => {
+  const calendar = new MockGoogleCalendarAdapter(null);
+  const drive = new MockGoogleDriveAppDataAdapter(null);
+  const { accountSub, accountLabel } = MOCK_GOOGLE_WORKSPACE_ACCOUNT;
+
+  setMockGoogleWorkspaceConnection(true, calendar, drive);
+  assert.equal(calendar.hasMockSession(accountSub), true);
+  assert.equal(drive.hasMockSession(accountSub), true);
+  assert.deepEqual(calendar.getCallLog(), []);
+  assert.deepEqual(drive.getCallLog(), []);
+  assert.equal(drive.getStoredVersionCount(), 0);
+  assert.deepEqual(await calendar.getAuthContext(), {
+    accountSub, accountLabel, grantedScopes: [GOOGLE_CALENDAR_APP_CREATED_SCOPE],
+  });
+  assert.deepEqual(await drive.getAuthContext(), {
+    accountSub, accountLabel, grantedScopes: [GOOGLE_DRIVE_APPDATA_SCOPE],
+  });
+
+  const synced = await executeCalendarSync({
+    transport: calendar,
+    ledger: createDefaultCalendarSyncLedger('Asia/Colombo'),
+    projected: [],
+    excludedCounts: { sleep: 0, free: 0, nonStudy: 0, focusLogs: 0, cancelledOccurrences: 0 },
+    timeZone: 'Asia/Colombo',
+  });
+  assert.equal(synced.ok, true);
+  assert.ok(synced.ledger.calendarId);
+  const manualBackup = await createDriveBackupVersion({
+    transport: drive,
+    expectedAccountSub: accountSub,
+    workspace: createSinhalaWorkspaceFixture(),
+  });
+  assert.equal(manualBackup.ok, true);
+  assert.equal(drive.getStoredVersionCount(accountSub), 1);
+  calendar.clearCallLog();
+  drive.clearCallLog();
+
+  setMockGoogleWorkspaceConnection(false, calendar, drive);
+  assert.equal(calendar.hasMockSession(accountSub), false);
+  assert.equal(drive.hasMockSession(accountSub), false);
+  assert.deepEqual(calendar.getCallLog(), []);
+  assert.deepEqual(drive.getCallLog(), []);
+  assert.ok(calendar.getCalendar(synced.ledger.calendarId));
+  assert.equal(drive.getStoredVersionCount(accountSub), 1);
+});
 
 test('enforces least-privilege drive.appdata scope and appDataFolder space only', () => {
   assert.doesNotThrow(() =>

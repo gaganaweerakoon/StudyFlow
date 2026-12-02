@@ -1,7 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Clock,
   CloudUpload,
   Eye,
@@ -10,8 +9,6 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
-  Unlink,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -21,10 +18,9 @@ import {
   listDriveBackups,
   prepareDriveRestorePreview,
 } from './backupEngine';
-import { getBrowserPreviewDriveAdapter } from './mockAdapter';
+import type { MockGoogleDriveAppDataAdapter } from './mockAdapter';
 import {
   DEFAULT_MAX_DRIVE_BACKUP_BYTES,
-  GOOGLE_DRIVE_APPDATA_SCOPE,
   type DriveBackupErrorInfo,
   type DriveBackupVersionSummary,
   type DriveRestorePreview,
@@ -37,7 +33,13 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export const DriveBackupSettingsCard: React.FC = () => {
+interface DriveBackupSettingsCardProps {
+  accountSub: string | null;
+  transport: MockGoogleDriveAppDataAdapter;
+  onBusyChange: (busy: boolean) => void;
+}
+
+export function DriveBackupSettingsCard({ accountSub: connectedSub, transport, onBusyChange }: DriveBackupSettingsCardProps) {
   const {
     focusTimer,
     getBackupWorkspaceState,
@@ -45,11 +47,6 @@ export const DriveBackupSettingsCard: React.FC = () => {
     pushToast,
   } = useApp();
 
-  const transport = useMemo(() => getBrowserPreviewDriveAdapter(), []);
-
-  // Strictly in-memory session state for Phase 2A mock preview (never persisted as fake real cloud state).
-  const [connectedSub, setConnectedSub] = useState<string | null>(null);
-  const [connectedLabel, setConnectedLabel] = useState<string>('');
   const [versions, setVersions] = useState<DriveBackupVersionSummary[]>([]);
   const [lastReceipt, setLastReceipt] = useState<DriveUploadReceipt | null>(null);
   const [lastVerifiedPayloadSha, setLastVerifiedPayloadSha] = useState<string | null>(null);
@@ -70,61 +67,23 @@ export const DriveBackupSettingsCard: React.FC = () => {
   const [restoreModalError, setRestoreModalError] = useState<string | null>(null);
   const previewDialogRef = useRef<HTMLDialogElement>(null);
 
-  const refreshVersions = async (accountSub: string) => {
+  const refreshVersions = useCallback(async (accountSub: string) => {
     const listed = await listDriveBackups({ transport, expectedAccountSub: accountSub });
     if (listed.ok) {
       setVersions(listed.versions);
     } else {
       setErrorInfo(listed.error);
     }
-  };
+  }, [transport]);
 
-  const handleConnectMock = async () => {
-    setBusy(true);
-    setErrorInfo(null);
-    setStatusMessage('');
-    try {
-      const sub = 'mock-drive-student-sub-001';
-      const label = 'preview.student@example.test';
-      transport.setAuthContext({
-        accountSub: sub,
-        accountLabel: label,
-        grantedScopes: [GOOGLE_DRIVE_APPDATA_SCOPE],
-      });
-      setConnectedSub(sub);
-      setConnectedLabel(label);
-      await refreshVersions(sub);
-      setStatusMessage(
-        'Connected to in-memory mock Drive appDataFolder (preview only — no real Google Drive account is used).',
-      );
-      pushToast('Drive backup mock session started (in-memory preview)');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDisconnectMock = async () => {
-    setBusy(true);
-    setErrorInfo(null);
-    try {
-      await transport.revokeLocalSession();
-      setConnectedSub(null);
-      setConnectedLabel('');
-      setVersions([]);
-      setLastReceipt(null);
-      setLastVerifiedPayloadSha(null);
-      setPendingRetry(null);
-      setPreview(null);
-      setStatusMessage('Disconnected mock Drive backup session. Local workspace data was not changed.');
-      pushToast('Mock Drive backup session disconnected');
-    } finally {
-      setBusy(false);
-    }
-  };
+  useEffect(() => {
+    if (connectedSub) void refreshVersions(connectedSub);
+  }, [connectedSub, refreshVersions]);
 
   const handleManualBackup = async () => {
-    if (!connectedSub) return;
+    if (!connectedSub || busy) return;
     setBusy(true);
+    onBusyChange(true);
     setErrorInfo(null);
     setStatusMessage('');
     try {
@@ -159,12 +118,14 @@ export const DriveBackupSettingsCard: React.FC = () => {
       }
     } finally {
       setBusy(false);
+      onBusyChange(false);
     }
   };
 
   const handleOpenRestorePreview = async (driveFileId: string) => {
-    if (!connectedSub) return;
+    if (!connectedSub || busy) return;
     setBusy(true);
+    onBusyChange(true);
     setErrorInfo(null);
     setRestoreModalError(null);
     setAckUnsyncedOverwrite(false);
@@ -187,6 +148,7 @@ export const DriveBackupSettingsCard: React.FC = () => {
       }
     } finally {
       setBusy(false);
+      onBusyChange(false);
     }
   };
 
@@ -199,8 +161,9 @@ export const DriveBackupSettingsCard: React.FC = () => {
   };
 
   const handleConfirmRestore = async () => {
-    if (!preview) return;
+    if (!preview || !connectedSub || restoreBusy) return;
     setRestoreBusy(true);
+    onBusyChange(true);
     setRestoreModalError(null);
     try {
       const { snapshot, revision } = getBackupWorkspaceState();
@@ -226,163 +189,54 @@ export const DriveBackupSettingsCard: React.FC = () => {
       }
     } finally {
       setRestoreBusy(false);
+      onBusyChange(false);
     }
   };
 
   const confirmDisabled =
     restoreBusy ||
+    !connectedSub ||
     !preview ||
     focusTimer.running ||
     (preview.hasUnsyncedLocalChanges && !ackUnsyncedOverwrite);
 
   return (
-    <div
-      className="space-y-4 pt-4"
-      style={{ borderTop: '1px solid var(--border-subtle)' }}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <section className="space-y-3 border-t border-[var(--border-subtle)] pt-4" aria-label="Google Drive Backup">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
-            Google Drive Backup (appDataFolder)
+          <h3 className="flex items-center gap-2 font-display text-[15px] font-semibold text-[var(--text-primary)]">
+            <HardDrive className="w-4 h-4" aria-hidden="true" />
+            Google Drive Backup
           </h3>
-          <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-            Opt-in manual versioned snapshots stored privately in Google Drive&apos;s hidden appDataFolder.
-            No Firestore storage and no automatic live cross-device sync.
+          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+            Manually create or preview a mock backup. Includes local PDF bytes up to {formatBytes(DEFAULT_MAX_DRIVE_BACKUP_BYTES)}.
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+            Google credentials, saved Pip memory, chats, and PDF-note recovery journals stay out of the backup.
           </p>
         </div>
-        <span
-          className="font-mono-num text-[11px] px-2 py-0.5 rounded shrink-0"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-            color: 'var(--text-secondary)',
-          }}
-        >
-          drive.appdata only
-        </span>
-      </div>
-
-      {/* Explicit Mock Mode Notice — never implies durable real cloud storage */}
-      <div
-        className="rounded-xl p-3.5 space-y-1.5"
-        style={{
-          backgroundColor: 'var(--bg-surface-subtle)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--text-primary)]">
-            <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span>Preview Mock Adapter — Not Real Google Drive Storage</span>
-          </div>
-          <span className="font-mono-num text-[11px] text-amber-600 dark:text-amber-400">
-            In-memory session only
-          </span>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!connectedSub || busy}
+            onClick={() => void handleManualBackup()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium disabled:opacity-60"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
+            {pendingRetry ? 'Retry backup (Mock)' : 'Back up now (Mock)'}
+          </button>
+          <button
+            type="button"
+            disabled={!connectedSub || busy}
+            onClick={() => { if (connectedSub) void refreshVersions(connectedSub); }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-secondary)] disabled:opacity-60"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh backups
+          </button>
         </div>
-        <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">
-          This preview uses a local mock Drive <code className="font-mono-num">appDataFolder</code> adapter with
-          synthetic session state and zero live Google credentials. It does <strong>not</strong> upload to real Google
-          Drive, and mock versions reset when this page reloads. Use <strong>Export Workspace JSON</strong> above for
-          a real local archive file.
-        </p>
-        <p className="text-[11.5px] text-[var(--text-muted)]">
-          Includes study data and local PDF bytes (max {formatBytes(DEFAULT_MAX_DRIVE_BACKUP_BYTES)}). Excludes OAuth
-          tokens, API keys, Pip chats, PDF-note recovery journals, and unnecessary Google identifiers.
-        </p>
       </div>
-
-      {/* Opt-In Session Controls */}
-      <div
-        className="rounded-xl p-4 space-y-3"
-        style={{
-          backgroundColor: 'var(--bg-surface-subtle)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <HardDrive className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
-                <span>{connectedSub ? 'Mock appDataFolder session active' : 'Drive backup disabled'}</span>
-                {connectedSub && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Simulated (Mock)
-                  </span>
-                )}
-              </div>
-              <div className="text-[12px] text-[var(--text-muted)] truncate">
-                {connectedSub
-                  ? `${connectedLabel} · Manual backup only (auto cadence off) · ${versions.length} session version${versions.length === 1 ? '' : 's'}`
-                  : 'Opt in separately from Calendar sync to test manual versioned backup and preview-first restore.'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!connectedSub ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleConnectMock()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium disabled:opacity-60"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-                <span>Connect Drive Backup (Mock)</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleManualBackup()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium disabled:opacity-60"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-                  <span>{pendingRetry ? 'Retry mock backup' : 'Back up now (Mock)'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void refreshVersions(connectedSub)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Refresh</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDisconnectMock()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-surface-hover)] disabled:opacity-60"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <Unlink className="w-3.5 h-3.5" />
-                  <span>Disconnect</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
+      <div className="space-y-3">
         {lastReceipt && (
           <div
             className="rounded-lg px-3 py-2 text-[11.5px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2"
@@ -629,6 +483,6 @@ export const DriveBackupSettingsCard: React.FC = () => {
           </button>
         </div>
       </dialog>
-    </div>
+    </section>
   );
-};
+}
