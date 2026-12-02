@@ -58,6 +58,15 @@ import {
   validateLiveNoteDestination,
 } from '../assistant/pdfNoteContinuation';
 import { chooseLegacyBackup, legacyOccurrences, mapLegacyWorkspace, type LegacyArchive } from '../desktop/legacy';
+import {
+  buildRestoredWorkspaceSnapshot,
+  computeWorkspaceBackupFingerprint,
+} from '../integrations/googleDrive/serializer';
+import {
+  DriveBackupError,
+  type DriveRestoreGuard,
+  type SanitizedBackupWorkspace,
+} from '../integrations/googleDrive/types';
 import { localDay } from '../assistant/workspaceContext';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
 import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
@@ -152,6 +161,7 @@ export interface UserPreferences {
   pipMemoryEnabled?: boolean;
   pipMemory?: import('../assistant/studyPreferences').StudyPreferences;
   goalsPrefs?: GoalViewPreferences;
+  googleCalendarSync?: import('../integrations/googleCalendar/types').CalendarSyncLedger;
 }
 
 export interface PipWriteReceipt {
@@ -232,11 +242,16 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  savedSessions: StudySession[];
+  legacyArchive?: LegacyArchive;
+  removedOccurrences: string[];
   recurringSeries: LegacyArchive[string];
   setCalendarProjectionAnchor?: (date: string | null) => void;
   updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => void;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
+  getBackupWorkspaceState: () => { snapshot: WorkspaceSnapshot; revision: number };
+  restoreWorkspaceFromBackup: (payload: SanitizedBackupWorkspace, guard: DriveRestoreGuard) => Promise<void>;
   legacyCalendar: boolean;
   demo: boolean;
   cardReviews: Record<string, number>;
@@ -740,7 +755,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }), [pipWriteReceipts, focusClock, archive, initial?.previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
-  latestSnapshotRef.current = snapshot;
+  const localWorkspaceRevisionRef = useRef(0);
+  if (latestSnapshotRef.current !== snapshot) {
+    latestSnapshotRef.current = snapshot;
+    localWorkspaceRevisionRef.current += 1;
+  }
+  const focusTimerRunningRef = useRef(focusTimer.running);
+  focusTimerRunningRef.current = focusTimer.running;
   const savedSnapshot = useRef(initial?.focusClock?.timer.running && !focusTimer.running ? undefined : snapshot);
 
   const pendingSave = useRef<{ snapshot: WorkspaceSnapshot; promise: Promise<void> } | undefined>(undefined);
@@ -2441,6 +2462,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   });
 
+  const getBackupWorkspaceState = () => {
+    if (!demo || workspace) {
+      throw new DriveBackupError('transport_error', 'Mock backup is only available in the demo workspace.');
+    }
+    return { snapshot: latestSnapshotRef.current, revision: localWorkspaceRevisionRef.current };
+  };
+
+  const restoreWorkspaceFromBackup = async (
+    payload: SanitizedBackupWorkspace,
+    guard: DriveRestoreGuard,
+  ): Promise<void> => {
+    const buildValidatedReplacement = (current: WorkspaceSnapshot): WorkspaceSnapshot => {
+      if (focusTimerRunningRef.current) {
+        throw new DriveBackupError(
+          'active_focus_blocked',
+          'Pause or finish your active focus timer before restoring a backup. No local data was changed.',
+          false,
+        );
+      }
+      if (localWorkspaceRevisionRef.current !== guard.expectedRevision) {
+        throw new DriveBackupError(
+          'stale_preview',
+          'Local workspace changed after this restore preview opened. Refresh the preview before restoring.',
+          false,
+        );
+      }
+      if (computeWorkspaceBackupFingerprint(current) !== guard.expectedWorkspaceHash) {
+        throw new DriveBackupError(
+          'stale_preview',
+          'Local workspace content changed after this restore preview opened. Refresh the preview before restoring.',
+          false,
+        );
+      }
+      return buildRestoredWorkspaceSnapshot(payload, current);
+    };
+
+    const { snapshot } = getBackupWorkspaceState();
+    const replacement = buildValidatedReplacement(snapshot);
+    flushSync(() => {
+      setTheme(replacement.theme);
+      setAccentColor(replacement.accentColor);
+      setDensity(replacement.density);
+      setDashboardWidgets(replacement.dashboardWidgets);
+      setSubjects(replacement.subjects.map(normalizeSyllabus));
+      setTasks(replacement.tasks);
+      setSessions(replacement.sessions);
+      setRemovedOccurrences(replacement.removedOccurrences ?? []);
+      setArchive(replacement.legacyArchive);
+      setGoals(replacement.goals);
+      setFolders(replacement.folders);
+      setNotes(replacement.notes);
+      setSelectedNoteId(replacement.notes[0]?.id ?? '');
+      setDecks(replacement.decks);
+      setFlashcards(replacement.flashcards);
+      setCardReviews(replacement.cardReviews ?? {});
+      setExams(replacement.exams);
+      setQuizzes(replacement.quizzes);
+      setFocusHistory(replacement.focusHistory);
+      setChallenges(replacement.challenges);
+      setXpPoints(replacement.xpPoints);
+      setRewardLedger(replacement.rewardLedger ?? {});
+      setNotifications(replacement.notifications);
+      setPreferences(replacement.preferences);
+      setPipWriteReceipts({});
+    });
+    pushToast('Restored workspace from Drive backup preview');
+  };
+
   const exportWorkspace = () => {
     const data = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(data);
@@ -2497,10 +2586,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        savedSessions,
+        legacyArchive: archive,
+        removedOccurrences,
         recurringSeries: archive?.recurring_events ?? [],
         setCalendarProjectionAnchor,
         updateRecurringSeries,
         importLegacyBackup,
+        getBackupWorkspaceState,
+        restoreWorkspaceFromBackup,
         wipeData,
         legacyCalendar: desktop,
         demo,

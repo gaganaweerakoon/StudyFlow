@@ -31,7 +31,7 @@ jobs:
         run: node --import tsx --test src/lab/playgroundRunners.test.ts
       - name: All regression tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --import tsx --test src/utils/*.test.ts src/assistant/*.test.ts src/companion/*.test.ts src/firebase/*.test.ts src/mobile/*.test.ts src/lab/*.test.ts server/*.test.ts server/companion/*.test.mjs
+        run: node --import tsx --test src/utils/*.test.ts src/assistant/*.test.ts src/companion/*.test.ts src/firebase/*.test.ts src/integrations/googleCalendar/*.test.ts src/integrations/googleDrive/*.test.ts src/mobile/*.test.ts src/lab/*.test.ts server/*.test.ts server/companion/*.test.mjs
       - name: Exercise Pip in a disposable browser workspace
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

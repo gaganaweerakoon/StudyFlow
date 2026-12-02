@@ -136,12 +136,27 @@ const AuthenticatedAppGate: React.FC<{
     hasDesktopGoogleAccount: Boolean(preferences.googleAccount),
   });
 
-  if (gateState === 'loading' && !demoMode) {
+  if (demoMode) {
+    return (
+      <AppProvider demo>
+        <AssistantProvider browserScope="synthetic-demo">
+          <StudyFlowShell />
+        </AssistantProvider>
+      </AppProvider>
+    );
+  }
+
+  if (gateState === 'loading') {
     return <AuthLoadingScreen />;
   }
 
-  if (gateState === 'locked' && !demoMode) {
-    return <AuthLandingPage onEnterDemo={() => setDemoMode(true)} />;
+  if (gateState === 'locked') {
+    return <AuthLandingPage onEnterDemo={() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('demo', '1');
+      window.history.replaceState(window.history.state, '', url);
+      setDemoMode(true);
+    }} />;
   }
 
   return (
