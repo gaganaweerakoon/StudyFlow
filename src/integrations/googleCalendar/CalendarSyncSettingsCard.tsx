@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Calendar,
   Clock,
-  Eye,
   Loader2,
   RefreshCw,
 } from 'lucide-react';
@@ -154,123 +153,127 @@ export function CalendarSyncSettingsCard({ accountSub, transport, onBusyChange }
   const pendingChangesCount = syncPlan.create.length + syncPlan.update.length + syncPlan.cancel.length;
 
   return (
-    <section className="space-y-3 border-t border-[var(--border-subtle)] pt-4" aria-label="Google Calendar Sync">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="flex items-center gap-2 font-display text-[15px] font-semibold text-[var(--text-primary)]">
-            <Calendar className="w-4 h-4" aria-hidden="true" />
-            Google Calendar Sync
-          </h3>
+    <section
+      aria-label="Google Calendar Sync"
+      className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4"
+    >
+      {/* Service Header */}
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-sky-600 dark:text-sky-400"
+        >
+          <Calendar className="h-4 w-4" />
+        </span>
+        <div className="min-w-0">
+          <h4 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
+            Calendar Sync
+          </h4>
           <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-            Manually sync classes, revision blocks, and exams to a dedicated mock calendar.
+            Push classes, revision blocks, and exams to a dedicated mock calendar.
           </p>
-          {focusTimer.running && (
-            <p className="mt-1 flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
-              <Clock className="w-3.5 h-3.5" /> Sync leaves the current focus timer running.
-            </p>
-          )}
         </div>
+      </div>
+
+      {/* Aligned Action Row */}
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           disabled={!accountSub || busy}
           onClick={() => void handleSyncNow()}
-          className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium disabled:opacity-60"
+          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
         >
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          {busy ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
           {busy ? 'Syncing…' : `Sync Calendar (${pendingChangesCount} pending)`}
         </button>
+        <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+          TZ {syncPlan.timeZone}
+        </span>
       </div>
-      <div className="space-y-3">
-        {(ledger.lastError || statusMessage) && (
-          <div
-            role={ledger.lastError ? 'alert' : 'status'}
-            className={`rounded-lg px-3 py-2 text-[12px] flex items-start gap-2 ${
-              ledger.lastError
-                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-            }`}
-            style={{
-              border: ledger.lastError
-                ? '1px solid rgba(225, 29, 72, 0.3)'
-                : '1px solid var(--border-subtle)',
-            }}
-          >
-            {ledger.lastError && <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />}
-            <span>{ledger.lastError ? ledger.lastError.message : statusMessage}</span>
-          </div>
-        )}
-      </div>
+
+      {focusTimer.running && (
+        <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Sync leaves the current focus timer running.</span>
+        </p>
+      )}
+
+      {(ledger.lastError || statusMessage) && (
+        <div
+          role={ledger.lastError ? 'alert' : 'status'}
+          className={`mt-3 flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] ${
+            ledger.lastError
+              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
+              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+          }`}
+          style={{
+            border: ledger.lastError
+              ? '1px solid rgba(225, 29, 72, 0.28)'
+              : '1px solid var(--border-subtle)',
+          }}
+        >
+          {ledger.lastError && <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+          <span className="min-w-0 break-words">
+            {ledger.lastError ? ledger.lastError.message : statusMessage}
+          </span>
+        </div>
+      )}
 
       {/* Read-Only Sync Preview */}
-      <div
-        className="rounded-xl p-4 space-y-3"
-        style={{
-          backgroundColor: 'var(--bg-surface-subtle)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Eye className="w-4 h-4 text-[var(--text-secondary)]" />
-            <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-              Sync Preview (Read-Only)
-            </h3>
-          </div>
+      <div className="mt-4 flex flex-1 flex-col border-t border-[var(--border-subtle)] pt-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+            Read-only sync preview
+          </span>
+          <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+            {projection.events.length} scheduled
+          </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
+        <dl className="mt-2.5 grid grid-cols-2 divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           {[
-            { label: 'Will create', value: syncPlan.create.length },
-            { label: 'Will update', value: syncPlan.update.length },
-            { label: 'Will cancel', value: syncPlan.cancel.length },
-            { label: 'Unchanged', value: syncPlan.unchangedCount },
+            { label: 'Create', value: syncPlan.create.length, tone: syncPlan.create.length > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-[var(--text-primary)]' },
+            { label: 'Update', value: syncPlan.update.length, tone: syncPlan.update.length > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-[var(--text-primary)]' },
+            { label: 'Cancel', value: syncPlan.cancel.length, tone: syncPlan.cancel.length > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--text-primary)]' },
+            { label: 'Unchanged', value: syncPlan.unchangedCount, tone: 'text-[var(--text-primary)]' },
           ].map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-lg px-3 py-2"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div className="text-[11px] text-[var(--text-muted)]">{stat.label}</div>
-              <div className="font-mono-num text-[15px] font-semibold text-[var(--text-primary)]">
+            <div key={stat.label} className="px-2.5 py-2">
+              <dt className="text-[11px] text-[var(--text-muted)]">{stat.label}</dt>
+              <dd className={`mt-0.5 font-mono-num text-[14px] font-semibold ${stat.tone}`}>
                 {stat.value}
-              </div>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
 
-        <div className="text-[11.5px] text-[var(--text-muted)]">
-          Excluded from this sync: {syncPlan.excludedCounts.sleep} sleep · {syncPlan.excludedCounts.free} free ·{' '}
-          {syncPlan.excludedCounts.nonStudy} non-study · {syncPlan.excludedCounts.focusLogs} focus logs ·{' '}
-          {syncPlan.excludedCounts.cancelledOccurrences} cancelled occurrences · TZ {syncPlan.timeZone}
-        </div>
-
-        <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+        <div className="mt-3 max-h-48 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {projection.events.length === 0 && syncPlan.cancel.length === 0 ? (
-            <p className="text-[12px] text-[var(--text-muted)] py-2">
+            <p className="px-3 py-3 text-[12px] text-[var(--text-muted)]">
               No classes, revision blocks, or exams match the sync preview.
+            </p>
+          ) : pendingChangesCount === 0 ? (
+            <p className="px-3 py-3 text-[12px] text-[var(--text-muted)]">
+              All projected schedule items are already up to date.
             </p>
           ) : (
             <>
               {syncPlan.create.slice(0, 20).map((item) => (
                 <div
                   key={`create-${item.sourceId}`}
-                  className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-[12px]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-[var(--text-primary)] truncate">{item.summary}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
-                      {formatPreviewTime(item.start.dateTime)} ({item.start.timeZone})
+                    <div className="truncate font-medium text-[var(--text-primary)]">{item.summary}</div>
+                    <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      {formatPreviewTime(item.start.dateTime)}
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <span className="shrink-0 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                     Create
                   </span>
                 </div>
@@ -278,19 +281,15 @@ export function CalendarSyncSettingsCard({ accountSub, transport, onBusyChange }
               {syncPlan.update.slice(0, 20).map((item) => (
                 <div
                   key={`update-${item.sourceId}`}
-                  className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-[12px]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-[var(--text-primary)] truncate">{item.summary}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
-                      {formatPreviewTime(item.start.dateTime)} ({item.start.timeZone})
+                    <div className="truncate font-medium text-[var(--text-primary)]">{item.summary}</div>
+                    <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      {formatPreviewTime(item.start.dateTime)}
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0">
+                  <span className="shrink-0 text-[11px] font-medium text-amber-700 dark:text-amber-400">
                     Update
                   </span>
                 </div>
@@ -298,21 +297,17 @@ export function CalendarSyncSettingsCard({ accountSub, transport, onBusyChange }
               {syncPlan.cancel.slice(0, 20).map((entry) => (
                 <div
                   key={`cancel-${entry.sourceId}`}
-                  className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-[12px]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]"
                 >
                   <div className="min-w-0">
-                    <div className="font-medium text-[var(--text-primary)] truncate line-through opacity-80">
+                    <div className="truncate font-medium text-[var(--text-primary)] line-through opacity-75">
                       {entry.summary}
                     </div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
-                      {formatPreviewTime(entry.startDateTime)} ({entry.timeZone})
+                    <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      {formatPreviewTime(entry.startDateTime)}
                     </div>
                   </div>
-                  <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400 shrink-0">
+                  <span className="shrink-0 text-[11px] font-medium text-rose-700 dark:text-rose-400">
                     Cancel
                   </span>
                 </div>
@@ -320,6 +315,12 @@ export function CalendarSyncSettingsCard({ accountSub, transport, onBusyChange }
             </>
           )}
         </div>
+
+        <p className="mt-auto pt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
+          Excluded: {syncPlan.excludedCounts.sleep} sleep · {syncPlan.excludedCounts.free} free ·{' '}
+          {syncPlan.excludedCounts.nonStudy} non-study · {syncPlan.excludedCounts.focusLogs} focus logs ·{' '}
+          {syncPlan.excludedCounts.cancelledOccurrences} cancelled
+        </p>
       </div>
     </section>
   );

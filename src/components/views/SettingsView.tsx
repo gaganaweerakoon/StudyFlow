@@ -696,63 +696,105 @@ export const SettingsView: React.FC = () => {
           )}
 
           {section === 'backup' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Data & Local Backup
-              </h2>
-              <ToggleRow
-                label="Automatic daily JSON snapshot"
-                description="Prepare an offline-ready archive of notes, tasks, and flashcard intervals."
-                checked={preferences.localBackupAuto}
-                onChange={(v) => updatePreferences({ localBackupAuto: v })}
-              />
-              <div className="flex flex-wrap gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={exportWorkspace}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  <Download className="w-3.5 h-3.5" /> Export Workspace JSON
-                </button>
-                {(demo || legacyCalendar) && <button
-                  type="button"
-                  onClick={loadDemoData}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Load Demo Data
-                </button>}
-                {importLegacyBackup && <button
-                  type="button"
-                  onClick={() => void importLegacyBackup()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3.5 py-2 text-[12.5px] font-medium"
-                >
-                  <Database className="w-3.5 h-3.5" /> Import
-                </button>}
+            <div className="space-y-6">
+              <div>
+                <h2 className="font-display text-[17px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                  Data &amp; Backup
+                </h2>
+                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                  Export a local copy of your workspace, manage mock Google services, or clear stored data.
+                </p>
               </div>
-              {showMockIntegrations && <GoogleWorkspaceSettingsCard />}
-              {wipeData && (
-                <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-                  <div>
-                    <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                      Reset Workspace Data
+
+              {/* Independent Local Workspace Backup */}
+              <section
+                aria-label="Local Workspace Backup"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4 space-y-3"
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
+                      Local Workspace Export
                     </h3>
-                    <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                      Selectively clear subjects, tasks, calendar schedules, or study items from this workspace.
+                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                      Download a portable JSON archive of your subjects, notes, tasks, schedule, and flashcards.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelected([]);
-                      resetDialog.current?.showModal();
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                    style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
+                    onClick={exportWorkspace}
+                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] sm:self-auto"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Reset workspace data
+                    <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Export Workspace JSON
                   </button>
+                </div>
+
+                <div className="border-t border-[var(--border-subtle)] pt-1">
+                  <ToggleRow
+                    label="Automatic daily JSON snapshot"
+                    description="Prepare an offline-ready archive of notes, tasks, and flashcard intervals."
+                    checked={preferences.localBackupAuto}
+                    onChange={(v) => updatePreferences({ localBackupAuto: v })}
+                  />
+                </div>
+
+                {(demo || legacyCalendar || importLegacyBackup) && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                    {(demo || legacyCalendar) && (
+                      <button
+                        type="button"
+                        onClick={loadDemoData}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Load Demo Data
+                      </button>
+                    )}
+                    {importLegacyBackup && (
+                      <button
+                        type="button"
+                        onClick={() => void importLegacyBackup()}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Import
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {showMockIntegrations && <GoogleWorkspaceSettingsCard />}
+
+              {wipeData && (
+                <section
+                  aria-label="Reset Workspace Data"
+                  className="border-t border-[var(--border-subtle)] pt-5"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
+                        Reset Workspace Data
+                      </h3>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        Selectively clear subjects, tasks, calendar schedules, or study items from this workspace.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelected([]);
+                        resetDialog.current?.showModal();
+                      }}
+                      className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap text-rose-600 transition-colors hover:bg-rose-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] dark:text-rose-400 sm:self-auto"
+                      style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Reset workspace data
+                    </button>
+                  </div>
 
                   <dialog
                     ref={resetDialog}
@@ -764,7 +806,7 @@ export const SettingsView: React.FC = () => {
                       style={{ borderBottom: '1px solid var(--border-subtle)' }}
                     >
                       <div className="flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
                         <h3 className="font-display text-[15px] font-semibold">
                           Reset workspace data
                         </h3>
@@ -773,9 +815,9 @@ export const SettingsView: React.FC = () => {
                         type="button"
                         aria-label="Close reset dialog"
                         onClick={() => resetDialog.current?.close()}
-                        className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
 
@@ -834,13 +876,13 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     <div
-                      className="flex items-center justify-end gap-2.5 px-5 py-3.5"
+                      className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5"
                       style={{ borderTop: '1px solid var(--border-subtle)' }}
                     >
                       <button
                         type="button"
                         onClick={() => resetDialog.current?.close()}
-                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                         style={{
                           backgroundColor: 'var(--bg-surface-subtle)',
                           border: '1px solid var(--border-subtle)',
@@ -855,13 +897,13 @@ export const SettingsView: React.FC = () => {
                           resetDialog.current?.close();
                           void wipeData(selected);
                         }}
-                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-45 transition-colors"
+                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-45 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                       >
                         Delete selected data
                       </button>
                     </div>
                   </dialog>
-                </div>
+                </section>
               )}
             </div>
           )}
