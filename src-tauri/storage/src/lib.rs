@@ -169,4 +169,273 @@ mod tests {
             data
         );
     }
+
+    #[test]
+    fn a04_journal_and_pre_commit_interruption_survive_reopen_without_workspace_mutation() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("a04-journal.sqlite");
+        let initial_workspace = json!({
+            "tasks": [{ "id": "task-1", "title": "Ordinary task" }],
+            "notes": [],
+            "pipWriteReceipts": {}
+        });
+
+        let mut storage = Storage::open(&file).unwrap();
+        let ws_rev = storage
+            .save(Document::Workspace, 0, &initial_workspace)
+            .unwrap();
+        assert_eq!(ws_rev, 1);
+
+        // Interruption BEFORE assistant_history journal commit -> drop & reopen leaves 0 journal, 0 workspace mutation.
+        drop(storage);
+        let mut storage = Storage::open(&file).unwrap();
+        assert!(storage.load(Document::AssistantHistory).unwrap().is_none());
+        assert_eq!(
+            storage.load(Document::Workspace).unwrap().unwrap().revision,
+            1
+        );
+
+        // Persist write-ahead recovery journal in assistant_history, then simulate crash BEFORE workspace commit.
+        let history_with_journal = json!({
+            "conversations": [{ "id": "chat-1", "title": "PDF Note", "messages": [] }],
+            "pdfNoteJournals": [{
+                "version": 1,
+                "operationId": "a04-op-001",
+                "noteId": "note-a04-001",
+                "status": "pending_commit",
+                "title": "Stoichiometry Summary"
+            }]
+        });
+        let hist_rev = storage
+            .save(Document::AssistantHistory, 0, &history_with_journal)
+            .unwrap();
+        assert_eq!(hist_rev, 1);
+        drop(storage);
+
+        // Reopen fresh: journal is intact on disk, workspace revision is unchanged (0 note, 0 receipt).
+        let storage = Storage::open(&file).unwrap();
+        let loaded_history = storage.load(Document::AssistantHistory).unwrap().unwrap();
+        assert_eq!(loaded_history.revision, 1);
+        assert_eq!(
+            loaded_history.data["pdfNoteJournals"][0]["operationId"],
+            json!("a04-op-001")
+        );
+        let loaded_workspace = storage.load(Document::Workspace).unwrap().unwrap();
+        assert_eq!(loaded_workspace.revision, 1);
+        assert_eq!(loaded_workspace.data["notes"], json!([]));
+        assert_eq!(loaded_workspace.data["pipWriteReceipts"], json!({}));
+    }
+
+    // Launched only as a child of the test below; the parent kills this
+    // process while its Storage handle is still live (no Rust Drop/close).
+    #[test]
+    #[ignore]
+    fn a04_storage_crash_child() {
+        let directory = std::env::var_os("STUDYFLOW_A04_CRASH_DIR").unwrap();
+        let directory = std::path::PathBuf::from(directory);
+        let mut storage = Storage::open(&directory.join("workspace.sqlite")).unwrap();
+        let journal = json!({ "pdfNoteJournals": [{ "operationId": "test-op", "noteId": "test-note" }] });
+        storage.save(Document::AssistantHistory, 0, &journal).unwrap();
+
+        if std::env::var_os("STUDYFLOW_A04_CRASH_AFTER_COMMIT").is_some() {
+            let committed = json!({
+                "notes": [{ "id": "test-note" }],
+                "pipWriteReceipts": { "test-op": { "link": { "itemId": "test-note" } } }
+            });
+            storage.save(Document::Workspace, 1, &committed).unwrap();
+        }
+
+        std::fs::write(directory.join("ready"), b"ready").unwrap();
+        // Keep the SQLite handle live to make the test exercise an abrupt exit.
+        loop {
+            assert!(storage.load(Document::AssistantHistory).unwrap().is_some());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn a04_hard_kill_preserves_journal_and_atomic_note_receipt() {
+        for after_commit in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("workspace.sqlite");
+            {
+                let mut storage = Storage::open(&path).unwrap();
+                storage.save(Document::Workspace, 0, &json!({
+                    "notes": [],
+                    "pipWriteReceipts": {}
+                })).unwrap();
+            }
+
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command.args(["--ignored", "--exact", "tests::a04_storage_crash_child", "--nocapture"])
+                .env("STUDYFLOW_A04_CRASH_DIR", directory.path())
+                .env_remove("STUDYFLOW_A04_CRASH_AFTER_COMMIT");
+            if after_commit {
+                command.env("STUDYFLOW_A04_CRASH_AFTER_COMMIT", "1");
+            }
+            let mut child = command.spawn().unwrap();
+            let marker = directory.path().join("ready");
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            while !marker.exists() {
+                assert!(child.try_wait().unwrap().is_none(), "crash helper exited early");
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("crash helper did not acknowledge the write");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            child.kill().unwrap();
+            assert!(!child.wait().unwrap().success());
+
+            let reopened = Storage::open(&path).unwrap();
+            let journal = reopened.load(Document::AssistantHistory).unwrap().unwrap();
+            assert_eq!(journal.data["pdfNoteJournals"][0]["operationId"], "test-op");
+            let workspace = reopened.load(Document::Workspace).unwrap().unwrap();
+            assert_eq!(workspace.revision, if after_commit { 2 } else { 1 });
+            if after_commit {
+                assert_eq!(workspace.data["notes"][0]["id"], "test-note");
+                assert_eq!(workspace.data["pipWriteReceipts"]["test-op"]["link"]["itemId"], "test-note");
+            } else {
+                assert_eq!(workspace.data["notes"], json!([]));
+                assert_eq!(workspace.data["pipWriteReceipts"], json!({}));
+            }
+        }
+    }
+
+    #[test]
+    fn a04_pre_commit_stale_revision_cas_rejects_without_clobbering_ordinary_write() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("a04-cas-conflict.sqlite");
+        let base_workspace = json!({
+            "tasks": [],
+            "notes": [],
+            "pipWriteReceipts": {}
+        });
+
+        let mut handle_a = Storage::open(&file).unwrap();
+        let base_rev = handle_a
+            .save(Document::Workspace, 0, &base_workspace)
+            .unwrap();
+        assert_eq!(base_rev, 1);
+
+        let mut handle_b = Storage::open(&file).unwrap();
+
+        // Handle A commits an ordinary workspace edit (revision 1 -> 2).
+        let ordinary_workspace = json!({
+            "tasks": [{ "id": "task-ordinary", "title": "Keep my ordinary task" }],
+            "notes": [],
+            "pipWriteReceipts": {}
+        });
+        let next_rev = handle_a
+            .save(Document::Workspace, base_rev, &ordinary_workspace)
+            .unwrap();
+        assert_eq!(next_rev, 2);
+
+        // Handle B attempts an A04 note+receipt commit using stale revision 1 -> must fail closed with Conflict.
+        let a04_workspace = json!({
+            "tasks": [],
+            "notes": [{ "id": "note-a04-002", "title": "PDF Note" }],
+            "pipWriteReceipts": {
+                "a04-op-002": { "summary": "Created PDF Note", "noteHash": "abc123" }
+            }
+        });
+        assert!(matches!(
+            handle_b.save(Document::Workspace, base_rev, &a04_workspace),
+            Err(StorageError::Conflict)
+        ));
+
+        // Verify handle A's ordinary write is completely preserved and 0 A04 note/receipt was written.
+        let persisted = handle_a.load(Document::Workspace).unwrap().unwrap();
+        assert_eq!(persisted.revision, 2);
+        assert_eq!(persisted.data, ordinary_workspace);
+    }
+
+    #[test]
+    fn a04_post_commit_lost_ack_blocks_stale_ordinary_autosave_and_reconciles_on_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("a04-lost-ack.sqlite");
+        let base_workspace = json!({
+            "tasks": [],
+            "notes": [],
+            "pipWriteReceipts": {}
+        });
+
+        let mut storage = Storage::open(&file).unwrap();
+        let base_rev = storage
+            .save(Document::Workspace, 0, &base_workspace)
+            .unwrap();
+        assert_eq!(base_rev, 1);
+
+        let history_with_journal = json!({
+            "conversations": [{ "id": "chat-1", "title": "PDF Note", "messages": [] }],
+            "pdfNoteJournals": [{
+                "version": 1,
+                "operationId": "a04-op-003",
+                "noteId": "note-a04-003",
+                "status": "pending_commit"
+            }]
+        });
+        let hist_rev = storage
+            .save(Document::AssistantHistory, 0, &history_with_journal)
+            .unwrap();
+        assert_eq!(hist_rev, 1);
+
+        // A04 commits workspace revision 1 -> 2, while caller simulates lost ACK (local revision remains 1, journal not cleared).
+        let committed_workspace = json!({
+            "tasks": [],
+            "notes": [{ "id": "note-a04-003", "title": "Verified PDF Note" }],
+            "pipWriteReceipts": {
+                "a04-op-003": {
+                    "summary": "Created “Verified PDF Note” in Notes.",
+                    "link": { "route": "notes", "label": "Open note", "itemId": "note-a04-003" },
+                    "noteHash": "deadbeef"
+                }
+            }
+        });
+        let committed_rev = storage
+            .save(Document::Workspace, base_rev, &committed_workspace)
+            .unwrap();
+        assert_eq!(committed_rev, 2);
+
+        // Stale ordinary autosave at old revision 1 (missing the committed note) MUST be rejected with Conflict.
+        let stale_ordinary = json!({
+            "tasks": [{ "id": "task-concurrent", "title": "Edited during lost ACK" }],
+            "notes": [],
+            "pipWriteReceipts": {}
+        });
+        assert!(matches!(
+            storage.save(Document::Workspace, base_rev, &stale_ordinary),
+            Err(StorageError::Conflict)
+        ));
+
+        // Simulate app restart/reopen.
+        drop(storage);
+        let mut reopened = Storage::open(&file).unwrap();
+        let ws = reopened.load(Document::Workspace).unwrap().unwrap();
+        assert_eq!(ws.revision, 2);
+        assert_eq!(ws.data["notes"].as_array().unwrap().len(), 1);
+        assert_eq!(ws.data["notes"][0]["id"], json!("note-a04-003"));
+        assert_eq!(
+            ws.data["pipWriteReceipts"]["a04-op-003"]["noteHash"],
+            json!("deadbeef")
+        );
+
+        let hist = reopened.load(Document::AssistantHistory).unwrap().unwrap();
+        assert_eq!(hist.revision, 1);
+        assert_eq!(hist.data["pdfNoteJournals"].as_array().unwrap().len(), 1);
+
+        // Reconcile by clearing the journal in assistant_history WITHOUT touching workspace again.
+        let cleaned_history = json!({
+            "conversations": [{ "id": "chat-1", "title": "PDF Note", "messages": [] }]
+        });
+        let hist_rev_2 = reopened
+            .save(Document::AssistantHistory, hist.revision, &cleaned_history)
+            .unwrap();
+        assert_eq!(hist_rev_2, 2);
+
+        let final_ws = reopened.load(Document::Workspace).unwrap().unwrap();
+        assert_eq!(final_ws.revision, 2);
+        assert_eq!(final_ws.data["notes"].as_array().unwrap().len(), 1);
+    }
 }

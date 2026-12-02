@@ -2,7 +2,8 @@ import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewar
 import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
 import { wipeWorkspace, WIPE_OPTIONS, type WipeSection } from '../desktop/wipeWorkspace';
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   AchievementBadge,
   ActiveModalType,
@@ -48,13 +49,20 @@ import {
   INITIAL_XP_POINTS,
   THEME_OPTIONS,
 } from '../data/mockData';
-import type { snapshotWriter } from '../desktop/storage';
+import { ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
+import {
+  canonicalJsonSha256,
+  computeDeterministicPdfNoteId,
+  computePdfNoteContentHash,
+  matchesCommittedPdfNote,
+  validateLiveNoteDestination,
+} from '../assistant/pdfNoteContinuation';
 import { chooseLegacyBackup, legacyOccurrences, mapLegacyWorkspace, type LegacyArchive } from '../desktop/legacy';
 import { localDay } from '../assistant/workspaceContext';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
 import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
-import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type IncomingChapter } from '../utils/syllabusHierarchy';
+import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type SyllabusLinks, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
 import {
@@ -149,11 +157,80 @@ export interface UserPreferences {
 export interface PipWriteReceipt {
   summary: string;
   link?: { route: NavRoute; label: string; itemId?: string };
+  noteHash?: string;
 }
+
+export interface DurablePipNoteCommitInput {
+  isAuthorized: () => boolean;
+  operationId: string;
+  noteId: string;
+  noteHash: string;
+  subjectId: string;
+  subjectName?: string;
+  unitId?: string;
+  chapterId?: string;
+  syllabusLinks?: SyllabusLinks;
+  title: string;
+  content: string;
+  tags?: string[];
+  summary: string;
+}
+
+export type DurablePipNoteCommitResult =
+  | { ok: true; noteId: string; receipt: PipWriteReceipt; revision: number }
+  | {
+      ok: false;
+      reason:
+        | 'not_supported'
+        | 'authorization_lost'
+        | 'ordinary_save_pending'
+        | 'destination_invalid'
+        | 'already_recorded'
+        | 'conflict'
+        | 'write_failed';
+      error?: string;
+    };
+
+export type DurableReceiptInspectionResult =
+  | { status: 'not_supported' }
+  | { status: 'authorization_lost' }
+  | { status: 'inspection_failed'; error: string }
+  | { status: 'absent'; diskRevision: number; localRevision: number; stale: boolean }
+  | {
+      status: 'present_live_synced';
+      noteId: string;
+      receipt: PipWriteReceipt;
+      diskRevision: number;
+    }
+  | {
+      status: 'present_live_reconciled';
+      noteId: string;
+      receipt: PipWriteReceipt;
+      diskRevision: number;
+    }
+  | {
+      status: 'present_live_needs_reload';
+      noteId: string;
+      receipt: PipWriteReceipt;
+      diskRevision: number;
+      localRevision: number;
+      reason: 'ordinary_pending' | 'foreign_snapshot' | 'revision_mismatch';
+    }
+  | { status: 'present_deleted'; noteId: string; receipt: PipWriteReceipt }
+  | { status: 'present_replaced'; noteId: string; receipt: PipWriteReceipt };
+
 interface AppContextValue {
   pipWriteReceipts: Record<string, PipWriteReceipt>;
   recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
   durableWorkspace: boolean;
+  exactDurablePipNoteReady: boolean;
+  commitDurablePipNote: (input: DurablePipNoteCommitInput) => Promise<DurablePipNoteCommitResult>;
+  inspectDurableReceipt: (
+    operationId: string,
+    expectedNoteId: string,
+    expectedNoteHash: string,
+    isAuthorized: () => boolean,
+  ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
   recurringSeries: LegacyArchive[string];
   setCalendarProjectionAnchor?: (date: string | null) => void;
@@ -373,9 +450,105 @@ export interface WorkspaceSnapshot {
   preferences: UserPreferences;
 }
 
+export interface ExactDesktopWorkspaceWriter {
+  exactDurableCas: true;
+  flush: () => Promise<void>;
+  save: (data: WorkspaceSnapshot) => Promise<void>;
+  hasPending: () => boolean;
+  isBusy: () => boolean;
+  getRevision: () => number;
+  inspect: () => Promise<StoredSnapshot<WorkspaceSnapshot> | null>;
+  saveExact: (data: WorkspaceSnapshot, onCommitted?: () => void) => Promise<number>;
+  adoptCommittedRevision: (expectedCurrentRevision: number, nextRevision: number) => boolean;
+}
+
 export interface WorkspacePersistence {
   initial: WorkspaceSnapshot | undefined;
-  writer: ReturnType<typeof snapshotWriter<WorkspaceSnapshot>>;
+  writer: {
+    flush: () => Promise<void>;
+    save: (data: WorkspaceSnapshot) => Promise<void>;
+    exactDurableCas?: true;
+    hasPending?: () => boolean;
+    isBusy?: () => boolean;
+    getRevision?: () => number;
+    inspect?: () => Promise<StoredSnapshot<WorkspaceSnapshot> | null>;
+    saveExact?: (data: WorkspaceSnapshot, onCommitted?: () => void) => Promise<number>;
+    adoptCommittedRevision?: (expectedCurrentRevision: number, nextRevision: number) => boolean;
+  };
+}
+
+function isExactDesktopWriter(
+  writer: WorkspacePersistence['writer'] | undefined,
+): writer is ExactDesktopWorkspaceWriter {
+  return Boolean(
+    writer &&
+      writer.exactDurableCas === true &&
+      typeof writer.hasPending === 'function' &&
+      typeof writer.isBusy === 'function' &&
+      typeof writer.getRevision === 'function' &&
+      typeof writer.inspect === 'function' &&
+      typeof writer.saveExact === 'function' &&
+      typeof writer.adoptCommittedRevision === 'function',
+  );
+}
+
+function snapshotsMatchCommittedA04Note(
+  current: WorkspaceSnapshot,
+  base: WorkspaceSnapshot,
+  next: WorkspaceSnapshot,
+  noteId: string,
+  operationId: string,
+): boolean {
+  const nonNoteKeys: Array<keyof WorkspaceSnapshot> = [
+    'legacyArchive',
+    'rewardLedger',
+    'cardReviews',
+    'focusClock',
+    'removedOccurrences',
+    'previousWorkspace',
+    'theme',
+    'accentColor',
+    'density',
+    'dashboardWidgets',
+    'subjects',
+    'tasks',
+    'sessions',
+    'goals',
+    'folders',
+    'decks',
+    'flashcards',
+    'exams',
+    'quizzes',
+    'focusHistory',
+    'challenges',
+    'xpPoints',
+    'notifications',
+    'companionOutreachLedger',
+    'companionFollowUps',
+    'preferences',
+  ];
+  for (const key of nonNoteKeys) {
+    if (!Object.is(current[key], base[key])) return false;
+  }
+  if (
+    current.notes.length !== next.notes.length ||
+    current.notes[0]?.id !== noteId ||
+    !Object.is(current.notes[0], next.notes[0])
+  ) {
+    return false;
+  }
+  for (let i = 0; i < base.notes.length; i++) {
+    if (!Object.is(current.notes[i + 1], base.notes[i])) return false;
+  }
+  const currentReceipts = current.pipWriteReceipts ?? {};
+  const nextReceipts = next.pipWriteReceipts ?? {};
+  const currentKeys = Object.keys(currentReceipts);
+  const nextKeys = Object.keys(nextReceipts);
+  if (currentKeys.length !== nextKeys.length) return false;
+  for (const key of nextKeys) {
+    if (!Object.is(currentReceipts[key], nextReceipts[key])) return false;
+  }
+  return Object.is(currentReceipts[operationId], nextReceipts[operationId]);
 }
 
 function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerState {
@@ -566,15 +739,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
   }), [pipWriteReceipts, focusClock, archive, initial?.previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
+  const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
+  latestSnapshotRef.current = snapshot;
   const savedSnapshot = useRef(initial?.focusClock?.timer.running && !focusTimer.running ? undefined : snapshot);
 
   const pendingSave = useRef<{ snapshot: WorkspaceSnapshot; promise: Promise<void> } | undefined>(undefined);
+  const inFlightA04CommitRef = useRef<{ promise: Promise<void> } | null>(null);
+  const a04CommitQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const workspaceReplacementRef = useRef(false);
 
-  const saveWorkspace = useCallback(async () => {
-    if (!workspace || savedSnapshot.current === snapshot) return;
-    if (pendingSave.current?.snapshot === snapshot) return pendingSave.current.promise;
-    const promise = workspace.writer.save(snapshot).then(() => {
-      savedSnapshot.current = snapshot;
+  const queueExclusiveWorkspaceWrite = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const result = a04CommitQueueRef.current.then(work);
+    a04CommitQueueRef.current = result.then(() => {}, () => {});
+    return result;
+  }, []);
+  const lastAttemptedA04CommitRef = useRef<{
+    operationId: string;
+    noteId: string;
+    noteHash: string;
+    expectedRevision: number;
+    canonicalSnapshotHash: string;
+    note: NoteItem;
+    receipt: PipWriteReceipt;
+  } | null>(null);
+
+  const exactWriter = desktop && workspace && isExactDesktopWriter(workspace.writer) ? workspace.writer : null;
+  const exactDurablePipNoteReady = Boolean(exactWriter);
+  const mountedWorkspaceRef = useRef(true);
+  const exactWriterRef = useRef(exactWriter);
+  exactWriterRef.current = exactWriter;
+  useLayoutEffect(() => {
+    mountedWorkspaceRef.current = true;
+    return () => { mountedWorkspaceRef.current = false; };
+  }, []);
+
+  const saveLatestOrdinaryWorkspace = useCallback(async (): Promise<void> => {
+    if (!workspace) return;
+    while (inFlightA04CommitRef.current) {
+      await inFlightA04CommitRef.current.promise.catch(() => {});
+    }
+    if (workspaceReplacementRef.current) return;
+    const current = latestSnapshotRef.current;
+    const hasQueued = Boolean(workspace.writer.hasPending?.());
+    if (savedSnapshot.current === current && !hasQueued) return;
+    if (pendingSave.current?.snapshot === current) return pendingSave.current.promise;
+    const promise = workspace.writer.save(current).then(() => {
+      savedSnapshot.current = current;
       setSaveError('');
     }, error => {
       setSaveError(String(error));
@@ -582,15 +792,337 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }).finally(() => {
       if (pendingSave.current?.promise === promise) pendingSave.current = undefined;
     });
-    pendingSave.current = { snapshot, promise };
+    pendingSave.current = { snapshot: current, promise };
     return promise;
-  }, [workspace, snapshot]);
+  }, [workspace]);
+
+  const saveWorkspace = useCallback(async () => {
+    if (!workspace) return;
+    if (inFlightA04CommitRef.current) {
+      return saveLatestOrdinaryWorkspace();
+    }
+    if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
+    return saveLatestOrdinaryWorkspace();
+  }, [workspace, snapshot, saveLatestOrdinaryWorkspace]);
 
   function autosave() {
     void saveWorkspace().catch(() => {});
   }
 
   useEffect(autosave, [saveWorkspace]);
+
+  const commitDurablePipNote = useCallback(
+    (input: DurablePipNoteCommitInput): Promise<DurablePipNoteCommitResult> => {
+      const execute = async (): Promise<DurablePipNoteCommitResult> => {
+        if (!exactWriter) return { ok: false, reason: 'not_supported' };
+        const isAuthorized = () => mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+          input.isAuthorized();
+        if (!isAuthorized()) return { ok: false, reason: 'authorization_lost' };
+        if (workspaceReplacementRef.current) return { ok: false, reason: 'ordinary_save_pending' };
+        if (input.noteId !== computeDeterministicPdfNoteId(input.operationId)) {
+          return { ok: false, reason: 'conflict', error: 'Unexpected PDF note identity.' };
+        }
+        // Step 1: Never occupy, clear, or drop ordinary pending/dirty workspace changes.
+        // Attempt to flush ordinary changes on the ordinary lane first; if they cannot flush cleanly, fail A04 closed.
+        const needsOrdinaryFlush = () =>
+          exactWriter.hasPending() ||
+          exactWriter.isBusy() ||
+          Boolean(pendingSave.current) ||
+          savedSnapshot.current !== latestSnapshotRef.current;
+
+        if (needsOrdinaryFlush()) {
+          try {
+            await saveLatestOrdinaryWorkspace();
+          } catch (error) {
+            return { ok: false, reason: 'ordinary_save_pending', error: String(error) };
+          }
+          if (needsOrdinaryFlush()) {
+            return { ok: false, reason: 'ordinary_save_pending' };
+          }
+        }
+
+        // Step 2: Synchronous preparation with zero await gap into saveExact.
+        const baseSnapshot = latestSnapshotRef.current;
+        if (baseSnapshot.pipWriteReceipts?.[input.operationId]) {
+          return { ok: false, reason: 'already_recorded' };
+        }
+        if (baseSnapshot.notes.some((note) => note.id === input.noteId)) {
+          return { ok: false, reason: 'conflict', error: 'A different note already owns this PDF note ID.' };
+        }
+
+        const validated = validateLiveNoteDestination(
+          baseSnapshot.subjects,
+          {
+            subjectId: input.subjectId,
+            unitId: input.unitId,
+            chapterId: input.chapterId,
+          },
+          input.subjectName,
+        );
+        if (!validated.valid) {
+          return { ok: false, reason: 'destination_invalid' };
+        }
+
+        const cleanTitle = input.title.trim();
+        const cleanContent = input.content.trim();
+        const newNote: NoteItem = {
+          id: input.noteId,
+          folderId: 'notes',
+          subjectId: validated.subject.id,
+          syllabusLinks: validated.syllabusLinks,
+          title: cleanTitle,
+          updatedAt: 'Just now',
+          pinned: false,
+          tags: input.tags?.length ? input.tags : ['Draft'],
+          content: cleanContent,
+          linkedResources: [],
+          attachments: [],
+          pdfHighlights: [],
+        };
+        const computedHash = computePdfNoteContentHash({
+          subjectId: newNote.subjectId,
+          title: newNote.title,
+          content: newNote.content,
+          syllabusLinks: newNote.syllabusLinks,
+        });
+        if (computedHash !== input.noteHash) {
+          return { ok: false, reason: 'write_failed', error: 'Note content hash mismatch.' };
+        }
+
+        const receipt: PipWriteReceipt = {
+          summary: input.summary,
+          link: { route: 'notes', label: 'Open note', itemId: input.noteId },
+          noteHash: input.noteHash,
+        };
+        const nextSnapshot: WorkspaceSnapshot = {
+          ...baseSnapshot,
+          notes: [newNote, ...baseSnapshot.notes],
+          pipWriteReceipts: {
+            ...(baseSnapshot.pipWriteReceipts ?? {}),
+            [input.operationId]: receipt,
+          },
+        };
+        const expectedRevision = exactWriter.getRevision();
+        const canonicalSnapshotHash = canonicalJsonSha256(nextSnapshot);
+        // The caller may revoke consent during the queue wait or ordinary flush. Check
+        // the live synchronous guard at the actual CAS boundary, with no intervening await.
+        if (!isAuthorized()) return { ok: false, reason: 'authorization_lost' };
+        lastAttemptedA04CommitRef.current = {
+          operationId: input.operationId,
+          noteId: input.noteId,
+          noteHash: input.noteHash,
+          expectedRevision,
+          canonicalSnapshotHash,
+          note: newNote,
+          receipt,
+        };
+
+        let releaseGate!: () => void;
+        const gatePromise = new Promise<void>((resolve) => {
+          releaseGate = resolve;
+        });
+        const gate = { promise: gatePromise };
+        inFlightA04CommitRef.current = gate;
+
+        try {
+          const committedRevision = await exactWriter.saveExact(nextSnapshot, () => {
+            // A submitted CAS can complete after unmount; never enqueue an old React snapshot
+            // against the newly acknowledged revision. The disk receipt is still authoritative.
+            if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
+            flushSync(() => {
+              setNotes((prev) => (prev.some((n) => n.id === input.noteId) ? prev : [newNote, ...prev]));
+              setPipWriteReceipts((prev) => ({ ...prev, [input.operationId]: receipt }));
+              setSelectedNoteId(input.noteId);
+            });
+            const afterCommitSnapshot = latestSnapshotRef.current;
+            if (
+              snapshotsMatchCommittedA04Note(
+                afterCommitSnapshot,
+                baseSnapshot,
+                nextSnapshot,
+                input.noteId,
+                input.operationId,
+              )
+            ) {
+              savedSnapshot.current = afterCommitSnapshot;
+            } else {
+              // Concurrent ordinary React edit occurred while saveExact was in flight.
+              // Queue merged post-commit snapshot (containing BOTH the ordinary edit AND the committed note+receipt)
+              // before exactRunning releases so close-time writer.flush() also persists both.
+              if (inFlightA04CommitRef.current === gate) {
+                inFlightA04CommitRef.current = null;
+              }
+              void saveLatestOrdinaryWorkspace().catch(() => {});
+            }
+          });
+          return { ok: true, noteId: input.noteId, receipt, revision: committedRevision };
+        } catch (error) {
+          if (error instanceof ExactWriteBlockedError) {
+            return { ok: false, reason: 'ordinary_save_pending', error: error.message };
+          }
+          const message = String(error);
+          if (/conflict|another window/i.test(message)) {
+            return { ok: false, reason: 'conflict', error: message };
+          }
+          return { ok: false, reason: 'write_failed', error: message };
+        } finally {
+          if (inFlightA04CommitRef.current === gate) {
+            inFlightA04CommitRef.current = null;
+          }
+          releaseGate();
+        }
+      };
+
+      return queueExclusiveWorkspaceWrite(execute);
+    },
+    [exactWriter, queueExclusiveWorkspaceWrite, saveLatestOrdinaryWorkspace],
+  );
+
+  const inspectDurableReceipt = useCallback(
+    async (
+      operationId: string,
+      expectedNoteId: string,
+      expectedNoteHash: string,
+      isCallerAuthorized: () => boolean,
+    ): Promise<DurableReceiptInspectionResult> => {
+      if (!exactWriter) return { status: 'not_supported' };
+      const isAuthorized = () => mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+        isCallerAuthorized();
+      if (!isAuthorized()) return { status: 'authorization_lost' };
+      let durable: StoredSnapshot<WorkspaceSnapshot> | null;
+      try {
+        durable = await exactWriter.inspect();
+      } catch (error) {
+        return { status: 'inspection_failed', error: String(error) };
+      }
+      if (!isAuthorized()) return { status: 'authorization_lost' };
+      const localRevision = exactWriter.getRevision();
+      const diskRevision = durable?.revision ?? 0;
+      const receipt = durable?.data?.pipWriteReceipts?.[operationId];
+      if (!receipt) {
+        return {
+          status: 'absent',
+          diskRevision,
+          localRevision,
+          stale: diskRevision !== localRevision,
+        };
+      }
+
+      const noteId = expectedNoteId;
+      const matchesExpectedReceipt = (candidate: PipWriteReceipt | undefined) =>
+        candidate?.link?.route === 'notes' && candidate.link.itemId === expectedNoteId &&
+        candidate.noteHash === expectedNoteHash;
+      if (expectedNoteId !== computeDeterministicPdfNoteId(operationId) || !matchesExpectedReceipt(receipt)) {
+        return { status: 'present_replaced', noteId, receipt };
+      }
+      const diskNote = durable?.data?.notes?.find((item) => item.id === noteId);
+      if (!diskNote) {
+        return { status: 'present_deleted', noteId, receipt };
+      }
+      const requiredHash = expectedNoteHash;
+      if (!matchesCommittedPdfNote(diskNote, { noteId, noteHash: requiredHash })) {
+        return { status: 'present_replaced', noteId, receipt };
+      }
+
+      // Already synced in React (e.g., fresh reopen after lost commit ACK) — zero adoption, zero writes.
+      const localReceipt = latestSnapshotRef.current.pipWriteReceipts?.[operationId];
+      const localNote = latestSnapshotRef.current.notes.find((item) => item.id === noteId);
+      if (
+        diskRevision === localRevision &&
+        matchesExpectedReceipt(localReceipt) &&
+        matchesCommittedPdfNote(localNote, { noteId, noteHash: requiredHash })
+      ) {
+        return { status: 'present_live_synced', noteId, receipt, diskRevision };
+      }
+
+      // Same-session lost commit ACK reconciliation:
+      // NEVER adopt revision if ordinary pending/dirty state exists or if disk snapshot is foreign.
+      if (
+        exactWriter.hasPending() ||
+        exactWriter.isBusy() ||
+        Boolean(pendingSave.current) ||
+        Boolean(inFlightA04CommitRef.current) ||
+        savedSnapshot.current !== latestSnapshotRef.current
+      ) {
+        return {
+          status: 'present_live_needs_reload',
+          noteId,
+          receipt,
+          diskRevision,
+          localRevision,
+          reason: 'ordinary_pending',
+        };
+      }
+      if (localNote && !matchesCommittedPdfNote(localNote, { noteId, noteHash: requiredHash })) {
+        return { status: 'present_live_needs_reload', noteId, receipt, diskRevision, localRevision, reason: 'foreign_snapshot' };
+      }
+      if (diskRevision !== localRevision + 1) {
+        return {
+          status: 'present_live_needs_reload',
+          noteId,
+          receipt,
+          diskRevision,
+          localRevision,
+          reason: 'revision_mismatch',
+        };
+      }
+      const lastAttempt = lastAttemptedA04CommitRef.current;
+      if (
+        !lastAttempt ||
+        lastAttempt.operationId !== operationId ||
+        lastAttempt.expectedRevision !== localRevision ||
+        !durable?.data ||
+        canonicalJsonSha256(durable.data) !== lastAttempt.canonicalSnapshotHash
+      ) {
+        return {
+          status: 'present_live_needs_reload',
+          noteId,
+          receipt,
+          diskRevision,
+          localRevision,
+          reason: 'foreign_snapshot',
+        };
+      }
+
+      // Repair only this device's representation of an already-durable commit. Keep ordinary
+      // autosave fenced until React and the saved snapshot agree on the adopted disk revision.
+      // Recheck the caller at the exact adoption boundary, not just before the awaited disk read.
+      if (!isAuthorized()) return { status: 'authorization_lost' };
+      let releaseGate!: () => void;
+      const gate = { promise: new Promise<void>((resolve) => { releaseGate = resolve; }) };
+      inFlightA04CommitRef.current = gate;
+      try {
+        if (!exactWriter.adoptCommittedRevision(localRevision, diskRevision)) {
+          return {
+            status: 'present_live_needs_reload',
+            noteId,
+            receipt,
+            diskRevision,
+            localRevision,
+            reason: 'ordinary_pending',
+          };
+        }
+        const beforeAdoption = latestSnapshotRef.current;
+        flushSync(() => {
+          setNotes((prev) => (prev.some((n) => n.id === noteId) ? prev : [diskNote, ...prev]));
+          setPipWriteReceipts((prev) => ({ ...prev, [operationId]: receipt }));
+        });
+        const afterAdoption = latestSnapshotRef.current;
+        // Suppress the synthetic autosave caused by local reconciliation, without claiming
+        // unrelated pending edits as saved if another React update ran during flushSync.
+        if (canonicalJsonSha256(afterAdoption) === lastAttempt.canonicalSnapshotHash) {
+          savedSnapshot.current = afterAdoption;
+        } else {
+          savedSnapshot.current = beforeAdoption;
+        }
+        return { status: 'present_live_reconciled', noteId, receipt, diskRevision };
+      } finally {
+        if (inFlightA04CommitRef.current === gate) inFlightA04CommitRef.current = null;
+        releaseGate();
+      }
+    },
+    [exactWriter],
+  );
 
   const toastTimerRef = useRef<Map<string, number>>(new Map());
 
@@ -1857,19 +2389,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setPreferences((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  // Whole-snapshot actions share the A04 lane. Derive replacement only AFTER any exact note
+  // ACK and ordinary flush, and do not let an old render's autosave overwrite the replacement.
+  const replaceWholeWorkspace = (transform: (current: WorkspaceSnapshot) => WorkspaceSnapshot | null) =>
+    queueExclusiveWorkspaceWrite(async () => {
+      if (!workspace) return;
+      if (workspaceReplacementRef.current) throw new Error('A workspace replacement is already in progress.');
+      await saveLatestOrdinaryWorkspace();
+      const replacement = transform(latestSnapshotRef.current);
+      if (!replacement) return;
+      workspaceReplacementRef.current = true;
+      try {
+        if (exactWriter) await exactWriter.saveExact(replacement);
+        else await workspace.writer.save(replacement);
+      } catch (error) {
+        workspaceReplacementRef.current = false;
+        throw error;
+      }
+      window.location.reload();
+    });
+
   const importLegacyBackup = workspace && (async () => {
     try {
       const legacy = await chooseLegacyBackup();
       if (!legacy) return;
-      if (JSON.stringify(legacy) === JSON.stringify(archive)) {
+      if (JSON.stringify(legacy) === JSON.stringify(latestSnapshotRef.current.legacyArchive)) {
         pushToast('This backup is already imported.');
         return;
       }
       const summary = `${legacy.subjects.length} subjects, ${legacy.tasks.length} tasks, and ${legacy.recurring_events.length} recurring events`;
       if (!window.confirm(`Import ${summary}? Your previous workspace will be included in the exported workspace archive.`)) return;
-      const { previousWorkspace: _previous, ...rollback } = snapshot;
-      await workspace.writer.save({ ...mapLegacyWorkspace(legacy, snapshot), previousWorkspace: rollback, removedOccurrences: [], focusClock: undefined });
-      window.location.reload();
+      await replaceWholeWorkspace((current) => {
+        if (JSON.stringify(legacy) === JSON.stringify(current.legacyArchive)) {
+          pushToast('This backup is already imported.');
+          return null;
+        }
+        const { previousWorkspace: _previous, ...rollback } = current;
+        return { ...mapLegacyWorkspace(legacy, current), previousWorkspace: rollback, removedOccurrences: [], focusClock: undefined };
+      });
     } catch (error) {
       window.alert(`Could not import backup. ${String(error)}`);
     }
@@ -1878,8 +2435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const wipeData = workspace && (async (sections: WipeSection[]) => {
     if (!sections.length) return;
     try {
-      await workspace.writer.save(sections.reduce(wipeWorkspace, snapshot));
-      window.location.reload();
+      await replaceWholeWorkspace((current) => sections.reduce(wipeWorkspace, current));
     } catch (error) {
       window.alert('Could not reset workspace data. '+String(error));
     }
@@ -1937,6 +2493,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         pipWriteReceipts,
         recordPipWriteReceipt,
         durableWorkspace: Boolean(workspace),
+        exactDurablePipNoteReady,
+        commitDurablePipNote,
+        inspectDurableReceipt,
         saveWorkspace,
         recurringSeries: archive?.recurring_events ?? [],
         setCalendarProjectionAnchor,

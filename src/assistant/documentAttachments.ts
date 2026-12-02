@@ -7,6 +7,7 @@ import {
   type ChatDocumentKind,
   type ChatImage,
 } from './protocol';
+import { sha256Bytes, type AttachmentFingerprint } from './pdfNoteContinuation';
 
 export interface PipAttachment {
   id: string;
@@ -19,6 +20,7 @@ export interface PipAttachment {
   slideCount?: number;
   charCount?: number;
   nativePdf?: boolean;
+  fingerprint?: AttachmentFingerprint;
   image?: ChatImage;
   document?: ChatDocument;
 }
@@ -27,6 +29,7 @@ export interface ChatMessageAttachmentBadge {
   name: string;
   kind: PipAttachment['kind'];
   meta?: string;
+  fingerprint?: AttachmentFingerprint;
 }
 
 export const PIP_ACCEPTED_FILE_TYPES = [
@@ -182,6 +185,8 @@ export async function preparePipAttachment(
   // 1. Images
   if (kind === 'image') {
     onProgress?.(`Preparing image ${file.name}…`);
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const sha256 = await sha256Bytes(rawBytes);
     const prepared = await prepareImage(file, imageDetail);
     return {
       id,
@@ -190,6 +195,13 @@ export async function preparePipAttachment(
       sizeLabel,
       kind: 'image',
       mime: prepared.image.mime,
+      fingerprint: {
+        index: 0,
+        name: prepared.name,
+        sizeBytes: file.size,
+        kind: 'image',
+        sha256,
+      },
       image: prepared.image,
     };
   }
@@ -213,6 +225,8 @@ export async function preparePipAttachment(
     if (!hasPdfSignature) {
       throw new Error(`"${file.name}" is not a valid PDF document.`);
     }
+
+    const sha256 = await sha256Bytes(rawBytes);
 
     let extractedText = '';
     let pageCount: number | undefined;
@@ -243,6 +257,13 @@ export async function preparePipAttachment(
       pageCount,
       charCount: extractedText.length,
       nativePdf: Boolean(pdfBase64),
+      fingerprint: {
+        index: 0,
+        name: file.name,
+        sizeBytes: file.size,
+        kind: 'pdf',
+        sha256,
+      },
       document: {
         name: file.name.slice(0, 180),
         kind: 'pdf',
@@ -258,6 +279,7 @@ export async function preparePipAttachment(
   // 3. PowerPoint (.pptx)
   if (kind === 'slide') {
     onProgress?.(`Extracting slides from ${file.name}…`);
+    const sha256 = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
     const { text, slideCount } = await extractPptxSlides(file);
     const trimmed = truncateDocumentText(text);
     if (!trimmed) {
@@ -272,6 +294,13 @@ export async function preparePipAttachment(
       mime: file.type || 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       slideCount,
       charCount: trimmed.length,
+      fingerprint: {
+        index: 0,
+        name: file.name,
+        sizeBytes: file.size,
+        kind: 'slide',
+        sha256,
+      },
       document: {
         name: file.name.slice(0, 180),
         kind: 'slide',
@@ -286,7 +315,9 @@ export async function preparePipAttachment(
   // 4. Code & JSON files -> keep exact verbatim code fence
   if (kind === 'code') {
     onProgress?.(`Reading ${file.name}…`);
-    const raw = await file.text();
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const sha256 = await sha256Bytes(rawBytes);
+    const raw = new TextDecoder().decode(rawBytes);
     const trimmed = truncateDocumentText(raw);
     if (!trimmed) {
       throw new Error(`"${file.name}" contains no readable text.`);
@@ -299,6 +330,13 @@ export async function preparePipAttachment(
       kind: 'code',
       mime: file.type || 'text/plain',
       charCount: trimmed.length,
+      fingerprint: {
+        index: 0,
+        name: file.name,
+        sizeBytes: file.size,
+        kind: 'code',
+        sha256,
+      },
       document: {
         name: file.name.slice(0, 180),
         kind: 'code',
@@ -311,6 +349,7 @@ export async function preparePipAttachment(
 
   // 5. DOCX, DOC, MD, CSV, TSV, TXT -> reuse StudyFlow's rich Markdown converter
   onProgress?.(`Extracting ${file.name}…`);
+  const sha256 = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
   const converted = await convertUploadedFileToMarkdown(file, onProgress);
   const trimmed = truncateDocumentText(converted.markdown);
   if (!trimmed) {
@@ -325,6 +364,13 @@ export async function preparePipAttachment(
     kind,
     mime: file.type || 'text/plain',
     charCount: trimmed.length,
+    fingerprint: {
+      index: 0,
+      name: file.name,
+      sizeBytes: file.size,
+      kind,
+      sha256,
+    },
     document: {
       name: file.name.slice(0, 180),
       kind,

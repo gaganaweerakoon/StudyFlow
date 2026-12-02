@@ -47,7 +47,7 @@ import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   buildActivityDigest,
   buildGenericStarters,
@@ -56,6 +56,47 @@ import {
   type ActivityStarterItem,
 } from './starterSuggestions';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../firebase/AuthContext';
+import {
+  A04_AUTHORIZATION_LOST_NOTICE,
+  A04_CLARIFICATION_UNRESOLVED_NOTICE,
+  A04_CONTINUATION_EXPIRED_NOTICE,
+  A04_CONFLICT_REOPEN_NOTICE,
+  A04_DESKTOP_REQUIRED_NOTICE,
+  A04_DESTINATION_INVALID_NOTICE,
+  A04_INSTRUCTIONS_TOO_LONG_NOTICE,
+  A04_JOURNAL_FAILED_NOTICE,
+  A04_NOTE_DELETED_NOTICE,
+  A04_NOTE_REPLACED_NOTICE,
+  A04_ORDINARY_SAVE_PENDING_NOTICE,
+  A04_REATTACH_EXACT_PDF_NOTICE,
+  PDF_NOTE_CONTINUATION_TTL_MS,
+  PDF_NOTE_JOURNAL_CONTENT_MAX,
+  PDF_NOTE_JOURNAL_TTL_MS,
+  PDF_NOTE_SCHEMA_VERSION,
+  addTombstone,
+  attachmentsMatchFingerprints,
+  badgesMatchLiveAttachments,
+  buildAttachmentFingerprints,
+  buildIsolatedPdfNoteClientContext,
+  buildIsolatedPdfNoteContext,
+  buildLocalPdfNoteTitle,
+  computeAccountScope,
+  computeDeterministicPdfNoteId,
+  computePdfNoteContentHash,
+  computePdfNoteOperationId,
+  findActiveContinuation,
+  fitsPdfNoteInstructionBudget,
+  findActiveJournalByMessageId,
+  isTombstoned,
+  sanitizePdfNoteDurableState,
+  validateLiveNoteDestination,
+  type PdfNoteContinuation,
+  type PdfNoteDurableState,
+  type PdfNoteRecoveryJournal,
+  type PdfNoteTombstone,
+  type PdfNoteTurnProvenance,
+} from './pdfNoteContinuation';
 import type { NavRoute } from '../types/studyflow';
 import {
   fetchAssistantStatus,
@@ -181,6 +222,9 @@ export interface ChatMessage extends ChatTurn {
   suggestedTask?: CheckIn['task'];
   suggestedSession?: CheckIn['session'];
   writeLocked?: boolean;
+  pdfNoteProvenance?: PdfNoteTurnProvenance;
+  pdfNoteOperationId?: string;
+  pdfNoteQuestionId?: string;
   attachment?: string;
   attachments?: ChatMessageAttachmentBadge[];
   generatedImage?: { mime: string; base64: string };
@@ -203,6 +247,7 @@ export interface FailedAttempt {
   sourceNoteId?: string;
   retryClarification?: boolean;
   readOnly?: boolean;
+  pdfNoteRegenerateProvenance?: PdfNoteTurnProvenance;
   baseMessages?: ChatMessage[];
   regenerating?: { message: ChatMessage; user: ChatMessage };
   id: string;
@@ -214,9 +259,20 @@ export interface FailedAttempt {
 }
 
 export interface DesktopHistory {
+  exactDurableHistory?: true;
+  workspaceScope?: string;
   conversations: Conversation[];
   companion?: CompanionThreadState;
+  pdfNoteContinuations?: PdfNoteContinuation[];
+  pdfNoteJournals?: PdfNoteRecoveryJournal[];
+  pdfNoteTombstones?: PdfNoteTombstone[];
   save: (conversations: Conversation[], companion?: CompanionThreadState) => Promise<void>;
+  saveCompanion?: (companion: CompanionThreadState) => Promise<void>;
+  savePdfNoteState?: (
+    updater: (current: Required<PdfNoteDurableState>) => PdfNoteDurableState,
+    conversationsOverride?: Conversation[],
+    companionOverride?: CompanionThreadState,
+  ) => Promise<void>;
 }
 
 const historyKey = 'studyflow.assistant.conversations.v1';
@@ -224,6 +280,11 @@ const companionKey = 'studyflow.assistant.companion.v1';
 const overviewCacheKey = 'studyflow.assistant.dashboardOverview.v1';
 const starterCacheKey = 'studyflow.assistant.starters.v1';
 const historyLimit = 20;
+
+function retainRecentAndRecoveryChats(chats: Conversation[], limit: number, protectedIds: ReadonlySet<string>) {
+  return chats.filter((chat, index) => index < limit || protectedIds.has(chat.id));
+}
+
 
 function browserCompanionHistory(key: string): CompanionThreadState {
   try {
@@ -301,6 +362,22 @@ const createId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().t
 
 function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "demo") {
   const app = useApp();
+  const auth = useAuth();
+  const accountScope = computeAccountScope({
+    firebaseUid: auth.user?.uid,
+    googleAccountId: app.preferences.googleAccount?.id,
+    googleEmail: app.preferences.googleAccount?.email,
+  });
+  const accountScopeRef = useRef(accountScope);
+  accountScopeRef.current = accountScope;
+  const workspaceScope = desktopHistory?.workspaceScope ?? 'desktop-workspace';
+  const workspaceScopeRef = useRef(workspaceScope);
+  workspaceScopeRef.current = workspaceScope;
+  const exactA04DesktopReady = Boolean(
+    desktopHistory?.exactDurableHistory === true &&
+      typeof desktopHistory.savePdfNoteState === 'function' &&
+      app.exactDurablePipNoteReady,
+  );
   const scopedHistoryKey = `${historyKey}.${browserScope}`;
   const scopedCompanionKey = `${companionKey}.${browserScope}`;
   const scopedOverviewKey = `${overviewCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
@@ -332,10 +409,46 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   );
   const [keyStorageError, setKeyStorageError] = useState('');
   const [conversations, setConversations] = useState(() => {
+    const hydratedJournals = exactA04DesktopReady
+      ? sanitizePdfNoteDurableState({
+          pdfNoteContinuations: desktopHistory?.pdfNoteContinuations,
+          pdfNoteJournals: desktopHistory?.pdfNoteJournals,
+          pdfNoteTombstones: desktopHistory?.pdfNoteTombstones,
+        })
+      : null;
     const loaded = (desktopHistory?.conversations ?? browserHistory(scopedHistoryKey))
-      .map((chat) => ({ ...chat, messages: stripFailedTurns(chat.messages ?? []) }))
+      .map((chat) => ({
+        ...chat,
+        messages: stripFailedTurns(chat.messages ?? []).map((message) => {
+          if (!hydratedJournals || message.role !== 'assistant') return message;
+          const pendingJournal = findActiveJournalByMessageId({
+            journals: hydratedJournals.pdfNoteJournals,
+            tombstones: hydratedJournals.pdfNoteTombstones,
+            accountScope,
+            workspaceScope,
+            chatId: chat.id,
+            messageId: message.id,
+          });
+          if (!pendingJournal) return message;
+          // Hydrate explicit Retry saving affordance only — zero auto-save or auto-retry on reopen.
+          return {
+            ...message,
+            savePending: true,
+            pdfNoteOperationId: pendingJournal.operationId,
+            appliedActions: undefined,
+            actionLinks: undefined,
+          };
+        }),
+      }))
       .filter((chat) => chat.messages.length > 0);
-    return [{ ...initial, id: createId() }, ...loaded].slice(0, historyLimit + 1);
+    return retainRecentAndRecoveryChats(
+      [{ ...initial, id: createId() }, ...loaded],
+      historyLimit + 1,
+      new Set([
+        ...(hydratedJournals?.pdfNoteContinuations.map((item) => item.chatId) ?? []),
+        ...(hydratedJournals?.pdfNoteJournals.map((item) => item.chatId) ?? []),
+      ]),
+    );
   });
   const [activeId, setActiveId] = useState(conversations[0].id);
   const [pipTab, setPipTab] = useState<'study' | 'companion'>('study');
@@ -419,6 +532,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, [app.focusTimer.running, app.tasks, app.sessions, app.goals, app.focusHistory, app.preferences.pipCheckIns]);
   const keys = useRef<Partial<Record<Provider, string>>>({});
   const activeRequest = useRef<AbortController | null>(null);
+  const sendEntryLockRef = useRef(false);
+  const retrySaveLockRef = useRef(false);
+  const a04MountedRef = useRef(true);
+  useLayoutEffect(() => {
+    a04MountedRef.current = true;
+    return () => { a04MountedRef.current = false; };
+  }, []);
   const requestSeqRef = useRef(0);
   const scopeEpochRef = useRef(0);
   const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string } | null>(null);
@@ -485,8 +605,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
   }, [desktopUsage]);
 
-  const serializeConversations = useCallback((items: Conversation[]) => {
-    return items
+  const serializeConversations = useCallback((items: Conversation[], pinNewRecovery = false) => {
+    const protectedIds = new Set([
+      ...(desktopHistory?.pdfNoteContinuations?.filter((item) => item.expiresAt > Date.now()).map((item) => item.chatId) ?? []),
+      ...(desktopHistory?.pdfNoteJournals?.map((item) => item.chatId) ?? []),
+      // Include a recovery anchor being written now, before it exists in the bridge.
+      ...(pinNewRecovery ? items.filter((chat) => chat.messages.some((message) =>
+        message.savePending || message.id === chat.messages.at(-1)?.id && message.pdfNoteQuestionId,
+      )).map((chat) => chat.id) : []),
+    ]);
+    const serialized = items
       .filter(chat => !chat.temporary)
       .map((chat) => ({
         ...chat,
@@ -499,15 +627,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }),
         ),
       }))
-      .filter((chat) => chat.messages.length > 0)
-      .slice(0, historyLimit);
-  }, []);
+      .filter((chat) => chat.messages.length > 0);
+    return retainRecentAndRecoveryChats(serialized, historyLimit, protectedIds);
+  }, [desktopHistory]);
 
   const persistCompanionSnapshot = useCallback(
     async (thread: CompanionThreadState) => {
       const normalized = normalizeCompanionThread(thread);
       if (desktopHistory) {
-        await desktopHistory.save(serializeConversations(conversationsRef.current), normalized);
+        if (desktopHistory.saveCompanion) await desktopHistory.saveCompanion(normalized);
+        else await desktopHistory.save(serializeConversations(conversationsRef.current), normalized);
       } else {
         localStorage.setItem(scopedCompanionKey, JSON.stringify(normalized));
       }
@@ -522,6 +651,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       normalizeCompanionThread(companionThread),
     ]);
   }
+
+  const persistA04DurableState = useCallback(
+    async (
+      updater: (current: Required<PdfNoteDurableState>) => PdfNoteDurableState,
+      nextConversations?: Conversation[],
+    ): Promise<boolean> => {
+      if (!desktopHistory?.exactDurableHistory || !desktopHistory.savePdfNoteState) return false;
+      const serialized = nextConversations ? serializeConversations(nextConversations, true) : undefined;
+      await desktopHistory.savePdfNoteState(updater, serialized);
+      if (serialized) {
+        desktopHistoryFingerprint.current = JSON.stringify([serialized, normalizeCompanionThread(desktopHistory.companion)]);
+      }
+      return true;
+    },
+    [desktopHistory, serializeConversations],
+  );
 
   useEffect(() => {
     if (busy || companionBusy) return;
@@ -942,7 +1087,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!active.messages.length && !active.temporary) return;
     scopeEpochRef.current += 1;
     const id = createId();
-    setConversations((items) => [{ ...initial, id }, ...items].slice(0, historyLimit + 1));
+    setConversations((items) => retainRecentAndRecoveryChats(
+      [{ ...initial, id }, ...items],
+      historyLimit + 1,
+      new Set([
+        ...(desktopHistory?.pdfNoteContinuations?.filter((item) => item.expiresAt > Date.now()).map((item) => item.chatId) ?? []),
+        ...(desktopHistory?.pdfNoteJournals?.map((item) => item.chatId) ?? []),
+      ]),
+    ));
     switchChat(id);
   }
 
@@ -963,14 +1115,49 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     );
   }
 
-  function removeChat(id: string) {
-    if (busy) return;
-    scopeEpochRef.current += 1;
-    const remaining = conversations.filter((chat) => chat.id !== id);
-    const next = remaining.length ? remaining : [{ ...initial, id: createId() }];
-    setConversations(next);
-    setFailedAttempts((items) => items.filter((item) => item.conversationId !== id));
-    if (activeId === id) switchChat(next[0].id);
+  async function removeChat(id: string) {
+    if (busy || sendEntryLockRef.current || retrySaveLockRef.current || activeRequest.current) return;
+    sendEntryLockRef.current = true;
+    try {
+      scopeEpochRef.current += 1;
+      const remaining = conversationsRef.current.filter((chat) => chat.id !== id);
+      const next = remaining.length ? remaining : [{ ...initial, id: createId() }];
+      if (exactA04DesktopReady && (
+        desktopHistory?.pdfNoteContinuations?.some((item) => item.chatId === id) ||
+        desktopHistory?.pdfNoteJournals?.some((item) => item.chatId === id)
+      )) {
+        setBusy(true);
+        try {
+          await persistA04DurableState((curr) => {
+            const cancelled = [
+              ...curr.pdfNoteContinuations.filter((item) => item.chatId === id)
+                .map((item) => ({ ...item, id: item.id, kind: 'continuation_cancelled' as const })),
+              ...curr.pdfNoteJournals.filter((item) => item.chatId === id)
+                .map((item) => ({ ...item, id: item.operationId, kind: 'journal_cancelled' as const })),
+            ];
+            const cancelledState = cancelled.reduce((state, item) => addTombstone(state, {
+              id: item.id, kind: item.kind, accountScope: item.accountScope,
+              workspaceScope: item.workspaceScope, chatId: id, at: Date.now(),
+            }), curr);
+            return addTombstone(cancelledState, {
+              id: 'a04-removed-chat-' + id, kind: 'chat_removed', accountScope: accountScopeRef.current,
+              workspaceScope: workspaceScopeRef.current, chatId: id, at: Date.now(),
+            });
+          }, next);
+        } catch {
+          setNotice('Could not remove this chat and its pending PDF note together. Try again.');
+          return;
+        } finally {
+          setBusy(false);
+        }
+      }
+      setConversations(next);
+      setFailedAttempts((items) => items.filter((item) => item.conversationId !== id));
+      if (pendingNote.current?.chatId === id) pendingNote.current = null;
+      if (activeIdRef.current === id) switchChat(next[0].id);
+    } finally {
+      sendEntryLockRef.current = false;
+    }
   }
 
   async function generateAiChatTitle(
@@ -1129,6 +1316,78 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       baseMessages?: ChatMessage[];
       readOnly?: boolean;
       regenerating?: { message: ChatMessage; user: ChatMessage };
+      pdfNoteRegenerateProvenance?: PdfNoteTurnProvenance;
+    },
+  ) {
+    if (sendEntryLockRef.current) return;
+    sendEntryLockRef.current = true;
+    try {
+      return await runSend(generateImage, overridePrompt, options);
+    } finally {
+      sendEntryLockRef.current = false;
+    }
+  }
+
+  async function cancelA04Continuation(
+    continuation: PdfNoteContinuation,
+    baseMessages: ChatMessage[],
+    typed: string,
+    clearDraft: boolean,
+  ) {
+    const nextConversations = conversationsRef.current.map((chat) =>
+      chat.id !== continuation.chatId ? chat : {
+        ...chat,
+        messages: [
+          ...baseMessages,
+          { id: createId(), role: 'user' as const, text: typed || 'cancel' },
+          { id: createId(), role: 'assistant' as const, state: 'complete' as const, text: 'Note request cancelled.' },
+        ],
+      },
+    );
+    try {
+      const saved = await persistA04DurableState(
+        (curr) => addTombstone(curr, {
+          id: continuation.id,
+          kind: 'continuation_cancelled',
+          accountScope: continuation.accountScope,
+          workspaceScope: continuation.workspaceScope,
+          chatId: continuation.chatId,
+          at: Date.now(),
+        }),
+        nextConversations,
+      );
+      if (!saved) {
+        setNotice(A04_DESKTOP_REQUIRED_NOTICE);
+        return;
+      }
+    } catch {
+      setNotice(A04_JOURNAL_FAILED_NOTICE);
+      return;
+    }
+    if (pendingNote.current?.chatId === continuation.chatId) pendingNote.current = null;
+    if (clearDraft) {
+      setDraft('');
+      setDismissedChannels([]);
+      setPinnedMentions({});
+      setSkipScopeForTurn(false);
+      setAttachments([]);
+    }
+    setNotice('');
+    setConversations(nextConversations);
+  }
+
+  async function runSend(
+    generateImage = false,
+    overridePrompt?: string,
+    options?: {
+      overrideAttachments?: PipAttachment[];
+      turnContext?: TurnContextSelection;
+      retryClarification?: boolean;
+      sourceNoteId?: string;
+      baseMessages?: ChatMessage[];
+      readOnly?: boolean;
+      regenerating?: { message: ChatMessage; user: ChatMessage };
+      pdfNoteRegenerateProvenance?: PdfNoteTurnProvenance;
     },
   ) {
     const typed = (overridePrompt ?? draft).trim();
@@ -1153,6 +1412,80 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
     const baseMsgs = resolvedBaseMsgs;
+    const regenerateProvenance = options?.pdfNoteRegenerateProvenance;
+    if (regenerateProvenance) {
+      if (!exactA04DesktopReady ||
+          regenerateProvenance.accountScope !== accountScopeRef.current ||
+          regenerateProvenance.workspaceScope !== workspaceScopeRef.current ||
+          regenerateProvenance.chatId !== active.id) {
+        setNotice(A04_DESTINATION_INVALID_NOTICE);
+        return;
+      }
+      if (!attachmentsMatchFingerprints(regenerateProvenance.attachments, currentAttachments)) {
+        setNotice(A04_REATTACH_EXACT_PDF_NOTICE);
+        return;
+      }
+    }
+    const matchingDurableContinuation =
+      !command &&
+      !options?.readOnly &&
+      !options?.regenerating &&
+      (overridePrompt === undefined || options?.retryClarification) &&
+      exactA04DesktopReady
+        ? findActiveContinuation({
+            continuations: desktopHistory?.pdfNoteContinuations,
+            tombstones: desktopHistory?.pdfNoteTombstones,
+            accountScope: accountScopeRef.current,
+            workspaceScope: workspaceScopeRef.current,
+            chatId: active.id,
+            lastMessageId: baseMsgs.at(-1)?.id,
+          })
+        : null;
+    const lastMessage = baseMsgs.at(-1);
+    const continuationReply = !options?.regenerating && !options?.readOnly &&
+      (overridePrompt === undefined || options?.retryClarification) &&
+      Boolean(lastMessage?.pdfNoteQuestionId || desktopHistory?.pdfNoteContinuations?.some(
+        (item) => item.chatId === active.id && item.questionMessageId === lastMessage?.id,
+      ));
+    if (continuationReply && (
+      !matchingDurableContinuation ||
+      lastMessage?.pdfNoteQuestionId && lastMessage.pdfNoteQuestionId !== matchingDurableContinuation.id ||
+      !baseMsgs.some((item) => item.role === 'user' && item.id === matchingDurableContinuation.originTurnId)
+    )) {
+      setNotice(A04_CONTINUATION_EXPIRED_NOTICE);
+      return;
+    }
+    if (matchingDurableContinuation) {
+      // Literal Cancel is a local action and needs neither an attachment nor a provider.
+      if (!generateImage && /^(?:\/?cancel|cancel note request)$/i.test(typed)) {
+        if (busy || activeRequest.current) return;
+        setBusy(true);
+        try {
+          await cancelA04Continuation(matchingDurableContinuation, baseMsgs, typed, overridePrompt === undefined);
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      const attached = currentAttachments.length
+        ? currentAttachments
+        : pendingNote.current?.chatId === active.id &&
+            pendingNote.current.questionId === matchingDurableContinuation.questionMessageId
+          ? pendingNote.current.attachments
+          : [];
+      if (!attachmentsMatchFingerprints(matchingDurableContinuation.attachments, attached)) {
+        if (overridePrompt === undefined && currentAttachments.length) setAttachments([]);
+        setNotice(A04_REATTACH_EXACT_PDF_NOTICE);
+        return;
+      }
+    }
+    if (!command && !options?.readOnly && !generateImage && includeWorkspace && notesAllowed &&
+        !active.temporary && (matchingDurableContinuation || currentAttachments.some((file) => file.kind === 'pdf')) &&
+        !fitsPdfNoteInstructionBudget(typed)) {
+      setNotice(A04_INSTRUCTIONS_TOO_LONG_NOTICE);
+      return;
+    }
     if (canonical.resolved.ambiguousChapters) {
       setNotice('Open the context details or pick the unit first to choose a specific chapter.');
       return;
@@ -1342,6 +1675,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         {
           id: createId(),
           readOnly: options?.readOnly,
+          pdfNoteRegenerateProvenance: options?.pdfNoteRegenerateProvenance,
           baseMessages: options?.regenerating ? baseMsgs : undefined,
           sourceNoteId: command ? explicitSourceId : requestedSourceId,
           turnContext,
@@ -1397,10 +1731,30 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     activeRequest.current = control;
     setBusy(true);
     const pending = pendingNote.current;
-    const clarification = !command && writesAllowed && !options?.readOnly && (overridePrompt === undefined || options?.retryClarification) &&
-      !currentAttachments.length && pending?.chatId === targetChatId &&
-      pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
-      ? pending : null;
+    if (
+      matchingDurableContinuation &&
+      (!writesAllowed ||
+        !includeContextRef.current ||
+        !notesAllowed ||
+        activeExcluded.includes('syllabus') ||
+        dismissedChannelsRef.current.includes('notes') ||
+        dismissedChannelsRef.current.includes('syllabus'))
+    ) {
+      setNotice(A04_DESTINATION_INVALID_NOTICE);
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+    const durablePdfContinuation = matchingDurableContinuation;
+    const clarification = durablePdfContinuation
+      ? null
+      : !command && writesAllowed && !options?.readOnly && (overridePrompt === undefined || options?.retryClarification) &&
+        !currentAttachments.length && pending?.chatId === targetChatId &&
+        pending.questionId === baseMsgs.at(-1)?.id && pending.expiresAt > Date.now()
+        ? pending : null;
+    const hasPdfAttachment = currentAttachments.some((item) => item.kind === 'pdf');
+    const isolateClassifierForPdf =
+      !command && !options?.readOnly && (Boolean(durablePdfContinuation) || hasPdfAttachment);
     const lastRead = resolveLastReadScope(
       baseMsgs,
       active.scopeClearBoundary,
@@ -1418,6 +1772,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !requestedSourceId &&
       !currentAttachments.length &&
       !clarification &&
+      !durablePdfContinuation &&
       !generateImage &&
       !inline.subject &&
       !inline.ambiguousSubjects &&
@@ -1467,6 +1822,37 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       boundaryAfterId: active.scopeClearBoundary?.afterMessageId ?? null,
       boundaryClearedAt: active.scopeClearBoundary?.clearedAt ?? null,
     };
+    const capturedA04Guard = {
+      requestId,
+      chatId: targetChatId,
+      epoch: scopeEpochRef.current,
+      accountScope: accountScopeRef.current,
+      workspaceScope: workspaceScopeRef.current,
+    };
+    const isA04BoundaryStillValid = (requireNotesAllowed = true) => {
+      if (!a04MountedRef.current || control.signal.aborted) return false;
+      if (activeRequest.current !== control || requestSeqRef.current !== capturedA04Guard.requestId) return false;
+      if (activeIdRef.current !== capturedA04Guard.chatId) return false;
+      if (scopeEpochRef.current !== capturedA04Guard.epoch) return false;
+      if (accountScopeRef.current !== capturedA04Guard.accountScope) return false;
+      if (workspaceScopeRef.current !== capturedA04Guard.workspaceScope) return false;
+      if (!includeContextRef.current) return false;
+      if (
+        requireNotesAllowed &&
+        (dismissedChannelsRef.current.includes('notes') || dismissedChannelsRef.current.includes('syllabus'))
+      ) {
+        return false;
+      }
+      const liveChat = conversationsRef.current.find((chat) => chat.id === capturedA04Guard.chatId);
+      if (!liveChat || liveChat.temporary) return false;
+      if (
+        (liveChat.scopeClearBoundary?.afterMessageId ?? null) !== capturedScopeGuard.boundaryAfterId ||
+        (liveChat.scopeClearBoundary?.clearedAt ?? null) !== capturedScopeGuard.boundaryClearedAt
+      ) {
+        return false;
+      }
+      return true;
+    };
     const meaningInput =
       !resolvedBoundTask &&
       shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
@@ -1480,11 +1866,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             { provider, model },
             request => sendChat(request, key, control.signal),
             clock.label,
-            clarification?.question,
-            lastRead && lastScope?.error === undefined && lastScope ? commandDisplay(lastRead, lastScope) : undefined,
+            durablePdfContinuation?.question ?? clarification?.question,
+            isolateClassifierForPdf
+              ? undefined
+              : lastRead && lastScope?.error === undefined && lastScope
+                ? commandDisplay(lastRead, lastScope)
+                : undefined,
             {
-              allowScopeIntent: scopeTurnEligible,
-              ...(priorTaskCandidate ? { allowPriorReference: priorTaskCandidate.kind } : {}),
+              allowScopeIntent: isolateClassifierForPdf ? false : scopeTurnEligible,
+              ...(!isolateClassifierForPdf && priorTaskCandidate ? { allowPriorReference: priorTaskCandidate.kind } : {}),
             },
           );
     if (control.signal.aborted) {
@@ -1765,7 +2155,230 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       turnContext.boundTask = resolvedBoundTask.snapshot;
     }
 
-    const replyToClarification = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'destination');
+    let a04PdfNoteTurn: {
+      originalPrompt: string;
+      originalRoutingText: string;
+      continuationId?: string;
+      validatedDestination: Extract<ReturnType<typeof validateLiveNoteDestination>, { valid: true }>;
+      fingerprints: NonNullable<ReturnType<typeof buildAttachmentFingerprints>>;
+    } | null = null;
+    const a04RegenerateProvenance = options?.pdfNoteRegenerateProvenance;
+    const a04RegenerateDestination = a04RegenerateProvenance
+      ? validateLiveNoteDestination(
+          currentApp.current.subjects,
+          a04RegenerateProvenance,
+          a04RegenerateProvenance.subjectName,
+        )
+      : null;
+    if (a04RegenerateProvenance && (!a04RegenerateDestination || !a04RegenerateDestination.valid)) {
+      setNotice(A04_DESTINATION_INVALID_NOTICE);
+      activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
+
+    if (durablePdfContinuation) {
+      if (durablePdfContinuation.expiresAt <= Date.now()) {
+        setNotice(A04_CONTINUATION_EXPIRED_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      if (!isA04BoundaryStillValid(true)) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      if (!exactA04DesktopReady) {
+        setNotice(A04_DESKTOP_REQUIRED_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      if (!meaning.explicitWrite && meaning.noteClarification === 'cancel') {
+        await cancelA04Continuation(durablePdfContinuation, baseMsgs, typed, overridePrompt === undefined);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      // Unresolved clarification reply MUST fail closed — never fall through to generic tutor.
+      if (meaning.explicitWrite || meaning.noteClarification !== 'destination') {
+        setNotice(A04_CLARIFICATION_UNRESOLVED_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      // Enforce exact ordered SHA-256 attachment identity (re-attached or same-session in-memory verified).
+      let resolvedContinuationFiles: PipAttachment[] | null = null;
+      if (currentAttachments.length > 0) {
+        if (attachmentsMatchFingerprints(durablePdfContinuation.attachments, currentAttachments)) {
+          resolvedContinuationFiles = currentAttachments;
+        }
+      } else if (
+        pendingNote.current &&
+        pendingNote.current.chatId === targetChatId &&
+        pendingNote.current.questionId === durablePdfContinuation.questionMessageId &&
+        attachmentsMatchFingerprints(durablePdfContinuation.attachments, pendingNote.current.attachments)
+      ) {
+        resolvedContinuationFiles = pendingNote.current.attachments;
+      }
+      if (!resolvedContinuationFiles) {
+        setNotice(A04_REATTACH_EXACT_PDF_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      const resolvedDest = resolveNoteClarification(
+        meaning.routingText,
+        currentApp.current.subjects,
+        durablePdfContinuation.originalRoutingText,
+        durablePdfContinuation.subjectId,
+      );
+
+      if (resolvedDest.question) {
+        const questionId = createId();
+        const userId = createId();
+        const nextSubject = resolvedDest.subjectId
+          ? currentApp.current.subjects.find((s) => s.id === resolvedDest.subjectId && !s.archived)
+          : undefined;
+        const now = Date.now();
+        const nextCont: PdfNoteContinuation = {
+          ...durablePdfContinuation,
+          questionMessageId: questionId,
+          question: resolvedDest.question,
+          subjectId: resolvedDest.subjectId,
+          subjectName: nextSubject?.name ?? durablePdfContinuation.subjectName,
+          unitId: resolvedDest.unitId,
+          chapterId: resolvedDest.chapterId,
+          createdAt: now,
+          expiresAt: now + PDF_NOTE_CONTINUATION_TTL_MS,
+        };
+        const badges: ChatMessageAttachmentBadge[] = resolvedContinuationFiles.map((item, idx) => ({
+          name: item.name,
+          kind: item.kind,
+          meta: formatAttachmentMeta(item),
+          fingerprint: item.fingerprint ? { ...item.fingerprint, index: idx } : undefined,
+        }));
+        const nextConversations = conversationsRef.current.map((chat) =>
+          chat.id !== targetChatId
+            ? chat
+            : {
+                ...chat,
+                messages: [
+                  ...baseMsgs,
+                  {
+                    id: userId,
+                    role: 'user' as const,
+                    text: typed,
+                    attachment: resolvedContinuationFiles[0]?.name,
+                    attachments: badges,
+                  },
+                  {
+                    id: questionId,
+                    role: 'assistant' as const,
+                    state: 'complete' as const,
+                    text: resolvedDest.question!,
+                    pdfNoteQuestionId: nextCont.id,
+                  },
+                ],
+              },
+        );
+        try {
+          await persistA04DurableState(
+            (curr) => ({
+              ...curr,
+              pdfNoteContinuations: [
+                ...curr.pdfNoteContinuations.filter((item) => item.id !== nextCont.id),
+                nextCont,
+              ],
+            }),
+            nextConversations,
+          );
+        } catch {
+          setNotice(A04_JOURNAL_FAILED_NOTICE);
+          if (activeRequest.current === control) activeRequest.current = null;
+          setBusy(false);
+          return;
+        }
+        if (!isA04BoundaryStillValid(true)) {
+          if (activeRequest.current === control) activeRequest.current = null;
+          setBusy(false);
+          return;
+        }
+        pendingNote.current = {
+          chatId: targetChatId,
+          questionId,
+          question: resolvedDest.question,
+          prompt: durablePdfContinuation.originalPrompt,
+          routingText: durablePdfContinuation.originalRoutingText,
+          subjectId: resolvedDest.subjectId,
+          attachments: resolvedContinuationFiles,
+          expiresAt: nextCont.expiresAt,
+        };
+        turnFiles.current.set(userId, resolvedContinuationFiles);
+        if (overridePrompt === undefined) {
+          setDraft('');
+          setDismissedChannels([]);
+          setPinnedMentions({});
+          setSkipScopeForTurn(false);
+          setAttachments([]);
+        }
+        setConversations(nextConversations);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      const expectedSubjectName =
+        durablePdfContinuation.subjectId && resolvedDest.subjectId === durablePdfContinuation.subjectId
+          ? durablePdfContinuation.subjectName
+          : undefined;
+      const validatedContDest = validateLiveNoteDestination(
+        currentApp.current.subjects,
+        resolvedDest,
+        expectedSubjectName,
+      );
+      if (!validatedContDest.valid) {
+        try {
+          await persistA04DurableState((curr) =>
+            addTombstone(curr, {
+              id: durablePdfContinuation.id,
+              kind: 'destination_invalidated',
+              accountScope: capturedA04Guard.accountScope,
+              workspaceScope: capturedA04Guard.workspaceScope,
+              chatId: targetChatId,
+              at: Date.now(),
+            }),
+          );
+        } catch {
+          // Best-effort cleanup; still fail closed.
+        }
+        if (pendingNote.current?.chatId === targetChatId) pendingNote.current = null;
+        setNotice(A04_DESTINATION_INVALID_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+
+      currentAttachments = resolvedContinuationFiles;
+      hasDocs = currentAttachments.some((item) => item.kind !== 'image');
+      prompt = durablePdfContinuation.originalPrompt + '\n\nNote destination clarification: ' + typed;
+      a04PdfNoteTurn = {
+        originalPrompt: durablePdfContinuation.originalPrompt,
+        originalRoutingText: durablePdfContinuation.originalRoutingText,
+        continuationId: durablePdfContinuation.id,
+        validatedDestination: validatedContDest,
+        fingerprints: durablePdfContinuation.attachments,
+      };
+    }
+
+    const replyToClarification = Boolean(
+      a04PdfNoteTurn?.continuationId ||
+        (clarification && !meaning.explicitWrite && meaning.noteClarification === 'destination'),
+    );
     const cancelled = Boolean(clarification && !meaning.explicitWrite && meaning.noteClarification === 'cancel');
     if (pending?.chatId === targetChatId) pendingNote.current = null;
 
@@ -1832,13 +2445,189 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         !previousReply.edit && !previousReply.appliedActions?.length && previousReply.text.trim()
         ? { title: meaning.savePreviousReply.title ?? 'Study note', content: previousReply.text }
         : undefined;
-    const destination = clarification && replyToClarification
-      ? resolveNoteClarification(meaning.routingText, workspace.subjects, clarification.routingText, clarification.subjectId)
-      : allowedTools.includes('create_note')
-        ? noteDestination(meaning.routingText, workspace.subjects, previousNote, selectedScope?.subject?.id, undefined, selectedScope?.scope)
-        : undefined;
-    const syllabusLinks = destination?.chapterId ? { chapterIds: [destination.chapterId] }
-      : { unitIds: destination?.unitId ? [destination.unitId] : [] };
+
+    // Desktop-only fail-closed A04 gate for initial attached-PDF-to-Notes turns.
+    const isInitialPdfNoteTurn =
+      !a04PdfNoteTurn &&
+      !command &&
+      !options?.readOnly &&
+      !options?.regenerating &&
+      currentAttachments.some((item) => item.kind === 'pdf') &&
+      allowedTools.includes('create_note');
+
+    if (isInitialPdfNoteTurn) {
+      if (!fitsPdfNoteInstructionBudget(prompt) || !fitsPdfNoteInstructionBudget(meaning.routingText)) {
+        setNotice(A04_INSTRUCTIONS_TOO_LONG_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      if (!isA04BoundaryStillValid(true)) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      if (!exactA04DesktopReady) {
+        setNotice(A04_DESKTOP_REQUIRED_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      const fingerprints = buildAttachmentFingerprints(currentAttachments);
+      if (!fingerprints) {
+        setNotice(A04_REATTACH_EXACT_PDF_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      const initialDest = noteDestination(
+        meaning.routingText,
+        workspace.subjects,
+        previousNote,
+        selectedScope?.subject?.id,
+        undefined,
+        selectedScope?.scope,
+      );
+      if (initialDest.question) {
+        const userId = createId();
+        const questionId = createId();
+        const continuationId = `a04-cont-${createId()}`;
+        const matchedSubject = initialDest.subjectId
+          ? workspace.subjects.find((s) => s.id === initialDest.subjectId && !s.archived)
+          : undefined;
+        const now = Date.now();
+        const continuation: PdfNoteContinuation = {
+          version: PDF_NOTE_SCHEMA_VERSION,
+          id: continuationId,
+          accountScope: capturedA04Guard.accountScope,
+          workspaceScope: capturedA04Guard.workspaceScope,
+          chatId: targetChatId,
+          originTurnId: userId,
+          questionMessageId: questionId,
+          originalPrompt: prompt,
+          originalRoutingText: meaning.routingText,
+          question: initialDest.question,
+          subjectId: initialDest.subjectId,
+          subjectName: matchedSubject?.name,
+          unitId: initialDest.unitId,
+          chapterId: initialDest.chapterId,
+          attachments: fingerprints,
+          createdAt: now,
+          expiresAt: now + PDF_NOTE_CONTINUATION_TTL_MS,
+        };
+        const badges: ChatMessageAttachmentBadge[] = currentAttachments.map((item, idx) => ({
+          name: item.name,
+          kind: item.kind,
+          meta: formatAttachmentMeta(item),
+          fingerprint: fingerprints[idx],
+        }));
+        const nextConversations = conversationsRef.current.map((chat) =>
+          chat.id !== targetChatId
+            ? chat
+            : {
+                ...chat,
+                title:
+                  baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
+                    ? chat.title
+                    : buildLocalPdfNoteTitle({
+                        fileName: currentAttachments[0]?.name,
+                        subjectName: matchedSubject?.name,
+                        fallbackPrompt: prompt,
+                      }),
+                messages: [
+                  ...baseMsgs,
+                  {
+                    id: userId,
+                    role: 'user' as const,
+                    text: typed || prompt,
+                    attachment: currentAttachments[0]?.name,
+                    attachments: badges,
+                  },
+                  {
+                    id: questionId,
+                    role: 'assistant' as const,
+                    state: 'complete' as const,
+                    text: initialDest.question!,
+                    pdfNoteQuestionId: continuation.id,
+                  },
+                ],
+              },
+        );
+        try {
+          await persistA04DurableState(
+            (curr) => ({
+              ...curr,
+              pdfNoteContinuations: [
+                ...curr.pdfNoteContinuations.filter((item) => item.chatId !== targetChatId),
+                continuation,
+              ],
+            }),
+            nextConversations,
+          );
+        } catch {
+          setNotice(A04_JOURNAL_FAILED_NOTICE);
+          if (activeRequest.current === control) activeRequest.current = null;
+          setBusy(false);
+          return;
+        }
+        if (!isA04BoundaryStillValid(true)) {
+          if (activeRequest.current === control) activeRequest.current = null;
+          setBusy(false);
+          return;
+        }
+        pendingNote.current = {
+          chatId: targetChatId,
+          questionId,
+          question: initialDest.question,
+          prompt,
+          routingText: meaning.routingText,
+          subjectId: initialDest.subjectId,
+          attachments: currentAttachments,
+          expiresAt: continuation.expiresAt,
+        };
+        turnFiles.current.set(userId, currentAttachments);
+        if (overridePrompt === undefined) {
+          setDraft('');
+          setDismissedChannels([]);
+          setPinnedMentions({});
+          setSkipScopeForTurn(false);
+          setAttachments([]);
+        }
+        setConversations(nextConversations);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      const validatedInitial = validateLiveNoteDestination(workspace.subjects, initialDest);
+      if (!validatedInitial.valid) {
+        setNotice(A04_DESTINATION_INVALID_NOTICE);
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        return;
+      }
+      a04PdfNoteTurn = {
+        originalPrompt: prompt,
+        originalRoutingText: meaning.routingText,
+        validatedDestination: validatedInitial,
+        fingerprints,
+      };
+    }
+
+    const destination = a04PdfNoteTurn
+      ? {
+          subjectId: a04PdfNoteTurn.validatedDestination.subject.id,
+          unitId: a04PdfNoteTurn.validatedDestination.unitId,
+          chapterId: a04PdfNoteTurn.validatedDestination.chapterId,
+        }
+      : clarification && replyToClarification
+        ? resolveNoteClarification(meaning.routingText, workspace.subjects, clarification.routingText, clarification.subjectId)
+        : allowedTools.includes('create_note')
+          ? noteDestination(meaning.routingText, workspace.subjects, previousNote, selectedScope?.subject?.id, undefined, selectedScope?.scope)
+          : undefined;
+    const syllabusLinks = a04PdfNoteTurn
+      ? a04PdfNoteTurn.validatedDestination.syllabusLinks
+      : destination?.chapterId ? { chapterIds: [destination.chapterId] }
+        : { unitIds: destination?.unitId ? [destination.unitId] : [] };
     if (destination?.question) {
       const questionId = createId();
       pendingNote.current = {
@@ -1869,8 +2658,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const scopedPath = selectedScope?.chapterPath;
     const explicitOnly = Boolean(command) || !toolsAllowed;
     const boundTaskPayload = resolvedBoundTask ? buildBoundTaskPayload(resolvedBoundTask) : null;
+    const isolatedA04Destination =
+      a04PdfNoteTurn?.validatedDestination ??
+      (a04RegenerateDestination && a04RegenerateDestination.valid ? a04RegenerateDestination : null);
 
-    const sendContextResult = generateImage || boundTaskPayload
+    const sendContextResult = generateImage || boundTaskPayload || isolatedA04Destination
       ? null
       : !explicitOnly
         ? workspaceContext(
@@ -1904,6 +2696,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const sentChannelsList: WorkspaceChannelId[] = boundTaskPayload
       ? boundTaskPayload.channels
+      : isolatedA04Destination
+        ? (['notes', 'syllabus'] as WorkspaceChannelId[])
       : command && selection && command.name !== 'plan'
       ? [...new Set([
           ...explicitChannelsForTurn,
@@ -1919,6 +2713,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const requestContext = boundTaskPayload
       ? boundTaskPayload.context
+      : isolatedA04Destination
+        ? buildIsolatedPdfNoteContext({
+            subjectId: isolatedA04Destination.subject.id,
+            syllabusLinks: isolatedA04Destination.syllabusLinks,
+            memory: enabledMemory(workspace.preferences),
+          })
       : command && selection && command.name !== 'plan'
         ? JSON.stringify({
             scope: selection.chapterPath ?? selection.subject?.name,
@@ -1965,6 +2765,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const commandMemory = command && includeWorkspace
       ? relevantPreferences(typed, enabledMemory(workspace.preferences)) : {};
+    const isolatedChapterOrUnitTitle = isolatedA04Destination
+      ? isolatedA04Destination.chapterId
+        ? isolatedA04Destination.subject.chapters.find((c) => c.id === isolatedA04Destination.chapterId)?.title
+        : isolatedA04Destination.unitId
+          ? (isolatedA04Destination.subject.units ?? []).find((u) => u.id === isolatedA04Destination.unitId)?.title
+          : undefined
+      : undefined;
     const clientContextParts = boundTaskPayload
       ? [
           `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
@@ -1975,6 +2782,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           boundTaskPayload.clientContextLine,
           'Never claim to have changed saved memory in ordinary reply text. The app handles memory changes through a confirmation or explicit memory commands.',
         ]
+      : isolatedA04Destination
+        ? [
+            buildIsolatedPdfNoteClientContext({
+              clockLabel: clock.label,
+              responsePrefsLine: responsePreferences(settings, {
+                resource: true,
+                title: isolatedA04Destination.subject.name,
+              }),
+              subjectName: isolatedA04Destination.subject.name,
+              chapterOrUnitTitle: isolatedChapterOrUnitTitle,
+            }),
+          ]
       : [
           `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
           responsePreferences(settings, {
@@ -2003,25 +2822,54 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       image: boundTaskPayload ? undefined : attachedImage,
       documents: boundTaskPayload ? undefined : (attachedDocuments.length ? attachedDocuments : undefined),
       // A prior reply can quote records from an excluded channel, and bound-task tutoring
-      // stays isolated from older conversation history.
-      history: boundTaskPayload || generateImage || activeExcluded.length || !includeWorkspace ? [] : replyHistory(baseMsgs),
+      // and A04 PDF-to-Notes turns stay isolated from older conversation history.
+      history:
+        boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
+          ? []
+          : replyHistory(baseMsgs),
     };
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
     const userTurnId = regenerate?.user.id ?? createId();
     if (currentAttachments.length) turnFiles.current.set(userTurnId, currentAttachments);
     const assistantId = regenerate?.message.id ?? createId();
+    const a04OperationId = a04PdfNoteTurn
+      ? computePdfNoteOperationId({
+          accountScope: capturedA04Guard.accountScope,
+          workspaceScope: capturedA04Guard.workspaceScope,
+          chatId: targetChatId,
+          userTurnId,
+          assistantId,
+        })
+      : undefined;
+    const a04TurnProvenance: PdfNoteTurnProvenance | undefined = a04PdfNoteTurn && a04OperationId
+      ? {
+          version: PDF_NOTE_SCHEMA_VERSION,
+          operationId: a04OperationId,
+          accountScope: capturedA04Guard.accountScope,
+          workspaceScope: capturedA04Guard.workspaceScope,
+          chatId: targetChatId,
+          originalPrompt: a04PdfNoteTurn.originalPrompt,
+          originalRoutingText: a04PdfNoteTurn.originalRoutingText,
+          subjectId: a04PdfNoteTurn.validatedDestination.subject.id,
+          subjectName: a04PdfNoteTurn.validatedDestination.subject.name,
+          unitId: a04PdfNoteTurn.validatedDestination.unitId,
+          chapterId: a04PdfNoteTurn.validatedDestination.chapterId,
+          attachments: a04PdfNoteTurn.fingerprints,
+        }
+      : undefined;
     const messageAttachments: ChatMessageAttachmentBadge[] | undefined = currentAttachments.length
-      ? currentAttachments.map((item) => ({
+      ? currentAttachments.map((item, idx) => ({
           name: item.name,
           kind: item.kind,
           meta: formatAttachmentMeta(item),
+          ...(item.fingerprint ? { fingerprint: { ...item.fingerprint, index: idx } } : {}),
         }))
       : undefined;
     const sentMentions: ChatMessage['sentMentions'] =
       scopedSubject || scopedChapter || sentChannelsList.length > 0
         ? {
-            subjectName: scopedSubject?.name,
+            subjectName: isolatedA04Destination?.subject.name ?? scopedSubject?.name,
             unitTitle: selectedScope?.unit?.title,
             chapterTitle: scopedChapter?.title,
             chapterPath: scopedPath,
@@ -2036,12 +2884,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       sentMentions,
       turnContext,
       writeLocked: options?.readOnly,
+      ...(a04TurnProvenance ? { pdfNoteProvenance: a04TurnProvenance } : {}),
       attachment: currentAttachments[0]?.name,
       attachments: messageAttachments,
     };
     const started = new Date();
     const shouldAutoTitle =
       !regenerate &&
+      !isolatedA04Destination &&
       active.titleSource !== 'manual' &&
       active.titleSource !== 'ai' &&
       baseMsgs.length === 0;
@@ -2071,7 +2921,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       title:
         regenerate || baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
           ? chat.title
-          : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
+          : isolatedA04Destination
+            ? buildLocalPdfNoteTitle({
+                fileName: currentAttachments[0]?.name,
+                subjectName: isolatedA04Destination.subject.name,
+                fallbackPrompt: a04PdfNoteTurn?.originalPrompt ?? prompt,
+              })
+            : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
       messages: regenerate
         ? chat.messages.map(message => message.id === assistantId ? streamingRegenerateMessage(message) : message)
         : [...baseMsgs, turn, { id: assistantId, role: 'assistant', text: '', state: 'streaming' }],
@@ -2086,6 +2942,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let commandReview: ChatMessage['commandReview'];
     let appliedActions: string[] | undefined;
     let actionLinks: AppliedActionLink[] | undefined;
+    let a04SavePending = false;
+    let a04JournalCommittedOpId: string | undefined;
     let tokens: TokenUsage | undefined;
     let errorMessage: string | undefined;
     let errorStatus: number | undefined;
@@ -2106,7 +2964,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             invalidAction = true;
             continue;
           }
-          let args = destination?.subjectId && event.action === 'create_note'
+          let args: Record<string, unknown> = destination?.subjectId && event.action === 'create_note'
             ? { ...event.arguments, subjectId: destination.subjectId, syllabusLinks }
             : event.arguments;
           if (sourceNote) {
@@ -2183,7 +3041,284 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             errorMessage = 'No note was saved. Retry to complete the note request.';
             break;
           }
-          if (invalidAction || !allRawCommands.length) {
+          if (a04PdfNoteTurn && a04OperationId && !options?.readOnly) {
+            // Revalidate live scope, epoch, account, and destination before Step 1 write-ahead journal.
+            if (!isA04BoundaryStillValid(true)) {
+              status = 'stopped';
+              break;
+            }
+            const revalidatedDest = validateLiveNoteDestination(
+              currentApp.current.subjects,
+              {
+                subjectId: a04PdfNoteTurn.validatedDestination.subject.id,
+                unitId: a04PdfNoteTurn.validatedDestination.unitId,
+                chapterId: a04PdfNoteTurn.validatedDestination.chapterId,
+              },
+              a04PdfNoteTurn.validatedDestination.subject.name,
+            );
+            if (!revalidatedDest.valid) {
+              status = 'error';
+              errorMessage = A04_DESTINATION_INVALID_NOTICE;
+              break;
+            }
+            let parsedRaw: Record<string, unknown> | null = null;
+            try {
+              parsedRaw = JSON.parse(allRawCommands[0]) as Record<string, unknown>;
+            } catch {
+              parsedRaw = null;
+            }
+            const noteTitle =
+              typeof parsedRaw?.title === 'string' && parsedRaw.title.trim() && parsedRaw.title.trim().length <= 200
+                ? parsedRaw.title.trim()
+                : '';
+            const noteContent =
+              typeof parsedRaw?.content === 'string' && parsedRaw.content.trim() && parsedRaw.content.trim().length <= PDF_NOTE_JOURNAL_CONTENT_MAX
+                ? parsedRaw.content.trim()
+                : '';
+            const noteTags = Array.isArray(parsedRaw?.tags)
+              ? parsedRaw.tags.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).slice(0, 8)
+              : undefined;
+            if (!noteTitle || !noteContent || parsedRaw?.action !== 'create_note') {
+              status = 'error';
+              errorMessage = 'No note was saved. Retry to complete the note request.';
+              break;
+            }
+
+            const noteId = computeDeterministicPdfNoteId(a04OperationId);
+            const noteHash = computePdfNoteContentHash({
+              subjectId: revalidatedDest.subject.id,
+              title: noteTitle,
+              content: noteContent,
+              syllabusLinks: revalidatedDest.syllabusLinks,
+            });
+            const summary = `Created “${noteTitle}” in Notes.`;
+            const now = Date.now();
+            const journal: PdfNoteRecoveryJournal = {
+              version: PDF_NOTE_SCHEMA_VERSION,
+              operationId: a04OperationId,
+              noteId,
+              noteHash,
+              accountScope: capturedA04Guard.accountScope,
+              workspaceScope: capturedA04Guard.workspaceScope,
+              chatId: targetChatId,
+              userTurnId,
+              messageId: assistantId,
+              status: 'pending_commit',
+              subjectId: revalidatedDest.subject.id,
+              subjectName: revalidatedDest.subject.name,
+              unitId: revalidatedDest.unitId,
+              chapterId: revalidatedDest.chapterId,
+              syllabusLinks: revalidatedDest.syllabusLinks,
+              title: noteTitle,
+              content: noteContent,
+              ...(noteTags?.length ? { tags: noteTags } : {}),
+              summary,
+              originalPrompt: a04PdfNoteTurn.originalPrompt,
+              originalRoutingText: a04PdfNoteTurn.originalRoutingText,
+              attachments: a04PdfNoteTurn.fingerprints,
+              createdAt: now,
+              expiresAt: now + PDF_NOTE_JOURNAL_TTL_MS,
+            };
+
+            const localChatTitle = buildLocalPdfNoteTitle({
+              fileName: currentAttachments[0]?.name,
+              subjectName: revalidatedDest.subject.name,
+              noteTitle,
+              fallbackPrompt: a04PdfNoteTurn.originalPrompt,
+            });
+            const pendingJournalConversations = conversationsRef.current.map((chat) => {
+              if (chat.id !== targetChatId) return chat;
+              return {
+                ...chat,
+                title:
+                  baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
+                    ? chat.title
+                    : localChatTitle,
+                messages: chat.messages.map((item) => {
+                  if (item.id === userTurnId) {
+                    return {
+                      ...item,
+                      writeLocked: true,
+                      ...(a04TurnProvenance ? { pdfNoteProvenance: a04TurnProvenance } : {}),
+                    };
+                  }
+                  if (item.id === assistantId) {
+                    return {
+                      ...item,
+                      state: 'complete' as const,
+                      text: 'Note could not be saved yet. Click Retry saving to keep it in Notes.',
+                      pdfNoteOperationId: a04OperationId,
+                      savePending: true,
+                      appliedActions: undefined,
+                      actionLinks: undefined,
+                    };
+                  }
+                  return item;
+                }),
+              };
+            });
+
+            // STEP 1: Persist and AWAIT write-ahead recovery journal BEFORE any workspace mutation or success UI.
+            try {
+              const journalSaved = await persistA04DurableState(
+                (curr) => ({
+                  ...curr,
+                  pdfNoteContinuations: curr.pdfNoteContinuations.filter(
+                    (item) => item.id !== a04PdfNoteTurn!.continuationId && item.chatId !== targetChatId,
+                  ),
+                  pdfNoteJournals: [
+                    ...curr.pdfNoteJournals.filter((item) => item.operationId !== a04OperationId),
+                    journal,
+                  ],
+                }),
+                pendingJournalConversations,
+              );
+              if (!journalSaved) {
+                status = 'error';
+                errorMessage = A04_DESKTOP_REQUIRED_NOTICE;
+                break;
+              }
+            } catch {
+              status = 'error';
+              errorMessage = A04_JOURNAL_FAILED_NOTICE;
+              break;
+            }
+            a04JournalCommittedOpId = a04OperationId;
+
+            const isAuthorizedToCommit = () =>
+              isA04BoundaryStillValid(true) &&
+              !isTombstoned(desktopHistory?.pdfNoteTombstones, a04OperationId);
+
+            // STEP 2: Silent A04-only atomic workspace note+receipt CAS commit.
+            const commitResult = await currentApp.current.commitDurablePipNote({
+              isAuthorized: isAuthorizedToCommit,
+              operationId: a04OperationId,
+              noteId,
+              noteHash,
+              subjectId: revalidatedDest.subject.id,
+              subjectName: revalidatedDest.subject.name,
+              unitId: revalidatedDest.unitId,
+              chapterId: revalidatedDest.chapterId,
+              syllabusLinks: revalidatedDest.syllabusLinks,
+              title: noteTitle,
+              content: noteContent,
+              tags: noteTags,
+              summary,
+            });
+
+            if (!a04MountedRef.current || accountScopeRef.current !== capturedA04Guard.accountScope ||
+                workspaceScopeRef.current !== capturedA04Guard.workspaceScope) {
+              // Preserve recovery on the original workspace; do not carry its receipt to another owner.
+              a04SavePending = true;
+              break;
+            }
+            if (commitResult.ok) {
+              appliedActions = [summary];
+              actionLinks = commitResult.receipt.link ? [commitResult.receipt.link] : undefined;
+              finalAssistantText = summary;
+              a04SavePending = false;
+              const finalizedConversations = pendingJournalConversations.map((chat) =>
+                chat.id !== targetChatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((item) =>
+                        item.id === assistantId
+                          ? {
+                              ...item,
+                              text: summary,
+                              appliedActions,
+                              actionLinks,
+                              savePending: false,
+                              pdfNoteOperationId: a04OperationId,
+                            }
+                          : item,
+                      ),
+                    },
+              );
+              setConversations(finalizedConversations);
+              try {
+                await persistA04DurableState(
+                  (curr) => ({
+                    ...curr,
+                    pdfNoteContinuations: curr.pdfNoteContinuations.filter(
+                      (item) => item.id !== a04PdfNoteTurn!.continuationId && item.chatId !== targetChatId,
+                    ),
+                    pdfNoteJournals: curr.pdfNoteJournals.filter(
+                      (item) => item.operationId !== a04OperationId,
+                    ),
+                  }),
+                  finalizedConversations,
+                );
+              } catch {
+                // Workspace note+receipt is already durably committed; reopen reconciliation will clear the stale journal without duplicating.
+              }
+            } else if (commitResult.reason === 'destination_invalid') {
+              appliedActions = undefined;
+              actionLinks = undefined;
+              a04SavePending = false;
+              finalAssistantText = A04_DESTINATION_INVALID_NOTICE;
+              setNotice(A04_DESTINATION_INVALID_NOTICE);
+              try {
+                await persistA04DurableState((curr) =>
+                  addTombstone(curr, {
+                    id: a04OperationId,
+                    kind: 'destination_invalidated',
+                    accountScope: capturedA04Guard.accountScope,
+                    workspaceScope: capturedA04Guard.workspaceScope,
+                    chatId: targetChatId,
+                    at: Date.now(),
+                  }),
+                );
+              } catch {
+                // Ignore best-effort cleanup error
+              }
+              updateMessage((message) => ({
+                ...message,
+                text: finalAssistantText,
+                appliedActions: undefined,
+                actionLinks: undefined,
+                savePending: false,
+                pdfNoteOperationId: a04OperationId,
+              }));
+            } else {
+              // Pre-commit failure, ordinary-pending block, CAS conflict, or lost ACK:
+              // NEVER show a note or Open note link; surface explicit Retry saving hydrated from journal.
+              appliedActions = undefined;
+              actionLinks = undefined;
+              a04SavePending = true;
+              finalAssistantText =
+                commitResult.reason === 'ordinary_save_pending'
+                  ? A04_ORDINARY_SAVE_PENDING_NOTICE
+                  : commitResult.reason === 'conflict'
+                    ? A04_CONFLICT_REOPEN_NOTICE
+                    : commitResult.reason === 'authorization_lost'
+                      ? A04_AUTHORIZATION_LOST_NOTICE
+                      : 'Note could not be saved yet. Click Retry saving to keep it in Notes.';
+              setNotice(finalAssistantText);
+              setConversations(
+                pendingJournalConversations.map((chat) =>
+                  chat.id !== targetChatId
+                    ? chat
+                    : {
+                        ...chat,
+                        messages: chat.messages.map((item) =>
+                          item.id === assistantId
+                            ? {
+                                ...item,
+                                text: finalAssistantText,
+                                appliedActions: undefined,
+                                actionLinks: undefined,
+                                savePending: true,
+                                pdfNoteOperationId: a04OperationId,
+                              }
+                            : item,
+                        ),
+                      },
+                ),
+              );
+            }
+          } else if (invalidAction || !allRawCommands.length) {
             finalAssistantText = allowedTools.length && !text.trim().endsWith('?')
               ? 'No change was saved. Which item and destination should I use?'
               : text;
@@ -2264,7 +3399,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           break;
         }
       }
-      if (status !== 'complete') {
+      if (status === 'error' && !errorMessage) {
         errorMessage = 'The connection ended before Pip finished replying.';
       }
     } catch (error) {
@@ -2314,7 +3449,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           edit: options?.readOnly ? undefined : proposedEdits?.[0],
           pendingEdits: options?.readOnly ? undefined : proposedEdits,
           commandReview: options?.readOnly ? undefined : commandReview,
-          savePending: options?.readOnly ? false : unsavedResults.current.has(assistantId),
+          savePending: options?.readOnly ? false : (a04SavePending || unsavedResults.current.has(assistantId)),
+          ...(a04JournalCommittedOpId ? { pdfNoteOperationId: a04JournalCommittedOpId } : {}),
           appliedActions: finalReceipt.appliedActions,
           actionLinks: finalReceipt.actionLinks,
         }));
@@ -2364,6 +3500,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       turnContext: target.turnContext,
       readOnly: target.readOnly,
       regenerating: target.regenerating,
+      pdfNoteRegenerateProvenance: target.pdfNoteRegenerateProvenance,
     });
   }
 
@@ -2386,9 +3523,27 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const idx = currentChat.messages.findIndex((m) => m.id === messageId && m.role === 'user');
     if (idx < 0) return;
     const baseMessages = currentChat.messages.slice(0, idx);
+    const affectedIds = new Set(currentChat.messages.slice(idx).map((message) => message.id));
+    if (
+      desktopHistory?.pdfNoteContinuations?.some((item) => item.chatId === currentChat.id &&
+        (affectedIds.has(item.originTurnId) || affectedIds.has(item.questionMessageId))) ||
+      desktopHistory?.pdfNoteJournals?.some((item) => item.chatId === currentChat.id &&
+        (affectedIds.has(item.userTurnId) || affectedIds.has(item.messageId)))
+    ) {
+      setNotice('Finish the pending PDF note or start a new chat before editing this message.');
+      return;
+    }
     const original = currentChat.messages[idx];
     const files = filesFor(original);
-    if (original.attachment && !files.length) { setDraft(clean); setNotice('Attach the original file again to edit this request.'); return; }
+    if ((original.attachment || original.pdfNoteProvenance) && !files.length) {
+      setDraft(clean);
+      setNotice(
+        original.pdfNoteProvenance
+          ? A04_REATTACH_EXACT_PDF_NOTICE
+          : 'Attach the original file again to edit this request.',
+      );
+      return;
+    }
     const completed = Boolean(original.writeLocked || currentChat.messages[idx + 1]?.savePending || currentChat.messages[idx + 1]?.appliedActions?.length);
     const editTurnContext = original.turnContext
       ? { ...original.turnContext, boundTask: undefined }
@@ -2397,9 +3552,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function filesFor(turn: ChatMessage) {
+    const provenance = turn.pdfNoteProvenance;
     const original = turnFiles.current.get(turn.id);
-    if (original) return original;
-    const expected = turn.attachments?.map(item => item.name) ?? (turn.attachment ? [turn.attachment] : []);
+    if (provenance) {
+      if (original && attachmentsMatchFingerprints(provenance.attachments, original)) return original;
+      if (attachmentsMatchFingerprints(provenance.attachments, attachments)) return attachments;
+      return [];
+    }
+    if (original) {
+      if (!turn.attachments?.some((badge) => Boolean(badge.fingerprint))) return original;
+      if (badgesMatchLiveAttachments(turn.attachments, original)) return original;
+    }
+    if (turn.attachments?.length) {
+      if (badgesMatchLiveAttachments(turn.attachments, attachments)) return attachments;
+      return [];
+    }
+    const expected = turn.attachment ? [turn.attachment] : [];
     if (expected.length && expected.length === attachments.length && expected.every((name, i) => name === attachments[i].name)) {
       return attachments;
     }
@@ -2419,6 +3587,44 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (userIdx < 0) return;
     const userMsg = currentChat.messages[userIdx];
     const baseMessages = currentChat.messages.slice(0, userIdx);
+    const provenance = userMsg.pdfNoteProvenance;
+    if (provenance) {
+      if (!exactA04DesktopReady) {
+        setNotice(A04_DESKTOP_REQUIRED_NOTICE);
+        return;
+      }
+      if (
+        provenance.accountScope !== accountScopeRef.current ||
+        provenance.workspaceScope !== workspaceScopeRef.current ||
+        provenance.chatId !== currentChat.id
+      ) {
+        setNotice(A04_DESTINATION_INVALID_NOTICE);
+        return;
+      }
+      const files = filesFor(userMsg);
+      if (!files.length) {
+        setNotice(A04_REATTACH_EXACT_PDF_NOTICE);
+        return;
+      }
+      const validated = validateLiveNoteDestination(
+        currentApp.current.subjects,
+        provenance,
+        provenance.subjectName,
+      );
+      if (!validated.valid) {
+        setNotice(A04_DESTINATION_INVALID_NOTICE);
+        return;
+      }
+      void send(false, provenance.originalPrompt, {
+        baseMessages,
+        overrideAttachments: files,
+        turnContext: userMsg.turnContext,
+        readOnly: true,
+        regenerating: { message: currentChat.messages[idx], user: userMsg },
+        pdfNoteRegenerateProvenance: provenance,
+      });
+      return;
+    }
     const files = filesFor(userMsg);
     if (requiresOriginalAttachments(userMsg) && !files.length) {
       setNotice(MISSING_REGENERATE_ATTACHMENT_NOTICE);
@@ -3894,19 +5100,340 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   return {
     saveWorkspaceFromView: () => currentApp.current.saveWorkspace(),
     async retryWorkspaceSave(id: string) {
-      const pending = unsavedResults.current.get(id);
-      if (!pending || busy || activeRequest.current) return;
-      setBusy(true);
+      if (retrySaveLockRef.current || sendEntryLockRef.current || busy || activeRequest.current) return;
+      retrySaveLockRef.current = true;
       try {
-        await currentApp.current.saveWorkspace();
-        unsavedResults.current.delete(id);
-        setNotice('');
-        setConversations(items => items.map(chat => ({ ...chat, messages: chat.messages.map(message =>
-          message.id === id ? { ...message, text: pending.summaries.join('\n'), appliedActions: pending.summaries,
-            actionLinks: pending.links, savePending: false } : message) })));
-      } catch {
-        setNotice('StudyFlow still couldn’t save these changes.');
-      } finally { setBusy(false); }
+        const journal = exactA04DesktopReady
+          ? findActiveJournalByMessageId({
+              journals: desktopHistory?.pdfNoteJournals,
+              tombstones: desktopHistory?.pdfNoteTombstones,
+              accountScope: accountScopeRef.current,
+              workspaceScope: workspaceScopeRef.current,
+              chatId: activeIdRef.current,
+              messageId: id,
+            })
+          : null;
+
+        if (journal) {
+          const journalChat = conversationsRef.current.find((chat) => chat.id === journal.chatId && !chat.temporary);
+          if (!journalChat?.messages.some((message) => message.id === journal.userTurnId && message.role === 'user') ||
+              !journalChat.messages.some((message) => message.id === id && message.role === 'assistant' &&
+                message.pdfNoteOperationId === journal.operationId)) return;
+          const capturedRetryAccount = accountScopeRef.current;
+          const capturedRetryWorkspace = workspaceScopeRef.current;
+          const capturedRetryEpoch = scopeEpochRef.current;
+          const capturedRequestSequence = requestSeqRef.current;
+          const ownsRetry = () => a04MountedRef.current &&
+            accountScopeRef.current === capturedRetryAccount &&
+            workspaceScopeRef.current === capturedRetryWorkspace;
+          const isRetryAuthorized = () => {
+            const liveChat = conversationsRef.current.find((chat) => chat.id === journal.chatId);
+            return Boolean(ownsRetry() && retrySaveLockRef.current && !activeRequest.current &&
+              requestSeqRef.current === capturedRequestSequence && scopeEpochRef.current === capturedRetryEpoch &&
+              activeIdRef.current === journal.chatId && includeContextRef.current &&
+              !dismissedChannelsRef.current.includes('notes') && !dismissedChannelsRef.current.includes('syllabus') &&
+              liveChat && !liveChat.temporary &&
+              liveChat.messages.some((message) => message.id === id && message.pdfNoteOperationId === journal.operationId) &&
+              !isTombstoned(desktopHistory?.pdfNoteTombstones, journal.operationId));
+          };
+          if (!isRetryAuthorized()) {
+            setNotice(A04_AUTHORIZATION_LOST_NOTICE);
+            return;
+          }
+          setBusy(true);
+          try {
+            const inspected = await currentApp.current.inspectDurableReceipt(
+              journal.operationId,
+              journal.noteId,
+              journal.noteHash,
+              isRetryAuthorized,
+            );
+            if (!ownsRetry()) return;
+            if (inspected.status === 'authorization_lost' || !isRetryAuthorized()) {
+              setNotice(A04_AUTHORIZATION_LOST_NOTICE);
+              return;
+            }
+
+            if (inspected.status === 'present_live_synced' || inspected.status === 'present_live_reconciled') {
+              const verifiedLink = inspected.receipt.link;
+              const nextConversations = conversationsRef.current.map((chat) =>
+                chat.id !== journal.chatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((message) =>
+                        message.id === id
+                          ? {
+                              ...message,
+                              text: journal.summary,
+                              appliedActions: [journal.summary],
+                              actionLinks: verifiedLink ? [verifiedLink] : undefined,
+                              savePending: false,
+                            }
+                          : message,
+                      ),
+                    },
+              );
+              setConversations(nextConversations);
+              setNotice('');
+              try {
+                await persistA04DurableState(
+                  (curr) => ({
+                    ...curr,
+                    pdfNoteJournals: curr.pdfNoteJournals.filter(
+                      (item) => item.operationId !== journal.operationId,
+                    ),
+                  }),
+                  nextConversations,
+                );
+              } catch {
+                // Note is already durable and reconciled in UI.
+              }
+              return;
+            }
+
+            if (inspected.status === 'present_deleted' || inspected.status === 'present_replaced') {
+              const localText =
+                inspected.status === 'present_deleted' ? A04_NOTE_DELETED_NOTICE : A04_NOTE_REPLACED_NOTICE;
+              const tombstoneKind =
+                inspected.status === 'present_deleted' ? ('note_deleted' as const) : ('note_replaced' as const);
+              const nextConversations = conversationsRef.current.map((chat) =>
+                chat.id !== journal.chatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((message) =>
+                        message.id === id
+                          ? {
+                              ...message,
+                              text: localText,
+                              appliedActions: undefined,
+                              actionLinks: undefined,
+                              savePending: false,
+                            }
+                          : message,
+                      ),
+                    },
+              );
+              setConversations(nextConversations);
+              setNotice(localText);
+              try {
+                await persistA04DurableState(
+                  (curr) =>
+                    addTombstone(curr, {
+                      id: journal.operationId,
+                      kind: tombstoneKind,
+                      accountScope: journal.accountScope,
+                      workspaceScope: journal.workspaceScope,
+                      chatId: journal.chatId,
+                      at: Date.now(),
+                    }),
+                  nextConversations,
+                );
+              } catch {
+                // Still never resurrect deleted/replaced note.
+              }
+              return;
+            }
+
+            if (inspected.status === 'present_live_needs_reload') {
+              setNotice(
+                inspected.reason === 'ordinary_pending'
+                  ? A04_ORDINARY_SAVE_PENDING_NOTICE
+                  : A04_CONFLICT_REOPEN_NOTICE,
+              );
+              return;
+            }
+
+            if (inspected.status === 'not_supported' || inspected.status === 'inspection_failed') {
+              setNotice(
+                inspected.status === 'not_supported'
+                  ? A04_DESKTOP_REQUIRED_NOTICE
+                  : 'StudyFlow could not inspect saved workspace state before retrying.',
+              );
+              return;
+            }
+
+            // inspected.status === 'absent'
+            if (inspected.stale) {
+              setNotice(A04_CONFLICT_REOPEN_NOTICE);
+              return;
+            }
+            const validated = validateLiveNoteDestination(
+              currentApp.current.subjects,
+              {
+                subjectId: journal.subjectId,
+                unitId: journal.unitId,
+                chapterId: journal.chapterId,
+              },
+              journal.subjectName,
+            );
+            if (!validated.valid) {
+              const nextConversations = conversationsRef.current.map((chat) =>
+                chat.id !== journal.chatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((message) =>
+                        message.id === id
+                          ? {
+                              ...message,
+                              text: A04_DESTINATION_INVALID_NOTICE,
+                              appliedActions: undefined,
+                              actionLinks: undefined,
+                              savePending: false,
+                            }
+                          : message,
+                      ),
+                    },
+              );
+              setConversations(nextConversations);
+              setNotice(A04_DESTINATION_INVALID_NOTICE);
+              try {
+                await persistA04DurableState(
+                  (curr) =>
+                    addTombstone(curr, {
+                      id: journal.operationId,
+                      kind: 'destination_invalidated',
+                      accountScope: journal.accountScope,
+                      workspaceScope: journal.workspaceScope,
+                      chatId: journal.chatId,
+                      at: Date.now(),
+                    }),
+                  nextConversations,
+                );
+              } catch {
+                // Best-effort tombstone cleanup.
+              }
+              return;
+            }
+
+            const committed = await currentApp.current.commitDurablePipNote({
+              isAuthorized: isRetryAuthorized,
+              operationId: journal.operationId,
+              noteId: journal.noteId,
+              noteHash: journal.noteHash,
+              subjectId: journal.subjectId,
+              subjectName: journal.subjectName,
+              unitId: journal.unitId,
+              chapterId: journal.chapterId,
+              syllabusLinks: journal.syllabusLinks,
+              title: journal.title,
+              content: journal.content,
+              tags: journal.tags,
+              summary: journal.summary,
+            });
+
+            if (!ownsRetry()) return;
+            if (committed.ok) {
+              const verifiedLink = committed.receipt.link;
+              const nextConversations = conversationsRef.current.map((chat) =>
+                chat.id !== journal.chatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((message) =>
+                        message.id === id
+                          ? {
+                              ...message,
+                              text: journal.summary,
+                              appliedActions: [journal.summary],
+                              actionLinks: verifiedLink ? [verifiedLink] : undefined,
+                              savePending: false,
+                            }
+                          : message,
+                      ),
+                    },
+              );
+              setConversations(nextConversations);
+              setNotice('');
+              try {
+                await persistA04DurableState(
+                  (curr) => ({
+                    ...curr,
+                    pdfNoteJournals: curr.pdfNoteJournals.filter(
+                      (item) => item.operationId !== journal.operationId,
+                    ),
+                  }),
+                  nextConversations,
+                );
+              } catch {
+                // Workspace commit succeeded durably.
+              }
+              return;
+            }
+
+            if (committed.reason === 'destination_invalid') {
+              const nextConversations = conversationsRef.current.map((chat) =>
+                chat.id !== journal.chatId
+                  ? chat
+                  : {
+                      ...chat,
+                      messages: chat.messages.map((message) =>
+                        message.id === id
+                          ? {
+                              ...message,
+                              text: A04_DESTINATION_INVALID_NOTICE,
+                              appliedActions: undefined,
+                              actionLinks: undefined,
+                              savePending: false,
+                            }
+                          : message,
+                      ),
+                    },
+              );
+              setConversations(nextConversations);
+              setNotice(A04_DESTINATION_INVALID_NOTICE);
+              try {
+                await persistA04DurableState(
+                  (curr) =>
+                    addTombstone(curr, {
+                      id: journal.operationId,
+                      kind: 'destination_invalidated',
+                      accountScope: journal.accountScope,
+                      workspaceScope: journal.workspaceScope,
+                      chatId: journal.chatId,
+                      at: Date.now(),
+                    }),
+                  nextConversations,
+                );
+              } catch {
+                // Ignore best-effort cleanup error.
+              }
+              return;
+            }
+
+            setNotice(
+              committed.reason === 'ordinary_save_pending'
+                ? A04_ORDINARY_SAVE_PENDING_NOTICE
+                : committed.reason === 'conflict'
+                  ? A04_CONFLICT_REOPEN_NOTICE
+                  : committed.reason === 'authorization_lost'
+                    ? A04_AUTHORIZATION_LOST_NOTICE
+                    : 'StudyFlow still couldn’t save these changes.',
+            );
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
+
+        const pending = unsavedResults.current.get(id);
+        if (!pending) return;
+        setBusy(true);
+        try {
+          await currentApp.current.saveWorkspace();
+          unsavedResults.current.delete(id);
+          setNotice('');
+          setConversations(items => items.map(chat => ({ ...chat, messages: chat.messages.map(message =>
+            message.id === id ? { ...message, text: pending.summaries.join('\n'), appliedActions: pending.summaries,
+              actionLinks: pending.links, savePending: false } : message) })));
+        } catch {
+          setNotice('StudyFlow still couldn’t save these changes.');
+        } finally { setBusy(false); }
+      } finally {
+        retrySaveLockRef.current = false;
+      }
     },
     readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {

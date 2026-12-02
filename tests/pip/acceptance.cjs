@@ -59,6 +59,8 @@ async function main() {
     let intentCalls = 0;
     let regenerateAttempts = 0;
     if (!native) {
+      await page.route('**/*', route => new URL(route.request().url()).origin === 'http://127.0.0.1:4173'
+        ? route.fallback() : route.abort('blockedbyclient'));
       await page.route('**/api/study-assistant/status', route => route.fulfill({json:{geminiConfigured:true}}));
       await page.route('**/api/study-assistant/chat', route => {
         const req = route.request().postDataJSON();
@@ -188,13 +190,13 @@ async function main() {
       const firstReplay = (await firstRegenRequest).postDataJSON();
       assert.deepEqual(firstReplay.allowedTools, []);
       assert.equal(firstReplay.workspaceActions, false);
-      assert.equal(firstReplay.history.length, 2);
+      assert.deepEqual(firstReplay.history, [], 'A04 replay must not send unrelated history');
       assert.equal(JSON.stringify(firstReplay.history).includes('AFTER_SAVED_NOTE'), false);
       assert.ok(firstReplay.documents[0].pdfBase64.startsWith('JVBER'));
       assert.match(firstReplay.clientContext ?? '', /Follow any explicit response-language request/);
       assert.equal(intentCalls, intentBeforeRegen);
 
-      // First Retry hits a second consecutive mocked 502 and must preserve exact 2-message history & payload.
+      // First Retry hits a second mocked 502 and must preserve the isolated request.
       const retryRegen1 = page.getByRole('button',{name:'Retry',exact:true});
       await retryRegen1.waitFor();
       assert.equal(await page.getByRole('button',{name:'Open note',exact:true}).count(), 1);
@@ -216,7 +218,7 @@ async function main() {
       assert.equal(secondReplay.clientContext, firstReplay.clientContext);
       assert.equal(intentCalls, intentBeforeRegen);
 
-      // Second Retry succeeds with forced fake writes while still preserving exact prefix, receipt, and state.
+      // Second Retry ignores fake writes while preserving the verified receipt and state.
       const retryRegen2 = page.getByRole('button',{name:'Retry',exact:true});
       await retryRegen2.waitFor();
       assert.equal(await page.getByRole('button',{name:'Open note',exact:true}).count(), 1);
@@ -255,7 +257,7 @@ async function main() {
       const callsBeforeReloadRegen = chatCalls;
       const intentBeforeReloadRegen = intentCalls;
       await savedNoteArticleReloaded.getByRole('button',{name:'Regenerate reply'}).click();
-      await page.getByText('Attach the original file again to regenerate this reply.',{exact:true}).waitFor();
+      await page.getByText('Reattach the exact original PDF file(s) in the same order to continue this note request.',{exact:true}).waitFor();
       assert.equal(chatCalls, callsBeforeReloadRegen);
       assert.equal(intentCalls, intentBeforeReloadRegen);
       assert.deepEqual(await read(), beforeRegen);
