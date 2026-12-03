@@ -196,10 +196,11 @@ async function readBeforeSend(page,file=old,alreadyOpen=false){
   assert.doesNotMatch(exact,/UNCHECKED_PAGE_MUST_NOT_LEAVE|private-original|private-chapter|fixture-auth|WORKSPACE_PRIVATE_CANARY|%PDF-/u);
   return exact;
 }
-async function zeroWrites(page){
-  const status=await page.evaluate(()=>({workspace:window.__PDF_NOTES_ROUTE_FIXTURE__.writes(),
+async function zeroWrites(page, allowedPreferenceKeys = []){
+  const status=await page.evaluate((allowedKeys)=>({workspace:window.__PDF_NOTES_ROUTE_FIXTURE__.writes(),
     notes:window.__PDF_NOTES_ROUTE_FIXTURE__.noteCount(),local:localStorage.getItem('synthetic-notes-consent-seed'),
-    storage:window.__syntheticNotesConsentStorageWrites}));
+    storage:window.__syntheticNotesConsentStorageWrites.filter(entry =>
+      entry.method !== 'setItem' || !allowedKeys.includes(entry.key))}),allowedPreferenceKeys);
   assert.deepEqual(status,{workspace:0,notes:0,local:seed,storage:[]});
 }
 const wait=async predicate=>{
@@ -288,7 +289,11 @@ async function checkRevoked(page,host,reason){
     assert.equal(await page.getByText('Only cited SELECTED_PAGE_CANARY',{exact:true}).count(),0);
     assert.equal(host.requests.length,3);
   }
-  await zeroWrites(page);
+  // The synthetic restore intentionally uses the signed-in workspace and its two companion preferences.
+  await zeroWrites(page, reason === 'restore' ? [
+    'studyflow.companion.ledger.v1.account.fixture-auth-account-a',
+    'studyflow.companion.followups.v1.account.fixture-auth-account-a',
+  ] : []);
 }
 
 async function scenario(browser,mount,options,check,query='?provider=consent'){
@@ -311,7 +316,7 @@ async function scenario(browser,mount,options,check,query='?provider=consent'){
         const native=Storage.prototype[method];
         Storage.prototype[method]=function(...args){
           if(method==='setItem'||(method==='clear'?this.length>0:this.getItem(args[0])!==null))
-            window.__syntheticNotesConsentStorageWrites.push(method);
+            window.__syntheticNotesConsentStorageWrites.push({method,key:String(args[0] ?? '')});
           return native.apply(this,args);
         };
       }
