@@ -56,3 +56,23 @@ jobs:
         run: >-
           cargo +"$RUST_TOOLCHAIN" test --offline --locked --manifest-path src-tauri/Cargo.toml
           -p studyflow-storage -- --test-threads=1
+
+      - name: Compile the default-off native note candidate separately
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-storage-target
+        run: >-
+          cargo +"$RUST_TOOLCHAIN" test --locked --manifest-path src-tauri/Cargo.toml
+          -p studyflow-storage --features native-note-candidate --test native_note_insert --no-run
+
+      - name: Run the opt-in one-note transaction tests offline
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-storage-target
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: >-
+          cargo +"$RUST_TOOLCHAIN" test --offline --locked --manifest-path src-tauri/Cargo.toml
+          -p studyflow-storage --features native-note-candidate --test native_note_insert -- --test-threads=1

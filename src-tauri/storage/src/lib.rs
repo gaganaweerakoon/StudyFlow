@@ -1,4 +1,6 @@
 mod legacy;
+#[cfg(feature = "native-note-candidate")]
+pub mod native_note_candidate;
 pub use legacy::read_legacy_backup;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};

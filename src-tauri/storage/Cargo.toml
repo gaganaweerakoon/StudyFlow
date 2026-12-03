@@ -4,9 +4,18 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[features]
+default = []
+native-note-candidate = ["dep:sha2", "serde_json/float_roundtrip"]
+
+[[test]]
+name = "native_note_insert"
+required-features = ["native-note-candidate"]
+
 [dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { version = "0.10", optional = true }
 
 tempfile = "3"
