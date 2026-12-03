@@ -2,6 +2,7 @@
 //! No production Tauri command or startup migration uses this schema.
 
 pub mod v1_upgrade;
+pub mod wire;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

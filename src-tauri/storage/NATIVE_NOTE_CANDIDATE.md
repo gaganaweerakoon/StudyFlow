@@ -103,3 +103,33 @@ does **not** migrate application data, expose new assistant document writers,
 modify production boot/UI/close/restore, or prove real installed Windows
 upgrade flows. A later stage must establish real backups, whole-app writer
 admission, and Windows/WebView migration acceptance before production enablement.
+
+### Version-1 raw head and ordinary CAS (fixture core only)
+
+`read_fixture_wire_head` opens a fresh explicit v2 candidate connection and gets
+lineage, exact SQLite `snapshotJson`, revision and pending operation together in
+one transaction. Boot can discover the binding; subsequent reads may pass an
+expected binding and reject a different generation. The renderer must decode the
+actual returned JSON before computing its existing JS canonical digest. Native
+raw-disk hashes are never returned as that digest.
+
+The wire requires a 32-character lowercase hexadecimal workspace ID, positive
+safe integer generation/revision, and a null pending ID or the native operation
+ID grammar (16–96 ASCII alphanumeric/hyphen characters) with receipt baseline
+exactly one revision before the observed head. Read and write JSON is
+limited to 2 MiB UTF-8, depth 64 and 100,000 values, with no duplicate keys,
+`__proto__`, non-scalar strings, negative zero, underflow to zero, or decimal
+lexemes outside ±(2^53−1). Notes and subjects must be arrays. Oversized disk text
+and pending IDs are bounded by SQLite before any Rust string allocation.
+
+`save_fixture_wire_ordinary` accepts only the original queued binding and
+revision. It fails closed on unverified pending receipts and invalid current
+snapshots, and updates under the same lock as the existing candidate CAS.
+It canonicalizes the input for the native exact-note baseline; therefore JSON
+meaning must match independently read back, not source key order or formatting.
+Its typed ACK includes the version, binding and new revision. A future fixture
+IPC adapter must validate the ACK, then perform a fresh `readHead` and match the
+JS digest, current binding/revision and empty pending fence before showing
+success. The current renderer and Windows fixture are not connected to these
+methods yet. No default feature, Tauri command, production startup or migration
+change is made by this core-only slice.
