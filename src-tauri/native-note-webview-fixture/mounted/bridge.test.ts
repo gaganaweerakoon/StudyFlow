@@ -102,6 +102,8 @@ function mockNative(t: TestContext) {
 test('C1 decoded SQLite head, exact proof/local merge/typed ACK, ordinary flush, independent reopen', async t => {
   const host = mockNative(t);
   const bridge = await createMountedNotesBridge(host.invoke, host.live);
+  const phase: 'run' | 'reopen' = bridge.phase; // Also checked by the fixture typecheck.
+  assert.equal(phase,'run');
   const transport = bridge.persistence.reviewedNoteFixtureTransport!;
   const writer = bridge.persistence.writer;
   await transport.submit(operation);
@@ -188,4 +190,14 @@ test('boot does not mount a pending restarted fixture or a non-native scope shap
     head:{...host.disk(),binding:{...binding,workspaceId:binding.workspaceId+'\n'}}}), () => []), /invalid|verification failed/);
   host.db.prepare('UPDATE head SET pending=?').run(operationId);
   await assert.rejects(createMountedNotesBridge(host.invoke, host.live), /verification failed/);
+});
+
+test('only exact run/reopen phase literals are admitted on the native boot wire', async t => {
+  const host = mockNative(t);
+  for (const phase of ['RUN','resume','reopen\n',0,null,undefined]) {
+    await assert.rejects(createMountedNotesBridge(async command => {
+      assert.equal(command, C.boot);
+      return {version:1,phase,head:host.disk()};
+    }, host.live), /verification failed/);
+  }
 });

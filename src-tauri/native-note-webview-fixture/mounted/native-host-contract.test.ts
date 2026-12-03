@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile, readdir} from 'node:fs/promises';
 import test from 'node:test';
 import {MOUNTED_COMMANDS} from './bridge';
 import {BODY, TITLE, TASK, fixturePdf} from './native-scenario';
@@ -72,4 +72,24 @@ test('renderer and native host use exactly the same synthetic fixture text and l
     assert.equal(pdf.slice(Number(offset), Number(offset)+7), (++object)+' 0 obj');
   }
   assert.equal(object,5);
+});
+
+test('extensionless Notes imports are unambiguous on Windows and load a real default-export editor', async () => {
+  const notes = root('../../../src/notes/');
+  const modules = new Map<string,string>();
+  for (const file of await readdir(notes)) {
+    if (!/\.tsx?$/u.test(file)) continue;
+    // Windows' case folding plus extensionless Vite resolution can choose
+    // a .ts helper in place of a separately spelled .tsx component.
+    const stem = file.replace(/\.tsx?$/u,'').normalize('NFC').toLowerCase();
+    assert.ok(!modules.has(stem), 'Ambiguous Notes module stems: ' + modules.get(stem) + ' and ' + file);
+    modules.set(stem,file);
+  }
+  const modal = await readFile(new URL('NotesPdfLocalPreviewModal.tsx',notes),'utf8');
+  const imported = /import ReviewedPdfNoteDraft from '\.\/([A-Za-z]+)'/u.exec(modal)?.[1];
+  assert.ok(imported);
+  assert.equal(imported,'ReviewedPdfNoteDraftEditor');
+  assert.equal(modules.get(imported.toLowerCase()),imported+'.tsx');
+  assert.match(await readFile(new URL(imported+'.tsx',notes),'utf8'),/export default function ReviewedPdfNoteDraft/u);
+  assert.equal(modules.get('reviewedpdfnotedraft'),'reviewedPdfNoteDraft.ts');
 });

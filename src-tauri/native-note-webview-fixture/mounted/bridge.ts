@@ -20,6 +20,16 @@ export const MOUNTED_COMMANDS = {
 } as const;
 type NativeHead = ReturnType<typeof decodeFixtureWireHead>;
 type Scope = ReviewedNoteFixtureBinding;
+type MountedPhase = 'run' | 'reopen';
+interface MountedNotesBridge {
+  readonly phase: MountedPhase;
+  readonly persistence: WorkspacePersistence;
+  verifyClose(saveWorkspace: () => Promise<void>): Promise<{
+    binding: Scope;
+    revision: number;
+    snapshotHash: string;
+  }>;
+}
 type Reference = Pick<ReviewedNoteFixtureIntent, 'binding' | 'revision' | 'operationId'>;
 type Attempt = {
   readonly intent: ReviewedNoteFixtureIntent;
@@ -63,15 +73,18 @@ function checkedReference(raw: unknown, expected: Reference, revision: number, p
 }
 
 /** Compose the fixture's actual AppProvider, scoped native ports and C1 JSON codec. */
-export async function createMountedNotesBridge(invoke: MountedInvoke, liveNotes: () => readonly NoteItem[] | undefined) {
+export async function createMountedNotesBridge(
+  invoke: MountedInvoke,
+  liveNotes: () => readonly NoteItem[] | undefined,
+): Promise<MountedNotesBridge> {
   const boot = await invoke(MOUNTED_COMMANDS.boot);
-  if (!keys(boot, ['version', 'phase', 'head']) || boot.version !== 1 ||
-      (boot.phase !== 'run' && boot.phase !== 'reopen')) return failure();
+  if (!keys(boot, ['version', 'phase', 'head']) || boot.version !== 1) return failure();
+  const phase = boot.phase;
+  if (phase !== 'run' && phase !== 'reopen') return failure();
   const initialHead = strictHead(boot.head);
   // No transparent restart recovery in this slice. A pending restart is not
   // mounted as a clean writable app and cannot be acknowledged anew.
   if (initialHead.pendingOperationId) return failure();
-  const phase = boot.phase;
   const scope = initialHead.binding;
   let cursor = initialHead;
   let active: Attempt | undefined;

@@ -6,7 +6,7 @@ import {
   buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey,
   type PdfStudyPackDisposition, type PdfStudyPackMode,
 } from './pdfStudyPackExcerpt';
-import ReviewedPdfNoteDraft from './ReviewedPdfNoteDraft';
+import ReviewedPdfNoteDraft from './ReviewedPdfNoteDraftEditor';
 import type { PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
