@@ -23,7 +23,7 @@ studyflow-storage = { path = "storage" }
 studyflow-local-companion = { path = "local-companion" }
 
 [workspace]
-members = ["assistant", "storage", "local-companion"]
+members = ["assistant", "storage", "local-companion", "native-note-webview-fixture"]
 resolver = "2"
 
 [target.'cfg(windows)'.dependencies]

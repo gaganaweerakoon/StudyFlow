@@ -1,0 +1,53 @@
+name: Native note desktop recovery fixture
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-note-webview-fixture.yml'
+      - 'src-tauri/native-note-webview-fixture/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-recovery-fixture:
+    name: Disposable Windows WebView note recovery
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      RUST_TOOLCHAIN: '1.95.0'
+    steps:
+      - name: Require a fresh GitHub-hosted Windows runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
+            throw 'The native note fixture requires a GitHub-hosted Windows runner.'
+          }
+
+      - name: Check out the exact revision without retaining credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build only the synthetic desktop fixture
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-note-webview-fixture-target
+        run: |
+          rustup toolchain install "$env:RUST_TOOLCHAIN" --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo "+$env:RUST_TOOLCHAIN" build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-native-note-webview-fixture --features fixture-webview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify interrupted note save and independent reopen in WebView2
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-note-webview-fixture-target
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug/studyflow-native-note-webview-fixture.exe'
+          & ./src-tauri/native-note-webview-fixture/scripts/run-windows.ps1 -Executable $exe

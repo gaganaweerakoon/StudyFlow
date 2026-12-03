@@ -1,0 +1,27 @@
+[package]
+name = "studyflow-native-note-webview-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+fixture-webview = [
+  "dep:serde", "dep:serde_json", "dep:studyflow-storage",
+  "dep:tauri", "dep:tauri-build", "tauri/custom-protocol",
+  "studyflow-storage/native-note-candidate",
+]
+
+[[bin]]
+name = "studyflow-native-note-webview-fixture"
+path = "src/main.rs"
+required-features = ["fixture-webview"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+studyflow-storage = { path = "../storage", optional = true }
+tauri = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
