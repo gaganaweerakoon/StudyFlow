@@ -82,6 +82,7 @@ export type CalendarSyncErrorCode =
   | 'scope_violation'
   | 'primary_calendar_forbidden'
   | 'calendar_deleted'
+  | 'review_required'
   | 'event_deleted'
   | 'conflict'
   | 'rate_limited'
@@ -171,6 +172,7 @@ export interface CalendarTransport {
     calendarId: string;
     created: boolean;
     recreatedFromDeleted: boolean;
+    ownedEventIds?: string[];
   }>;
   upsertEvent(input: {
     accountSub: string;

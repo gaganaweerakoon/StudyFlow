@@ -24,7 +24,11 @@ import {
 } from './googleWorkspaceOAuth.ts';
 import type { StoredOAuthSession } from './googleWorkspaceStore.ts';
 
-const MAX_DRIVE_BACKUP_BYTES = 25 * 1024 * 1024;
+import {
+  DEFAULT_MAX_DRIVE_BACKUP_BYTES as MAX_DRIVE_BACKUP_BYTES,
+  DRIVE_BACKUP_REQUEST_LIMIT_MESSAGE,
+  MAX_DRIVE_BACKUP_REQUEST_BYTES,
+} from '../src/integrations/googleDrive/types.ts';
 const refreshInFlight = new Map<string, Promise<StoredOAuthSession>>();
 // In-process per-scope queue to serialize Calendar ensure and Drive idempotent backup steps.
 const scopedOperationLocks = new Map<string, Promise<void>>();
@@ -449,8 +453,9 @@ export async function handleCalendarEnsure(
             message: 'Provider calendar ID did not match bound StudyFlow calendar.',
           });
         }
+        let ownedEventIds: string[];
         try {
-          await store.setCalendarBinding({
+          const binding = await store.setCalendarBinding({
             studyflowUid: authCtx.studyflowUid,
             workspaceId: authCtx.workspaceId,
             googleSub: authCtx.session.googleSub,
@@ -458,6 +463,7 @@ export async function handleCalendarEnsure(
             summary,
             timeZone,
           });
+          ownedEventIds = Object.keys(binding.ownedEventIds);
         } catch {
           return jsonNoStore(res, 503, {
             code: 'transport_error',
@@ -469,6 +475,7 @@ export async function handleCalendarEnsure(
           calendarId: boundCalendarId,
           created: false,
           recreatedFromDeleted: false,
+          ownedEventIds,
         });
       }
 
@@ -730,6 +737,7 @@ export async function handleCalendarEnsure(
       calendarId: createdCal.id,
       created: true,
       recreatedFromDeleted,
+      ownedEventIds: [],
     });
   });
 }
@@ -942,13 +950,37 @@ export async function handleCalendarCancel(
 
   if (!(await ensureSessionActiveOrRespondRevoked(res, ctx, authCtx.session))) return;
 
-  const deleteRes = await ctx.fetchImpl(
-    `${ctx.config.calendarApiBaseUrl}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
-    {
+  const eventUrl = `${ctx.config.calendarApiBaseUrl}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const headers = { Authorization: `Bearer ${authCtx.session.accessToken}` };
+  const ownership = binding.ownedEventIds[eventId];
+  const inspected = await ctx.fetchImpl(eventUrl, { method: 'GET', headers });
+  let deleteRes = inspected;
+  if (inspected.ok) {
+    const event = await inspected.json() as {
+      id?: string;
+      etag?: string;
+      extendedProperties?: { private?: Record<string, string> };
+    };
+    const props = event.extendedProperties?.private;
+    if (event.id !== eventId || !event.etag || props?.studyflowManaged !== 'true' ||
+        props.studyflowSourceId !== ownership.sourceId || props.studyflowHash !== ownership.payloadHash) {
+      return jsonNoStore(res, 403, {
+        code: 'wrong_account',
+        message: 'Google Calendar event ownership no longer matches the saved StudyFlow record.',
+      });
+    }
+    if (!(await ensureSessionActiveOrRespondRevoked(res, ctx, authCtx.session))) return;
+    deleteRes = await ctx.fetchImpl(eventUrl, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${authCtx.session.accessToken}` },
-    },
-  );
+      headers: { ...headers, 'If-Match': event.etag },
+    });
+    if (deleteRes.status === 412) {
+      return jsonNoStore(res, 409, {
+        code: 'transport_error', retryable: true,
+        message: 'The Google Calendar event changed while verifying ownership. Retry sync after reviewing it.',
+      });
+    }
+  }
 
   if (deleteRes.ok || deleteRes.status === 204) {
     const { ownedEventCount } = await ctx.store.removeEventOwnership({
@@ -1114,6 +1146,13 @@ function validateStudyFlowBackupEnvelopeJson(input: {
   return { ok: true };
 }
 
+// Domain separation keeps the public Drive ownership tag independent of session-cookie signatures.
+function driveWorkspaceOwner(secret: string, session: StoredOAuthSession): string {
+  return crypto.createHmac('sha256', secret)
+    .update(JSON.stringify(['studyflow-drive-owner-v1', session.studyflowUid, session.workspaceId, session.googleSub]))
+    .digest('hex');
+}
+
 export async function handleDriveListVersions(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1128,7 +1167,8 @@ export async function handleDriveListVersions(
   if (!authCtx || !ctx.store) return;
 
   const expectedSubHash = computeDriveAccountSubHash(authCtx.session.googleSub);
-  const query = `appProperties has { key='studyflowManaged' and value='true' } and appProperties has { key='studyflowAccountSubHash' and value='${expectedSubHash}' } and trashed = false`;
+  const owner = driveWorkspaceOwner(ctx.config.sessionSecret, authCtx.session);
+  const query = `appProperties has { key='studyflowManaged' and value='true' } and appProperties has { key='studyflowAccountSubHash' and value='${expectedSubHash}' } and appProperties has { key='studyflowWorkspaceOwner' and value='${owner}' } and trashed = false`;
   const listUrl = new URL(`${ctx.config.driveApiBaseUrl}/files`);
   listUrl.searchParams.set('spaces', 'appDataFolder');
   listUrl.searchParams.set('q', query);
@@ -1163,6 +1203,7 @@ export async function handleDriveListVersions(
         props.studyflowManaged === 'true' &&
         props.studyflowFormat === 'studyflow.drive.backup' &&
         props.studyflowAccountSubHash === expectedSubHash &&
+        props.studyflowWorkspaceOwner === owner &&
         Boolean(props.studyflowBackupId) &&
         HEX_64_RE.test(props.studyflowEnvelopeSha256 ?? '') &&
         HEX_64_RE.test(props.studyflowPayloadSha256 ?? '')
@@ -1336,6 +1377,16 @@ async function inspectAndVerifyDriveBackupById(input: {
     };
   }
 
+  if (vProps.studyflowWorkspaceOwner !== driveWorkspaceOwner(ctx.config.sessionSecret, session)) {
+    return {
+      kind: 'error',
+      httpStatus: 403,
+      code: 'wrong_account',
+      retryable: false,
+      message: 'Drive backup is not bound to this StudyFlow workspace.',
+    };
+  }
+
   const verifiedSize = typeof verified.size === 'string' || typeof verified.size === 'number'
     ? Number(verified.size)
     : Number.NaN;
@@ -1489,12 +1540,12 @@ export async function handleDriveBackup(
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
-    body = await readJsonBody(req, MAX_DRIVE_BACKUP_BYTES + 256 * 1024);
+    body = await readJsonBody(req, MAX_DRIVE_BACKUP_REQUEST_BYTES);
   } catch (err) {
     if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
       return jsonNoStore(res, 413, {
         code: 'size_limit_exceeded',
-        message: 'Workspace backup exceeds the 25 MiB Drive limit.',
+        message: DRIVE_BACKUP_REQUEST_LIMIT_MESSAGE,
       });
     }
     return jsonNoStore(res, 400, { code: 'transport_error', message: 'Invalid backup request.' });
@@ -1514,7 +1565,6 @@ export async function handleDriveBackup(
   const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 200) : '';
   const content = typeof body.content === 'string' ? body.content : '';
   const appProps = body.appProperties as Record<string, unknown> | undefined;
-  const stats = body.stats && typeof body.stats === 'object' ? body.stats : undefined;
   const appVersion = typeof body.appVersion === 'string' ? body.appVersion.slice(0, 32) : '2.0.0';
 
   if (!fileName || !content || !appProps) {
@@ -1572,6 +1622,25 @@ export async function handleDriveBackup(
     return jsonNoStore(res, envelopeCheck.code === 'wrong_account' ? 403 : 400, {
       code: envelopeCheck.code,
       message: envelopeCheck.message,
+    });
+  }
+
+  const storedProps: Record<string, string> = {
+    studyflowManaged: 'true',
+    studyflowFormat: 'studyflow.drive.backup',
+    studyflowSchemaVersion: String(appProps.studyflowSchemaVersion ?? '1'),
+    studyflowBackupId: backupId,
+    studyflowIdempotencyKey: idempotencyKey,
+    studyflowAccountSubHash: expectedSubHash,
+    studyflowWorkspaceOwner: driveWorkspaceOwner(ctx.config.sessionSecret, authCtx.session),
+    studyflowPayloadSha256: payloadSha256,
+    studyflowEnvelopeSha256: envelopeSha256,
+    studyflowAppVersion: appVersion,
+  };
+  if (Object.entries(storedProps).some(([key, value]) => Buffer.byteLength(key + value, 'utf8') > 124)) {
+    return jsonNoStore(res, 400, {
+      code: 'transport_error',
+      message: 'Backup metadata exceeds Google Drive’s 124-byte limit per key and value.',
     });
   }
 
@@ -1769,19 +1838,6 @@ export async function handleDriveBackup(
       expectedDriveFileId: reservedDriveFileId,
       state: 'uploading',
     }).catch(() => undefined);
-
-    const storedProps: Record<string, string> = {
-      studyflowManaged: 'true',
-      studyflowFormat: 'studyflow.drive.backup',
-      studyflowSchemaVersion: String(appProps.studyflowSchemaVersion ?? '1'),
-      studyflowBackupId: backupId,
-      studyflowIdempotencyKey: idempotencyKey,
-      studyflowAccountSubHash: expectedSubHash,
-      studyflowPayloadSha256: payloadSha256,
-      studyflowEnvelopeSha256: envelopeSha256,
-      studyflowAppVersion: appVersion,
-      ...(stats ? { studyflowStatsJson: JSON.stringify(stats).slice(0, 120) } : {}),
-    };
 
     const metadata = {
       id: reservedDriveFileId,
@@ -2063,11 +2119,12 @@ export async function handleDriveDownload(
   }
   if (
     meta.appProperties?.studyflowManaged !== 'true' ||
-    meta.appProperties?.studyflowAccountSubHash !== expectedSubHash
+    meta.appProperties?.studyflowAccountSubHash !== expectedSubHash ||
+    meta.appProperties?.studyflowWorkspaceOwner !== driveWorkspaceOwner(ctx.config.sessionSecret, authCtx.session)
   ) {
     return jsonNoStore(res, 403, {
       code: 'wrong_account',
-      message: 'Backup file is not owned by this StudyFlow account in appDataFolder.',
+      message: 'Backup file is not bound to this StudyFlow workspace in appDataFolder.',
     });
   }
   const props = meta.appProperties;

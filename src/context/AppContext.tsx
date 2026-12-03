@@ -162,6 +162,7 @@ export interface UserPreferences {
   pipMemory?: import('../assistant/studyPreferences').StudyPreferences;
   goalsPrefs?: GoalViewPreferences;
   googleCalendarSync?: import('../integrations/googleCalendar/types').CalendarSyncLedger;
+  googleCalendarSyncByAccount?: Record<string, import('../integrations/googleCalendar/types').CalendarSyncLedger>;
 }
 
 export interface PipWriteReceipt {
@@ -242,6 +243,10 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  withGoogleWorkspaceSnapshot: <T>(work: (
+    snapshot: WorkspaceSnapshot,
+    saveCalendarLedger: (accountSub: string, ledger: NonNullable<UserPreferences['googleCalendarSync']>) => Promise<void>,
+  ) => Promise<T>) => Promise<T>;
   savedSessions: StudySession[];
   legacyArchive?: LegacyArchive;
   removedOccurrences: string[];
@@ -251,7 +256,9 @@ interface AppContextValue {
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
   getBackupWorkspaceState: () => { snapshot: WorkspaceSnapshot; revision: number };
-  restoreWorkspaceFromBackup: (payload: SanitizedBackupWorkspace, guard: DriveRestoreGuard) => Promise<void>;
+  restoreWorkspaceFromBackup: (
+    payload: SanitizedBackupWorkspace, guard: DriveRestoreGuard, verifyConnection?: () => Promise<void>,
+  ) => Promise<void>;
   legacyCalendar: boolean;
   demo: boolean;
   cardReviews: Record<string, number>;
@@ -482,7 +489,10 @@ export interface WorkspacePersistence {
   writer: {
     flush: () => Promise<void>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
-    restoreBrowserWorkspace?: (build: () => WorkspaceSnapshot, verify: () => void) => Promise<void>;
+    restoreBrowserWorkspace?: (
+      build: () => WorkspaceSnapshot, verify: () => void, verifyConnection: () => Promise<void>,
+    ) => Promise<void>;
+    withCurrentBrowserWorkspace?: <T>(work: (persist: (data: WorkspaceSnapshot) => Promise<void>) => Promise<T>) => Promise<T>;
     exactDurableCas?: true;
     hasPending?: () => boolean;
     isBusy?: () => boolean;
@@ -2465,6 +2475,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   }) : undefined;
 
+  const withGoogleWorkspaceSnapshot: AppContextValue['withGoogleWorkspaceSnapshot'] = async (work) => {
+    const mergeLedger = (
+      previous: UserPreferences,
+      accountSub: string,
+      ledger: NonNullable<UserPreferences['googleCalendarSync']>,
+    ): UserPreferences => ({
+      ...previous,
+      googleCalendarSyncByAccount: {
+        ...previous.googleCalendarSyncByAccount,
+        [accountSub]: { ...ledger, accountSub },
+      },
+    });
+    if (demo) {
+      return work(latestSnapshotRef.current, async (accountSub, ledger) => {
+        setPreferences(previous => mergeLedger(previous, accountSub, ledger));
+      });
+    }
+    const withCurrent = workspace?.writer.withCurrentBrowserWorkspace;
+    if (!withCurrent) throw new Error('A durable browser workspace is required for Google writes.');
+    return queueExclusiveWorkspaceWrite(async () => {
+      await saveLatestOrdinaryWorkspace();
+      const snapshot = latestSnapshotRef.current;
+      if (savedSnapshot.current !== snapshot) {
+        throw new Error('The workspace changed while saving. Try again after your changes are saved.');
+      }
+      workspaceReplacementRef.current = true;
+      try {
+        return await withCurrent(async persist => {
+          if (!mountedWorkspaceRef.current || latestSnapshotRef.current !== snapshot) {
+            throw new Error('The workspace changed before this action could start. Try again.');
+          }
+          return work(snapshot, async (accountSub, ledger) => {
+            if (!mountedWorkspaceRef.current) throw new Error('The workspace closed before the sync record was saved.');
+            const before = latestSnapshotRef.current;
+            const next = { ...before, preferences: mergeLedger(before.preferences, accountSub, ledger) };
+            await persist(next);
+            if (mountedWorkspaceRef.current) {
+              const unchanged = latestSnapshotRef.current === before;
+              flushSync(() => setPreferences(previous => mergeLedger(previous, accountSub, ledger)));
+              savedSnapshot.current = unchanged ? latestSnapshotRef.current : next;
+            }
+          });
+        });
+      } finally {
+        workspaceReplacementRef.current = false;
+        if (mountedWorkspaceRef.current) void saveLatestOrdinaryWorkspace().catch(() => {});
+      }
+    });
+  };
+
   const getBackupWorkspaceState = () => {
     if (workspace && !restoreBrowserWorkspace) {
       throw new DriveBackupError('transport_error', 'This workspace is unavailable for Google Drive backup.');
@@ -2475,6 +2535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const restoreWorkspaceFromBackup = async (
     payload: SanitizedBackupWorkspace,
     guard: DriveRestoreGuard,
+    verifyConnection?: () => Promise<void>,
   ): Promise<void> => {
     const verify = () => {
       if (!mountedWorkspaceRef.current) {
@@ -2549,7 +2610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       apply(build());
       return;
     }
-    if (!restoreBrowserWorkspace) {
+    if (!restoreBrowserWorkspace || !verifyConnection) {
       throw new DriveBackupError('restore_failed', 'A durable browser workspace is required to restore a backup.');
     }
     await queueExclusiveWorkspaceWrite(async () => {
@@ -2561,7 +2622,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         await restoreBrowserWorkspace(() => {
           replacement = build();
           return replacement;
-        }, verify);
+        }, verify, verifyConnection);
         if (replacement && mountedWorkspaceRef.current) {
           apply(replacement);
           savedSnapshot.current = latestSnapshotRef.current;
@@ -2629,6 +2690,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        withGoogleWorkspaceSnapshot,
         savedSessions,
         legacyArchive: archive,
         removedOccurrences,

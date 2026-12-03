@@ -230,6 +230,10 @@ async function createFakeHarness(t: test.TestContext): Promise<FakeTestHarness> 
         cal.events.set(evId, ev);
         return jsonOut(200, ev);
       }
+      if (req.method === 'GET') {
+        const event = cal.events.get(evId);
+        return event ? jsonOut(200, { ...event, etag: '"synthetic-event"' }) : jsonOut(404, {});
+      }
       if (req.method === 'DELETE') {
         if (!cal.events.has(evId)) return jsonOut(404, { error: 'event_not_found' });
         cal.events.delete(evId);
@@ -1879,7 +1883,8 @@ test('Drive backup uses files.generateIds, distinguishes raw vs envelopeSha256, 
     mimeType: 'text/plain',
     spaces: ['appDataFolder'],
     content: lostRespBackup.content,
-    appProperties: lostRespBackup.appProperties,
+    appProperties: [...h.driveFiles.values()].find(file =>
+      file.appProperties.studyflowIdempotencyKey === lostRespBackup.idempotencyKey)!.appProperties,
     createdTime: new Date(now).toISOString(),
     trashed: false,
   });
@@ -1930,3 +1935,65 @@ test('Drive backup uses files.generateIds, distinguishes raw vs envelopeSha256, 
   assert.equal(((await dlWrongAcct.json()) as { code: string }).code, 'wrong_account');
 });
 
+
+test('Drive binds files, downloads, and known-ID recovery to the Firebase workspace on a shared Google identity', async (t) => {
+  const h = (await createFakeHarness(t)) as FakeTestHarness & { registerConsent: (u: string, s?: string) => string };
+  const accountSub = 'shared-synthetic-google';
+  const tokenA = h.signFirebaseToken({ sub: 'synthetic-workspace-a' });
+  const tokenB = h.signFirebaseToken({ sub: 'synthetic-workspace-b' });
+  const cookieA = await completeOAuthConnection(h, tokenA, accountSub);
+  const cookieB = await completeOAuthConnection(h, tokenB, accountSub);
+  const client = (token: string, cookie: string) => (endpoint: string, payload?: unknown) => fetch(
+    h.appOrigin + '/api/integrations/google/drive/' + endpoint, {
+      method: payload ? 'POST' : 'GET',
+      headers: { Origin: h.appOrigin, Authorization: 'Bearer ' + token, Cookie: cookie, 'Content-Type': 'application/json' },
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+    },
+  );
+  const a = client(tokenA, cookieA);
+  const b = client(tokenB, cookieB);
+  const fixture = buildSignedTestBackup({ accountSub });
+  const request = { ...fixture, accountSub, space: 'appDataFolder' };
+  const savedA = await a('backup', request);
+  assert.equal(savedA.status, 200);
+  const { driveFileId: fileA } = await savedA.json() as { driveFileId: string };
+  const recordA = h.driveFiles.get(fileA)!;
+  const ownerA = recordA.appProperties.studyflowWorkspaceOwner;
+  assert.match(ownerA, /^[a-f0-9]{64}$/);
+  const legacy = { ...recordA, id: 'unbound-legacy', appProperties: { ...recordA.appProperties } };
+  delete legacy.appProperties.studyflowWorkspaceOwner;
+  h.driveFiles.set(legacy.id, legacy);
+
+  async function ids(call: typeof a): Promise<string[]> {
+    const response = await call('versions');
+    assert.equal(response.status, 200);
+    return (await response.json() as { versions: { driveFileId: string }[] }).versions.map(v => v.driveFileId);
+  }
+  const download = (call: typeof a, driveFileId: string) => call('download', { accountSub, space: 'appDataFolder', driveFileId });
+  assert.deepEqual(await ids(a), [fileA]);
+  assert.deepEqual(await ids(b), []);
+  assert.equal((await download(a, fileA)).status, 200);
+  const marker = h.googleCalls.length;
+  assert.equal((await download(b, fileA)).status, 403);
+  assert.equal((await download(a, legacy.id)).status, 403);
+  assert.ok(!h.googleCalls.slice(marker).some(call => call.path.includes('alt=media')));
+  assert.ok(h.driveFiles.has(legacy.id));
+
+  h.onDriveGenerateIds = async () => ({ status: 200, body: { ids: [fileA], space: 'appDataFolder' } });
+  // Even a provider conflict/recovery on A's exact file cannot return a receipt to B.
+  assert.equal((await b('backup', request)).status, 403);
+  h.onDriveGenerateIds = undefined;
+  const requestB = {
+    ...buildSignedTestBackup({ accountSub, idempotencyKey: 'synthetic-workspace-b-fresh' }),
+    accountSub,
+    space: 'appDataFolder',
+  };
+  requestB.appProperties.studyflowWorkspaceOwner = ownerA;
+  const savedB = await b('backup', requestB);
+  assert.equal(savedB.status, 200);
+  const { driveFileId: fileB } = await savedB.json() as { driveFileId: string };
+  assert.notEqual(h.driveFiles.get(fileB)!.appProperties.studyflowWorkspaceOwner, ownerA);
+  assert.deepEqual(await ids(b), [fileB]);
+  assert.deepEqual(await ids(a), [fileA]);
+  assert.equal((await download(a, fileB)).status, 403);
+});

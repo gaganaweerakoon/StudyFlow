@@ -1,3 +1,4 @@
+import { withGoogleConnectionLock } from '../googleWorkspaceClient';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -12,17 +13,21 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
+  assertLeastPrivilegeDriveAuth,
   confirmDriveRestore,
   createDriveBackupVersion,
   listDriveBackups,
   prepareDriveRestorePreview,
 } from './backupEngine';
+import { DriveBackupError, GOOGLE_DRIVE_APPDATA_SPACE } from './types';
 import type {
   DriveBackupErrorInfo,
   DriveBackupVersionSummary,
   DriveRestorePreview,
   DriveTransport,
 } from './types';
+
+import type { SerializedDriveBackup } from './serializer';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -89,7 +94,7 @@ function describeDriveError(
       return {
         label: 'Offline',
         detail: hasPendingRetry
-          ? 'Connection dropped before confirmation. Retry backup to finish without creating a duplicate.'
+          ? 'Connection dropped before confirmation. Retry will send the original backup. Later edits stay in this workspace.'
           : 'You appear to be offline. Reconnect and try again.',
         isOffline: true,
       };
@@ -115,7 +120,7 @@ function describeDriveError(
     case 'size_limit_exceeded':
       return {
         label: 'Backup too large',
-        detail: 'Workspace exceeds the Drive backup size limit. Use local export or remove large attachments.',
+        detail: error.message,
         isOffline: false,
       };
     case 'receipt_mismatch':
@@ -130,6 +135,8 @@ function describeDriveError(
         detail: 'Pause or finish your focus timer before restoring a backup.',
         isOffline: false,
       };
+    case 'workspace_unavailable':
+      return { label: 'Backup blocked', detail: error.message, isOffline: false };
     case 'stale_preview':
       return {
         label: 'Workspace changed',
@@ -181,6 +188,7 @@ export function DriveBackupSettingsCard({
   const {
     focusTimer,
     getBackupWorkspaceState,
+    withGoogleWorkspaceSnapshot,
     restoreWorkspaceFromBackup,
     pushToast,
   } = useApp();
@@ -188,10 +196,10 @@ export function DriveBackupSettingsCard({
   const [versions, setVersions] = useState<DriveBackupVersionSummary[]>([]);
   const [lastVerifiedPayloadSha, setLastVerifiedPayloadSha] = useState<string | null>(null);
   const [pendingRetry, setPendingRetry] = useState<{
-    idempotencyKey?: string;
-    backupId?: string;
-    createdAt?: string;
+    accountSub: string;
+    backup: SerializedDriveBackup;
   } | null>(null);
+  const retryBackup = pendingRetry && pendingRetry.accountSub === connectedSub ? pendingRetry.backup : undefined;
 
   const [busyKind, setBusyKind] = useState<DriveBusyKind>('idle');
   const [errorInfo, setErrorInfo] = useState<DriveBackupErrorInfo | null>(null);
@@ -304,15 +312,12 @@ export function DriveBackupSettingsCard({
     onBusyChange(true);
     setErrorInfo(null);
     try {
-      const { snapshot } = getBackupWorkspaceState();
-      const result = await createDriveBackupVersion({
+      const result = await withGoogleWorkspaceSnapshot(snapshot => createDriveBackupVersion({
         transport,
         workspace: snapshot,
         expectedAccountSub: connectedSub,
-        idempotencyKey: pendingRetry?.idempotencyKey,
-        backupId: pendingRetry?.backupId,
-        createdAt: pendingRetry?.createdAt,
-      });
+        retryPrepared: retryBackup,
+      }));
       if (result.ok) {
         setPendingRetry(null);
         setLastVerifiedPayloadSha(result.payloadSha256);
@@ -320,14 +325,15 @@ export function DriveBackupSettingsCard({
         pushToast('Backup saved');
       } else {
         setErrorInfo(result.error);
-        if (result.retryIdempotencyKey) {
-          setPendingRetry({
-            idempotencyKey: result.retryIdempotencyKey,
-            backupId: result.retryBackupId,
-            createdAt: result.retryCreatedAt,
-          });
-        }
+        setPendingRetry(result.retryPrepared ? { accountSub: connectedSub, backup: result.retryPrepared } : null);
       }
+    } catch (error) {
+      setErrorInfo({
+        code: 'workspace_unavailable',
+        message: error instanceof Error ? error.message : 'The saved workspace could not be verified.',
+        occurredAt: new Date().toISOString(),
+        retryable: false,
+      });
     } finally {
       setBusyKind('idle');
       onBusyChange(false);
@@ -424,7 +430,24 @@ export function DriveBackupSettingsCard({
         currentWorkspace: snapshot,
         currentRevision: revision,
         activeFocusRunning: focusTimer.running,
-        applyAtomicRestore: restoreWorkspaceFromBackup,
+        applyAtomicRestore: (payload, guard) => transport.mode === 'server'
+          ? withGoogleConnectionLock(() => restoreWorkspaceFromBackup(payload, guard, async () => {
+              const auth = assertLeastPrivilegeDriveAuth(await transport.getAuthContext(), preview.capturedAccountSub);
+              const versions = await transport.listVersions({
+                accountSub: auth.accountSub,
+                space: GOOGLE_DRIVE_APPDATA_SPACE,
+              });
+              if (!versions.some(version =>
+                version.driveFileId === preview.driveFileId &&
+                version.backupId === preview.backupId &&
+                version.payloadSha256 === preview.envelope.payloadSha256
+              )) {
+                throw new DriveBackupError(
+                  'not_found', 'The backup is no longer available in this workspace. Open the restore list again.',
+                );
+              }
+            }))
+          : restoreWorkspaceFromBackup(payload, guard),
       });
       if (result.ok) {
         dialogOpenRef.current = false;
@@ -448,7 +471,7 @@ export function DriveBackupSettingsCard({
   };
 
   const latestVersion = versions[0] ?? null;
-  const errorDisplay = connectedSub && errorInfo ? describeDriveError(errorInfo, Boolean(pendingRetry)) : null;
+  const errorDisplay = connectedSub && errorInfo ? describeDriveError(errorInfo, Boolean(retryBackup)) : null;
   const showOffline = Boolean(connectedSub) && !isBusy && (browserOffline || errorDisplay?.isOffline);
   const showFailure = Boolean(connectedSub) && !isBusy && Boolean(errorDisplay) && !showOffline;
 
@@ -542,7 +565,7 @@ export function DriveBackupSettingsCard({
             <span>
               {busyKind === 'backup'
                 ? 'Backing up…'
-                : pendingRetry
+                : retryBackup
                   ? 'Retry backup'
                   : 'Back up'}
             </span>

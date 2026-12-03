@@ -86,7 +86,7 @@ export class ServerGoogleCalendarAdapter implements CalendarTransport {
     existingCalendarId: string | null;
     summary: string;
     timeZone: string;
-  }): Promise<{ calendarId: string; created: boolean; recreatedFromDeleted: boolean }> {
+  }): ReturnType<CalendarTransport['ensureDedicatedCalendar']> {
     if (input.existingCalendarId) {
       assertSafeSecondaryCalendarId(input.existingCalendarId);
     }
@@ -95,6 +95,7 @@ export class ServerGoogleCalendarAdapter implements CalendarTransport {
         calendarId: string;
         created: boolean;
         recreatedFromDeleted: boolean;
+        ownedEventIds?: string[];
       }>('/api/integrations/google/calendar/ensure', input);
       assertSafeSecondaryCalendarId(res.calendarId);
       await this.client.getStatus().catch(() => undefined);

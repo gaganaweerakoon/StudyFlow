@@ -208,7 +208,7 @@ function LiveGoogleWorkspaceSettingsCard({
     setActionError(null);
     try {
       if (connected) {
-        await client.disconnect();
+        await client.disconnect(accountSub ?? undefined);
         await refreshStatus();
       } else {
         const nextStatus = await client.connectWithPopup();

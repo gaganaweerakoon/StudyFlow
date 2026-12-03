@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppProvider, useApp, type WorkspacePersistence } from '../../src/context/AppContext';
 import { NotesView } from '../../src/components/views/NotesView';
+import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData';
 import { computeWorkspaceBackupFingerprint, sanitizeWorkspaceForBackup } from '../../src/integrations/googleDrive/serializer';
 import type { PdfStudyRunProvider } from '../../src/notes/pdfStudyNoteRun';
@@ -93,7 +94,7 @@ function RouteFixture() {
     }))});
     await app.restoreWorkspaceFromBackup(payload, {
       expectedRevision: before.revision, expectedWorkspaceHash: computeWorkspaceBackupFingerprint(before.snapshot),
-    });
+    }, async () => { /* Synthetic local connection verification only. */ });
     const after = app.getBackupWorkspaceState();
     return {
       before: before.revision, after: after.revision, sameIds: ids(before.snapshot) === ids(after.snapshot),
@@ -127,4 +128,12 @@ function RouteFixture() {
   </SyntheticPreviewAuth>;
 }
 
-createRoot(document.getElementById('root')!).render(<AppProvider workspace={browserRestore ? undefined : workspace}><RouteFixture /></AppProvider>);
+const root = createRoot(document.getElementById('root')!);
+if (browserRestore) {
+  const uid = 'fixture-auth-account-a';
+  void openBrowserWorkspace(uid).then(opened => {
+    root.render(<AppProvider workspace={opened} browserUserId={uid}><RouteFixture /></AppProvider>);
+  });
+} else {
+  root.render(<AppProvider workspace={workspace}><RouteFixture /></AppProvider>);
+}

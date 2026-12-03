@@ -351,6 +351,9 @@ export function buildRestoredWorkspaceSnapshot(
     ...(currentWorkspace.preferences.googleCalendarSync
       ? { googleCalendarSync: currentWorkspace.preferences.googleCalendarSync }
       : {}),
+    ...(currentWorkspace.preferences.googleCalendarSyncByAccount
+      ? { googleCalendarSyncByAccount: currentWorkspace.preferences.googleCalendarSyncByAccount }
+      : {}),
     ...(currentWorkspace.preferences.pipCheckIns
       ? { pipCheckIns: currentWorkspace.preferences.pipCheckIns }
       : {}),

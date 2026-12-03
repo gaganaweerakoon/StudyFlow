@@ -2,6 +2,8 @@ import { GoogleWorkspaceApiError, type GoogleWorkspaceClient } from '../googleWo
 import { assertAppDataSpace } from './backupEngine';
 import {
   DriveBackupError,
+  DRIVE_BACKUP_REQUEST_LIMIT_MESSAGE,
+  MAX_DRIVE_BACKUP_REQUEST_BYTES,
   GOOGLE_DRIVE_APPDATA_SPACE,
   type BackupWorkspaceStats,
   type DriveAuthContext,
@@ -92,9 +94,11 @@ export class ServerGoogleDriveAppDataAdapter implements DriveTransport {
   }): Promise<DriveUploadReceipt> {
     assertAppDataSpace(input.space);
     try {
+      const { stats: _stats, ...backup } = input;
       return await this.client.post<DriveUploadReceipt>(
         '/api/integrations/google/drive/backup',
-        input,
+        backup,
+        { bytes: MAX_DRIVE_BACKUP_REQUEST_BYTES, message: DRIVE_BACKUP_REQUEST_LIMIT_MESSAGE },
       );
     } catch (err) {
       throw toDriveError(err);

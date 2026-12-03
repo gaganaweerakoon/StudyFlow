@@ -11,6 +11,9 @@ export const DRIVE_BACKUP_SCHEMA_VERSION = 1 as const;
 
 /** Default bounded payload size ceiling (25 MiB UTF-8 serialized JSON). */
 export const DEFAULT_MAX_DRIVE_BACKUP_BYTES = 25 * 1024 * 1024;
+export const MAX_DRIVE_BACKUP_REQUEST_BYTES = DEFAULT_MAX_DRIVE_BACKUP_BYTES + 256 * 1024;
+export const DRIVE_BACKUP_REQUEST_LIMIT_MESSAGE =
+  'The encoded Drive backup request exceeds 25.25 MiB. Use local export or trim workspace content and attachments.';
 
 export type DriveBackupErrorCode =
   | 'offline'
@@ -25,6 +28,7 @@ export type DriveBackupErrorCode =
   | 'checksum_mismatch'
   | 'unsupported_schema'
   | 'active_focus_blocked'
+  | 'workspace_unavailable'
   | 'stale_preview'
   | 'restore_failed'
   | 'not_found'

@@ -72,6 +72,18 @@ export function normalizeCalendarSyncLedger(
   };
 }
 
+export function selectCalendarSyncLedger(
+  accountSub: string | null,
+  savedByAccount: Readonly<Record<string, CalendarSyncLedger>> | undefined,
+  legacy: CalendarSyncLedger | undefined,
+  fallbackTimeZone?: string,
+): CalendarSyncLedger {
+  const selected = accountSub && savedByAccount && Object.hasOwn(savedByAccount, accountSub)
+    ? savedByAccount[accountSub]
+    : legacy?.accountSub === accountSub ? legacy : undefined;
+  return normalizeCalendarSyncLedger(selected?.accountSub === accountSub ? selected : undefined, fallbackTimeZone);
+}
+
 export function assertLeastPrivilegeCalendarAuth(
   auth: CalendarAuthContext | null,
   expectedAccountSub?: string | null,
@@ -316,6 +328,13 @@ export async function executeCalendarSync(input: {
       workingSyncedItems = {};
     }
 
+    const ownedEventIds = ensured.ownedEventIds ? new Set(ensured.ownedEventIds) : undefined;
+    if (ownedEventIds) {
+      for (const [sourceId, entry] of Object.entries(workingSyncedItems)) {
+        if (!ownedEventIds.has(entry.eventId)) delete workingSyncedItems[sourceId];
+      }
+    }
+
     const effectiveLedger: CalendarSyncLedger = {
       ...input.ledger,
       enabled: true,
@@ -365,14 +384,34 @@ export async function executeCalendarSync(input: {
       workingSyncedItems[event.sourceId] = toLedgerEntry(event, nowIso);
     }
 
+    const desiredIds = new Set(input.projected.map(event => event.eventId));
+    const eventIdsToCancel = new Map<string, string>();
     for (const entry of plan.cancel) {
-      await input.transport.cancelEvent({
-        accountSub: auth.accountSub,
-        calendarId: resolvedCalendarId,
-        eventId: entry.eventId,
-      });
-      delete workingSyncedItems[entry.sourceId];
-      cancelled += 1;
+      if (desiredIds.has(entry.eventId)) {
+        delete workingSyncedItems[entry.sourceId];
+      } else {
+        eventIdsToCancel.set(entry.eventId, entry.sourceId);
+      }
+    }
+
+    if (input.transport.mode === 'mock') {
+      for (const [eventId, sourceId] of eventIdsToCancel) {
+        await input.transport.cancelEvent({ accountSub: auth.accountSub, calendarId: resolvedCalendarId, eventId });
+        delete workingSyncedItems[sourceId];
+        cancelled += 1;
+      }
+    } else if (
+      eventIdsToCancel.size > 0 ||
+      Array.from(ownedEventIds ?? []).some(id => !desiredIds.has(id))
+    ) {
+      // Server ownership authenticates an event, not the device's schedule lineage.
+      // A fresh or stale device cannot distinguish a removed lesson from a lesson
+      // it never loaded. Keep those events and persist any successful upserts.
+      throw new CalendarSyncError(
+        'review_required',
+        'Events missing from this device were kept in the dedicated StudyFlow calendar. Review them in Google Calendar before syncing again.',
+        false,
+      );
     }
 
     return {

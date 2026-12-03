@@ -765,7 +765,7 @@ test('handles offline and revoked auth cleanly and recovers on reconnect', async
   }
 });
 
-test('retries lost upload response with same idempotencyKey without creating duplicate versions', async () => {
+test('retries the original Drive upload after local edits and a lost provider response', async () => {
   const accountSub = 'sub-lost-response-test';
   const adapter = new MockGoogleDriveAppDataAdapter({
     accountSub,
@@ -788,25 +788,24 @@ test('retries lost upload response with same idempotencyKey without creating dup
   assert.ok(firstAttempt.retryIdempotencyKey);
   assert.ok(firstAttempt.retryBackupId);
 
-  // Retry using preserved idempotencyKey + backupId -> deduplicated, still 1 version!
+  assert.ok(firstAttempt.retryPrepared);
+  const modifiedWs: WorkspaceSnapshot = { ...ws, xpPoints: ws.xpPoints + 50 };
+
+  // The provider saved the original bytes. Local edits occurred while the receipt was lost.
   const retryAttempt = await createDriveBackupVersion({
     transport: adapter,
-    workspace: ws,
+    workspace: modifiedWs,
     expectedAccountSub: accountSub,
-    idempotencyKey: firstAttempt.retryIdempotencyKey,
-    backupId: firstAttempt.retryBackupId,
-    createdAt: '2026-06-07T09:00:05.000Z',
+    retryPrepared: firstAttempt.retryPrepared,
   });
   assert.equal(retryAttempt.ok, true);
   if (!retryAttempt.ok) return;
   assert.equal(retryAttempt.receipt.deduplicated, true);
   assert.equal(adapter.getStoredVersionCount(accountSub), 1);
 
-  // Distinct workspace change creates version #2 and listDriveBackups sorts newest-first.
-  const modifiedWs: WorkspaceSnapshot = {
-    ...ws,
-    xpPoints: ws.xpPoints + 50,
-  };
+  assert.equal(retryAttempt.payloadSha256, firstAttempt.retryPrepared.envelope.payloadSha256);
+
+  // A later explicit backup saves the changed workspace as its own version.
   const secondVersion = await createDriveBackupVersion({
     transport: adapter,
     workspace: modifiedWs,

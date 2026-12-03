@@ -31,8 +31,27 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
   let revision = saved?.revision ?? 0;
   let tail = Promise.resolve();
 
+  function readRevision(): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE).objectStore(STORE).get(uid);
+      request.onsuccess = () => resolve(request.result?.revision ?? 0);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const completion = tail.catch(() => {}).then(work);
+    tail = completion.then(() => {});
+    tail.catch(() => {});
+    return completion;
+  }
+
+  function withAccountLock<T>(work: () => Promise<T>): Promise<T> {
+    return navigator.locks ? navigator.locks.request(DATABASE + ':' + uid, work) : work();
+  }
+
   function write(build: () => WorkspaceSnapshot, verify?: () => void): Promise<void> {
-    const completion = tail.catch(() => {}).then(() => new Promise<void>((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, 'readwrite', { durability: 'strict' });
       const store = transaction.objectStore(STORE);
       let failure: unknown;
@@ -69,17 +88,29 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
           });
         }
       });
-    }));
-    tail = completion;
-    return completion;
+    });
   }
 
   return {
     initial: saved?.data,
     writer: {
       flush: () => tail,
-      save: data => write(() => data),
-      restoreBrowserWorkspace: (build, verify) => write(build, verify),
+      save: data => enqueue(() => withAccountLock(() => write(() => data))),
+      restoreBrowserWorkspace: (build, verify, verifyConnection) => enqueue(() => withAccountLock(async () => {
+        await verifyConnection();
+        return write(build, verify);
+      })),
+      withCurrentBrowserWorkspace: work => {
+        if (!navigator.locks) {
+          return Promise.reject(new Error('Google writes require browser support for workspace locking.'));
+        }
+        return enqueue(() => withAccountLock(async () => {
+          if (await readRevision() !== revision) {
+            throw new Error('This workspace changed in another tab. Export unsaved changes before reloading.');
+          }
+          return work(data => write(() => data));
+        }));
+      },
     },
     close: () => db.close(),
   };

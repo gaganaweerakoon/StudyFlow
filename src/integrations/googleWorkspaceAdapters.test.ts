@@ -28,7 +28,8 @@ import {
   prepareDriveRestorePreview,
 } from './googleDrive/backupEngine';
 import { ServerGoogleDriveAppDataAdapter } from './googleDrive/serverAdapter';
-import { GOOGLE_DRIVE_APPDATA_SPACE } from './googleDrive/types';
+import { DEFAULT_MAX_DRIVE_BACKUP_BYTES, GOOGLE_DRIVE_APPDATA_SPACE, MAX_DRIVE_BACKUP_REQUEST_BYTES } from './googleDrive/types';
+import { computeWorkspaceStats, sanitizeWorkspaceForBackup } from './googleDrive/serializer';
 import { GoogleWorkspaceClient } from './googleWorkspaceClient';
 
 function signJwt(priv: crypto.KeyObject, kid: string, claims: Record<string, unknown>): string {
@@ -223,6 +224,18 @@ test('ServerGoogleCalendarAdapter and ServerGoogleDriveAppDataAdapter run full s
       return jsonOut(200, ev);
     }
 
+    if (eventItemMatch && (req.method === 'GET' || req.method === 'DELETE')) {
+      const cal = calendars.get(decodeURIComponent(eventItemMatch[1]));
+      const eventId = decodeURIComponent(eventItemMatch[2]);
+      const event = cal?.events.get(eventId);
+      if (!cal || !event) return jsonOut(404, {});
+      if (req.method === 'GET') return jsonOut(200, { ...(event as object), etag: '"synthetic-event"' });
+      if (req.headers['if-match'] !== '"synthetic-event"') return jsonOut(412, {});
+      cal.events.delete(eventId);
+      res.statusCode = 204;
+      return res.end();
+    }
+
     if (url.pathname === '/drive/files/generateIds' && req.method === 'GET') {
       assert.equal(url.searchParams.get('space'), 'appDataFolder');
       assert.equal(url.searchParams.get('type'), 'files');
@@ -241,6 +254,9 @@ test('ServerGoogleCalendarAdapter and ServerGoogleDriveAppDataAdapter run full s
       };
       assert.equal(meta.mimeType, 'application/json');
       assert.deepEqual(meta.parents, ['appDataFolder']);
+      if (Object.entries(meta.appProperties).some(([key, value]) => Buffer.byteLength(key + value, 'utf8') > 124)) {
+        return jsonOut(400, { error: 'Custom Drive property exceeds 124 UTF-8 bytes' });
+      }
       const content = parts[1].split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, '');
       const id = meta.id ?? `df-${driveSeq++}`;
       if (driveFiles.has(id)) return jsonOut(409, { error: 'already_exists' });
@@ -448,6 +464,8 @@ test('ServerGoogleCalendarAdapter and ServerGoogleDriveAppDataAdapter run full s
   const listed = await listDriveBackups({ transport: driveAdapter, expectedAccountSub: 'sub-end2end-1' });
   assert.equal(listed.ok, true);
   assert.equal(listed.versions.length, 1);
+  assert.equal(listed.versions[0].stats, undefined);
+  assert.equal('studyflowStatsJson' in [...driveFiles.values()][0].appProperties, false);
 
   const emptyLocal: WorkspaceSnapshot = {
     ...fixture,
@@ -465,7 +483,9 @@ test('ServerGoogleCalendarAdapter and ServerGoogleDriveAppDataAdapter run full s
     activeFocusRunning: false,
   });
   assert.equal(preview.ok, true);
-  assert.equal(preview.preview.remoteStats.subjects, 1);
+  const stats = computeWorkspaceStats(sanitizeWorkspaceForBackup(fixture));
+  assert.equal(Object.keys(stats).length, 11);
+  assert.deepEqual(preview.preview.remoteStats, stats);
   assert.equal(preview.preview.localStats.subjects, 0);
 
   let applied = false;
@@ -544,6 +564,66 @@ test('ServerGoogleCalendarAdapter and ServerGoogleDriveAppDataAdapter run full s
   );
   assert.equal(googleCalls.some((c) => c.path.includes('calendarList')), false);
 
+  // A fresh browser uses the same Google and Firebase accounts, but its local
+  // schedule may be stale or empty. Server ownership cannot authorize deletion.
+  const emptyLedger = createDefaultCalendarSyncLedger('UTC');
+  const [missingLocally, kept] = projection.events;
+  const calendar = calendars.get(reconnectSyncRes.ledger.calendarId!)!;
+  calendar.events.set('foreign-event', { id: 'foreign-event', summary: 'Unrelated event' });
+  for (const ledger of [emptyLedger, reconnectSyncRes.ledger]) {
+    const result = await executeCalendarSync({
+      transport: calAdapter,
+      ledger,
+      projected: [kept],
+      excludedCounts: projection.excludedCounts,
+      timeZone: projection.timeZone,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error?.code, 'review_required');
+    assert.equal(result.cancelled, 0);
+    assert.ok(calendar.events.has(missingLocally.eventId));
+    assert.ok(calendar.events.has(kept.eventId));
+    assert.ok(calendar.events.has('foreign-event'));
+  }
+  assert.equal(googleCalls.filter(call => call.method === 'DELETE').length, 0);
+
+  // The narrow cancellation endpoint still refuses an explicit event whose
+  // actual Google metadata differs from its server ownership record.
+  const recorded = calendar.events.get(missingLocally.eventId)!;
+  calendar.events.set(missingLocally.eventId, { ...(recorded as object), extendedProperties: { private: {} } });
+  await assert.rejects(calAdapter.cancelEvent({
+    accountSub: 'sub-end2end-1',
+    calendarId: reconnectSyncRes.ledger.calendarId!,
+    eventId: missingLocally.eventId,
+  }), { code: 'wrong_account' });
+  assert.equal(googleCalls.filter(call => call.method === 'DELETE').length, 0);
+
   // Check Drive space constant used matches appDataFolder
   assert.equal(GOOGLE_DRIVE_APPDATA_SPACE, 'appDataFolder');
+});
+
+test('Drive rejects an oversized UTF-8 request before any provider allocation or upload', async () => {
+  let requests = 0;
+  const adapter = new ServerGoogleDriveAppDataAdapter(new GoogleWorkspaceClient({
+    getIdToken: async () => 'synthetic-token',
+    fetchImpl: async () => {
+      requests++;
+      throw new Error('Over-limit backup must not contact the server');
+    },
+  }));
+  const content = JSON.stringify({ note: 'ąć"'.repeat(4 * 1024 * 1024) });
+  const providerBytes = Buffer.byteLength(content, 'utf8');
+  assert.ok(providerBytes < DEFAULT_MAX_DRIVE_BACKUP_BYTES);
+  assert.ok(Buffer.byteLength(JSON.stringify({ content }), 'utf8') > MAX_DRIVE_BACKUP_REQUEST_BYTES);
+  await assert.rejects(adapter.uploadVersion({
+    accountSub: 'synthetic',
+    space: GOOGLE_DRIVE_APPDATA_SPACE,
+    fileName: 'synthetic.json',
+    content,
+    byteLength: providerBytes,
+    appProperties: {} as Parameters<typeof adapter.uploadVersion>[0]['appProperties'],
+    stats: computeWorkspaceStats(sanitizeWorkspaceForBackup(createWorkspaceFixture())),
+    appVersion: '2.0.0',
+  }), { code: 'size_limit_exceeded', message: /encoded Drive backup request exceeds 25.25 MiB/ });
+  assert.equal(requests, 0);
 });

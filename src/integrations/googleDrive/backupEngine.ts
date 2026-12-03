@@ -6,6 +6,7 @@ import {
   computeWorkspaceBackupFingerprint,
   computeWorkspaceStats,
   serializeWorkspaceBackup,
+  type SerializedDriveBackup,
 } from './serializer';
 import {
   DRIVE_BACKUP_SCHEMA_VERSION,
@@ -119,6 +120,7 @@ export type CreateDriveBackupResult =
       retryIdempotencyKey?: string;
       retryBackupId?: string;
       retryCreatedAt?: string;
+      retryPrepared?: SerializedDriveBackup;
     };
 
 export async function createDriveBackupVersion(input: {
@@ -126,6 +128,7 @@ export async function createDriveBackupVersion(input: {
   workspace: WorkspaceSnapshot;
   expectedAccountSub?: string | null;
   idempotencyKey?: string;
+  retryPrepared?: SerializedDriveBackup;
   backupId?: string;
   createdAt?: string;
   appVersion?: string;
@@ -135,12 +138,13 @@ export async function createDriveBackupVersion(input: {
   let retryIdempotencyKey = input.idempotencyKey;
   let retryBackupId = input.backupId;
   let retryCreatedAt = nowIso;
+  let prepared = input.retryPrepared;
   try {
     const auth = assertLeastPrivilegeDriveAuth(
       await input.transport.getAuthContext(),
       input.expectedAccountSub,
     );
-    const prepared = serializeWorkspaceBackup({
+    prepared ??= serializeWorkspaceBackup({
       workspace: input.workspace,
       accountSub: auth.accountSub,
       createdAt: nowIso,
@@ -149,6 +153,9 @@ export async function createDriveBackupVersion(input: {
       idempotencyKey: input.idempotencyKey,
       maxBytes: input.maxBytes,
     });
+    if (prepared.envelope.accountBinding.subHash !== computeAccountSubHash(auth.accountSub)) {
+      throw new DriveBackupError('wrong_account', 'The pending backup belongs to another Google account.');
+    }
     retryIdempotencyKey = prepared.idempotencyKey;
     retryBackupId = prepared.envelope.backupId;
     retryCreatedAt = prepared.envelope.createdAt;
@@ -190,9 +197,11 @@ export async function createDriveBackupVersion(input: {
       payloadSha256: prepared.envelope.payloadSha256,
     };
   } catch (error) {
+    const info = toDriveBackupErrorInfo(error, nowIso);
     return {
       ok: false,
-      error: toDriveBackupErrorInfo(error, nowIso),
+      error: info,
+      retryPrepared: info.retryable ? prepared : undefined,
       retryIdempotencyKey,
       retryBackupId,
       retryCreatedAt,

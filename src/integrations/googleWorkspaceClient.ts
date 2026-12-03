@@ -1,3 +1,13 @@
+// The OAuth session cookie is shared across workspaces in the same browser origin.
+export function withGoogleConnectionLock<T>(work: () => Promise<T>): Promise<T> {
+  if (!navigator.locks) {
+    return Promise.reject(new GoogleWorkspaceApiError(
+      400, 'transport_error', 'This browser cannot coordinate Google connections across tabs.',
+    ));
+  }
+  return navigator.locks.request('studyflow-google-workspace-connection', work);
+}
+
 export interface GoogleWorkspaceCalendarBindingSummary {
   calendarId: string;
   summary: string;
@@ -69,8 +79,13 @@ export class GoogleWorkspaceClient {
 
   private async requestJson<T>(
     path: string,
-    init: { method: 'GET' | 'POST'; body?: unknown; requireAuth?: boolean },
+    init: { method: 'GET' | 'POST'; body?: unknown; requireAuth?: boolean; bodyLimit?: { bytes: number; message: string } },
   ): Promise<T> {
+    const jsonBody = init.body === undefined ? undefined : JSON.stringify(init.body);
+    if (jsonBody !== undefined && init.bodyLimit &&
+        new TextEncoder().encode(jsonBody).byteLength > init.bodyLimit.bytes) {
+      throw new GoogleWorkspaceApiError(413, 'size_limit_exceeded', init.bodyLimit.message);
+    }
     const token = await this.getIdToken();
     if (init.requireAuth !== false && !token) {
       throw new GoogleWorkspaceApiError(
@@ -95,7 +110,7 @@ export class GoogleWorkspaceClient {
         method: init.method,
         headers,
         credentials: 'same-origin',
-        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+        ...(jsonBody !== undefined ? { body: jsonBody } : {}),
       });
     } catch {
       throw new GoogleWorkspaceApiError(
@@ -143,33 +158,23 @@ export class GoogleWorkspaceClient {
     );
   }
 
-  async disconnect(): Promise<void> {
-    await this.requestJson<{ ok: boolean }>(
-      '/api/integrations/google/oauth/disconnect',
-      { method: 'POST', body: {} },
-    );
-    this.cachedStatus = this.cachedStatus
-      ? {
-          ...this.cachedStatus,
-          connected: false,
-          accountSub: null,
-          grantedScopes: [],
-        }
-      : null;
+  async disconnect(expectedAccountSub?: string): Promise<void> {
+    const disconnect = async () => {
+      if (expectedAccountSub && (await this.getStatus()).accountSub !== expectedAccountSub) {
+        throw new GoogleWorkspaceApiError(409, 'wrong_account', 'The Google connection changed in another tab. Reload and try again.');
+      }
+      await this.requestJson<{ ok: boolean }>(
+        '/api/integrations/google/oauth/disconnect',
+        { method: 'POST', body: {} },
+      );
+      this.cachedStatus = this.cachedStatus
+        ? { ...this.cachedStatus, connected: false, accountSub: null, grantedScopes: [] }
+        : null;
+    };
+    return typeof window === 'undefined' ? disconnect() : withGoogleConnectionLock(disconnect);
   }
 
   async connectWithPopup(): Promise<GoogleWorkspaceStatusResponse> {
-    const status = await this.getStatus();
-    if (!status.enabled) {
-      throw new GoogleWorkspaceApiError(
-        503,
-        'disabled',
-        status.disabledReason ?? 'Live Google Workspace integrations are disabled on this server.',
-        false,
-      );
-    }
-
-    const { authUrl } = await this.startOAuth();
     if (typeof window === 'undefined') {
       throw new GoogleWorkspaceApiError(
         400,
@@ -184,8 +189,8 @@ export class GoogleWorkspaceClient {
     const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
     const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
     const popup = window.open(
-      authUrl,
-      'studyflow_google_oauth',
+      'about:blank',
+      '_blank',
       `width=${width},height=${height},left=${left},top=${top},noopener=no`,
     );
 
@@ -198,78 +203,99 @@ export class GoogleWorkspaceClient {
       );
     }
 
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => {
-        window.removeEventListener('message', onMessage);
-        window.clearInterval(pollTimer);
-        window.clearTimeout(timeoutTimer);
-      };
-
-      const finishResolve = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve();
-      };
-
-      const finishReject = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err);
-      };
-
-      const onMessage = (event: MessageEvent) => {
-        if (event.origin !== window.location.origin) return;
-        const data = event.data as
-          | { type?: string; ok?: boolean; errorCode?: string; message?: string }
-          | null;
-        if (!data || data.type !== 'studyflow:google-oauth-result') return;
-        if (data.ok) {
-          finishResolve();
-        } else {
-          finishReject(
-            new GoogleWorkspaceApiError(
-              400,
-              data.errorCode ?? 'oauth_error',
-              data.message ?? 'Google connection was not completed.',
-              false,
-            ),
+    try {
+      return await withGoogleConnectionLock(async () => {
+        if (popup.closed) {
+          throw new GoogleWorkspaceApiError(400, 'popup_closed', 'The Google sign-in window was closed.');
+        }
+        const status = await this.getStatus();
+        if (!status.enabled) {
+          throw new GoogleWorkspaceApiError(
+            503, 'disabled', status.disabledReason ?? 'Live Google Workspace integrations are disabled on this server.',
           );
         }
-      };
-
-      const pollTimer = window.setInterval(() => {
+        if (status.connected) return status;
         if (popup.closed) {
-          finishResolve();
+          throw new GoogleWorkspaceApiError(400, 'popup_closed', 'The Google sign-in window was closed.');
         }
-      }, 350);
+        const { authUrl } = await this.startOAuth();
+        popup.location.replace(authUrl);
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const cleanup = () => {
+            window.removeEventListener('message', onMessage);
+            window.clearInterval(pollTimer);
+            window.clearTimeout(timeoutTimer);
+          };
 
-      const timeoutTimer = window.setTimeout(() => {
-        try {
-          if (!popup.closed) popup.close();
-        } catch {
-          // ignore
-        }
-        finishReject(
-          new GoogleWorkspaceApiError(
-            408,
-            'timeout',
-            'Google sign-in timed out. Try connecting again.',
-            true,
-          ),
-        );
-      }, 180_000);
+          const finishResolve = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve();
+          };
 
-      window.addEventListener('message', onMessage);
-    });
+          const finishReject = (err: Error) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err);
+          };
 
-    return this.getStatus();
+          const onMessage = (event: MessageEvent) => {
+            if (event.origin !== window.location.origin || event.source !== popup) return;
+            const data = event.data as
+              | { type?: string; ok?: boolean; errorCode?: string; message?: string }
+              | null;
+            if (!data || data.type !== 'studyflow:google-oauth-result') return;
+            if (data.ok) {
+              finishResolve();
+            } else {
+              finishReject(
+                new GoogleWorkspaceApiError(
+                  400,
+                  data.errorCode ?? 'oauth_error',
+                  data.message ?? 'Google connection was not completed.',
+                  false,
+                ),
+              );
+            }
+          };
+
+          const pollTimer = window.setInterval(() => {
+            if (popup.closed) {
+              finishResolve();
+            }
+          }, 350);
+
+          const timeoutTimer = window.setTimeout(() => {
+            try {
+              if (!popup.closed) popup.close();
+            } catch {
+              // ignore
+            }
+            finishReject(
+              new GoogleWorkspaceApiError(
+                408,
+                'timeout',
+                'Google sign-in timed out. Try connecting again.',
+                true,
+              ),
+            );
+          }, 180_000);
+
+          window.addEventListener('message', onMessage);
+        });
+
+        return this.getStatus();
+      });
+    } finally {
+      if (!popup.closed) popup.close();
+    }
   }
 
-  post<T>(path: string, body: unknown): Promise<T> {
-    return this.requestJson<T>(path, { method: 'POST', body });
+  post<T>(path: string, body: unknown, bodyLimit?: { bytes: number; message: string }): Promise<T> {
+    return this.requestJson<T>(path, { method: 'POST', body, bodyLimit });
   }
 
   get<T>(path: string): Promise<T> {

@@ -12,7 +12,7 @@ import { projectStudyFlowSchedule, resolveScheduleTimeZone } from './projector';
 import {
   buildCalendarSyncPlan,
   executeCalendarSync,
-  normalizeCalendarSyncLedger,
+  selectCalendarSyncLedger,
 } from './syncEngine';
 import {
   DEFAULT_CALENDAR_SYNC_CATEGORIES,
@@ -86,6 +86,12 @@ function describeCalendarError(error: CalendarSyncErrorInfo): ActionableErrorDis
       return {
         label: 'Permission needed',
         detail: 'Calendar permission is incomplete. Disconnect and reconnect, then try again.',
+        isOffline: false,
+      };
+    case 'review_required':
+      return {
+        label: 'Calendar needs review',
+        detail: error.message,
         isOffline: false,
       };
     case 'calendar_deleted':
@@ -165,14 +171,13 @@ export function CalendarSyncSettingsCard({
 }: CalendarSyncSettingsCardProps) {
   const {
     preferences,
-    updatePreferences,
+    withGoogleWorkspaceSnapshot,
     subjects,
     savedSessions,
     legacyArchive,
     removedOccurrences,
     exams,
     focusHistory,
-    focusTimer,
     pushToast,
   } = useApp();
   const { settings: assistantSettings } = useAssistant();
@@ -181,15 +186,23 @@ export function CalendarSyncSettingsCard({
     () => resolveScheduleTimeZone(assistantSettings.timezone),
     [assistantSettings.timezone],
   );
+  const connectedSub = disabledReason ? null : accountSub;
+  const effectiveAccountSub = connectedSub ?? MOCK_GOOGLE_WORKSPACE_ACCOUNT.accountSub;
+
   const ledger: CalendarSyncLedger = useMemo(
     () => ({
-      ...normalizeCalendarSyncLedger(preferences.googleCalendarSync, scheduleTimeZone),
+      ...selectCalendarSyncLedger(effectiveAccountSub, preferences.googleCalendarSyncByAccount, preferences.googleCalendarSync, scheduleTimeZone),
       categories: DEFAULT_CALENDAR_SYNC_CATEGORIES,
     }),
-    [preferences.googleCalendarSync, scheduleTimeZone],
+    [effectiveAccountSub, preferences.googleCalendarSyncByAccount, preferences.googleCalendarSync, scheduleTimeZone],
   );
 
   const [busy, setBusy] = useState(false);
+  const [actionFailure, setActionFailure] = useState<{
+    accountSub: string;
+    label: string;
+    detail: string;
+  } | null>(null);
   const [browserOffline, setBrowserOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false,
   );
@@ -205,9 +218,6 @@ export function CalendarSyncSettingsCard({
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
-
-  const connectedSub = disabledReason ? null : accountSub;
-  const effectiveAccountSub = connectedSub ?? MOCK_GOOGLE_WORKSPACE_ACCOUNT.accountSub;
 
   const projection = useMemo(
     () =>
@@ -262,37 +272,74 @@ export function CalendarSyncSettingsCard({
     if (!connectedSub || busy) return;
     setBusy(true);
     onBusyChange(true);
+    setActionFailure(null);
+    let providerStarted = false;
+    let providerSucceeded = false;
     try {
-      const currentProjection = projectStudyFlowSchedule({
-        accountSub: connectedSub,
-        timeZone: scheduleTimeZone,
-        categories: ledger.categories,
-        subjects,
-        savedSessions,
-        legacyArchive,
-        removedOccurrences,
-        exams,
-        focusHistory,
+      const result = await withGoogleWorkspaceSnapshot(async (workspace, saveLedger) => {
+        const operationLedger = selectCalendarSyncLedger(
+          connectedSub, workspace.preferences.googleCalendarSyncByAccount,
+          workspace.preferences.googleCalendarSync, scheduleTimeZone,
+        );
+        const currentProjection = projectStudyFlowSchedule({
+          accountSub: connectedSub,
+          timeZone: scheduleTimeZone,
+          categories: DEFAULT_CALENDAR_SYNC_CATEGORIES,
+          subjects: workspace.subjects,
+          savedSessions: workspace.sessions,
+          legacyArchive: workspace.legacyArchive,
+          removedOccurrences: workspace.removedOccurrences,
+          exams: workspace.exams,
+          focusHistory: workspace.focusHistory,
+        });
+        providerStarted = true;
+        const synced = await executeCalendarSync({
+          transport,
+          ledger: { ...operationLedger, accountSub: connectedSub },
+          projected: currentProjection.events,
+          excludedCounts: currentProjection.excludedCounts,
+          timeZone: currentProjection.timeZone,
+          activeFocusRunning: workspace.focusClock?.timer.running,
+        });
+        providerSucceeded = synced.ok;
+        await saveLedger(connectedSub, synced.ledger);
+        return {
+          synced,
+          verified: transport.mode !== 'server' || Boolean(transport.verifySyncedState?.({
+            accountSub: connectedSub,
+            ledger: synced.ledger,
+            projected: currentProjection.events,
+          })),
+        };
       });
-      const result = await executeCalendarSync({
-        transport,
-        ledger,
-        projected: currentProjection.events,
-        excludedCounts: currentProjection.excludedCounts,
-        timeZone: currentProjection.timeZone,
-        activeFocusRunning: focusTimer.running,
-      });
-      updatePreferences({ googleCalendarSync: result.ledger });
-      if (result.ok) {
+      if (result.synced.ok && result.verified) {
         pushToast('Calendar synced');
+      } else if (result.synced.ok) {
+        setActionFailure({
+          accountSub: connectedSub,
+          label: 'Calendar needs review',
+          detail: 'StudyFlow could not reconcile the saved schedule with Google Calendar. Review the dedicated calendar before retrying.',
+        });
       }
+    } catch (error) {
+      setActionFailure({
+        accountSub: connectedSub,
+        label: providerStarted ? 'Sync record not saved' : 'Sync blocked',
+        detail: providerStarted
+          ? providerSucceeded
+            ? 'Google Calendar was updated, but StudyFlow could not save the sync record. Reload and sync again.'
+            : 'Google Calendar may have changed. StudyFlow could not save the sync record. Reload before retrying.'
+          : error instanceof Error ? error.message : 'The current workspace could not be verified.',
+      });
     } finally {
       setBusy(false);
       onBusyChange(false);
     }
   };
 
-  const errorDisplay = connectedSub && ledger.lastError ? describeCalendarError(ledger.lastError) : null;
+  const errorDisplay = actionFailure?.accountSub === connectedSub
+    ? { ...actionFailure, isOffline: false }
+    : connectedSub && ledger.lastError ? describeCalendarError(ledger.lastError) : null;
   const showOffline = Boolean(connectedSub) && !busy && (browserOffline || errorDisplay?.isOffline);
   const showFailure = Boolean(connectedSub) && !busy && Boolean(errorDisplay) && !showOffline;
 
