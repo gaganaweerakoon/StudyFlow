@@ -70,6 +70,7 @@ export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: 
         key={active.workspaceId}
         workspaceId={active.workspaceId}
         subjectId={active.subjectId}
+        subjects={active.subjects}
         onClose={close}
         provider={active.testPorts?.provider}
         selectedViewerPages={active.testPorts?.selectedViewerPages}

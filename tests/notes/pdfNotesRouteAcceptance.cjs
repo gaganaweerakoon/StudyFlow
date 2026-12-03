@@ -48,10 +48,11 @@ function makePdf(pages) {
   ];
   for (const page of pages) {
     const contentRef = objects.length + 2;
-    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> ' +
+    const height = page.height || 792;
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ' + height + '] /Resources << /Font << /F1 3 0 R >> ' +
       '/XObject << /Im1 4 0 R >> >> /Contents ' + contentRef + ' 0 R >>');
     const textLines = String(page.text ?? '').split('\n').map(line => line.replace(/[\\()]/g, ''));
-    objects.push(stream(page.scan ? 'q 160 0 0 160 40 500 cm /Im1 Do Q' : 'BT /F1 12 Tf 40 700 Td ' + textLines.map(line => '(' + line + ') Tj').join(' 0 -20 Td ') + ' ET'));
+    objects.push(stream(page.scan ? 'q 160 0 0 160 40 500 cm /Im1 Do Q' : 'BT /F1 12 Tf 40 ' + (height-92) + ' Td ' + textLines.map(line => '(' + line + ') Tj').join(' 0 -20 Td ') + ' ET'));
   }
   let doc = '%PDF-1.4\n';
   const offsets = [];
@@ -231,6 +232,140 @@ async function checkStudyPack(page, requests) {
   assert.equal((await getTrace(page)).length,0);
   assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
   await checkNoWrites(page);
+}
+
+const draftModal = page => page.getByRole('dialog',{name:'Unsaved PDF note draft',exact:true});
+
+async function approveDraftPage(page, label) {
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label});
+  await button(page,'Include as teaching material').click();
+}
+
+async function openDraft(page, marker, expected) {
+  await button(page,'Review exact excerpt').click();
+  const exact=await modal(page).getByLabel('Exact text to copy').inputValue();
+  if(expected) assert.equal(exact,expected);
+  assert.ok(exact.includes(marker));
+  await button(page,'Open as note draft').click();
+  const title = draftModal(page).getByLabel('Draft title');
+  await title.waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.activeElement?.closest('label')?.textContent?.trim()==='Draft title');
+  assert.equal(await title.inputValue(),'');
+  assert.equal(await draftModal(page).getByLabel('Draft body').inputValue(),exact);
+  return exact;
+}
+
+async function checkDraft(page,requests) {
+  const first=makePdf(Array.from({length:69},(_,index)=>({text:index===68 ?
+    'FIRST_PDF_DRAFT_LATE' : 'UNSELECTED_FIRST_DRAFT_EARLY'})));
+  const other=makePdf([{scan:true},{text:'SECOND_PDF_DRAFT_LATE'}]);
+  await open(page);
+  await pick(page,[first,other]);
+  await approveDraftPage(page,'PDF 1, viewer page 69');
+  await approveDraftPage(page,'PDF 2, viewer page 2');
+  await page.evaluate(()=>{
+    window.__draftClipboardWrites=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__draftClipboardWrites.push(value)}});
+  });
+  const exact=await openDraft(page,'SECOND_PDF_DRAFT_LATE');
+  assert.match(exact,/FIRST_PDF_DRAFT_LATE/u);
+  assert.doesNotMatch(exact,/UNSELECTED_FIRST_DRAFT_EARLY/u);
+  assert.equal(await modal(page).getByLabel('Choose local PDF files').count(),0);
+  assert.equal(await button(page,'Open as note draft').count(),0);
+  assert.equal(await draftModal(page).getByLabel('Draft source coverage').innerText(),
+    'Study excerpt · 2 included of 71 viewer pages · 1 unavailable · Partial source');
+  const subject=draftModal(page).getByLabel('Draft subject');
+  const unit=draftModal(page).getByLabel('Draft unit');
+  const chapter=draftModal(page).getByLabel('Draft chapter');
+  assert.equal(await subject.inputValue(),'');
+  assert.equal(await unit.inputValue(),'');
+  assert.equal(await chapter.inputValue(),'');
+  await subject.selectOption('synthetic-subject-id');
+  assert.equal(await unit.inputValue(),'');
+  await unit.selectOption('synthetic-unit-id');
+  assert.equal(await chapter.inputValue(),'');
+  const listed=await chapter.locator('option').allTextContents();
+  assert.deepEqual(listed,['Choose a chapter','Distinct verified chapter']);
+  await chapter.selectOption('draft-active');
+  await draftModal(page).getByText('No destination selected for this draft.',{exact:true}).waitFor();
+  await button(page,'Confirm draft destination').click();
+  await draftModal(page).getByText(/Draft destination: .* → Unit → Distinct verified chapter/u).waitFor();
+  await draftModal(page).getByLabel('Draft title').fill('Dirty test title');
+  await draftModal(page).getByLabel('Draft body').fill(exact+'\nONLY_IN_MEMORY');
+  await page.keyboard.press('Escape');
+  await draftModal(page).getByRole('group',{name:'Confirm discarding unsaved draft'}).waitFor();
+  await button(page,'Keep editing').click();
+  assert.equal(await draftModal(page).getByLabel('Draft title').inputValue(),'Dirty test title');
+  assert.equal(await draftModal(page).getByLabel('Draft body').inputValue(),exact+'\nONLY_IN_MEMORY');
+  assert.deepEqual(await page.evaluate(()=>window.__draftClipboardWrites),[]);
+  await button(page,'Discard draft').click();
+  await button(page,'Discard and return to PDF review').click();
+  assert.equal(await draftModal(page).count(),0);
+  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Open as note draft');
+  assert.equal(await modal(page).getByLabel('Exact text to copy').inputValue(),exact);
+  await button(page,'Copy reviewed excerpt').click();
+  await modal(page).getByText(/Copied to the clipboard/u).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__draftClipboardWrites),[exact]);
+  // Same-name re-selection and switching mode must discard the reviewed seed.
+  await pick(page,[freshFile]);
+  await modal(page).getByLabel('Choose a readable viewer page to review').waitFor();
+  assert.equal(await button(page,'Open as note draft').count(),0);
+  await approveDraftPage(page,'PDF 1, viewer page 1');
+  await modal(page).getByLabel('Excerpt mode').selectOption('transcription');
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  assert.equal(await button(page,'Open as note draft').count(),0);
+  assert.equal((await getTrace(page)).length,0);
+  assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
+  await checkNoWrites(page);
+}
+
+async function checkDraftTooLong(page) {
+  const tall = makePdf(Array.from({length:8},(_,index)=>({height:5400,text:
+    Array.from({length:245},(_unused,line)=>`Formula explanation page ${index+1} line ${line}: test source text. TAIL_${index+1}_${line}`).join('\n')
+  })));
+  await open(page);
+  await pick(page,[tall]);
+  for(let pos=1;pos<=8;pos++)await approveDraftPage(page,'PDF 1, viewer page '+pos);
+  await button(page,'Review exact excerpt').click();
+  const box=modal(page).getByLabel('Exact text to copy');
+  const full=await box.inputValue();
+  assert.ok(full.length>120000,full.length);
+  assert.match(full,/TAIL_8_244/u);
+  assert.equal(await button(page,'Open as note draft').isDisabled(),true);
+  assert.equal(await button(page,'Copy reviewed excerpt').isEnabled(),true);
+  await modal(page).getByText(/Draft editor limit: 120,000 characters/u).waitFor();
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label:'PDF 1, viewer page 1 (included)'});
+  await button(page,'Exclude this page').click();
+  await openDraft(page,'TAIL_8_244');
+  assert.equal(await draftModal(page).getByLabel('Draft body').evaluate(el=>el.maxLength),120000);
+  await checkNoWrites(page);
+}
+
+async function checkDraftRevocation(page,kind) {
+  if(kind==='restore') {
+    await page.waitForFunction(()=>typeof window.__PDF_NOTES_ROUTE_FIXTURE__?.initializeBrowserWorkspace==='function');
+    await page.evaluate(async ()=>{
+      await window.__PDF_NOTES_ROUTE_FIXTURE__.initializeBrowserWorkspace();
+      window.__pdfRouteStorageMutations.length=0;
+    });
+  }
+  await open(page);
+  await pick(page,[oldFile]);
+  await approveDraftPage(page,'PDF 1, viewer page 1');
+  await openDraft(page,'ROUTE_STALE_CANARY');
+  await draftModal(page).getByLabel('Draft body').fill('DIRTY_DRAFT_NOT_PRESERVED');
+  let restored;
+  if(kind==='restore') restored=await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.restoreSameIds());
+  if(kind==='route') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.leaveNotes());
+  if(kind==='auth') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setAccount('fixture-auth-account-b',true));
+  if(restored) assert.ok(restored.after>restored.before && restored.sameIds && restored.payloadChanged);
+  await draftModal(page).waitFor({state:'detached'});
+  if(kind==='route') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.returnToNotes());
+  await open(page);
+  assert.equal(await page.getByText(/DIRTY_DRAFT_NOT_PRESERVED/u).count(),0);
+  assert.equal(await button(page,'Open as note draft').count(),0);
+  assert.equal(await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.noteCount()),0);
+  if(kind!=='restore') await checkNoWrites(page);
 }
 
 async function checkCancelInspection(page) {
@@ -441,6 +576,14 @@ async function main(){
     console.log('PASS opt-in local inspection, scan/fidelity warnings, digests, no provider');
     await runPage(browser,enabled,'',checkStudyPack);
     console.log('PASS local study pack with 69-page PDF, second same-name file, scan, invalid-file recovery, clean excerpt, transcription, exact clipboard, and no save');
+    await runPage(browser,enabled,'',checkDraft);
+    console.log('PASS exact editable PDF note draft, explicit unambiguous destination, dirty discard, focus and clipboard fallback; zero writes');
+    await runPage(browser,enabled,'',checkDraftTooLong);
+    console.log('PASS oversized exact excerpt disables draft but keeps Copy, narrowing re-enables exact draft');
+    for(const mode of ['route','auth','restore']){
+      await runPage(browser,enabled,mode==='restore'?'?restore=browser':'',page=>checkDraftRevocation(page,mode));
+      console.log('PASS unsaved PDF note draft revoked by '+mode);
+    }
     await runPage(browser,enabled,'',checkCancelInspection);
     console.log('PASS explicit local inspection cancellation discards late file bytes and permits a new selection');
     await runPage(browser,enabled,'',checkReadReselection);

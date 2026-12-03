@@ -16,6 +16,8 @@ const subject = {
   chapters: [
     {id: 'private-chapter-one', unitId: 'synthetic-unit-id', title: 'Same chapter title', topics: []},
     {id: 'private-chapter-two', unitId: 'synthetic-unit-id', title: 'Same chapter title', topics: []},
+    {id: 'draft-active', unitId: 'synthetic-unit-id', title: 'Distinct verified chapter', topics: []},
+    {id: 'draft-archived', unitId: 'synthetic-unit-id', title: 'Archived draft chapter', topics: [], archived: true},
   ],
 };
 const scope = (chapterId: string) => ({subjectId: subject.id, unitId: subject.units[0].id, chapterId});

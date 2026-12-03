@@ -6,6 +6,10 @@ import {
   buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey,
   type PdfStudyPackDisposition, type PdfStudyPackMode,
 } from './pdfStudyPackExcerpt';
+import ReviewedPdfNoteDraft from './ReviewedPdfNoteDraft';
+import type { PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
+import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
+  type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
 
 const issueText: Record<PdfStudyPreviewIssue['reason'], string> = {
@@ -52,10 +56,11 @@ function formatIssue(problem: PdfStudyPreviewIssue): string {
 }
 
 export default function NotesPdfLocalPreviewModal({
-  workspaceId, subjectId, onClose, provider, selectedViewerPages,
+  workspaceId, subjectId, subjects, onClose, provider, selectedViewerPages,
 }: {
   readonly workspaceId: string;
   readonly subjectId?: string;
+  readonly subjects: readonly PdfStudyNoteSyllabusSubject[];
   readonly onClose: () => void;
   /** Explicit test-only injection, never read from app settings, globals, or a model registry. */
   readonly provider?: PdfStudyRunProvider;
@@ -65,6 +70,10 @@ export default function NotesPdfLocalPreviewModal({
   const descriptionId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const openedDraft = useRef(false);
+  const openDraftButton = useRef<HTMLButtonElement>(null);
+  const [draft, setDraft] = useState<ReviewedPdfNoteDraftSeed>();
+  const [discardRequested, setDiscardRequested] = useState(false);
   const current = useRef<AbortController | undefined>(undefined);
   const liveInput = useRef<PdfStudyRunInput | undefined>(undefined);
   const startedAnalysis = useRef<AbortController | undefined>(undefined);
@@ -98,6 +107,9 @@ export default function NotesPdfLocalPreviewModal({
   const isCurrent = (request: AbortController) => current.current === request && !request.signal.aborted;
 
   function clearReview() {
+    openedDraft.current = false;
+    setDraft(undefined);
+    setDiscardRequested(false);
     reviewVersion.current++;
     setReviewPageKey('');
     setDecisions(new Map());
@@ -226,25 +238,58 @@ export default function NotesPdfLocalPreviewModal({
     }
   }
 
+  function openDraft() {
+    if (!ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || !catalog ||
+        !canOpenReviewedPdfNoteDraft(excerpt.text) || openedDraft.current) return;
+    openedDraft.current = true;
+    // Only review text and counters cross into the unsaved editor, never the source
+    // File, extraction input, source list, provider, or workspace actions.
+    setDraft(Object.freeze({
+      scope: ready.input.scope, text: excerpt.text, mode,
+      includedPages: excerpt.included.length, inspectedSelectionPages: catalog.total,
+      unavailablePages: catalog.unavailable + catalog.uninspected,
+      excludedFiles: skippedFiles, partial: excerpt.partial || skippedFiles > 0,
+    }));
+    // An already-clicked clipboard write cannot be revoked, but its receipt
+    // no longer describes the visible page.
+    reviewVersion.current++;
+    setCopyStatus('');
+  }
+
+  function discardDraft() {
+    setDraft(undefined);
+    setDiscardRequested(false);
+    openedDraft.current = false;
+    requestAnimationFrame(() => openDraftButton.current?.focus());
+  }
+
+  function dismiss() {
+    if (!draft) onClose();
+    else if (discardRequested) setDiscardRequested(false);
+    else setDiscardRequested(true);
+  }
+
   return <dialog
     ref={dialog}
     aria-labelledby={titleId}
     aria-describedby={descriptionId}
     className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xl backdrop:bg-black/55"
-    onCancel={event => {event.preventDefault(); onClose();}}
+    onCancel={event => {event.preventDefault(); dismiss();}}
   >
     <header className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-5 py-4">
       <div>
-        <h2 id={titleId} className="font-display text-base font-semibold">Inspect local PDFs</h2>
+        <h2 id={titleId} className="font-display text-base font-semibold">{draft ? 'Unsaved PDF note draft' : 'Inspect local PDFs'}</h2>
         <p id={descriptionId} className="mt-1 text-sm text-[var(--text-secondary)]">
-          Extracted text only. Images and scans may contain material this inspection cannot read.
+          {draft ? 'Edit reviewed text without changing your workspace.' : 'Extracted text only. Images and scans may contain material this inspection cannot read.'}
         </p>
       </div>
-      <button type="button" aria-label="Close PDF inspection" className="rounded-lg p-2 hover:bg-[var(--bg-surface-hover)]" onClick={onClose}>
+      <button type="button" aria-label={draft ? 'Close note draft' : 'Close PDF inspection'} className="rounded-lg p-2 hover:bg-[var(--bg-surface-hover)]" onClick={dismiss}>
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
     </header>
-    <div className="space-y-4 p-5">
+    {draft ? <ReviewedPdfNoteDraft seed={draft} subjects={subjects} discardRequested={discardRequested}
+      onRequestDiscard={() => setDiscardRequested(true)} onKeepEditing={() => setDiscardRequested(false)}
+      onDiscard={discardDraft} /> : <div className="space-y-4 p-5">
       <p className="text-sm text-[var(--text-secondary)]">
         {provider ? 'Isolated test analysis only.' : 'AI analysis is unavailable in this preview.'} No files are uploaded or saved.
       </p>
@@ -344,6 +389,12 @@ export default function NotesPdfLocalPreviewModal({
           <button type="button" className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm"
             onClick={() => void copyReviewedExcerpt()}>Copy reviewed excerpt</button>
           <p className="text-sm text-[var(--text-secondary)]">Paste into a new or existing note when ready. In Practice Tests or Flashcards, select that note and confirm the excerpt you want to use. This step creates nothing and does not assign a syllabus destination.</p>
+          <button ref={openDraftButton} type="button" disabled={!canOpenReviewedPdfNoteDraft(excerpt.text)}
+            onClick={openDraft} className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm disabled:opacity-50">
+            Open as note draft
+          </button>
+          {!canOpenReviewedPdfNoteDraft(excerpt.text) &&
+            <p className="text-sm">Draft editor limit: {REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT.toLocaleString('en-US')} characters. Select fewer pages, or copy this exact excerpt instead.</p>}
           {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
         </div>}
       </section>}
@@ -362,6 +413,6 @@ export default function NotesPdfLocalPreviewModal({
           </ul>
         </div>)}
       </section>}
-    </div>
+    </div>}
   </dialog>;
 }
