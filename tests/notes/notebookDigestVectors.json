@@ -1,0 +1,459 @@
+{
+  "schemaVersion": 1,
+  "vectors": [
+    {
+      "name": "unicode text and JSON escapes preserved",
+      "valueJson": "{\"text\": \"\\t# අධ්‍යයන සටහන\\r\\n\\r\\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\\nNFD: Café · emoji: 👩‍🔬\\rFinal line  \\n separator:   \\t \\\" \\\\ \\b \\f \\u0001\"}",
+      "canonicalUtf8": "{\"text\":\"\\t# අධ්‍යයන සටහන\\r\\n\\r\\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\\nNFD: Café · emoji: 👩‍🔬\\rFinal line  \\n separator:   \\t \\\" \\\\ \\b \\f \\u0001\"}",
+      "sha256": "10858ce408387c0eee74c9f19a1846604b729a5054af32e70fa6c73737d2a347"
+    },
+    {
+      "name": "UTF-16 object keys, including numeric-looking keys",
+      "valueJson": "{\"10\": \"ten\", \"2\": \"two\", \"a\": {\"y\": 2, \"X\": 1}, \"\": \"BMP private use\", \"𐀀\": \"supplementary\"}",
+      "canonicalUtf8": "{\"10\":\"ten\",\"2\":\"two\",\"a\":{\"X\":1,\"y\":2},\"𐀀\":\"supplementary\",\"\":\"BMP private use\"}",
+      "sha256": "3ee1b7c1cd1927d9f22f5332c5186ec08f084384b7d21d86243d90cfea5f6b9f"
+    },
+    {
+      "name": "same fields in opposite insertion order",
+      "valueJson": "{\"𐀀\": \"supplementary\", \"\": \"BMP private use\", \"a\": {\"y\": 2, \"X\": 1}, \"2\": \"two\", \"10\": \"ten\"}",
+      "canonicalUtf8": "{\"10\":\"ten\",\"2\":\"two\",\"a\":{\"X\":1,\"y\":2},\"𐀀\":\"supplementary\",\"\":\"BMP private use\"}",
+      "sha256": "3ee1b7c1cd1927d9f22f5332c5186ec08f084384b7d21d86243d90cfea5f6b9f"
+    },
+    {
+      "name": "NFC is not applied to decomposed strings",
+      "valueJson": "{\"name\": \"Café\"}",
+      "canonicalUtf8": "{\"name\":\"Café\"}",
+      "sha256": "634bd4d757f1cec35511f9b16e082deb5be95d1b24cad4298e3b7ae9e2198d47"
+    },
+    {
+      "name": "precomposed string remains distinct",
+      "valueJson": "{\"name\": \"Café\"}",
+      "canonicalUtf8": "{\"name\":\"Café\"}",
+      "sha256": "659906f125d844f7081786e4a1cba739414e49a9b9061d80ce09c691b5f56602"
+    },
+    {
+      "name": "escaped lone UTF-16 surrogate must not be silently replaced",
+      "valueJson": "{\"text\":\"\\ud800\"}",
+      "canonicalUtf8": "{\"text\":\"\\ud800\"}",
+      "sha256": "7d38e2388498cec03881027e7753b07826c5af2d61dd589b4c1caaab14ec2cc4"
+    },
+    {
+      "name": "ECMAScript number rendering differs from direct serde",
+      "valueJson": "{\"tinyDecimal\":1e-6,\"scientificLarge\":1e21,\"lossOfPrecision\":9007199254740993,\"negativeZero\":-0.0,\"integerDecimal\":1.0,\"scientificTiny\":1e-7,\"largeDecimal\":1e20}",
+      "canonicalUtf8": "{\"integerDecimal\":1,\"largeDecimal\":100000000000000000000,\"lossOfPrecision\":9007199254740992,\"negativeZero\":0,\"scientificLarge\":1e+21,\"scientificTiny\":1e-7,\"tinyDecimal\":0.000001}",
+      "sha256": "cc4cda832de45b8e261f3498c8b0939037d1f967b7e2503b9c579c845600fa4e"
+    },
+    {
+      "name": "array order is significant",
+      "valueJson": "{\"items\":[\"b\",\"a\"]}",
+      "canonicalUtf8": "{\"items\":[\"b\",\"a\"]}",
+      "sha256": "013fc18f10321db7541276a147c99e8086d59ebb77cf34ed55bbbe2b7015995c"
+    },
+    {
+      "name": "reversed array remains distinct",
+      "valueJson": "{\"items\":[\"a\",\"b\"]}",
+      "canonicalUtf8": "{\"items\":[\"a\",\"b\"]}",
+      "sha256": "b1d0b4cea14579d39b89f6f13701a12df9dbcef8b29f951c30cc3dfaaa97fc44"
+    }
+  ],
+  "workspace": {
+    "baseline": {
+      "subjects": [
+        {
+          "id": "synthetic-subject",
+          "code": "TEST",
+          "name": "Synthetic subject",
+          "instructor": "",
+          "color": "#000",
+          "icon": "flask",
+          "totalHours": 0,
+          "weeklyTargetHours": 2,
+          "lastStudied": "",
+          "nextExamDate": "",
+          "nextExamTitle": "",
+          "currentGrade": "",
+          "targetGrade": "",
+          "units": [
+            {
+              "id": "first-unit",
+              "title": "Repeated unit title"
+            },
+            {
+              "id": "second-unit",
+              "title": "Repeated unit title"
+            }
+          ],
+          "chapters": [
+            {
+              "id": "first-chapter",
+              "title": "Repeated chapter title",
+              "unitId": "first-unit",
+              "topics": []
+            },
+            {
+              "id": "second-chapter",
+              "title": "Repeated chapter title",
+              "unitId": "second-unit",
+              "topics": []
+            }
+          ]
+        }
+      ],
+      "notes": [
+        {
+          "title": "එකම මාතෘකාව · Café",
+          "id": "unrelated-duplicate-title",
+          "folderId": "notes",
+          "subjectId": "synthetic-subject",
+          "syllabusLinks": {
+            "chapterIds": [
+              "first-chapter"
+            ],
+            "unitIds": []
+          },
+          "updatedAt": "Just now",
+          "pinned": false,
+          "content": "Do not overwrite this same-title note.",
+          "tags": [],
+          "linkedResources": [],
+          "attachments": [],
+          "pdfHighlights": []
+        }
+      ],
+      "auxiliary": {
+        "message": "Preserve that local edit.",
+        "list": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    "expectedNote": {
+      "title": "එකම මාතෘකාව · Café",
+      "id": "notebook-import-00000000-0000-4000-8000-000000000001",
+      "folderId": "notes",
+      "subjectId": "synthetic-subject",
+      "syllabusLinks": {
+        "chapterIds": [
+          "first-chapter"
+        ],
+        "unitIds": []
+      },
+      "updatedAt": "Just now",
+      "pinned": false,
+      "content": "\t# අධ්‍යයන සටහන\r\n\r\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩‍🔬\rFinal line  \n",
+      "tags": [],
+      "linkedResources": [],
+      "attachments": [],
+      "pdfHighlights": []
+    },
+    "attempt": {
+      "version": 1,
+      "operationId": "00000000-0000-4000-8000-000000000001",
+      "binding": {
+        "workspaceId": "00000000000000000000000000000010",
+        "generation": "00000000000000000000000000000011"
+      },
+      "expectedRevision": 7,
+      "baselineHash": "38871363f332139d0cd503f555f154acbcb57b550f31aeb5896b0b515a76cee2",
+      "noteHash": "b8b4bb22b5627905d3e03ae45bc0fec5f360f9d2644be9db95708fe9ae8f0e5d",
+      "destination": {
+        "subjectId": "synthetic-subject",
+        "unitId": "first-unit",
+        "chapterId": "first-chapter"
+      }
+    },
+    "draft": {
+      "title": "﻿ \tඑකම මාතෘකාව · Café  ",
+      "content": "\t# අධ්‍යයන සටහන\r\n\r\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩‍🔬\rFinal line  \n",
+      "destination": {
+        "subjectId": "synthetic-subject",
+        "unitId": "first-unit",
+        "chapterId": "first-chapter"
+      }
+    },
+    "readBack": [
+      {
+        "name": "exact readback with same-title note and chapter elsewhere",
+        "revision": 8,
+        "patches": [],
+        "expected": "verified"
+      },
+      {
+        "name": "data property insertion order is not part of the digest",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "reverseObjectKeys",
+            "path": []
+          }
+        ],
+        "expected": "verified"
+      },
+      {
+        "name": "CRLF and CR conversion changes exact raw Markdown",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "content"
+            ],
+            "value": "\t# අධ්‍යයන සටහන\n\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩‍🔬\nFinal line  \n"
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "removing the zero-width non-joiner changes exact raw Markdown",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "content"
+            ],
+            "value": "\t# අධ්‍යයන සටහන\r\n\r\nසිංහල ක‍්‍රමය / සිංහල ක්රමය\nNFD: Café · emoji: 👩‍🔬\rFinal line  \n"
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "removing the zero-width joiner changes exact raw Markdown",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "content"
+            ],
+            "value": "\t# අධ්යයන සටහන\r\n\r\nසිංහල ක්රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩🔬\rFinal line  \n"
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "equivalent-looking Unicode text is not normalized",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "content"
+            ],
+            "value": "\t# අධ්‍යයන සටහන\r\n\r\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩‍🔬\rFinal line  \n"
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "trimming the saved body changes exact raw Markdown",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "content"
+            ],
+            "value": "# අධ්‍යයන සටහන\r\n\r\nසිංහල ක‍්‍රමය / සිංහල ක්‌රමය\nNFD: Café · emoji: 👩‍🔬\rFinal line"
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "redirecting the note to same-title chapter under another unit is rejected",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "syllabusLinks",
+              "chapterIds"
+            ],
+            "value": [
+              "second-chapter"
+            ]
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "moving the selected chapter to a different parent is rejected",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "subjects",
+              0,
+              "chapters",
+              0,
+              "unitId"
+            ],
+            "value": "second-unit"
+          }
+        ],
+        "expected": "invalid_destination"
+      },
+      {
+        "name": "archiving the selected chapter is rejected",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "subjects",
+              0,
+              "chapters",
+              0,
+              "archived"
+            ],
+            "value": true
+          }
+        ],
+        "expected": "invalid_destination"
+      },
+      {
+        "name": "duplicate chapter IDs are not an unambiguous destination",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "appendCopy",
+            "path": [
+              "subjects",
+              0,
+              "chapters",
+              0
+            ]
+          }
+        ],
+        "expected": "invalid_destination"
+      },
+      {
+        "name": "a duplicate deterministic note ID is rejected",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "appendCopy",
+            "path": [
+              "notes",
+              0
+            ]
+          }
+        ],
+        "expected": "save_unverified"
+      },
+      {
+        "name": "same title with a different note ID cannot satisfy readback",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "notes",
+              0,
+              "id"
+            ],
+            "value": "not-a-matching-id"
+          }
+        ],
+        "expected": "conflict"
+      },
+      {
+        "name": "any unintended baseline content change is rejected",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "auxiliary",
+              "message"
+            ],
+            "value": "Unexpected edit."
+          }
+        ],
+        "expected": "conflict"
+      },
+      {
+        "name": "reordered baseline arrays change the digest",
+        "revision": 8,
+        "patches": [
+          {
+            "kind": "set",
+            "path": [
+              "auxiliary",
+              "list"
+            ],
+            "value": [
+              "y",
+              "x"
+            ]
+          }
+        ],
+        "expected": "conflict"
+      },
+      {
+        "name": "a note found at a diverged revision does not establish success",
+        "revision": 9,
+        "patches": [],
+        "expected": "conflict"
+      }
+    ],
+    "contentBoundaries": [
+      {
+        "name": "exactly 512 KiB raw UTF-8",
+        "segments": [
+          {
+            "text": "ක",
+            "repeat": 174762
+          },
+          {
+            "text": "é",
+            "repeat": 1
+          }
+        ],
+        "utf8Bytes": 524288,
+        "expected": "verified",
+        "noteSha256": "5ee126263dd021b0ec64efbdca987bd598979e0beac7b0c0a31318bf9b1328cb"
+      },
+      {
+        "name": "one byte over 512 KiB raw UTF-8",
+        "segments": [
+          {
+            "text": "ක",
+            "repeat": 174762
+          },
+          {
+            "text": "é!",
+            "repeat": 1
+          }
+        ],
+        "utf8Bytes": 524289,
+        "expected": "invalid_input"
+      },
+      {
+        "name": "NUL is rejected even in non-empty Markdown",
+        "segments": [
+          {
+            "text": "a\u0000b",
+            "repeat": 1
+          }
+        ],
+        "utf8Bytes": 3,
+        "expected": "invalid_input"
+      }
+    ]
+  }
+}
