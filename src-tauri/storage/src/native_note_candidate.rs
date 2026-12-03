@@ -1,5 +1,7 @@
 //! Unmounted native note writer. Only use with a newly created disposable DB.
-//! No migration or production Tauri command uses this schema.
+//! No production Tauri command or startup migration uses this schema.
+
+pub mod v1_upgrade;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

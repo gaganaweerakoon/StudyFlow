@@ -7,6 +7,10 @@ use studyflow_storage::{
 };
 use tempfile::TempDir;
 
+// Also run the genuine migration cases in the existing opt-in integration binary.
+#[path = "v1_upgrade_cases/mod.rs"]
+mod v1_upgrade_cases;
+
 const OP: &str = "fixture-note-operation-1";
 const OTHER_OP: &str = "fixture-note-operation-2";
 const TITLE: &str = "එකම මාතෘකාව · Café";

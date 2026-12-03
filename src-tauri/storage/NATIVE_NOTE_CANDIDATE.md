@@ -59,3 +59,47 @@ authority; preserve dirty edits until the exact verified merge and acknowledgeme
 A credential-free native Tauri acceptance test and owner-visible verified receipt
 still need to exercise those routes. Reference JavaScript and SQL tests are not
 a substitute for compiling and running this Rust suite.
+
+## Disposable synthetic v1 upgrade/protection experiment
+
+`native_note_candidate::v1_upgrade` is available through the same explicitly
+disabled-by-default storage feature. Its API takes inline synthetic seed
+documents, not a path to an existing database. It creates a v1 fixture and
+copies it into an owned temporary active clone with SQLite `VACUUM INTO`.
+A second, frozen read-only SQLite backup is retained in a separate temporary
+subdirectory from the active clone file. Keep the returned backup token alive
+to retain the copy; dropping the test token destroys it. This is only an
+executable test harness, not an operator backup tool or fallback workspace.
+
+The standalone backup is integrity-checked. Its frozen JSON manifest sidecar
+covers exact name, revision, raw UTF-8 byte length, and SHA-256 for each
+supported document. Both files are explicitly flushed before use; the backup
+directory is also synced on Unix. This is not a platform-wide power-loss
+guarantee for backups on a real Windows profile.
+Inside `BEGIN IMMEDIATE` the active clone is checked again and compared to the
+verified copy both byte-for-byte and by manifest, while a read transaction holds
+the backup. Only the official initialized v1 table shape and the three known
+names are accepted. Unresolved/malformed A04 journals, unknown namespaces,
+missing workspace, invalid expected arrays, duplicate top-level fields, and
+a Workspace that the v2 writer would not round-trip exactly all fail unchanged.
+Assistant History and Usage need not serialize canonically: they are not
+re-serialized during migration.
+
+The transaction renames away the entire old SQL name `documents` before
+installing the v2 lineage/Workspace/receipt tables. It moves the precise
+Workspace bytes and revision into the new active row; other supported
+document rows remain in `candidate_v1_ancillary` with their original bytes
+and revision and are not offered a writable fallback. The inverse raw manifest
+is verified, and the header advances in the same transaction. Consequently an
+already-open old handle on the **same** fixture file cannot write even when
+given the actual current revision, not merely because a fresh open rejects the
+new header. The active v2 candidate remains separate from the retained backup.
+
+The existing opt-in integration binary runs migration cases for complete raw
+retention, stale revision or same-revision raw byte drift, malformed or pending
+legacy state, backup tamper/foreign target, same-file legacy write rejection,
+SQLite lock/rollback, and restart into a verified native note write. This slice
+does **not** migrate application data, expose new assistant document writers,
+modify production boot/UI/close/restore, or prove real installed Windows
+upgrade flows. A later stage must establish real backups, whole-app writer
+admission, and Windows/WebView migration acceptance before production enablement.
