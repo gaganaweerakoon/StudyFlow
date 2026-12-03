@@ -18,6 +18,7 @@ export interface ReviewedPdfNoteDraftSeed {
   readonly excludedFiles: number;
   readonly partial: boolean;
   readonly localEvidence?: LocalPdfDraftEvidence;
+  readonly suggestedNotesChapter?: PdfStudyNoteDestinationPath;
 }
 
 export function canOpenReviewedPdfNoteDraft(text: string) {
@@ -57,6 +58,18 @@ export function listReviewedPdfNoteDestinations(subjects: readonly PdfStudyNoteS
         .map(unitOption),
     })).filter(unit => unit.chapters.length > 0),
   })).filter(subject => subject.units.length > 0);
+}
+
+export function suggestCurrentReviewedPdfNoteChapter(subjects: readonly PdfStudyNoteSyllabusSubject[],
+  scope: PdfStudyNoteDestinationScope, currentNotesChapter: PdfStudyNoteDestinationPath | undefined) {
+  if (!currentNotesChapter?.chapterId || currentNotesChapter.subjectId !== scope.subjectId) return;
+  const subject = listReviewedPdfNoteDestinations(subjects,scope).find(row=>row.id===currentNotesChapter.subjectId);
+  const unit = subject?.units.find(row=>row.id===currentNotesChapter.unitId);
+  const chapter = unit?.chapters.find(row=>row.id===currentNotesChapter.chapterId);
+  if (!subject || !unit || !chapter) return;
+  // A live UI suggestion, deliberately not an explicit destination binding.
+  return Object.freeze({path:Object.freeze({subjectId:subject.id,unitId:unit.id,chapterId:chapter.id}),
+    display:Object.freeze({subject:subject.label,unit:unit.label,chapter:chapter.label})});
 }
 
 export function verifyExplicitReviewedPdfNoteDestination(subjects: readonly PdfStudyNoteSyllabusSubject[],
@@ -113,9 +126,11 @@ export function prepareReviewedPdfNoteMarkdown(input: {
   const normalizedBody = body.replace(/\r\n?/gu, '\n');
   const bodyEdited = normalizedBody !== seed.text;
   const local = seed.localEvidence;
+  const partialPages = local?.rows.reduce((sum,row)=>sum+(row.partialApproved?.length ?? 0),0) ?? 0;
   const countLine = (local
     ? `Original PDF review: ${seed.includedPages} approved; attempted ${local.coverage.inspected} of ${local.coverage.knownViewerPages} known viewer pages`
     : `Original PDF review: ${seed.includedPages} included of ${seed.inspectedSelectionPages} viewer pages in the inspected selection`) +
+    (partialPages ? `; ${partialPages} approved only by text block` : '') +
     (seed.unavailablePages ? `; ${seed.unavailablePages} unavailable` : '') +
     (local?.coverage.capped ? `; ${local.coverage.capped} capped` : '') +
     (local?.coverage.notSelected ? `; ${local.coverage.notSelected} not selected` : '') +

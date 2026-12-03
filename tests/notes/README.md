@@ -106,3 +106,27 @@ source next to a known-but-capped source. The ledger reports those pages
 separately, and distinguishes attempted inspections from known viewer totals
 all the way into the unsaved draft. The existing default-off and no-write
 assertions remain. The source-checks workflow runs the same route test.
+
+
+## Mixed study pages and current Notes chapter
+
+In the opted-in local review, “Review teaching by text block” makes the
+page a **partial page**. It shows exact nonblank extracted lines (not
+AI classifications). Choose teaching/formula/worked answers explicitly;
+mark unanswered exercises or unclear lines to keep them out. For a line
+that still mixes text you want and text you cannot include, leave it out.
+Caps are disclosed; no line is silently clipped. The excerpt, review,
+copy, and unsaved draft all use the same selected blocks in viewer order.
+Changing selections, retrying the same bytes, or moving to transcription
+clears decisions. Literal transcription still requires reviewing full
+extracted pages, including questions.
+
+The unsaved editor can suggest your existing Notes chapter only if the
+whole live subject/unit/chapter path is valid and unambiguous. It neither
+uses filenames nor creates new syllabus entries. The fields remain blank
+until you click the suggestion, and you must confirm separately. A changed
+Notes scope revokes the draft; nothing is saved or assigned by these steps.
+
+The same source CI gate exercises exact Sinhala/formula/answer text,
+withheld exercise/unclear content, duplicate filenames, same-byte retries,
+375px keyboard review, and suggestion revocation on an ambiguous chapter.

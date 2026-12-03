@@ -1,4 +1,5 @@
 import { looksLikeCopiedQuestionList, type PdfStudyPlan } from './pdfStudyNoteCoverage';
+import { verifiedPdfStudyBlockReview, type PdfStudyBlockReview, type PdfStudyPageAnchor, type PdfStudyTextBlock } from './pdfStudyTextBlocks';
 import type { LocalPdfReviewLedger } from './localPdfReviewLedger';
 import type { PdfStudyRunInput } from './pdfStudyNoteRun';
 
@@ -12,7 +13,7 @@ export type PdfStudyPackPage = {
   readonly text: string;
   readonly questionList: boolean;
   readonly printedLabel?: string;
-  readonly anchor: {readonly sourceId: string; readonly sourceVersion: string; readonly pageNumber: number};
+  readonly anchor: PdfStudyPageAnchor;
 };
 
 export function pdfStudyPackPageKey(sourceId: string, pageNumber: number): string {
@@ -62,24 +63,37 @@ export function buildReviewedPdfStudyExcerpt(
   catalog: ReturnType<typeof createPdfStudyPackCatalog>,
   mode: PdfStudyPackMode,
   decisions: ReadonlyMap<string, PdfStudyPackDisposition>,
+  blockReviews: ReadonlyMap<string, PdfStudyBlockReview> = new Map(),
 ) {
-  const included: PdfStudyPackPage[] = [];
+  const included: (PdfStudyPackPage & {readonly approvedBlocks?: readonly PdfStudyTextBlock[]})[] = [];
   let excluded = 0;
   let questionLists = 0;
   let unreviewed = 0;
   for (const page of catalog.reviewable) {
+    const review = mode === 'study' ? blockReviews.get(page.key) : undefined;
+    if (review) {
+      const verified = verifiedPdfStudyBlockReview(review,catalog.runId,page.anchor,page.text);
+      // Fail closed, including against a stale whole-page decision.
+      if (verified?.approved.length) included.push({...page,approvedBlocks:verified.approved});
+      else if (verified && verified.excluded && !verified.unclear && !verified.unreviewed && !verified.incomplete) excluded++;
+      else unreviewed++;
+      continue;
+    }
     if (mode === 'study' && page.questionList) { questionLists++; continue; }
     const decision = decisions.get(page.key);
     if (decision === 'include') included.push(page);
     else if (decision === 'exclude') excluded++;
     else unreviewed++;
   }
+  const partialPages = included.filter(page=>page.approvedBlocks).length;
   return {
-    included, excluded, questionLists, unreviewed,
-    partial: included.length < catalog.total || Boolean(catalog.ledgerPartial),
+    included, excluded, questionLists, unreviewed, partialPages,
+    partial: partialPages > 0 || included.length < catalog.total || Boolean(catalog.ledgerPartial),
     // Adopt the textarea's LF representation once, for both preview and copy.
     // Preserve raw extracted pages and their identity/ranges; PDF labels stay local.
     text: included.length ? REVIEWED_PDF_EXCERPT_MARKER + '\n\n' + included
-      .map(page => `### ${page.label}\n\n${page.text.replace(/\r\n?/gu, '\n')}`).join('\n\n') : '',
+      .flatMap(page => page.approvedBlocks
+        ? page.approvedBlocks.map(block=>`### ${page.label} · text block ${block.number} (partial page)\n\n${block.text}`)
+        : `### ${page.label}\n\n${page.text.replace(/\r\n?/gu, '\n')}`).join('\n\n') : '',
   };
 }

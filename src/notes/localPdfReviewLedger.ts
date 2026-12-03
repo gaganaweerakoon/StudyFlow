@@ -1,6 +1,8 @@
 // Bounded, in-memory evidence for one local PDF selection. No files, text,
 // workspace routing, clipboard, network or provider pass through the ledger.
 import type { PdfStudyPlan } from './pdfStudyNoteCoverage';
+import { PDF_STUDY_BLOCK_MAX, PDF_STUDY_BLOCK_PAGE_LIMIT, PDF_STUDY_BLOCK_TEXT_LIMIT,
+  type PdfStudyPageAnchor, type PdfStudyTextBlock } from './pdfStudyTextBlocks';
 
 export const LOCAL_PDF_REVIEW_SLOTS = 16; // inert evidence only; worker file cap remains four by default
 export const LOCAL_VIEWER_PAGE_MAX = 500;
@@ -195,10 +197,12 @@ export interface LocalPdfDraftEvidence {
   readonly rows: readonly Readonly<{
     fileNumber: number; name: string; version?: string; sha256?: string;
     expectedPages?: number; approved: readonly ViewerRange[];
+    partialApproved?: readonly Readonly<{viewerPage: number; blocks: readonly ReviewedBlockOffset[]}>[];
   }>[];
 }
 
-type ReviewAnchor = {readonly sourceId: string; readonly sourceVersion: string; readonly pageNumber: number};
+type ReviewedBlockOffset = Readonly<Pick<PdfStudyTextBlock,'number'|'start'|'end'>>;
+type ReviewAnchor = PdfStudyPageAnchor & Readonly<{approvedBlocks?: readonly ReviewedBlockOffset[]}>;
 
 export function buildLocalPdfDraftEvidence(
   ledger: LocalPdfReviewLedger, runId: string, pages: readonly ReviewAnchor[],
@@ -206,15 +210,32 @@ export function buildLocalPdfDraftEvidence(
   if (ledger.runId !== runId) return undefined;
   const remaining = new Set(pages);
   const rows = ledger.rows.map(row => {
-    const approved = [];
+    const approved: number[] = [];
+    const partialApproved: {viewerPage:number;blocks:readonly ReviewedBlockOffset[]}[] = [];
+    const seen = new Set<number>();
     for (const page of remaining) {
       if (page.sourceId !== row.source?.id || page.sourceVersion !== row.source?.version) continue;
       if (!row.coverage.readable.some(([first,last])=>page.pageNumber>=first && page.pageNumber<=last)) return undefined;
-      approved.push(page.pageNumber);
+      if (seen.has(page.pageNumber)) return undefined;
+      seen.add(page.pageNumber);
+      if (page.approvedBlocks !== undefined) {
+        if (!page.approvedBlocks.length || page.approvedBlocks.length>PDF_STUDY_BLOCK_MAX) return undefined;
+        let last = 0, previous = 0;
+        const offsets: ReviewedBlockOffset[] = [];
+        for (const {number,start,end} of page.approvedBlocks) {
+          if (!Number.isSafeInteger(number) || number <= previous || !Number.isSafeInteger(start) || start < last ||
+              !Number.isSafeInteger(end) || end<=start || end>PDF_STUDY_BLOCK_PAGE_LIMIT ||
+              end-start>PDF_STUDY_BLOCK_TEXT_LIMIT) return undefined;
+          last=end; previous=number;
+          offsets.push(Object.freeze({number,start,end}));
+        }
+        partialApproved.push(Object.freeze({viewerPage:page.pageNumber,blocks:Object.freeze(offsets)}));
+      } else approved.push(page.pageNumber);
       remaining.delete(page);
     }
     return Object.freeze({fileNumber:row.fileNumber,name:row.name,version:row.content?.version,sha256:row.content?.sha256,
-      expectedPages:row.expectedPages,approved:viewerRanges(approved)});
+      expectedPages:row.expectedPages,approved:viewerRanges(approved),
+      ...(partialApproved.length > 0 ? {partialApproved:Object.freeze(partialApproved)} : {})});
   });
   if (remaining.size || rows.some(row=>!row)) return undefined;
   return Object.freeze({selectionCount:ledger.selectionCount,omittedSlots:ledger.omittedSlots,

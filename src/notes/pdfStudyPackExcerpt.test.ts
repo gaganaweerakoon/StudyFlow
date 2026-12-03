@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
 import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey, REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
+import {beginPdfStudyBlockReview,listPdfStudyTextBlocks,updatePdfStudyBlockChoice,verifiedPdfStudyBlockReview,PDF_STUDY_BLOCK_MAX,PDF_STUDY_BLOCK_TEXT_LIMIT} from './pdfStudyTextBlocks';
 import type { PdfStudyRunInput } from './pdfStudyNoteRun';
 
 const sources: PdfStudyRunInput['sources'] = [{
@@ -61,4 +62,61 @@ test('preview and clipboard share textarea-compatible LF while source text and s
   assert.equal(review.included[0].text, raw);
   assert.equal(source.pages[0].text, raw);
   assert.equal(projection.runId, 'same-unmodified-source');
+});
+
+
+test('exact teaching blocks respect physical order, preserved Unicode, CRLF and explicit choices', () => {
+  const raw = '  රසායන විද්‍යාව 👩🏽‍🔬 THEORY  \r\nQ1: UNSOLVED\n\nA: WORKED \u200CEND\rUNCLEAR';
+  const [theory,exercise,answer,unclear] = listPdfStudyTextBlocks(raw).blocks;
+  const page = {...catalog.reviewable[0],text:raw,questionList:true};
+  const same = {...catalog,reviewable:[page]};
+  assert.equal(theory.text,'  රසායන විද්‍යාව 👩🏽‍🔬 THEORY  ');
+  assert.equal(answer.text,'A: WORKED \u200CEND');
+  const fromSource = (block: typeof theory) => raw.slice(block.start,block.end);
+  assert.equal(fromSource(theory),theory.text);
+  assert.equal(fromSource(answer),answer.text);
+  let review = beginPdfStudyBlockReview(catalog.runId,page.anchor);
+  for (const [block,choice] of [[answer,'include'],[exercise,'exclude'],[theory,'include'],[unclear,'unclear']] as const) {
+    const next = updatePdfStudyBlockChoice(review,catalog.runId,page.anchor,raw,block,choice);
+    assert.ok(next);
+    review = next;
+  }
+  const partial = buildReviewedPdfStudyExcerpt(same,'study',new Map(),new Map([[page.key,review]]));
+  assert.equal(partial.partialPages,1);
+  assert.match(partial.text,/THEORY[\s\S]*WORKED/u);
+  assert.doesNotMatch(partial.text,/UNSOLVED|UNCLEAR/u);
+  assert.deepEqual(partial.included[0].approvedBlocks?.map(block=>block.number),[1,3]);
+  const literal = buildReviewedPdfStudyExcerpt(same,'transcription',new Map([[page.key,'include']]),new Map([[page.key,review]]));
+  assert.equal(literal.partialPages,0);
+  assert.match(literal.text,/UNSOLVED[\s\S]*UNCLEAR/u);
+  assert.ok(literal.text.endsWith(raw.replace(/\r\n?/gu,'\n')));
+});
+
+test('a stale source, offset or reordered decision cannot fall back to whole-page approval', () => {
+  const page = {...catalog.reviewable[0],text:'Theory\nExercise\nAnswer',questionList:false};
+  const same = {...catalog,reviewable:[page]};
+  const selected = listPdfStudyTextBlocks(page.text).blocks;
+  const initial = beginPdfStudyBlockReview(catalog.runId,page.anchor);
+  const selection = updatePdfStudyBlockChoice(initial,catalog.runId,page.anchor,page.text,selected[0],'include');
+  assert.ok(selection);
+  const decisions = new Map([[page.key,'include']] as const);
+  const stale = (runId: string, alteredPage=page) => buildReviewedPdfStudyExcerpt({...same,runId,reviewable:[alteredPage]},
+    'study',decisions,new Map([[page.key,selection]])).text;
+  assert.equal(stale('new-source-run'),'');
+  assert.equal(stale(catalog.runId,{...page,anchor:{...page.anchor,sourceVersion:'new-version'}}),'');
+  assert.equal(stale(catalog.runId,{...page,anchor:{...page.anchor,pageNumber:2}}),'');
+  assert.equal(stale(catalog.runId,{...page,text:' '+page.text}),'');
+  assert.equal(updatePdfStudyBlockChoice(initial,catalog.runId,page.anchor,page.text,{...selected[0],start:1},'include'),undefined);
+  const example = updatePdfStudyBlockChoice(selection,catalog.runId,page.anchor,page.text,selected[2],'include');
+  assert.ok(example);
+  assert.equal(verifiedPdfStudyBlockReview({...example,decisions:example.decisions.slice().reverse()},catalog.runId,page.anchor,page.text),undefined);
+});
+
+test('block review never silently truncates a line inside an oversized page', () => {
+  const skipped = listPdfStudyTextBlocks('x'.repeat(PDF_STUDY_BLOCK_TEXT_LIMIT+1)+'\r\nwhole second block');
+  assert.equal(skipped.incomplete,true);
+  assert.deepEqual(skipped.blocks.map(block=>[block.number,block.text]),[[2,'whole second block']]);
+  const limited = listPdfStudyTextBlocks(Array.from({length:PDF_STUDY_BLOCK_MAX+1},()=> 'Full block').join('\n'));
+  assert.equal(limited.incomplete,true);
+  assert.equal(limited.blocks.length,PDF_STUDY_BLOCK_MAX);
 });

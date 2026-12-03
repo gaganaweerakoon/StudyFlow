@@ -5,7 +5,7 @@ import { createStudyGenerationScopeCatalog, resolveStudyGenerationScope } from '
 import type { PdfStudyNoteDestinationScope, PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import {
   canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT, listReviewedPdfNoteDestinations,
-  verifyExplicitReviewedPdfNoteDestination, prepareReviewedPdfNoteMarkdown, type ReviewedPdfNoteDraftSeed,
+  verifyExplicitReviewedPdfNoteDestination, prepareReviewedPdfNoteMarkdown, suggestCurrentReviewedPdfNoteChapter, type ReviewedPdfNoteDraftSeed,
 } from './reviewedPdfNoteDraft';
 
 const scope: PdfStudyNoteDestinationScope = {workspaceId: 'workspace', runId: 'selected-excerpt'};
@@ -130,4 +130,27 @@ test('manually pasted portable export keeps PDF-origin coverage unverified in ex
   assert.ok(chosen);
   const resolved = resolveStudyGenerationScope(catalogue,chosen);
   assert.ok(resolved.status==='ready' && resolved.text.includes('Edited grounded study canary.'));
+});
+
+test('chapter suggestion carries no binding and only reflects an unambiguous current Notes path', () => {
+  const opened = {...scope,subjectId:subject.id};
+  const suggestion = suggestCurrentReviewedPdfNoteChapter([subject],opened,path);
+  assert.deepEqual(suggestion,{path,display:{subject:'Subject (SC)',unit:'Unit',chapter:'Distinct chapter'}});
+  assert.ok(suggestion);
+  assert.equal(Object.hasOwn(suggestion,'binding'),false);
+  for (const chapterId of [undefined,'duplicate-label-a','archived','orphan','allowed-in-other-unit']) {
+    assert.equal(suggestCurrentReviewedPdfNoteChapter([subject],opened,{...path,chapterId}),undefined);
+  }
+  assert.equal(suggestCurrentReviewedPdfNoteChapter([subject],{...opened,subjectId:'unrelated'},path),undefined);
+  const moved = {...subject,chapters:subject.chapters.map(item=>item.id===path.chapterId
+    ? {...item,unitId:'other-unit'} : item)};
+  assert.equal(suggestCurrentReviewedPdfNoteChapter([moved],opened,path),undefined);
+  assert.equal(suggestCurrentReviewedPdfNoteChapter([subject,{...subject,name:'Looks distinct'}],opened,path),undefined);
+  const seed: ReviewedPdfNoteDraftSeed = {scope:opened,text:'Excerpt',mode:'study',
+    includedPages:1,inspectedSelectionPages:2,unavailablePages:0,excludedFiles:0,partial:true,suggestedNotesChapter:path};
+  const args = {seed,body:seed.text,title:'Explicit confirmation',subjects:[subject],selection:suggestion.path};
+  assert.equal(prepareReviewedPdfNoteMarkdown(args).status,'destination_unconfirmed');
+  const confirmed=verifyExplicitReviewedPdfNoteDestination([subject],opened,suggestion.path);
+  assert.equal(prepareReviewedPdfNoteMarkdown({...args,confirmed}).status,'ready');
+  assert.equal(prepareReviewedPdfNoteMarkdown({...args,confirmed,subjects:[moved]}).status,'destination_unconfirmed');
 });

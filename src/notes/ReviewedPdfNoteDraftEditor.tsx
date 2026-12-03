@@ -2,7 +2,7 @@ import { formatViewerRanges } from './localPdfReviewLedger';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { revalidatePdfStudyNoteDestination, type PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import {
-  listReviewedPdfNoteDestinations, prepareReviewedPdfNoteMarkdown, verifyExplicitReviewedPdfNoteDestination,
+  listReviewedPdfNoteDestinations, prepareReviewedPdfNoteMarkdown, suggestCurrentReviewedPdfNoteChapter, verifyExplicitReviewedPdfNoteDestination,
   REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT, REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT, type ReviewedPdfNoteDraftSeed, type ReviewedPdfNoteMarkdown,
 } from './reviewedPdfNoteDraft';
 
@@ -49,6 +49,7 @@ export default function ReviewedPdfNoteDraft({
   const [chapterId, setChapter] = useState('');
   const [confirmed, setConfirmed] = useState<ReturnType<typeof verifyExplicitReviewedPdfNoteDestination>>();
   const catalogue = useMemo(() => listReviewedPdfNoteDestinations(subjects, seed.scope), [subjects, seed.scope]);
+  const suggestion = useMemo(() => suggestCurrentReviewedPdfNoteChapter(subjects,seed.scope,seed.suggestedNotesChapter), [subjects,seed]);
   const unitOptions = catalogue.find(subject => subject.id === subjectId)?.units ?? [];
   const chapterOptions = unitOptions.find(unit => unit.id === unitId)?.chapters ?? [];
   const currentPath = {subjectId, unitId, chapterId};
@@ -75,6 +76,17 @@ export default function ReviewedPdfNoteDraft({
   useLayoutEffect(() => {
     if (reviewed && !discardRequested) portableText.current?.focus();
   }, [reviewed, discardRequested]);
+
+  function selectSuggestedNotesChapter() {
+    if (locked || discardRequested) return;
+    const present = suggestCurrentReviewedPdfNoteChapter(subjects,seed.scope,seed.suggestedNotesChapter);
+    if (!present) return;
+    invalidateExport();
+    setConfirmed(undefined);
+    setSubject(present.path.subjectId);
+    setUnit(present.path.unitId);
+    setChapter(present.path.chapterId);
+  }
 
   function invalidateExport() {
     exportVersion.current++;
@@ -166,7 +178,12 @@ export default function ReviewedPdfNoteDraft({
         {seed.localEvidence.rows.map(row => <li key={row.fileNumber} className="break-words">
           PDF {row.fileNumber}: {row.name} · {row.approved.length
             ? 'Viewer pages ' + formatViewerRanges(row.approved) + ' approved'
-            : 'No viewer pages approved'}
+            : 'No complete viewer pages approved'}
+          {!!row.partialApproved?.length && <ul className="mt-1 list-disc pl-4">
+            {row.partialApproved.map(part=> <li key={part.viewerPage}>
+              Viewer page {part.viewerPage}: text blocks {part.blocks.map(block=>block.number).join(', ')} approved (partial page)
+            </li>)}
+          </ul>}
         </li>)}
       </ul>
       <p className="mt-2 text-[var(--text-secondary)]">These ranges describe the original review, not later edits to your draft.</p>
@@ -190,6 +207,11 @@ export default function ReviewedPdfNoteDraft({
         <legend className="px-1 text-sm font-medium">Optional syllabus destination for this draft</legend>
         <p className="text-sm">Choose an existing subject, unit and chapter, then confirm. Nothing is assigned or created in StudyFlow.</p>
         {catalogue.length === 0 && <p className="text-sm">No unambiguous active chapter destination is available in this scope.</p>}
+        {suggestion && <div aria-label="Current Notes chapter suggestion" className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs">
+          <p>Current Notes chapter: {suggestion.display.subject} → {suggestion.display.unit} → {suggestion.display.chapter}</p>
+          <button type="button" disabled={locked} onClick={selectSuggestedNotesChapter} className="mt-1 underline">Use current Notes chapter</button>
+          <p className="mt-1 text-[var(--text-secondary)]">This fills the fields only. Confirm the destination separately.</p>
+        </div>}
         <label className="block text-sm">Draft subject
           <select value={subjectId} onChange={event => {
             invalidateExport(); setSubject(event.target.value); setUnit(''); setChapter(''); setConfirmed(undefined);

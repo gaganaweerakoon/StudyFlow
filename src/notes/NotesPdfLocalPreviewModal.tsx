@@ -6,8 +6,10 @@ import {
   buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey,
   type PdfStudyPackDisposition, type PdfStudyPackMode,
 } from './pdfStudyPackExcerpt';
+import { beginPdfStudyBlockReview, listPdfStudyTextBlocks, updatePdfStudyBlockChoice,
+  type PdfStudyBlockChoice, type PdfStudyBlockReview, type PdfStudyTextBlock } from './pdfStudyTextBlocks';
 import ReviewedPdfNoteDraft from './ReviewedPdfNoteDraftEditor';
-import type { PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
+import type { PdfStudyNoteDestinationPath, PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
 import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
@@ -69,11 +71,12 @@ function formatIssue(problem: PdfStudyPreviewIssue): string {
 }
 
 export default function NotesPdfLocalPreviewModal({
-  workspaceId, subjectId, subjects, onClose, provider, selectedViewerPages, saveReviewedNoteFixture,
+  workspaceId, subjectId, subjects, notesChapter, onClose, provider, selectedViewerPages, saveReviewedNoteFixture,
 }: {
   readonly workspaceId: string;
   readonly subjectId?: string;
   readonly subjects: readonly PdfStudyNoteSyllabusSubject[];
+  readonly notesChapter?: PdfStudyNoteDestinationPath;
   readonly onClose: () => void;
   /** Explicit test-only injection, never read from app settings, globals, or a model registry. */
   readonly provider?: PdfStudyRunProvider;
@@ -107,6 +110,7 @@ export default function NotesPdfLocalPreviewModal({
   const [reviewPageKey, setReviewPageKey] = useState('');
   const [mode, setMode] = useState<PdfStudyPackMode>('study');
   const [decisions, setDecisions] = useState<ReadonlyMap<string, PdfStudyPackDisposition>>(new Map());
+  const [blockReviews, setBlockReviews] = useState<ReadonlyMap<string,PdfStudyBlockReview>>(new Map());
   const [showExcerpt, setShowExcerpt] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const reviewVersion = useRef(0);
@@ -138,6 +142,7 @@ export default function NotesPdfLocalPreviewModal({
     reviewVersion.current++;
     setReviewPageKey('');
     setDecisions(new Map());
+    setBlockReviews(new Map());
     setShowExcerpt(false);
     setCopyStatus('');
   }
@@ -283,8 +288,11 @@ export default function NotesPdfLocalPreviewModal({
   const localCoverage = useMemo(() => ready?.ledger ? summarizeLocalPdfReview(ready.ledger) : undefined,[ready]);
   const pagesByKey = useMemo(() => new Map(catalog?.reviewable.map(page => [page.key, page])), [catalog]);
   const reviewedPage = pagesByKey.get(reviewPageKey);
-  const excerpt = useMemo(() => catalog ? buildReviewedPdfStudyExcerpt(catalog, mode, decisions) : undefined,
-    [catalog, mode, decisions]);
+  const excerpt = useMemo(() => catalog ? buildReviewedPdfStudyExcerpt(catalog, mode, decisions, blockReviews) : undefined,
+    [catalog, mode, decisions, blockReviews]);
+  const activeBlockReview = mode==='study' && reviewedPage ? blockReviews.get(reviewedPage.key) : undefined;
+  const blocks = useMemo(() => activeBlockReview && reviewedPage ? listPdfStudyTextBlocks(reviewedPage.text) : undefined,
+    [activeBlockReview,reviewedPage]);
   const failedFileNumber = failed?.issue.fileNumber;
   // Combined limits are fixed by narrowing the selection, not by guessing that one PDF is to blame.
   const canRetryWithoutFile = failed && failed.files.length > 1 && failedFileNumber !== undefined &&
@@ -292,11 +300,42 @@ export default function NotesPdfLocalPreviewModal({
 
   function markPage(disposition: PdfStudyPackDisposition) {
     if (rangesDirty || !ready || !reviewedPage || !isCurrent(ready.request) ||
-        (mode === 'study' && reviewedPage.questionList)) return;
+        (mode === 'study' && (reviewedPage.questionList || blockReviews.has(reviewedPage.key)))) return;
     reviewVersion.current++;
     setShowExcerpt(false);
     setCopyStatus('');
     setDecisions(previous => new Map(previous).set(reviewedPage.key, disposition));
+  }
+
+  function toggleBlockReview() {
+    if (!ready?.ledger || !reviewedPage || rangesDirty || mode!=='study' || !isCurrent(ready.request)) return;
+    const key = reviewedPage.key;
+    const selection = beginPdfStudyBlockReview(ready.input.scope.runId,reviewedPage.anchor);
+    reviewVersion.current++;
+    setShowExcerpt(false);
+    setCopyStatus('');
+    // Entering or leaving a block review never revives whole-page approval.
+    setDecisions(previous=>{const next=new Map(previous);next.delete(key);return next;});
+    setBlockReviews(previous=>{
+      const next=new Map(previous);
+      if (next.has(key)) next.delete(key);
+      else next.set(key,selection);
+      return next;
+    });
+  }
+
+  function markBlock(block: PdfStudyTextBlock, choice: PdfStudyBlockChoice) {
+    if (!ready?.ledger || !reviewedPage || !activeBlockReview || rangesDirty || mode!=='study' || !isCurrent(ready.request)) return;
+    const {key,anchor,text} = reviewedPage;
+    const runId = ready.input.scope.runId;
+    reviewVersion.current++;
+    setShowExcerpt(false);
+    setCopyStatus('');
+    setBlockReviews(previous=>{
+      const existing=previous.get(key);
+      const next=existing && updatePdfStudyBlockChoice(existing,runId,anchor,text,block,choice);
+      return next ? new Map(previous).set(key,next) : previous;
+    });
   }
 
   async function copyReviewedExcerpt() {
@@ -320,7 +359,7 @@ export default function NotesPdfLocalPreviewModal({
     if (rangesDirty || !ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || !catalog ||
         !canOpenReviewedPdfNoteDraft(excerpt.text) || openedDraft.current) return;
     const localEvidence = ready.ledger && buildLocalPdfDraftEvidence(ready.ledger,ready.input.scope.runId,
-      excerpt.included.map(page=>page.anchor));
+      excerpt.included.map(page=>({...page.anchor,approvedBlocks:page.approvedBlocks})));
     if (ready.ledger && !localEvidence) return;
     openedDraft.current = true;
     // Only verified review text and bounded coverage cross into the unsaved editor, never the source
@@ -334,6 +373,7 @@ export default function NotesPdfLocalPreviewModal({
         (ready.ledger?.omittedSlots ?? 0),
       partial: excerpt.partial || skippedFiles > 0,
       ...(localEvidence && {localEvidence}),
+      ...(notesChapter && !saveReviewedNoteFixture && {suggestedNotesChapter:notesChapter}),
     }));
     // An already-clicked clipboard write cannot be revoked, but its receipt
     // no longer describes the visible page.
@@ -475,9 +515,10 @@ export default function NotesPdfLocalPreviewModal({
           </select>
         </label>
         <p className="text-sm text-[var(--text-secondary)]">{mode === 'study'
-          ? 'Review page text and include only teaching material, formulas, or worked examples. Omit pages with unanswered exercises mixed into teaching; this mode cannot separate or reliably detect all questions.'
+          ? 'If a page mixes teaching and exercises, review it by text block. Include only teaching, formulas or worked answers you have checked. StudyFlow does not classify the blocks for you.'
           : 'Preserves the selected extracted text, including questions, without summarizing it. PDF layouts, images, and unreadable text are not reproduced.'}</p>
         <p className="text-sm">{excerpt.included.length} included · {excerpt.excluded} excluded by you · {excerpt.questionLists} apparent question lists withheld · {excerpt.unreviewed} not reviewed</p>
+        {excerpt.partialPages > 0 && <p className="text-xs">{excerpt.partialPages} partially included by text block.</p>}
         <label className="block text-sm">Choose a readable viewer page to review
           <select value={reviewPageKey} onChange={event => setReviewPageKey(event.target.value)}
             className="mt-1 block max-w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
@@ -490,7 +531,33 @@ export default function NotesPdfLocalPreviewModal({
         {reviewedPage && <div className="space-y-2" aria-label="Exact viewer-page review">
           <h4 className="text-sm font-semibold">{reviewedPage.label}</h4>
           <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bg-surface)] p-2 text-xs">{reviewedPage.text}</pre>
-          {mode === 'study' && reviewedPage.questionList
+          {mode==='study' && ready.ledger && <button type="button" aria-expanded={!!activeBlockReview}
+            className="text-sm underline" onClick={toggleBlockReview}>
+            {activeBlockReview ? 'Stop reviewing text blocks' : 'Review teaching by text block'}
+          </button>}
+          {activeBlockReview && blocks ? <section aria-label="Exact teaching blocks" className="space-y-2">
+            <p className="text-xs">Review each block yourself. Only “Include teaching” adds text. Leave a mixed or unclear block out if you cannot safely separate it.</p>
+            {blocks.incomplete && <p role="status" className="text-xs">Some text exceeds the block review limits. Only the listed blocks can be included.</p>}
+            {blocks.blocks.length===0 && <p className="text-xs">There are no eligible text blocks on this page.</p>}
+            <ol className="space-y-2">
+              {blocks.blocks.map(block=>{
+                const choice=activeBlockReview.decisions.find(row=>row.block.number===block.number)?.choice;
+                return <li key={block.number} className="min-w-0 rounded border border-[var(--border-subtle)] p-2">
+                  <div role="group" aria-label={'Text block '+block.number}>
+                    <p className="text-xs font-medium">Text block {block.number}</p>
+                    <pre className="my-1 max-h-36 overflow-auto whitespace-pre-wrap break-words text-xs">{block.text}</pre>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {([['include','Include teaching'],['exclude','Exclude exercise'],['unclear','Unclear']] as const)
+                        .map(([action,label])=><button type="button" key={action} aria-pressed={choice===action}
+                          className={'rounded border border-[var(--border-subtle)] px-2 py-1 ' +
+                            (choice===action ? 'bg-[var(--accent-soft)] font-semibold' : '')}
+                          onClick={()=>markBlock(block,action)}>{label}</button>)}
+                    </div>
+                  </div>
+                </li>;
+              })}
+            </ol>
+          </section> : mode === 'study' && reviewedPage.questionList
             ? <p className="text-sm">This apparent question list is withheld in study mode. Use transcription to review and include its extracted text.</p>
             : <div className="flex flex-wrap items-center gap-3 text-sm">
               <button type="button" className="underline" onClick={() => markPage('include')} aria-pressed={decisions.get(reviewedPage.key) === 'include'}>

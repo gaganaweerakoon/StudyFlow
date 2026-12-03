@@ -2,6 +2,7 @@ import { FileSearch } from 'lucide-react';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
+import type { PdfStudyNoteDestinationPath } from './pdfStudyNoteDestination';
 import type { PdfStudyRunProvider } from './pdfStudyNoteRun';
 
 const LocalPreviewModal = lazy(() => import('./NotesPdfLocalPreviewModal'));
@@ -11,6 +12,7 @@ type OpenScope = {
   readonly workspaceId: string;
   readonly subjects: ReturnType<typeof useApp>['subjects'];
   readonly subjectId?: string;
+  readonly notesChapter?: PdfStudyNoteDestinationPath;
   readonly testPorts?: NotesPdfPreviewTestPorts;
 };
 
@@ -63,7 +65,11 @@ export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: 
       ref={trigger}
       type="button"
       className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-      onClick={() => setOpened({ key, workspaceId: crypto.randomUUID(), subjects, subjectId: subject?.id, testPorts })}
+      onClick={() => setOpened({ key, workspaceId: crypto.randomUUID(), subjects, subjectId: subject?.id, testPorts,
+        ...(!testPorts?.provider && subject && unit && chapter && {
+          notesChapter:Object.freeze({subjectId:subject.id,unitId:unit.id,chapterId:chapter.id}),
+        }),
+      })}
     >
       <FileSearch className="h-3.5 w-3.5" aria-hidden="true" /> Inspect PDFs
     </button>
@@ -73,6 +79,7 @@ export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: 
         workspaceId={active.workspaceId}
         subjectId={active.subjectId}
         subjects={active.subjects}
+        notesChapter={active.notesChapter}
         onClose={close}
         provider={active.testPorts?.provider}
         saveReviewedNoteFixture={active.testPorts?.reviewedNoteSave === true ? saveReviewedNoteFixture : undefined}

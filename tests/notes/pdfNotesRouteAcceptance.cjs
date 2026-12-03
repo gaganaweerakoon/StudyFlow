@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {chromium} = require(process.env.PIP_DRIVER || 'playwright-core');
+const {mixedStudyPdf} = require('./pdfMixedStudyFixture.cjs');
 const project = path.resolve(__dirname, '../..');
 const fileName = 'same-source-title.pdf';
 const seedKey = 'notes-preview-acceptance-existing-data';
@@ -515,6 +516,81 @@ async function checkLocalViewerRanges(page) {
   await checkNoWrites(page);
 }
 
+async function checkMixedBlocksAndExistingChapter(page) {
+  await page.setViewportSize({width:375,height:700});
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('draft-active'));
+  await exact(page,'draft-active');
+  await open(page);
+  await page.evaluate(()=>{
+    window.__mixedClipboardCalls=0;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.__mixedClipboardCalls++;}}});
+  });
+  const mixed={name:fileName,mimeType:'application/pdf',buffer:mixedStudyPdf()};
+  await pick(page,[mixed,oldFile]);
+  const chooser=modal(page).getByLabel('Choose a readable viewer page to review');
+  await chooser.selectOption({label:'PDF 1, viewer page 1'});
+  const showBlocks=button(page,'Review teaching by text block');
+  await showBlocks.focus();
+  await page.keyboard.press('Enter');
+  const pickBlock = (number,label) => modal(page).getByRole('group',{name:'Text block '+number,exact:true})
+    .getByRole('button',{name:label,exact:true});
+  await modal(page).getByRole('region',{name:'Exact teaching blocks'}).waitFor();
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  assert.equal(await button(page,'Include as teaching material').count(),0);
+  await pickBlock(4,'Include teaching').click();
+  await pickBlock(1,'Include teaching').click();
+  await pickBlock(2,'Include teaching').click();
+  await pickBlock(3,'Exclude exercise').click();
+  await pickBlock(5,'Unclear').click();
+  await button(page,'Review exact excerpt').click();
+  const preview = modal(page).getByLabel('Exact text to copy');
+  const before = await preview.inputValue();
+  assert.match(before,/තාපය THEORY_KEEP[\s\S]*FORMULA_KEEP[\s\S]*ANSWER_KEEP/u);
+  assert.doesNotMatch(before,/EXERCISE_OMIT|UNCLEAR_OMIT|ROUTE_STALE_CANARY/u);
+  assert.match(before,/text block 1 \(partial page\)/u);
+  assert.equal(await modal(page).evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth+1),true);
+
+  // Reinspect identical bytes/ranges under a new run; never reuse approval or a prior copy receipt.
+  await modal(page).getByText('Refine viewer pages by PDF',{exact:true}).click();
+  await button(page,'Inspect selected ranges').click();
+  await chooser.selectOption({label:'PDF 1, viewer page 1'});
+  assert.equal(await preview.count(),0);
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  await button(page,'Review teaching by text block').click();
+  for(const [number,label] of [[1,'Include teaching'],[2,'Include teaching'],[3,'Exclude exercise'],[4,'Include teaching'],[5,'Unclear']])
+    await pickBlock(number,label).click();
+  assert.equal(await openDraft(page,'THEORY_KEEP'),before);
+  const editor = draftModal(page);
+  await editor.getByText('Reviewed PDF sources',{exact:true}).click();
+  await editor.getByText('Viewer page 1: text blocks 1, 2, 4 approved (partial page)',{exact:true}).waitFor();
+  const chapter = editor.getByLabel('Draft chapter');
+  assert.equal(await chapter.inputValue(),'');
+  await editor.getByText(/Current Notes chapter: Test subject.*Distinct verified chapter/u).waitFor();
+  await editor.getByLabel('Draft title').fill('Synthetic mixed draft');
+  await button(page,'Use current Notes chapter').click();
+  assert.equal(await chapter.inputValue(),'draft-active');
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await button(page,'Confirm draft destination').click();
+  await button(page,'Review edited Markdown').click();
+  const artifact = await editor.getByLabel('Exact portable Markdown').inputValue();
+  assert.match(artifact,/1 approved only by text block/u);
+  assert.doesNotMatch(artifact,/EXERCISE_OMIT|UNCLEAR_OMIT|draft-active/u);
+
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-one'));
+  await editor.waitFor({state:'hidden'});
+  await exact(page,'private-chapter-one');
+  await open(page);
+  await pick(page,[mixed]);
+  await chooser.selectOption({label:'PDF 1, viewer page 1'});
+  await button(page,'Review teaching by text block').click();
+  await pickBlock(1,'Include teaching').click();
+  await openDraft(page,'THEORY_KEEP');
+  assert.equal(await button(page,'Use current Notes chapter').count(),0); // Duplicate visible chapter names.
+  assert.equal(await draftModal(page).getByLabel('Draft chapter').inputValue(),'');
+  assert.equal(await page.evaluate(()=>window.__mixedClipboardCalls),0);
+  await checkNoWrites(page);
+}
+
 async function checkKnownCappedCoverage(page) {
   await open(page);
   const oversized = {...makePdf(Array.from({length:301},()=>({text:'MUST_NOT_EXTRACT_ANY_CAPPED_PAGE'}))),
@@ -768,6 +844,8 @@ async function main(){
     console.log('PASS local evidence through a failed original slot, 69 pages, same-name files and exact excerpt');
     await runPage(browser,enabled,'',checkLocalViewerRanges);
     console.log('PASS keyboard/375px viewer ranges, precise canaries, and unsaved draft evidence');
+    await runPage(browser,enabled,'',checkMixedBlocksAndExistingChapter);
+    console.log('PASS exact Sinhala teaching/answer blocks, stale retry, and separate current-chapter confirmation');
     await runPage(browser,enabled,'',checkKnownCappedCoverage);
     console.log('PASS admitted + known capped source stays truthful through unsaved draft');
     await runPage(browser,enabled,'',checkStopKeepsCompletedFile);

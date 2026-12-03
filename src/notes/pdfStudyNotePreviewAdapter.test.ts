@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { test, before } from 'node:test';
@@ -8,6 +9,7 @@ import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
 import { prepareLocalPdfReview, preparePdfStudyNotePreview, type PdfStudyPreviewFile, type PdfStudyPreviewInput } from './pdfStudyNotePreviewAdapter';
 import { buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, formatViewerRanges, parseLocalViewerRanges, summarizeLocalPdfReview, viewerRanges }
   from './localPdfReviewLedger';
+import { beginPdfStudyBlockReview,listPdfStudyTextBlocks,updatePdfStudyBlockChoice } from './pdfStudyTextBlocks';
 import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog } from './pdfStudyPackExcerpt';
 
 // The production browser build is exercised with the shipped worker, in PDF.js' local fake-worker mode.
@@ -441,6 +443,35 @@ test('PDF.js map compatibility preserves an existing native function and honors 
     if (descriptor) Object.defineProperty(Map.prototype,name,descriptor);
     else Reflect.deleteProperty(Map.prototype,name);
   }
+});
+
+test('real worker resolves mixed Sinhala teaching, formula and answer without approving an exercise or unclear block', async () => {
+  const {mixedStudyPdf} = createRequire(import.meta.url)('../../tests/notes/pdfMixedStudyFixture.cjs');
+  const result = localReady(await prepareLocalPdfReview(base([{file:file(Uint8Array.from(mixedStudyPdf()))}, {file:file(second)}])));
+  const catalog = createPdfStudyPackCatalog(result.input.sources,result.plan,result.ledger);
+  const page = catalog.reviewable[0], {blocks} = listPdfStudyTextBlocks(page.text);
+  assert.match(page.text,/තාපය THEORY_KEEP/u);
+  assert.deepEqual(blocks.map(block=>block.text.match(/\w+_(?:KEEP|OMIT)/u)?.[0]),[
+    'THEORY_KEEP','FORMULA_KEEP','EXERCISE_OMIT','ANSWER_KEEP','UNCLEAR_OMIT',
+  ]);
+  let review = beginPdfStudyBlockReview(catalog.runId,page.anchor);
+  for (const [index,choice] of [[3,'include'],[0,'include'],[1,'include'],[2,'exclude'],[4,'unclear']] as const) {
+    const updated = updatePdfStudyBlockChoice(review,catalog.runId,page.anchor,page.text,blocks[index],choice);
+    assert.ok(updated);
+    review = updated;
+  }
+  const excerpt = buildReviewedPdfStudyExcerpt(catalog,'study',new Map(),new Map([[page.key,review]]));
+  assert.deepEqual(excerpt.included[0].approvedBlocks?.map(block=>block.number),[1,2,4]);
+  assert.match(excerpt.text,/තාපය THEORY_KEEP[\s\S]*FORMULA_KEEP[\s\S]*ANSWER_KEEP/u);
+  assert.doesNotMatch(excerpt.text,/EXERCISE_OMIT|UNCLEAR_OMIT|SECOND_FINAL_CANARY/u);
+  assert.ok(excerpt.partial);
+  const evidence = buildLocalPdfDraftEvidence(result.ledger,catalog.runId,excerpt.included.map(page=>({...page.anchor,approvedBlocks:page.approvedBlocks})));
+  assert.deepEqual(evidence?.rows[0].approved,[]);
+  assert.deepEqual(evidence?.rows[0].partialApproved,[{viewerPage:1,blocks:[0,1,3].map(index=>{
+    const {number,start,end} = blocks[index]; return {number,start,end};
+  })}]);
+  assert.doesNotMatch(JSON.stringify(evidence),/THEORY_KEEP|EXERCISE_OMIT/u);
+  assert.equal(buildLocalPdfDraftEvidence(result.ledger,catalog.runId,[{...page.anchor,approvedBlocks:[{number:1,start:5,end:4}]}]),undefined);
 });
 
 test('viewer range input is bounded and rejects printed labels/overflow rather than clipping', () => {
