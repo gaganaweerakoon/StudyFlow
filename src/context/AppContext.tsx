@@ -2463,8 +2463,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   });
 
   const getBackupWorkspaceState = () => {
-    if (!demo || workspace) {
-      throw new DriveBackupError('transport_error', 'Mock backup is only available in the demo workspace.');
+    if (workspace) {
+      throw new DriveBackupError('transport_error', 'Desktop workspace backup uses native storage.');
     }
     return { snapshot: latestSnapshotRef.current, revision: localWorkspaceRevisionRef.current };
   };

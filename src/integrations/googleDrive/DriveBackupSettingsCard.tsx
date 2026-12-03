@@ -17,11 +17,11 @@ import {
   listDriveBackups,
   prepareDriveRestorePreview,
 } from './backupEngine';
-import type { MockGoogleDriveAppDataAdapter } from './mockAdapter';
 import type {
   DriveBackupErrorInfo,
   DriveBackupVersionSummary,
   DriveRestorePreview,
+  DriveTransport,
 } from './types';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -162,17 +162,22 @@ function describeDriveError(
 
 interface DriveBackupSettingsCardProps {
   accountSub: string | null;
-  transport: MockGoogleDriveAppDataAdapter;
+  transport: DriveTransport;
   onBusyChange: (busy: boolean) => void;
+  disabledReason?: string | null;
+  unavailableLabel?: string;
 }
 
 type DriveBusyKind = 'idle' | 'backup' | 'listing' | 'preview' | 'restore';
 
 export function DriveBackupSettingsCard({
-  accountSub: connectedSub,
+  accountSub,
   transport,
   onBusyChange,
+  disabledReason,
+  unavailableLabel,
 }: DriveBackupSettingsCardProps) {
+  const connectedSub = disabledReason ? null : accountSub;
   const {
     focusTimer,
     getBackupWorkspaceState,
@@ -478,7 +483,9 @@ export function DriveBackupSettingsCard({
             >
               <span>Workspace backup</span>
               <span aria-hidden="true">·</span>
-              {!connectedSub ? (
+              {disabledReason ? (
+                <span>{unavailableLabel ?? 'Disabled'}</span>
+              ) : !connectedSub ? (
                 <span>Not connected</span>
               ) : busyKind === 'backup' ? (
                 <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)]">

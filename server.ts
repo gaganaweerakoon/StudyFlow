@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStudyAssistantMiddleware } from './server/studyAssistant.ts';
+import { createGoogleWorkspaceMiddleware } from './server/googleWorkspace.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,8 +16,9 @@ async function startServer() {
 
   app.disable('x-powered-by');
 
-  // Mount StudyFlow AI assistant & notes restructure API routes before SPA/static handlers
+  // Mount StudyFlow API middlewares before SPA/static handlers
   app.use(createStudyAssistantMiddleware());
+  app.use(createGoogleWorkspaceMiddleware());
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

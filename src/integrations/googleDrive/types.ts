@@ -139,7 +139,7 @@ export interface DriveUploadReceipt {
 }
 
 export interface DriveTransport {
-  readonly mode: 'mock' | 'tauri_native';
+  readonly mode: 'mock' | 'server' | 'tauri_native';
   getAuthContext(): Promise<DriveAuthContext | null>;
   listVersions(input: {
     accountSub: string;

@@ -154,7 +154,13 @@ export interface CalendarUpsertResult {
 }
 
 export interface CalendarTransport {
-  readonly mode: 'mock' | 'tauri_native';
+  readonly mode: 'mock' | 'server' | 'tauri_native';
+  hasActiveSession?(accountSub: string | null): boolean;
+  verifySyncedState?(input: {
+    accountSub: string;
+    ledger: CalendarSyncLedger;
+    projected: CalendarEventPayload[];
+  }): boolean;
   getAuthContext(): Promise<CalendarAuthContext | null>;
   ensureDedicatedCalendar(input: {
     accountSub: string;

@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../../assistant/AssistantContext';
-import type { MockGoogleCalendarAdapter } from './mockAdapter';
 import { MOCK_GOOGLE_WORKSPACE_ACCOUNT } from '../mockGoogleWorkspaceSession';
 import { projectStudyFlowSchedule, resolveScheduleTimeZone } from './projector';
 import {
@@ -20,6 +19,7 @@ import {
   type CalendarEventPayload,
   type CalendarSyncErrorInfo,
   type CalendarSyncLedger,
+  type CalendarTransport,
 } from './types';
 
 function GoogleCalendarIcon() {
@@ -50,8 +50,10 @@ function GoogleCalendarIcon() {
 
 interface CalendarSyncSettingsCardProps {
   accountSub: string | null;
-  transport: MockGoogleCalendarAdapter;
+  transport: CalendarTransport;
   onBusyChange: (busy: boolean) => void;
+  disabledReason?: string | null;
+  unavailableLabel?: string;
 }
 
 interface ActionableErrorDisplay {
@@ -124,11 +126,13 @@ function isCalendarVerifiedSynced(input: {
   projected: CalendarEventPayload[];
   projectedTimeZone: string;
   pendingChangesCount: number;
-  transport: MockGoogleCalendarAdapter;
+  transport: CalendarTransport;
 }): boolean {
   const { accountSub, ledger, projected, projectedTimeZone, pendingChangesCount, transport } = input;
   if (!accountSub) return false;
-  if (!transport.hasMockSession(accountSub)) return false;
+  if (typeof transport.hasActiveSession === 'function' && !transport.hasActiveSession(accountSub)) {
+    return false;
+  }
   if (ledger.lastError) return false;
   if (!ledger.enabled || !ledger.lastSyncedAt || !ledger.calendarId) return false;
   if (ledger.accountSub !== accountSub) return false;
@@ -138,23 +142,15 @@ function isCalendarVerifiedSynced(input: {
   const ledgerEntries = Object.values(ledger.syncedItems);
   if (ledgerEntries.length !== projected.length) return false;
 
-  const remoteCalendar = transport.getCalendar(ledger.calendarId);
-  if (!remoteCalendar || remoteCalendar.deleted || remoteCalendar.isPrimary) return false;
-  if (remoteCalendar.accountSub !== accountSub) return false;
-
-  const remoteEvents = transport.getActiveEvents(ledger.calendarId);
-  if (remoteEvents.length !== projected.length) return false;
-
-  const remoteByEventId = new Map(remoteEvents.map((evt) => [evt.eventId, evt]));
   for (const event of projected) {
     const ledgerEntry = ledger.syncedItems[event.sourceId];
     if (!ledgerEntry || ledgerEntry.eventId !== event.eventId || ledgerEntry.payloadHash !== event.payloadHash) {
       return false;
     }
-    const remote = remoteByEventId.get(event.eventId);
-    if (!remote || remote.sourceId !== event.sourceId || remote.payloadHash !== event.payloadHash) {
-      return false;
-    }
+  }
+
+  if (typeof transport.verifySyncedState === 'function') {
+    return transport.verifySyncedState({ accountSub, ledger, projected });
   }
 
   return true;
@@ -164,6 +160,8 @@ export function CalendarSyncSettingsCard({
   accountSub,
   transport,
   onBusyChange,
+  disabledReason,
+  unavailableLabel,
 }: CalendarSyncSettingsCardProps) {
   const {
     preferences,
@@ -208,7 +206,8 @@ export function CalendarSyncSettingsCard({
     };
   }, []);
 
-  const effectiveAccountSub = accountSub ?? MOCK_GOOGLE_WORKSPACE_ACCOUNT.accountSub;
+  const connectedSub = disabledReason ? null : accountSub;
+  const effectiveAccountSub = connectedSub ?? MOCK_GOOGLE_WORKSPACE_ACCOUNT.accountSub;
 
   const projection = useMemo(
     () =>
@@ -251,7 +250,7 @@ export function CalendarSyncSettingsCard({
   const pendingChangesCount = syncPlan.create.length + syncPlan.update.length + syncPlan.cancel.length;
 
   const isSynced = isCalendarVerifiedSynced({
-    accountSub,
+    accountSub: connectedSub,
     ledger,
     projected: projection.events,
     projectedTimeZone: projection.timeZone,
@@ -260,12 +259,12 @@ export function CalendarSyncSettingsCard({
   });
 
   const handleSyncNow = async () => {
-    if (!accountSub || busy) return;
+    if (!connectedSub || busy) return;
     setBusy(true);
     onBusyChange(true);
     try {
       const currentProjection = projectStudyFlowSchedule({
-        accountSub,
+        accountSub: connectedSub,
         timeZone: scheduleTimeZone,
         categories: ledger.categories,
         subjects,
@@ -293,9 +292,9 @@ export function CalendarSyncSettingsCard({
     }
   };
 
-  const errorDisplay = accountSub && ledger.lastError ? describeCalendarError(ledger.lastError) : null;
-  const showOffline = Boolean(accountSub) && !busy && (browserOffline || errorDisplay?.isOffline);
-  const showFailure = Boolean(accountSub) && !busy && Boolean(errorDisplay) && !showOffline;
+  const errorDisplay = connectedSub && ledger.lastError ? describeCalendarError(ledger.lastError) : null;
+  const showOffline = Boolean(connectedSub) && !busy && (browserOffline || errorDisplay?.isOffline);
+  const showFailure = Boolean(connectedSub) && !busy && Boolean(errorDisplay) && !showOffline;
 
   return (
     <section
@@ -321,7 +320,9 @@ export function CalendarSyncSettingsCard({
             >
               <span>Schedule sync</span>
               <span aria-hidden="true">·</span>
-              {!accountSub ? (
+              {disabledReason ? (
+                <span>{unavailableLabel ?? 'Disabled'}</span>
+              ) : !connectedSub ? (
                 <span>Not connected</span>
               ) : busy ? (
                 <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)]">
@@ -344,7 +345,7 @@ export function CalendarSyncSettingsCard({
         <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">
           <button
             type="button"
-            disabled={!accountSub || busy}
+            disabled={!connectedSub || busy}
             onClick={() => void handleSyncNow()}
             className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-[12.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
             style={{ backgroundColor: 'var(--text-primary)', color: 'var(--bg-surface)' }}

@@ -24,7 +24,10 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react';
-import { GoogleWorkspaceSettingsCard } from '../../integrations/GoogleWorkspaceSettingsCard';
+import {
+  GoogleWorkspaceSettingsCard,
+  type GoogleWorkspaceCardMode,
+} from '../../integrations/GoogleWorkspaceSettingsCard';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../firebase/AuthContext';
 import { useAssistant } from '../../assistant/AssistantContext';
@@ -92,7 +95,13 @@ export const SettingsView: React.FC = () => {
     updateSettings: updateAssistantSettings,
   } = useAssistant();
   const { user, syncing, syncProfileToCloud, saveCloudProfilePatch } = useAuth();
-  const showMockIntegrations = demo && !durableWorkspace;
+  const integrationsMode: GoogleWorkspaceCardMode | null = isTauri()
+    ? 'tauri_unavailable'
+    : demo && !durableWorkspace
+      ? 'demo'
+      : !demo && !durableWorkspace
+        ? 'live'
+        : null;
   const profileAvatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
   const resetDialog = React.useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState<WipeSection[]>([]);
@@ -766,7 +775,7 @@ export const SettingsView: React.FC = () => {
                 )}
               </section>
 
-              {showMockIntegrations && <GoogleWorkspaceSettingsCard />}
+              {integrationsMode && <GoogleWorkspaceSettingsCard mode={integrationsMode} />}
 
               {wipeData && (
                 <section

@@ -184,6 +184,37 @@ export class MockGoogleCalendarAdapter implements CalendarTransport {
     return this.auth !== null && this.auth.accountSub === accountSub;
   }
 
+  hasActiveSession(accountSub: string | null): boolean {
+    return this.hasMockSession(accountSub);
+  }
+
+  verifySyncedState(input: {
+    accountSub: string;
+    ledger: { calendarId: string | null; syncedItems: Record<string, { eventId: string; payloadHash: string }> };
+    projected: CalendarEventPayload[];
+  }): boolean {
+    if (!this.hasMockSession(input.accountSub) || !input.ledger.calendarId) return false;
+    const remoteCalendar = this.getCalendar(input.ledger.calendarId);
+    if (!remoteCalendar || remoteCalendar.deleted || remoteCalendar.isPrimary) return false;
+    if (remoteCalendar.accountSub !== input.accountSub) return false;
+
+    const remoteEvents = this.getActiveEvents(input.ledger.calendarId);
+    if (remoteEvents.length !== input.projected.length) return false;
+
+    const remoteByEventId = new Map(remoteEvents.map((evt) => [evt.eventId, evt]));
+    for (const event of input.projected) {
+      const ledgerEntry = input.ledger.syncedItems[event.sourceId];
+      if (!ledgerEntry || ledgerEntry.eventId !== event.eventId || ledgerEntry.payloadHash !== event.payloadHash) {
+        return false;
+      }
+      const remote = remoteByEventId.get(event.eventId);
+      if (!remote || remote.sourceId !== event.sourceId || remote.payloadHash !== event.payloadHash) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   async getAuthContext(): Promise<CalendarAuthContext | null> {
     this.callLog.push({ method: 'getAuthContext' });
     if (this.fault.offline) {
