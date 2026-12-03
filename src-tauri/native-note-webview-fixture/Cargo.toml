@@ -12,10 +12,17 @@ fixture-webview = [
   "studyflow-storage/native-note-candidate",
 ]
 
+mounted-notes-webview = ["fixture-webview"]
+
 [[bin]]
 name = "studyflow-native-note-webview-fixture"
 path = "src/main.rs"
 required-features = ["fixture-webview"]
+
+[[bin]]
+name = "studyflow-mounted-notes-webview-fixture"
+path = "src/mounted_main.rs"
+required-features = ["mounted-notes-webview"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }

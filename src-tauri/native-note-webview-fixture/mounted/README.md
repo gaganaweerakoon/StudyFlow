@@ -1,4 +1,4 @@
-# Mounted Notes fixture renderer, Stage D1
+# Mounted Notes fixture and separate Windows harness
 
 This alternate renderer mounts the real StudyFlow AppProvider, NotesView,
 local PDF inspector and ReviewedPdfNoteDraft. It has its own opt-in Vite
@@ -20,10 +20,12 @@ fixture fence only after fresh exact proof and the still-exact React merge.
 The close verification control flushes through AppProvider then independently
 checks its known head; this is not an OS close-request handler.
 
-This diff does **not** register native commands, modify the previous C3
-fixture executable or its launcher/profile gates, migrate a database, or
-enable anything in production. It proves the renderer contract in isolation
-and reserves these six commands for the next mounted-only native host:
+The previous C3 executable and its launcher are unchanged. The separate
+Windows binary uses its own Tauri config, IPC allowlist, random sealed temp
+session and app identifier. It never connects to production, migrates or
+restores a workspace, or registers a generic workspace save. The mounted
+ordinary lane is restricted to initial hydration, then a single exact
+synthetic task edit after native close has been requested.
 
 | Command | Invocation arguments | Return |
 |---|---|---|
@@ -33,15 +35,26 @@ and reserves these six commands for the next mounted-only native host:
 | mounted_notes_submit_reviewed | intent (full) | version, binding, operationId, committed revision |
 | mounted_notes_inspect_reviewed | intent (binding, baseline revision, operationId) | same fields plus exact verified note |
 | mounted_notes_acknowledge_reviewed | receipt (binding, committed revision, operationId) | same scoped typed ACK |
+| mounted_notes_request_close | none | asks the real native window to close |
+| mounted_notes_finalize_close | proof (binding, revision, JS snapshot digest) | exits only after fresh native proof |
+| mounted_notes_fail | none | reports a synthetic scenario failure and exits nonzero |
 
-The future Windows fixture host must reject all other lanes, cache/verify the
-selected operation and proof, and only open the existing sealed hosted profile
-after normal WebView preflight. Native reopen must open the original random
-scope and verify disk contents independently. Unknown or pending restarts are
-not admitted as a writable renderer here. Actual Windows close must prevent
-the close request synchronously, flush through this same serialized lane, then
-allow termination only after fresh proof of both the note and the unrelated
-ordinary edit. Do not enable the production save UI based on this slice.
+The **run** phase drives the actual PDF inspection, reads an approved excerpt,
+and changes the real draft title, body and destination. After the note commits
+natively, it adds an ordinary local task via AppProvider while the note is
+still pending in React. It waits for verified note UI and keeps the task's
+ordinary IPC undispatched until the actual Tauri CloseRequested event. The
+native window listener prevents close synchronously before the renderer starts
+its serialized flush. Native code checks the task was absent on disk before
+the request, verifies the full ordinary diff adds only that synthetic task,
+then independently reads the exact note, task and revision before exiting.
+
+The separate **reopen** process requires the same original random lineage and
+verified prior receipt, repeats native proof from SQLite, then mounts real
+Notes and confirms both the note and unrelated task in the new renderer. It
+allows no ordinary or note writes. Both processes produce markers only after
+fresh native and renderer proof. Unknown or pending restarts are not admitted
+as writable in this fixture. None of this enables the production save UI.
 
 ## Build and verify
 
@@ -49,10 +62,25 @@ Use repository CI's Node 24 and Bun 1.4.5 pins. From the repo root:
 
     bun install --frozen-lockfile
     bun run vite build --config src-tauri/native-note-webview-fixture/mounted/vite.config.ts
-    node --import tsx --test src-tauri/native-note-webview-fixture/mounted/bridge.test.ts
+    node --import tsx --test src-tauri/native-note-webview-fixture/mounted/bridge.test.ts src-tauri/native-note-webview-fixture/mounted/native-host-contract.test.ts
 
-Output is confined to mounted/dist. To exercise the built actual Notes
-screen before the mounted native host exists, set PIP_DRIVER and
+Output is confined to mounted/dist. First compile the alternate bundle. Then
+run the mounted hosted test from a fresh **GitHub-hosted windows-2025** runner
+only (MSVC, Rust 1.95, PowerShell 7 and WebView2 Runtime):
+
+    cargo +1.95.0 build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-native-note-webview-fixture --features mounted-notes-webview --bin studyflow-mounted-notes-webview-fixture
+    pwsh -NoProfile -File src-tauri/native-note-webview-fixture/scripts/run-mounted-windows.ps1 -Executable src-tauri/target/debug/studyflow-mounted-notes-webview-fixture.exe
+
+The launcher and binary reject unexpected WebView2 override environment names.
+The launcher also checks nonempty WebView2 policies in HKCU/HKLM and both
+registry views before each process. Hosted CI markers are only guardrails and
+the test does not attest WebView2's actual profile by querying the runtime.
+Do not run on personal, persistent, managed, or self-hosted Windows machines.
+The fixture embeds its alternate assets from the relative mounted/tauri.conf.json,
+uses no dev server and produces no installer or published artifact.
+
+To separately exercise the built Notes screen from Chromium with a synthetic
+IPC host, set PIP_DRIVER and
 PIP_CHROMIUM_PATH as documented in tests/notes/README.md (or provide
 Playwright Core and its Chromium executable normally), then run:
 

@@ -7,10 +7,12 @@ import type { NotesPdfPreviewTestPorts } from '../../../src/notes/NotesPdfLocalP
 import { SyntheticPreviewAuth } from '../../../tests/notes/pdfNotesRouteTestPorts';
 import './mounted.css';
 import { createMountedNotesBridge, type MountedInvoke } from './bridge';
+import { createNativeScenario, TASK } from './native-scenario';
 
 const ports: NotesPdfPreviewTestPorts = Object.freeze({reviewedNoteSave: true});
 const auth = {authReady: true, user: {uid: 'synthetic-mounted-notes-fixture'}} as const;
-export const UNRELATED_TASK = 'Stage D unrelated fixture task';
+export const UNRELATED_TASK = TASK;
+type NativeScenario = ReturnType<typeof createNativeScenario>;
 type Bridge = Awaited<ReturnType<typeof createMountedNotesBridge>>;
 
 declare global {
@@ -20,20 +22,22 @@ declare global {
   }
 }
 
-function selectInvoke(): MountedInvoke {
+function selectInvoke(): {invoke: MountedInvoke; native: boolean} {
   const tauri = (window as typeof window & {__TAURI__?: {core?: {invoke?: MountedInvoke}}}).__TAURI__;
   if (typeof tauri?.core?.invoke === 'function') {
-    return (command, args) => tauri.core!.invoke!(command, args);
+    return {invoke:(command, args) => tauri.core!.invoke!(command, args), native:true};
   }
   const loopback = location.protocol === 'http:' && location.hostname === '127.0.0.1';
   if (loopback && new URLSearchParams(location.search).get('synthetic-ipc') === '1' &&
       typeof window.__STUDYFLOW_MOUNTED_NOTES_TEST_INVOKE__ === 'function') {
-    return window.__STUDYFLOW_MOUNTED_NOTES_TEST_INVOKE__;
+    return {invoke:window.__STUDYFLOW_MOUNTED_NOTES_TEST_INVOKE__, native:false};
   }
   throw new Error('Mounted fixture host required');
 }
 
-function FixtureNotes({bridge, publishNotes}: {bridge: Bridge; publishNotes(value: readonly NoteItem[] | undefined): void}) {
+function FixtureNotes({bridge, nativeScenario, publishNotes}: {
+  bridge: Bridge; nativeScenario?: NativeScenario; publishNotes(value: readonly NoteItem[] | undefined): void;
+}) {
   const app = useApp();
   const [closeState, setCloseState] = useState('Not requested');
   const scopeSet = useRef(false);
@@ -56,6 +60,9 @@ function FixtureNotes({bridge, publishNotes}: {bridge: Bridge; publishNotes(valu
     return () => publishNotes(undefined);
   }, [app.notes, publishNotes]);
 
+  useLayoutEffect(() => nativeScenario?.registerClose(() => bridge.verifyClose(app.saveWorkspace)),
+    [app.saveWorkspace, bridge, nativeScenario]);
+
   function editUnrelatedTask() {
     if (bridge.phase !== 'run' || app.tasks.some(task => task.title === UNRELATED_TASK)) return;
     app.addTask({
@@ -76,7 +83,7 @@ function FixtureNotes({bridge, publishNotes}: {bridge: Bridge; publishNotes(valu
       <section aria-label="Synthetic fixture controls">
         <p role="status" data-testid="mounted-notes-phase">{bridge.phase}</p>
         {bridge.phase === 'run' && <button type="button" onClick={editUnrelatedTask}>Add unrelated fixture task</button>}
-        <button type="button" onClick={() => void verifyClose()}>Verify fixture close</button>
+        {!nativeScenario && <button type="button" onClick={() => void verifyClose()}>Verify fixture close</button>}
         <p data-testid="mounted-notes-close">{closeState}</p>
         <p data-testid="mounted-notes-task">{app.tasks.find(task => task.title === UNRELATED_TASK)?.title ?? ''}</p>
         <p data-testid="mounted-notes-count">{app.notes.length}</p>
@@ -91,12 +98,20 @@ function FixtureNotes({bridge, publishNotes}: {bridge: Bridge; publishNotes(valu
 async function main() {
   let latestNotes: readonly NoteItem[] | undefined;
   const publishNotes = (value: readonly NoteItem[] | undefined) => {latestNotes = value;};
-  const bridge = await createMountedNotesBridge(selectInvoke(), () => latestNotes);
-  const root = document.getElementById('root');
-  if (!root) throw new Error('Missing fixture root');
-  createRoot(root).render(<AppProvider workspace={bridge.persistence}>
-    <FixtureNotes bridge={bridge} publishNotes={publishNotes} />
-  </AppProvider>);
+  const selected = selectInvoke();
+  const nativeScenario = selected.native ? createNativeScenario(selected.invoke) : undefined;
+  try {
+    const bridge = await createMountedNotesBridge(nativeScenario?.invoke ?? selected.invoke, () => latestNotes);
+    const root = document.getElementById('root');
+    if (!root) throw new Error('Missing fixture root');
+    createRoot(root).render(<AppProvider workspace={bridge.persistence}>
+      <FixtureNotes bridge={bridge} nativeScenario={nativeScenario} publishNotes={publishNotes} />
+    </AppProvider>);
+    if (nativeScenario) void nativeScenario.run(bridge.phase, () => latestNotes);
+  } catch (error) {
+    if (nativeScenario) await nativeScenario.fail(error);
+    throw error;
+  }
 }
 void main().catch(() => {
   const root = document.getElementById('root');

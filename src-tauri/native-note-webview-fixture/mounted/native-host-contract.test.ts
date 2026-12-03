@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {MOUNTED_COMMANDS} from './bridge';
+import {BODY, TITLE, TASK, fixturePdf} from './native-scenario';
+
+const root = (path: string) => new URL(path, import.meta.url);
+const load = (path: string) => readFile(root(path), 'utf8');
+
+function rustString(source: string, name: string) {
+  const raw = new RegExp('const ' + name + ': &str = "([^"]+)";').exec(source)?.[1];
+  assert.ok(raw, 'missing Rust fixture constant ' + name);
+  return raw.replace(/\\u\{([0-9a-f]+)\}/giu, (_, point) => String.fromCodePoint(parseInt(point,16)))
+    .replace(/\\n/gu, '\n');
+}
+
+test('mounted-only feature, alternate context and allowlist leave C3 untouched', async () => {
+  const [cargo, host, context, mini, build] = await Promise.all([
+    load('../Cargo.toml'), load('../src/mounted_main.rs'), load('./tauri.conf.json'),
+    load('../src/main.rs'), load('../build.rs'),
+  ]);
+  assert.match(cargo, /name = "studyflow-mounted-notes-webview-fixture"\s+path = "src\/mounted_main.rs"\s+required-features = \["mounted-notes-webview"\]/u);
+  assert.match(cargo, /^default = \[\]/mu);
+  assert.match(host, /tauri::generate_context!\("mounted\/tauri.conf.json"\)/u);
+  const configuration = JSON.parse(context);
+  assert.deepEqual(configuration.build, {frontendDist:'dist'});
+  assert.equal(configuration.identifier,'io.studyflow.mounted-notes-fixture');
+  assert.equal(configuration.bundle.active,false);
+  assert.match(configuration.app.security.csp,/worker-src 'self'/u);
+  assert.match(build,/cfg\(feature = "mounted-notes-webview"\)/u);
+  const registry = /generate_handler!\[([\s\S]*?)\]/u.exec(host)?.[1];
+  assert.ok(registry);
+  const sys = ['mounted_notes_request_close', 'mounted_notes_finalize_close','mounted_notes_fail'];
+  assert.deepEqual(registry.split(',').map(x=>x.trim()).filter(Boolean).sort(),[...Object.values(MOUNTED_COMMANDS), ...sys].sort());
+  assert.doesNotMatch(mini,/mounted_notes_(boot|finalize_close)/u);
+  assert.doesNotMatch(registry,/save_snapshot|restore|wipe|provider/u);
+});
+
+test('native run and reopen map to the runner; event must prevent actual close before signaling renderer', async () => {
+  const [host, launcher, driver] = await Promise.all([
+    load('../src/mounted_main.rs'), load('../scripts/run-mounted-windows.ps1'), load('./native-scenario.ts'),
+  ]);
+  const phases = [...launcher.matchAll(/^\s*Invoke-Phase -Phase '([a-z-]+)' -ExpectedExit 0$/gmu)].map(([,phase])=>phase);
+  assert.deepEqual(phases,['run','reopen']);
+  for (const phase of phases) assert.match(host,new RegExp('"'+phase+'"\\s*=>\\s*Ok\\(Self::','u'));
+  assert.match(launcher,/Assert-SterileWebView2/u);
+  assert.match(launcher,/STUDYFLOW_MOUNTED_NOTES_PREFLIGHT/u);
+  assert.match(launcher,/studyflow-mounted-note-fixture-/u);
+  assert.match(host,/get_webview_window\(WINDOW\)[^\n]*\.close\(\)/u);
+  const event = /if let WindowEvent::CloseRequested \{ api, \.\. \} = event \{([\s\S]*?)\n {20}\}/u.exec(host)?.[1] ?? '';
+  assert.match(event,/^\s*api\.prevent_close\(\);/u);
+  assert.match(event,/close_requested\.swap\(true[\s\S]*?__STUDYFLOW_MOUNTED_ON_CLOSE__/u);
+  assert.match(driver,/dirty && !closeSeen\) await closeOpened/u);
+  assert.match(driver,/root\.inert = true[\s\S]*?releaseClose\(\)[\s\S]*?closeHook\(\)/u);
+  assert.match(host,/!lane\.task_saved_during_close/u);
+  assert.match(host,/fixture\.close_receipt\(&start, &receipt\.operation_id\)\?/u);
+});
+
+test('renderer and native host use exactly the same synthetic fixture text and local PDF offsets', async () => {
+  const source = await load('../src/mounted_main.rs');
+  assert.equal(rustString(source,'TITLE'),TITLE);
+  assert.equal(rustString(source,'BODY'),BODY);
+  assert.equal(rustString(source,'TASK_TITLE'),TASK);
+  const file = fixturePdf();
+  assert.equal(file.type,'application/pdf');
+  const pdf = await file.text();
+  assert.match(pdf,/Mounted synthetic page for local extraction\./u);
+  const xref = Number(/startxref\n(\d+)\n/u.exec(pdf)?.[1]);
+  assert.equal(pdf.slice(xref,xref+4),'xref');
+  let object = 0;
+  for (const [, offset] of pdf.matchAll(/^(\d{10}) 00000 n $/gmu)) {
+    assert.equal(pdf.slice(Number(offset), Number(offset)+7), (++object)+' 0 obj');
+  }
+  assert.equal(object,5);
+});

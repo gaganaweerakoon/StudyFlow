@@ -1,0 +1,72 @@
+name: Mounted Notes Windows close and reopen
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mounted-notes-windows.yml'
+      - 'src-tauri/native-note-webview-fixture/**'
+      - 'src-tauri/storage/**'
+      - 'src-tauri/Cargo.lock'
+      - 'src/context/AppContext.tsx'
+      - 'src/components/views/NotesView.tsx'
+      - 'src/notes/**'
+      - 'public/pdfjs/**'
+      - 'bun.lock'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mounted-notes-windows:
+    name: Real Notes screen and native SQLite on disposable Windows
+    runs-on: windows-2025
+    timeout-minutes: 28
+    env:
+      FIXTURE_DIR: src-tauri/native-note-webview-fixture
+      RUST_TOOLCHAIN: '1.95.0'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-mounted-notes-target
+    steps:
+      - name: Require a GitHub-hosted Windows runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
+            throw 'The mounted Notes fixture requires a GitHub-hosted Windows runner.'
+          }
+      - name: Check out exact revision without retaining credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install locked app dependencies
+        run: bun install --frozen-lockfile
+      - name: Check mounted native contracts and build only the alternate Notes screen
+        shell: pwsh
+        run: |
+          node --import tsx --test "$env:FIXTURE_DIR/mounted/bridge.test.ts" "$env:FIXTURE_DIR/mounted/native-host-contract.test.ts"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run vite build --config "$env:FIXTURE_DIR/mounted/vite.config.ts"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile the dedicated mounted Notes binary
+        shell: pwsh
+        run: |
+          rustup toolchain install "$env:RUST_TOOLCHAIN" --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo "+$env:RUST_TOOLCHAIN" build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-native-note-webview-fixture --features mounted-notes-webview --bin studyflow-mounted-notes-webview-fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native save, guarded close, and a separate reopen
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'debug/studyflow-mounted-notes-webview-fixture.exe'
+          & "$env:FIXTURE_DIR/scripts/run-mounted-windows.ps1" -Executable $exe
