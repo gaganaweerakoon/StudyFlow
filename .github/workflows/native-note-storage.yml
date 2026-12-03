@@ -1,0 +1,58 @@
+name: Native note storage contract
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-note-storage.yml'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/storage/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  storage-contract:
+    name: SQLite storage (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    env:
+      RUST_TOOLCHAIN: '1.95.0'
+    steps:
+      - name: Check out the selected revision without retaining checkout credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned host Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustc +"$RUST_TOOLCHAIN" --version
+          cargo +"$RUST_TOOLCHAIN" --version
+
+      - name: Resolve locked dependencies and compile only the storage tests
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-storage-target
+        run: >-
+          cargo +"$RUST_TOOLCHAIN" test --locked --manifest-path src-tauri/Cargo.toml
+          -p studyflow-storage --no-run
+
+      - name: Run the synthetic native storage contract offline
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-storage-target
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: >-
+          cargo +"$RUST_TOOLCHAIN" test --offline --locked --manifest-path src-tauri/Cargo.toml
+          -p studyflow-storage -- --test-threads=1
