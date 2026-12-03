@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -31,21 +33,54 @@ jobs:
       - name: Check TypeScript
         run: bun run lint
       - name: Run existing tests
-        run: node --import tsx --test src/utils/studyLogic.test.ts src/utils/workspaceMetrics.test.ts src/companion/offlineFocus.test.ts server/studyAssistant.test.ts
+        run: node --import tsx --test src/utils/studyLogic.test.ts src/utils/workspaceMetrics.test.ts src/companion/offlineFocus.test.ts server/studyAssistant.test.ts server/googleWorkspace.test.ts src/integrations/googleWorkspaceAdapters.test.ts
       - name: Test Rust storage and Pip
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage -p studyflow-assistant -p studyflow-local-companion
-      - name: Verify the default Gemini model with the native desktop transport
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Build the installer without credentials
+        shell: pwsh
         run: |
-          $status = curl.exe --silent --show-error --max-time 15 --output NUL --write-out "%{http_code}" "https://generativelanguage.googleapis.com/v1beta/models"
-          Write-Host "Gemini endpoint HTTP status without credentials: $status"
-          cargo run --locked --manifest-path src-tauri/Cargo.toml --example gemini_smoke
-      - name: Build the installer
-        env:
-          STUDYFLOW_GOOGLE_CLIENT_ID: ${{ secrets.STUDYFLOW_GOOGLE_CLIENT_ID }}
-          STUDYFLOW_GOOGLE_CLIENT_SECRET: ${{ secrets.STUDYFLOW_GOOGLE_CLIENT_SECRET }}
-        run: bun run tauri build --target x86_64-pc-windows-msvc -- --locked
+          $credentialNames = @(
+            'STUDYFLOW_GOOGLE_CLIENT_ID', 'STUDYFLOW_GOOGLE_CLIENT_SECRET',
+            'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET',
+            'STUDYFLOW_GOOGLE_OAUTH_SESSION_SECRET', 'STUDYFLOW_GOOGLE_WORKSPACE_LIVE',
+            'GOOGLE_APPLICATION_CREDENTIALS', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
+            'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD'
+          )
+          foreach ($name in $credentialNames) {
+            if (Test-Path "Env:$name") { throw "Unexpected build environment entry: $name" }
+          }
+          $dotenv = Get-ChildItem -Force -File -Filter '.env*' |
+            Where-Object { $_.Name -ne '.env.example' }
+          if ($dotenv) { throw "Unexpected dotenv file in the checkout" }
+          Write-Host "Credential environment and dotenv checks passed."
+          bun run tauri build --target x86_64-pc-windows-msvc -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify the installer and x64 application
+        shell: pwsh
+        run: |
+          function Read-PEMachine($path) {
+            $stream = [System.IO.File]::OpenRead($path)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid DOS header: $path" }
+              $stream.Position = 0x3C
+              $offset = $reader.ReadUInt32()
+              $stream.Position = $offset
+              if ($reader.ReadUInt32() -ne 0x4550) { throw "Invalid PE header: $path" }
+              return $reader.ReadUInt16()
+            } finally { $reader.Dispose() }
+          }
+          $output = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          $application = Get-Item "$output/studyflow.exe"
+          if ((Read-PEMachine $application.FullName) -ne 0x8664) { throw "Application is not x64" }
+          $installers = @(Get-ChildItem "$output/bundle/nsis" -File -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw "Expected exactly one NSIS installer" }
+          $installer = $installers[0]
+          $machine = Read-PEMachine $installer.FullName
+          if ($machine -notin @(0x014C, 0x8664)) { throw "Unexpected NSIS wrapper architecture" }
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Verified x64 StudyFlow application and PE setup wrapper."
+          Write-Host "Installer: $($installer.Name) $($installer.Length) bytes SHA256=$digest"
       - name: Upload the Windows installer
         uses: actions/upload-artifact@v4
         with:
