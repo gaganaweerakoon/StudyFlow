@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { HELD_EDIT, NOTE_ID, OPERATION, RAW_BODY, TASK_MEMO, TITLE, runFixture } from '../frontend/flow.mjs';
 import { decodeHead, requestAt, writeAndVerify } from '../frontend/wire.mjs';
@@ -197,4 +198,25 @@ test('ordinary lane refuses pending head before invocation; snapshots and revisi
   const request = requestAt(head, JSON.stringify(head.snapshot));
   assert.throws(() => { request.binding.generation = 2; }, /read only/);
   assert.throws(() => { request.revision = 4; }, /read only/);
+});
+
+test('every PowerShell phase is accepted by the actual Rust CLI and round-trips its profile name', async () => {
+  const [launcher, host] = await Promise.all([
+    readFile(new URL('./run-windows.ps1', import.meta.url), 'utf8'),
+    readFile(new URL('../src/main.rs', import.meta.url), 'utf8'),
+  ]);
+  const phases = [...launcher.matchAll(/^\s*Invoke-Phase -Phase '([a-z-]+)' -ExpectedExit \d+/gm)]
+    .map(([, phase]) => phase);
+  assert.deepEqual(phases, ['interrupt', 'resume', 'reopen', 'wire-reopen']);
+  const cli = /let phase = match arguments\[2\]\.as_str\(\) \{([\s\S]*?)\n\s*\};/.exec(host)?.[1];
+  const names = /impl Phase \{([\s\S]*?)^}/m.exec(host)?.[1];
+  assert.ok(cli && names, 'Actual Rust CLI parser and phase-name mapping must be inspectable');
+  const cliArms = [...cli.matchAll(/"([a-z-]+)"\s*=>\s*Phase::(\w+)/g)];
+  assert.deepEqual(cliArms.map(([, phase]) => phase).sort(), [...phases].sort());
+  assert.match(cli, /_\s*=>\s*return Err\("invalid fixture phase"/);
+  const roundTrip = new Map([...names.matchAll(/Self::(\w+)\s*=>\s*"([a-z-]+)"/g)]
+    .map(([, variant, phase]) => [variant, phase]));
+  for (const [, phase, variant] of cliArms) {
+    assert.equal(roundTrip.get(variant), phase, 'Rust phase must match its profile and marker name');
+  }
 });

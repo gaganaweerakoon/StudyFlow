@@ -402,7 +402,10 @@ fn main() {
         if arguments.len() != 3 { return Err("Usage: fixture <uuid-v4> <interrupt|resume|reopen|wire-reopen>".into()); }
         require_sterile_launch(&arguments[1])?;
         let phase = match arguments[2].as_str() {
-            "interrupt" => Phase::Interrupt, "resume" => Phase::Resume, "reopen" => Phase::Reopen,
+            "interrupt" => Phase::Interrupt,
+            "resume" => Phase::Resume,
+            "reopen" => Phase::Reopen,
+            "wire-reopen" => Phase::WireReopen,
             _ => return Err("invalid fixture phase".into()),
         };
         let fixture = Fixture::initialize(&arguments[1], phase)?;
