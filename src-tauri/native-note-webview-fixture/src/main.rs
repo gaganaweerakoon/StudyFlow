@@ -6,7 +6,10 @@ use std::{
     sync::{atomic::{AtomicBool, Ordering}, Mutex},
 };
 use studyflow_storage::{
-    native_note_candidate::{Binding, CandidateError, NativeNoteCandidate, NoteDraft, VerifiedNote},
+    native_note_candidate::{
+        wire::{FixtureWireHead, FixtureWireOrdinary, FixtureWireOrdinaryAck},
+        Binding, CandidateError, NativeNoteCandidate, NoteDraft, VerifiedNote,
+    },
     Document, Storage, StorageError,
 };
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
@@ -16,15 +19,22 @@ const NOTE_ID: &str = "notebook-import-fixture-reviewed-pdf-note-0001";
 const TITLE: &str = "එකම මාතෘකාව · Café";
 const RAW_BODY: &str = " \t# අධ්‍යයන සටහන\r\n\r\nසිංහල ක\u{200d}්‍රමය / ක්\u{200c}රමය\nNFD: Cafe\u{0301}\rLast line  \n";
 const HELD_EDIT: &str = "Held ordinary renderer edit";
+const PRE_NOTE_REV: u64 = 2;
+const NOTE_REV: u64 = 3;
+const FINAL_REV: u64 = 4;
+const TASK_MEMO: &str = "සාමාන්‍ය ක\u{200d}්‍රමය / ක්\u{200c}රමය · Cafe\u{0301}\r\n  ";
 const PROFILE_PREFIX: &str = "studyflow-native-note-fixture-";
 const CRASH_CODE: i32 = 48;
 
 type InvokeResult<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase { Interrupt, Resume, Reopen }
+enum Phase { Interrupt, Resume, Reopen, WireReopen }
 impl Phase {
     fn name(self) -> &'static str {
-        match self { Self::Interrupt => "interrupt", Self::Resume => "resume", Self::Reopen => "reopen" }
+        match self {
+            Self::Interrupt => "interrupt", Self::Resume => "resume",
+            Self::Reopen => "reopen", Self::WireReopen => "wire-reopen",
+        }
     }
 }
 
@@ -38,10 +48,13 @@ struct Fixture {
     phase: Phase,
     profile: PathBuf,
     path: PathBuf,
+    binding: Binding,
     // This is an intentionally independent v1 temp DB, not an upgrade.
     legacy: Mutex<Storage>,
     proof: Mutex<Option<Cached>>,
     acknowledged: AtomicBool,
+    exact_at_reopen: AtomicBool,
+    lane: Mutex<()>,
 }
 
 fn error(kind: impl std::fmt::Debug) -> String { format!("{kind:?}") }
@@ -105,9 +118,32 @@ fn initial_snapshot() -> Value {
             ]
         }],
         "notes": [{"id":"existing-same-title", "title": TITLE, "content":"Unrelated same-title note"}],
-        "tasks": [{"id":"unrelated-task", "done":false}]
+        "tasks": [{"id":"unrelated-task", "done":false}],
+        "unrelatedAmount": 0.09274584338014791_f64
     })
 }
+fn presaved_snapshot() -> Value {
+    let mut snapshot = initial_snapshot();
+    snapshot["tasks"][0]["memo"] = json!(TASK_MEMO);
+    snapshot
+}
+
+fn expected_reviewed_note() -> Value {
+    json!({
+        "id": NOTE_ID, "folderId":"notes", "subjectId":"synthetic-subject",
+        "syllabusLinks": {"chapterIds":["chapter-a"], "unitIds":[]},
+        "title": TITLE, "updatedAt":"Just now", "pinned":false, "content":RAW_BODY,
+        "tags":[], "linkedResources":[], "attachments":[], "pdfHighlights":[],
+    })
+}
+
+fn postsaved_snapshot() -> Value {
+    let mut snapshot = presaved_snapshot();
+    snapshot["notes"].as_array_mut().expect("fixture notes shape").insert(0, expected_reviewed_note());
+    snapshot["tasks"][0]["done"] = json!(true);
+    snapshot
+}
+
 fn old_snapshot() -> Value { json!({ "legacy": true, "notes": [], "tasks": [] }) }
 
 impl Fixture {
@@ -136,13 +172,21 @@ impl Fixture {
             return Err("invalid fixture webview profile".into());
         }
         if phase == Phase::Interrupt {
-            NativeNoteCandidate::create_new(&profile.join("notes-fixture.sqlite"), &initial_snapshot()).map_err(error)?;
+            let binding = NativeNoteCandidate::create_new(&profile.join("notes-fixture.sqlite"), &initial_snapshot())
+                .map_err(error)?.load().map_err(error)?.binding;
+            fs::write(profile.join("fixture-lineage.txt"), binding.workspace_id).map_err(error)?;
             let mut old = Storage::open(&profile.join("legacy-fixture.sqlite")).map_err(error)?;
             old.save(Document::Workspace, 0, &old_snapshot()).map_err(error)?;
         }
         let path = safe_file(&profile, "notes-fixture.sqlite").map_err(error)?;
+        let workspace_id = fs::read_to_string(safe_file(&profile, "fixture-lineage.txt").map_err(error)?).map_err(error)?;
+        let binding = Binding { workspace_id, generation: 1 };
+        NativeNoteCandidate::read_fixture_wire_head(&path, Some(&binding)).map_err(wire_error)?;
         let legacy = Mutex::new(Storage::open(&safe_file(&profile, "legacy-fixture.sqlite").map_err(error)?).map_err(error)?);
-        let fixture = Self { phase, profile, path, legacy, proof: Mutex::new(None), acknowledged: AtomicBool::new(false) };
+        let fixture = Self {
+            phase, profile, path, binding, legacy, proof: Mutex::new(None), acknowledged: AtomicBool::new(false),
+            exact_at_reopen: AtomicBool::new(false), lane: Mutex::new(()),
+        };
         fixture.check_isolation()?;
         Ok(fixture)
     }
@@ -171,18 +215,47 @@ impl Fixture {
         }
         Ok(())
     }
+
+    fn verify_exact_phase(&self) -> InvokeResult<()> {
+        self.check_isolation()?;
+        let head = NativeNoteCandidate::read_fixture_wire_head(&self.path, Some(&self.binding)).map_err(wire_error)?;
+        let read = NativeNoteCandidate::read_verified(&self.path, &head.binding, OPERATION).map_err(expected_kind)?;
+        let mut inverse: Value = serde_json::from_str(&head.snapshot_json).map_err(|_| "invalid_wire_snapshot")?;
+        let list = inverse["notes"].as_array_mut().ok_or("fixture notes missing")?;
+        if head.binding.generation != 1 || head.pending_operation_id.is_some()
+            || head.revision != NOTE_REV || list.len() != 2 || read.revision != NOTE_REV
+            || read.note != expected_reviewed_note() || list.remove(0) != read.note
+            || inverse != presaved_snapshot()
+        {
+            return Err("durable fixture proof failed".into());
+        }
+        Ok(())
+    }
+
+    fn verify_post_ordinary(&self) -> InvokeResult<()> {
+        self.check_isolation()?;
+        let head = NativeNoteCandidate::read_fixture_wire_head(&self.path, Some(&self.binding)).map_err(wire_error)?;
+        let stored: Value = serde_json::from_str(&head.snapshot_json).map_err(|_| "invalid_wire_snapshot")?;
+        if head.binding.generation != 1 || head.pending_operation_id.is_some()
+            || head.revision != FINAL_REV || stored != postsaved_snapshot()
+        {
+            return Err("durable ordinary fixture proof failed".into());
+        }
+        Ok(())
+    }
 }
 
 #[tauri::command]
 fn fixture_boot(state: State<'_, Fixture>) -> InvokeResult<Value> {
     state.check_isolation()?;
     let snapshot = NativeNoteCandidate::reopen(&state.path).map_err(error)?.load().map_err(error)?;
+    if snapshot.binding != state.binding { return Err("stale_workspace".into()); }
     let pending = snapshot.pending_note.map(|p| json!({
         "operationId": p.operation_id, "baselineRevision": p.baseline_revision,
     }));
     Ok(json!({
         "phase": state.phase.name(), "binding": snapshot.binding, "revision": snapshot.revision,
-        "pending": pending, "workspace": snapshot.data,
+        "pending": pending,
     }))
 }
 
@@ -194,12 +267,15 @@ fn save_snapshot() -> InvokeResult<()> { Err("ordinary_workspace_save_disabled_f
 fn submit_reviewed_note(
     state: State<'_, Fixture>, binding: Binding, revision: u64, operation: String, draft: NoteDraft,
 ) -> InvokeResult<Value> {
-    if state.phase == Phase::Reopen || operation != OPERATION {
+    let _lease = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
+    if !matches!(state.phase, Phase::Interrupt | Phase::Resume) || operation != OPERATION {
         return Err("fixture_operation_not_allowed".into());
     }
+    if revision != PRE_NOTE_REV { return Err("fixture_revision_mismatch".into()); }
     let mut db = NativeNoteCandidate::reopen(&state.path).map_err(error)?;
     let submitted = db.submit_new_note(&binding, revision, &operation, &draft).map_err(expected_kind)?;
     if state.phase == Phase::Interrupt {
+        if submitted.revision != NOTE_REV { return Err("fixture_revision_mismatch".into()); }
         // Exit after SQLite committed, before any successful IPC response,
         // readback, renderer merge, or ACK can run.
         state.exercise_live_v1_handle()?;
@@ -237,6 +313,7 @@ struct MergeEcho {
 fn acknowledge_merged_note(
     state: State<'_, Fixture>, binding: Binding, operation: String, echo: MergeEcho,
 ) -> InvokeResult<()> {
+    let _lease = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
     let mut cache = state.proof.lock().map_err(error)?;
     let saved = cache.as_ref().ok_or("no_fresh_readback")?;
     let note = &saved.verified.note;
@@ -258,27 +335,55 @@ fn acknowledge_merged_note(
     Ok(())
 }
 
+fn wire_error(error: CandidateError) -> String {
+    // The fixture bridge returns fixed codes, never raw snapshot data.
+    match error {
+        CandidateError::InvalidWorkspace => "invalid_wire_snapshot",
+        CandidateError::StaleWorkspace => "stale_workspace",
+        CandidateError::StaleRevision => "stale_revision",
+        CandidateError::PendingVerification => "pending_verification",
+        _ => "native_wire_failed",
+    }.into()
+}
+
+#[tauri::command]
+fn fixture_read_sqlite_head(state: State<'_, Fixture>, binding: Binding) -> InvokeResult<FixtureWireHead> {
+    NativeNoteCandidate::read_fixture_wire_head(&state.path, Some(&binding)).map_err(wire_error)
+}
+
+#[tauri::command]
+fn fixture_save_wire_ordinary(state: State<'_, Fixture>, request: FixtureWireOrdinary) -> InvokeResult<FixtureWireOrdinaryAck> {
+    // Serialize with note submit/ack and reopen proof; do not permit a delayed
+    // Resume request to pass its phase gate after another task releases the fence.
+    let _lease = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
+    let permitted = match state.phase {
+        Phase::Interrupt => true,
+        Phase::Resume => !state.acknowledged.load(Ordering::SeqCst),
+        Phase::Reopen => state.exact_at_reopen.load(Ordering::SeqCst),
+        Phase::WireReopen => false,
+    };
+    if !permitted { return Err("fixture_ordinary_phase_not_allowed".into()); }
+    let mut candidate = NativeNoteCandidate::reopen(&state.path).map_err(wire_error)?;
+    candidate.save_fixture_wire_ordinary(request).map_err(wire_error)
+}
+
+#[tauri::command]
+fn verify_exact_reopen(state: State<'_, Fixture>) -> InvokeResult<()> {
+    let _lease = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
+    if state.phase != Phase::Reopen { return Err("fixture_operation_not_allowed".into()); }
+    state.verify_exact_phase()?;
+    state.exact_at_reopen.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
 #[tauri::command]
 fn finish_fixture(app: tauri::AppHandle, state: State<'_, Fixture>) -> InvokeResult<()> {
-    if state.phase == Phase::Interrupt
-        || (state.phase == Phase::Resume && !state.acknowledged.load(Ordering::SeqCst))
-    {
-        return Err("fixture_merge_not_acknowledged".into());
-    }
-    state.check_isolation()?;
-    let mut db = NativeNoteCandidate::reopen(&state.path).map_err(error)?;
-    let workspace = db.load().map_err(error)?;
-    let read = NativeNoteCandidate::read_verified(&state.path, &workspace.binding, OPERATION).map_err(error)?;
-    let mut inverse = workspace.data;
-    let list = inverse["notes"].as_array_mut().ok_or("fixture notes missing")?;
-    if workspace.pending_note.is_some() || workspace.revision != 2 || list.len() != 2
-        || read.revision != 2 || read.note["id"] != NOTE_ID
-        || read.note["title"] != TITLE || read.note["content"] != RAW_BODY
-        || read.note["subjectId"] != "synthetic-subject"
-        || read.note["syllabusLinks"]["chapterIds"] != json!(["chapter-a"])
-        || list.remove(0) != read.note || inverse != initial_snapshot()
-    {
-        return Err("durable fixture proof failed".into());
+    let _lease = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
+    match state.phase {
+        Phase::Resume if state.acknowledged.load(Ordering::SeqCst) => state.verify_exact_phase()?,
+        Phase::Reopen if state.exact_at_reopen.load(Ordering::SeqCst) => state.verify_post_ordinary()?,
+        Phase::WireReopen => state.verify_post_ordinary()?,
+        _ => return Err("fixture_merge_not_acknowledged".into()),
     }
     fs::write(state.profile.join(format!("{}.passed", state.phase.name())), "verified\n").map_err(error)?;
     app.exit(0);
@@ -294,7 +399,7 @@ fn fail_fixture(app: tauri::AppHandle, reason: String) {
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let run = || -> InvokeResult<()> {
-        if arguments.len() != 3 { return Err("Usage: fixture <uuid-v4> <interrupt|resume|reopen>".into()); }
+        if arguments.len() != 3 { return Err("Usage: fixture <uuid-v4> <interrupt|resume|reopen|wire-reopen>".into()); }
         require_sterile_launch(&arguments[1])?;
         let phase = match arguments[2].as_str() {
             "interrupt" => Phase::Interrupt, "resume" => Phase::Resume, "reopen" => Phase::Reopen,
@@ -322,7 +427,8 @@ fn main() {
             })
             .invoke_handler(tauri::generate_handler![
                 fixture_boot, save_snapshot, submit_reviewed_note, read_verified_note,
-                acknowledge_merged_note, finish_fixture, fail_fixture
+                acknowledge_merged_note, fixture_read_sqlite_head, fixture_save_wire_ordinary,
+                verify_exact_reopen, finish_fixture, fail_fixture
             ])
             .run(tauri::generate_context!())
             .map_err(error)

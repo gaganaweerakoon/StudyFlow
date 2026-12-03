@@ -70,7 +70,12 @@ try {
     }
     Invoke-Phase -Phase 'reopen' -ExpectedExit 0
     if ((Get-Content -LiteralPath (Join-Path $profile 'reopen.passed') -Raw).Trim() -ne 'verified') {
-        throw 'Missing independent final reopen marker.'
+        throw 'Missing exact reopen and ordinary write marker.'
+    }
+    if (Test-Path -LiteralPath (Join-Path $profile 'wire-reopen.passed')) { throw 'Unexpected final marker before fourth process.' }
+    Invoke-Phase -Phase 'wire-reopen' -ExpectedExit 0
+    if ((Get-Content -LiteralPath (Join-Path $profile 'wire-reopen.passed') -Raw).Trim() -ne 'verified') {
+        throw 'Missing fourth-process proof of exact note and unrelated edit.'
     }
 } finally {
     Remove-Item Env:STUDYFLOW_NATIVE_FIXTURE_PREFLIGHT -ErrorAction SilentlyContinue
