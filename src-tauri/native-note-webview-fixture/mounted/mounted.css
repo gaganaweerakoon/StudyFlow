@@ -1,0 +1,3 @@
+/* Alternate fixture root only. Scan the real Notes source for its utilities. */
+@import "../../../src/index.css";
+@source "../../../src";

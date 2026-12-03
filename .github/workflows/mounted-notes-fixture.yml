@@ -1,0 +1,50 @@
+name: Mounted Notes fixture checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mounted-notes-fixture.yml'
+      - 'src-tauri/native-note-webview-fixture/mounted/**'
+      - 'src/context/AppContext.tsx'
+      - 'src/notes/**'
+      - 'tests/notes/**'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mounted-notes-browser:
+    name: Built Notes screen with disposable SQLite host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FIXTURE_DIR: src-tauri/native-note-webview-fixture/mounted
+    steps:
+      - name: Check out exact revision without retaining credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install locked app dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify typed bridge and workspace readback
+        run: |
+          node --import tsx --test "$FIXTURE_DIR/bridge.test.ts" tests/notes/reviewedNoteNativeWire.test.ts
+          node --test src-tauri/native-note-webview-fixture/scripts/flow.test.mjs
+      - name: Build isolated Notes screen and local PDF worker
+        run: bun run vite build --config "$FIXTURE_DIR/vite.config.ts"
+      - name: Install the pinned Chromium test driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mounted-notes-browser" playwright@1.55.0 --no-audit --no-fund
+          "$RUNNER_TEMP/mounted-notes-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise the built Notes screen with the synthetic host
+        run: |
+          PIP_DRIVER="$RUNNER_TEMP/mounted-notes-browser/node_modules/playwright" node "$FIXTURE_DIR/browser-acceptance.cjs"
