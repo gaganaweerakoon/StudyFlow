@@ -55,6 +55,8 @@ import {
   type PendingMarkdownImport,
 } from '../../notes/MarkdownImportModal';
 import { PdfPanel } from '../../notes/PdfPanel';
+import type { NotesPdfPreviewTestPorts } from '../../notes/NotesPdfLocalPreviewEntry';
+import { isSitesBuild } from '../../siteMode';
 import {
   detectUnicodeScripts,
   ensureUnicodeFontsForText,
@@ -82,7 +84,12 @@ function attachmentIcon(type: NoteAttachment['type']) {
   }
 }
 
-export const NotesView: React.FC = () => {
+// An exact build opt-in. Neither a URL parameter nor stored settings can enable it.
+const localPdfPreviewEnabled = !isSitesBuild && import.meta.env.VITE_STUDYFLOW_PDF_LOCAL_PREVIEW === 'true';
+const NotesPdfLocalPreviewEntry = React.lazy(() => import('../../notes/NotesPdfLocalPreviewEntry')
+  .then(module => ({default: module.NotesPdfLocalPreviewEntry})));
+
+export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPreviewTestPorts }> = ({ pdfPreviewTestPorts }) => {
   const {
     folders,
     notes,
@@ -622,6 +629,9 @@ export const NotesView: React.FC = () => {
               <Plus className="w-3.5 h-3.5" /> New Note
             </button>
           </div>
+          {localPdfPreviewEnabled && <React.Suspense fallback={null}>
+            <NotesPdfLocalPreviewEntry testPorts={pdfPreviewTestPorts} />
+          </React.Suspense>}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
