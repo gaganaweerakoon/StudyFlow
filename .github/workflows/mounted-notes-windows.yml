@@ -27,7 +27,6 @@ jobs:
     env:
       FIXTURE_DIR: src-tauri/native-note-webview-fixture
       RUST_TOOLCHAIN: '1.95.0'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-mounted-notes-target
     steps:
       - name: Require a GitHub-hosted Windows runner
         shell: pwsh
@@ -56,6 +55,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile the dedicated mounted Notes binary
         shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-mounted-notes-target
         run: |
           rustup toolchain install "$env:RUST_TOOLCHAIN" --profile minimal --no-self-update
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -65,6 +66,7 @@ jobs:
         shell: pwsh
         env:
           CARGO_NET_OFFLINE: 'true'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/studyflow-mounted-notes-target
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
