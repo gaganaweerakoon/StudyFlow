@@ -36,6 +36,7 @@ import { AuthProfileBridge } from './firebase/AuthProfileBridge';
 import { resolveAuthGateState } from './firebase/authGateLogic';
 import { AuthLandingPage, AuthLoadingScreen } from './components/auth/AuthLandingPage';
 import { isSitesBuild } from './siteMode';
+import { openBrowserWorkspace } from './browserWorkspace';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
 
 const StudyFlowShell: React.FC = () => {
@@ -116,12 +117,56 @@ const StudyFlowShell: React.FC = () => {
   );
 };
 
+function AccountWorkspace({ uid }: { uid: string }) {
+  const [workspace, setWorkspace] = React.useState<WorkspacePersistence>();
+  const [failure, setFailure] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
+
+  React.useEffect(() => {
+    let active = true;
+    let close: (() => void) | undefined;
+    void openBrowserWorkspace(uid).then((opened) => {
+      if (!active) {
+        opened.close();
+        return;
+      }
+      close = () => { void opened.writer.flush().finally(opened.close).catch(() => {}); };
+      setWorkspace(opened);
+    }, () => { if (active) setFailure(true); });
+    return () => {
+      active = false;
+      close?.();
+    };
+  }, [uid, attempt]);
+
+  if (failure) return (
+    <div className="space-y-3 p-5" role="alert">
+      <p>StudyFlow could not open browser storage.</p>
+      <button type="button" className="underline" onClick={() => {
+        setFailure(false);
+        setAttempt(previous => previous + 1);
+      }}>Try again</button>
+    </div>
+  );
+  if (!workspace) return <AuthLoadingScreen />;
+  return (
+    <AppProvider workspace={workspace} browserUserId={uid}>
+      <AuthProfileBridge />
+      <PublishCompanionCalendar />
+      <AssistantProvider>
+        <StudyFlowShell />
+      </AssistantProvider>
+    </AppProvider>
+  );
+}
+
 const AuthenticatedAppGate: React.FC<{
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
-}> = ({ desktopUsage, desktopHistory }) => {
-  const { preferences } = useApp();
+  hasDesktopGoogleAccount?: boolean;
+}> = ({ desktopUsage, desktopHistory, hasDesktopGoogleAccount = false }) => {
   const { user, authReady } = useAuth();
+  const desktop = isTauri();
   const [demoMode, setDemoMode] = React.useState(
     () =>
       !isTauri() &&
@@ -130,10 +175,10 @@ const AuthenticatedAppGate: React.FC<{
   );
 
   const gateState = resolveAuthGateState({
-    desktopMode: isTauri(),
+    desktopMode: desktop,
     authReady,
     hasFirebaseUser: Boolean(user),
-    hasDesktopGoogleAccount: Boolean(preferences.googleAccount),
+    hasDesktopGoogleAccount,
   });
 
   if (demoMode) {
@@ -151,13 +196,16 @@ const AuthenticatedAppGate: React.FC<{
   }
 
   if (gateState === 'locked') {
-    return <AuthLandingPage onEnterDemo={() => {
+    const landing = <AuthLandingPage onEnterDemo={() => {
       const url = new URL(window.location.href);
       url.searchParams.set('demo', '1');
       window.history.replaceState(window.history.state, '', url);
       setDemoMode(true);
     }} />;
+    return landing;
   }
+
+  if (!desktop && user) return <AccountWorkspace key={user.uid} uid={user.uid} />;
 
   return (
     <>
@@ -168,6 +216,15 @@ const AuthenticatedAppGate: React.FC<{
     </>
   );
 };
+
+function DesktopAppGate({ desktopUsage, desktopHistory }: { desktopUsage?: DesktopUsage; desktopHistory?: DesktopHistory }) {
+  const { preferences } = useApp();
+  return <AuthenticatedAppGate
+    desktopUsage={desktopUsage}
+    desktopHistory={desktopHistory}
+    hasDesktopGoogleAccount={Boolean(preferences.googleAccount)}
+  />;
+}
 
 export default function App({ workspace, desktopUsage, desktopHistory }: { workspace?: WorkspacePersistence; desktopUsage?: DesktopUsage; desktopHistory?: DesktopHistory }) {
   if (isSitesBuild) return (
@@ -185,8 +242,9 @@ export default function App({ workspace, desktopUsage, desktopHistory }: { works
     <ErrorBoundary>
       <AppProvider workspace={workspace}>
         <AuthProvider>
-          <AuthProfileBridge />
-          <AuthenticatedAppGate desktopUsage={desktopUsage} desktopHistory={desktopHistory} />
+          {isTauri()
+            ? <DesktopAppGate desktopUsage={desktopUsage} desktopHistory={desktopHistory} />
+            : <AuthenticatedAppGate />}
         </AuthProvider>
       </AppProvider>
     </ErrorBoundary>

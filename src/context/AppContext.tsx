@@ -482,6 +482,7 @@ export interface WorkspacePersistence {
   writer: {
     flush: () => Promise<void>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
+    restoreBrowserWorkspace?: (build: () => WorkspaceSnapshot, verify: () => void) => Promise<void>;
     exactDurableCas?: true;
     hasPending?: () => boolean;
     isBusy?: () => boolean;
@@ -572,6 +573,8 @@ function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerS
 
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
+  const restoreBrowserWorkspace = workspace?.writer.restoreBrowserWorkspace;
+  const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
   const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
   const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
     setPipWriteReceipts(previous => ({ ...previous, [key]: receipt }));
@@ -750,9 +753,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
-    pipWriteReceipts, focusClock, legacyArchive: archive, previousWorkspace: initial?.previousWorkspace, removedOccurrences,
+    pipWriteReceipts, focusClock, legacyArchive: archive, previousWorkspace, removedOccurrences,
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [pipWriteReceipts, focusClock, archive, initial?.previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [pipWriteReceipts, focusClock, archive, previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -2430,7 +2433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       window.location.reload();
     });
 
-  const importLegacyBackup = workspace && (async () => {
+  const importLegacyBackup = workspace && !restoreBrowserWorkspace ? (async () => {
     try {
       const legacy = await chooseLegacyBackup();
       if (!legacy) return;
@@ -2451,20 +2454,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     } catch (error) {
       window.alert(`Could not import backup. ${String(error)}`);
     }
-  });
+  }) : undefined;
 
-  const wipeData = workspace && (async (sections: WipeSection[]) => {
+  const wipeData = workspace && !restoreBrowserWorkspace ? (async (sections: WipeSection[]) => {
     if (!sections.length) return;
     try {
       await replaceWholeWorkspace((current) => sections.reduce(wipeWorkspace, current));
     } catch (error) {
       window.alert('Could not reset workspace data. '+String(error));
     }
-  });
+  }) : undefined;
 
   const getBackupWorkspaceState = () => {
-    if (workspace) {
-      throw new DriveBackupError('transport_error', 'Desktop workspace backup uses native storage.');
+    if (workspace && !restoreBrowserWorkspace) {
+      throw new DriveBackupError('transport_error', 'This workspace is unavailable for Google Drive backup.');
     }
     return { snapshot: latestSnapshotRef.current, revision: localWorkspaceRevisionRef.current };
   };
@@ -2473,7 +2476,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     payload: SanitizedBackupWorkspace,
     guard: DriveRestoreGuard,
   ): Promise<void> => {
-    const buildValidatedReplacement = (current: WorkspaceSnapshot): WorkspaceSnapshot => {
+    const verify = () => {
+      if (!mountedWorkspaceRef.current) {
+        throw new DriveBackupError('restore_failed', 'The workspace closed before restore completed.');
+      }
+      const current = latestSnapshotRef.current;
       if (focusTimerRunningRef.current) {
         throw new DriveBackupError(
           'active_focus_blocked',
@@ -2495,17 +2502,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           false,
         );
       }
-      return buildRestoredWorkspaceSnapshot(payload, current);
     };
 
-    const { snapshot } = getBackupWorkspaceState();
-    const replacement = buildValidatedReplacement(snapshot);
-    flushSync(() => {
+    const build = () => {
+      verify();
+      const current = latestSnapshotRef.current;
+      const replacement = buildRestoredWorkspaceSnapshot(payload, current);
+      return {
+        ...replacement,
+        subjects: replacement.subjects.map(normalizeSyllabus),
+        companionOutreachLedger: current.companionOutreachLedger,
+        companionFollowUps: current.companionFollowUps,
+        focusClock: current.focusClock,
+      };
+    };
+
+    const apply = (replacement: WorkspaceSnapshot) => flushSync(() => {
+      if (!demo) setPreviousWorkspace(replacement.previousWorkspace);
       setTheme(replacement.theme);
       setAccentColor(replacement.accentColor);
       setDensity(replacement.density);
       setDashboardWidgets(replacement.dashboardWidgets);
-      setSubjects(replacement.subjects.map(normalizeSyllabus));
+      setSubjects(replacement.subjects);
       setTasks(replacement.tasks);
       setSessions(replacement.sessions);
       setRemovedOccurrences(replacement.removedOccurrences ?? []);
@@ -2527,7 +2545,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setPreferences(replacement.preferences);
       setPipWriteReceipts({});
     });
-    pushToast('Restored workspace from Drive backup preview');
+    if (demo) {
+      apply(build());
+      return;
+    }
+    if (!restoreBrowserWorkspace) {
+      throw new DriveBackupError('restore_failed', 'A durable browser workspace is required to restore a backup.');
+    }
+    await queueExclusiveWorkspaceWrite(async () => {
+      await saveLatestOrdinaryWorkspace();
+      verify();
+      workspaceReplacementRef.current = true;
+      try {
+        let replacement: WorkspaceSnapshot | undefined;
+        await restoreBrowserWorkspace(() => {
+          replacement = build();
+          return replacement;
+        }, verify);
+        if (replacement && mountedWorkspaceRef.current) {
+          apply(replacement);
+          savedSnapshot.current = latestSnapshotRef.current;
+          setSaveError('');
+        }
+      } finally {
+        workspaceReplacementRef.current = false;
+      }
+    });
   };
 
   const exportWorkspace = () => {

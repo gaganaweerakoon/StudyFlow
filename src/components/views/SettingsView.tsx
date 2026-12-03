@@ -29,6 +29,7 @@ import {
   type GoogleWorkspaceCardMode,
 } from '../../integrations/GoogleWorkspaceSettingsCard';
 import { useApp } from '../../context/AppContext';
+import { isSitesBuild } from '../../siteMode';
 import { useAuth } from '../../firebase/AuthContext';
 import { useAssistant } from '../../assistant/AssistantContext';
 import { AssistantSettings } from '../../assistant/AssistantSettings';
@@ -99,7 +100,7 @@ export const SettingsView: React.FC = () => {
     ? 'tauri_unavailable'
     : demo && !durableWorkspace
       ? 'demo'
-      : !demo && !durableWorkspace
+      : !demo && !isSitesBuild
         ? 'live'
         : null;
   const profileAvatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
@@ -423,7 +424,15 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     disabled={syncing}
-                    onClick={() => void syncProfileToCloud()}
+                    onClick={() => void syncProfileToCloud({
+                      displayName: preferences.name,
+                      major: preferences.major,
+                      theme,
+                      accentColor,
+                      density,
+                      dailyGoalHours: preferences.dailyGoalHours,
+                      weeklyGoalHours: preferences.weeklyGoalHours,
+                    })}
                     className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium disabled:opacity-60 transition-opacity hover:opacity-95"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >

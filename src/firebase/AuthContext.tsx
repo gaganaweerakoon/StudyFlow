@@ -45,7 +45,9 @@ interface FirebaseAuthContextValue {
   signOutGoogle: () => Promise<void>;
   signOutFromGoogle: () => Promise<void>;
   saveCloudProfilePatch: (patch: Partial<CloudUserProfileInput>) => Promise<void>;
-  syncProfileToCloud: () => Promise<void>;
+  syncProfileToCloud: (profile: Pick<CloudUserProfileInput,
+    'displayName' | 'major' | 'theme' | 'accentColor' | 'density' | 'dailyGoalHours' | 'weeklyGoalHours'
+  >) => Promise<void>;
 }
 
 const FirebaseAuthContext = createContext<FirebaseAuthContextValue | null>(null);
@@ -68,7 +70,8 @@ function parseRemoteProfile(uid: string, data: Record<string, unknown>): CloudUs
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { preferences, theme, accentColor, density, pushToast } = useApp();
   const [user, setUser] = useState<User | null>(null);
-  const [cloudProfile, setCloudProfile] = useState<CloudUserProfile | null>(null);
+  const [loadedProfile, setCloudProfile] = useState<CloudUserProfile | null>(null);
+  const cloudProfile = loadedProfile?.uid === user?.uid ? loadedProfile : null;
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [syncingProfile, setSyncingProfile] = useState(false);
@@ -297,17 +300,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const current = auth.currentUser;
       if (!current || !current.emailVerified || !current.email) return;
 
+      const profile = cloudProfile?.uid === current.uid ? cloudProfile : null;
       const merged = sanitizeUserProfile({
         uid: current.uid,
-        displayName: patch.displayName ?? cloudProfile?.displayName ?? current.displayName,
+        displayName: patch.displayName ?? profile?.displayName ?? current.displayName,
         email: current.email,
-        photoURL: patch.photoURL ?? cloudProfile?.photoURL ?? current.photoURL,
-        major: patch.major ?? cloudProfile?.major ?? '',
-        theme: patch.theme ?? cloudProfile?.theme ?? 'light',
-        accentColor: patch.accentColor ?? cloudProfile?.accentColor ?? '#4F46E5',
-        density: patch.density ?? cloudProfile?.density ?? 'compact',
-        dailyGoalHours: patch.dailyGoalHours ?? cloudProfile?.dailyGoalHours,
-        weeklyGoalHours: patch.weeklyGoalHours ?? cloudProfile?.weeklyGoalHours,
+        photoURL: patch.photoURL ?? profile?.photoURL ?? current.photoURL,
+        major: patch.major ?? profile?.major ?? '',
+        theme: patch.theme ?? profile?.theme ?? 'light',
+        accentColor: patch.accentColor ?? profile?.accentColor ?? '#4F46E5',
+        density: patch.density ?? profile?.density ?? 'compact',
+        dailyGoalHours: patch.dailyGoalHours ?? profile?.dailyGoalHours,
+        weeklyGoalHours: patch.weeklyGoalHours ?? profile?.weeklyGoalHours,
       });
 
       const path = `users/${current.uid}`;
@@ -349,45 +353,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [cloudProfile],
   );
 
-  const syncProfileToCloud = useCallback(async () => {
+  const syncProfileToCloud: FirebaseAuthContextValue['syncProfileToCloud'] = useCallback(async (profile) => {
     try {
-      const displayNameToSync = isPlaceholderStudentName(preferences.name)
+      const displayNameToSync = isPlaceholderStudentName(profile.displayName ?? '')
         ? resolveSyncedDisplayName({
             googleDisplayName: user?.displayName,
             cloudDisplayName: cloudProfile?.displayName,
             email: user?.email,
           })
-        : preferences.name.trim();
+        : profile.displayName?.trim();
 
-      await saveCloudProfilePatch({
-        displayName: displayNameToSync,
-        major: preferences.major,
-        theme,
-        accentColor,
-        density,
-        dailyGoalHours: preferences.dailyGoalHours,
-        weeklyGoalHours: preferences.weeklyGoalHours,
-      });
+      await saveCloudProfilePatch({ ...profile, displayName: displayNameToSync });
       pushToast('Profile saved and synced to your Google account');
     } catch (err) {
       const friendly = formatGoogleAuthError(err);
       setAuthError(friendly);
       pushToast(friendly);
     }
-  }, [
-    accentColor,
-    cloudProfile?.displayName,
-    density,
-    preferences.dailyGoalHours,
-    preferences.major,
-    preferences.name,
-    preferences.weeklyGoalHours,
-    pushToast,
-    saveCloudProfilePatch,
-    theme,
-    user?.displayName,
-    user?.email,
-  ]);
+  }, [cloudProfile?.displayName, pushToast, saveCloudProfilePatch, user?.displayName, user?.email]);
 
   return (
     <FirebaseAuthContext.Provider

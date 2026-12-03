@@ -39,6 +39,8 @@ Set these on your trusted Node/Express server host (never in client `VITE_*` var
    - `http://127.0.0.1:3000/api/integrations/google/oauth/callback` (local development only, when configured)
 4. Keep Workspace live integration disabled until OAuth consent branding/verification and persistent server volume (`STUDYFLOW_GOOGLE_OAUTH_STATE_DIR`) are provisioned.
 
+[Google Calendar OAuth scopes](https://developers.google.com/workspace/calendar/api/auth) · [Google Drive app data](https://developers.google.com/workspace/drive/api/guides/appdata) · [Google OAuth for web servers](https://developers.google.com/identity/protocols/oauth2/web-server)
+
 ## Security & Privacy Guarantees
 
 - **Browser isolation**: OAuth access tokens and refresh tokens never leave the server; the browser receives only an `HttpOnly`, `SameSite=None` (on HTTPS), HMAC-signed opaque session cookie plus verified Firebase caller auth (`Authorization: Bearer <firebaseIdToken>`).
@@ -64,7 +66,7 @@ Set these on your trusted Node/Express server host (never in client `VITE_*` var
   - Post-upload and restore verification distinguish raw UTF-8 media SHA-256 (verified against Google's `sha256Checksum` when present or a bounded `alt=media` readback + byte-for-byte check when absent) from StudyFlow's canonical `envelopeSha256` (`canonicalJsonSha256(serialized)`), and fail closed on mismatched bytes, wrong `spaces` (`appDataFolder`), non-JSON `mimeType`, account mismatch, or ambiguous legacy metadata.
 - **Single-process / single-writer limitation**: In-process path locks, `refreshInFlight` deduplication, and scoped operation locks coordinate only within a single Node.js process. Running multiple worker processes or horizontally scaled containers against the same `STUDYFLOW_GOOGLE_OAUTH_STATE_DIR` is unsupported and would risk concurrent vault overwrites or stale-token races unless backed by a shared external transactional store.
 
-## Residual Gaps When Using Default Ephemeral Web Mode
+## Browser Workspace and Desktop Availability
 
-- StudyFlow web sessions (`!demo` without Tauri desktop) currently keep subjects, tasks, notes, and preferences in browser memory rather than a server-hosted StudyFlow workspace database. Until server-hosted StudyFlow workspace sync is added or Tauri desktop is used, **live web integrations remain disabled by default** (`STUDYFLOW_GOOGLE_WORKSPACE_LIVE=false`) unless an operator explicitly configures `STUDYFLOW_GOOGLE_WORKSPACE_LIVE=true` and `STUDYFLOW_GOOGLE_OAUTH_STATE_DIR`.
+- Signed-in StudyFlow web sessions save workspace changes in this browser’s IndexedDB, keyed by the Firebase user ID. Drive restore reports success after a local transaction has saved and read back the restored snapshot. This storage is local to the browser and origin. Keep independent backups before clearing browser site data or moving devices. The hosted Google Workspace integration is disabled by default and requires the server configuration listed above.
 - Windows/Tauri desktop (`isTauri()`) does not use browser server OAuth routes and remains explicitly unavailable for Google Workspace live sync here.
