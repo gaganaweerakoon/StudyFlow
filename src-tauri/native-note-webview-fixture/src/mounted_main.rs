@@ -27,14 +27,20 @@ const CHAPTER: &str = "fixture-chapter";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase { Run, Reopen }
+enum Phase { Run, Interrupt, Recover, Reopen }
 
 impl Phase {
     fn from_arg(value: &str) -> Result<Self> {
-        match value { "run" => Ok(Self::Run), "reopen" => Ok(Self::Reopen), _ => Err("invalid_fixture_phase") }
+        match value {
+            "run" => Ok(Self::Run), "interrupt" => Ok(Self::Interrupt),
+            "recover" => Ok(Self::Recover), "reopen" => Ok(Self::Reopen),
+            _ => Err("invalid_fixture_phase"),
+        }
     }
     fn name(self) -> &'static str {
-        match self { Self::Run => "run", Self::Reopen => "reopen" }
+        match self {
+            Self::Run => "run", Self::Interrupt => "interrupt", Self::Recover => "recover", Self::Reopen => "reopen",
+        }
     }
 }
 
@@ -87,6 +93,7 @@ struct Lane {
 
 struct Fixture {
     phase: Phase,
+    cold: bool,
     profile: PathBuf,
     path: PathBuf,
     binding: Binding,
@@ -161,7 +168,7 @@ fn snapshot(raw: &str) -> Result<Value> {
     serde_json::from_str(raw).map_err(|_| "fixture_json_rejected")
 }
 
-fn seed() -> Value {
+fn seed(cold: bool) -> Value {
     json!({
         "subjects": [{
             "id": SUBJECT, "name": "Synthetic science", "code": "FIX", "color": "#4652aa", "icon": "flask",
@@ -170,7 +177,8 @@ fn seed() -> Value {
             "units": [{"id": UNIT, "title": "Fixture unit"}],
             "chapters": [{"id": CHAPTER, "unitId": UNIT, "title": "Fixture chapter", "topics": []}]
         }],
-        "notes": [], "tasks": [], "folders": [{"id":"notes","name":"Notes"}]
+        "notes": if cold { vec![same_title_note()] } else { Vec::new() },
+        "tasks": [], "folders": [{"id":"notes","name":"Notes"}]
     })
 }
 
@@ -183,8 +191,19 @@ fn expected_note(operation_id: &str) -> Value {
     })
 }
 
-fn one_note(data: &Value, operation_id: &str) -> bool {
-    data["notes"].as_array().is_some_and(|notes| notes.len() == 1 && notes[0] == expected_note(operation_id))
+fn same_title_note() -> Value {
+    let mut known = expected_note("unused");
+    known["id"] = json!("unrelated-same-title");
+    known["content"] = json!("Unrelated same-title synthetic note; never replace it.");
+    known
+}
+
+fn exact_notes(data: &Value, operation_id: &str, cold: bool) -> bool {
+    data["notes"].as_array().is_some_and(|notes| {
+        notes.len() == (if cold { 2 } else { 1 })
+            && notes[0] == expected_note(operation_id)
+            && (!cold || notes[1] == same_title_note())
+    })
 }
 
 fn task_id(data: &Value) -> Option<&str> {
@@ -200,8 +219,8 @@ fn task_id(data: &Value) -> Option<&str> {
     { Some(id) } else { None }
 }
 
-fn matching_task_only(before: &Value, after: &Value, operation_id: &str) -> bool {
-    if !one_note(before, operation_id) || !one_note(after, operation_id)
+fn matching_task_only(before: &Value, after: &Value, operation_id: &str, cold: bool) -> bool {
+    if !exact_notes(before, operation_id, cold) || !exact_notes(after, operation_id, cold)
         || before["tasks"].as_array().is_none_or(|tasks| !tasks.is_empty()) || task_id(after).is_none()
     { return false; }
     let mut old = before.clone();
@@ -215,11 +234,12 @@ impl Fixture {
     fn initialize(session: &str, phase: Phase) -> Result<Self> {
         let root = std::env::temp_dir().canonicalize().map_err(fs_error)?;
         let profile = root.join(format!("{PREFIX}{session}"));
-        if phase == Phase::Run {
+        if matches!(phase, Phase::Run | Phase::Interrupt) {
             fs::create_dir(&profile).map_err(fs_error)?;
             create_marker(&profile, "fixture-session.txt", session)?;
+            create_marker(&profile, "fixture-entry-phase.txt", phase.name())?;
             let db = profile.join("workspace.sqlite");
-            let binding = NativeNoteCandidate::create_new(&db, &seed()).map_err(storage_error)?
+            let binding = NativeNoteCandidate::create_new(&db, &seed(phase == Phase::Interrupt)).map_err(storage_error)?
                 .load().map_err(storage_error)?.binding;
             create_marker(&profile, "fixture-lineage.txt", &binding.workspace_id)?;
         }
@@ -236,21 +256,51 @@ impl Fixture {
         let workspace_id = read_small(&profile, "fixture-lineage.txt", 32)?;
         if !hex(&workspace_id, 32) { return Err("invalid_fixture_lineage"); }
         let binding = Binding {workspace_id, generation:1};
+        let cold = match read_small(&profile, "fixture-entry-phase.txt", 9)?.as_str() {
+            "run" if matches!(phase, Phase::Run | Phase::Reopen) => false,
+            "interrupt" if matches!(phase, Phase::Interrupt | Phase::Recover | Phase::Reopen) => true,
+            _ => return Err("fixture_entry_phase_mismatch"),
+        };
         let prior = if phase == Phase::Reopen {
-            if read_small(&profile, "run.passed", 16)? != "verified\n" { return Err("previous_fixture_run_not_verified"); }
+            let required = if cold { "recover.passed" } else { "run.passed" };
+            if read_small(&profile, required, 16)? != "verified\n" { return Err("previous_fixture_run_not_verified"); }
             let receipt: ReopenReceipt = serde_json::from_str(&read_small(&profile, "close-receipt.json", 1024)?)
                 .map_err(|_| "invalid_reopen_receipt")?;
             if receipt.binding != binding || !uuid(&receipt.operation_id) { return Err("invalid_reopen_receipt"); }
             Some(receipt)
         } else { None };
-        let fixture = Self {phase,profile,path,binding,prior,lane:Mutex::new(Lane::default()),
+        let fixture = Self {phase,cold,profile,path,binding,prior,lane:Mutex::new(Lane::default()),
             close_requested:AtomicBool::new(false)};
         let start = fixture.head(&fixture.binding)?;
         if let Some(receipt) = &fixture.prior {
             if fixture.close_receipt(&start, &receipt.operation_id)? != *receipt {
                 return Err("fresh_reopen_proof_mismatch");
             }
-        } else if start.revision != 1 || start.pending_operation_id.is_some() || snapshot(&start.snapshot_json)? != seed() {
+        } else if phase == Phase::Recover {
+            if fixture.profile.join("recover.passed").exists() || fixture.profile.join("close-receipt.json").exists() {
+                return Err("fixture_recover_already_closed");
+            }
+            // Use only committed SQLite evidence. No draft or operation sidecar
+            // is consumed; the native receipt already pins this scope/revision.
+            let operation_id = start.pending_operation_id.as_deref().ok_or("fixture_pending_recovery_missing")?;
+            let data = snapshot(&start.snapshot_json)?;
+            if !uuid(operation_id) || start.revision != 3 || !exact_notes(&data, operation_id, true) ||
+                data["tasks"].as_array().is_none_or(|tasks| !tasks.is_empty())
+            { return Err("fixture_cold_head_mismatch"); }
+            let verified = NativeNoteCandidate::read_verified(&fixture.path, &start.binding, operation_id)
+                .map_err(storage_error)?;
+            if verified.revision != start.revision || verified.note != expected_note(operation_id) {
+                return Err("fixture_cold_native_proof_mismatch");
+            }
+            let reference = Reference {
+                binding:start.binding.clone(), revision:start.revision - 1, operation_id:operation_id.to_owned(),
+            };
+            // The startup proof admits only this mode; explicit renderer
+            // inspection must still obtain a verified receipt before ACK.
+            fixture.lane.lock().map_err(|_| "fixture_lane_unavailable")?.operation =
+                Some(Operation {reference,proof:None,acknowledged:false});
+            println!("Mounted cold fixture: pending native receipt proven without draft replay");
+        } else if start.revision != 1 || start.pending_operation_id.is_some() || snapshot(&start.snapshot_json)? != seed(cold) {
             return Err("unexpected_synthetic_seed");
         }
         Ok(fixture)
@@ -263,7 +313,7 @@ impl Fixture {
 
     fn close_receipt(&self, head: &FixtureWireHead, operation_id: &str) -> Result<ReopenReceipt> {
         let data = snapshot(&head.snapshot_json)?;
-        if head.binding != self.binding || head.pending_operation_id.is_some() || !one_note(&data, operation_id) {
+        if head.binding != self.binding || head.pending_operation_id.is_some() || !exact_notes(&data, operation_id, self.cold) {
             return Err("native_close_note_proof_failed");
         }
         Ok(ReopenReceipt {binding:self.binding.clone(),revision:head.revision,operation_id:operation_id.to_owned(),
@@ -284,7 +334,7 @@ fn mounted_notes_read_head(state: State<'_, Fixture>, binding: Binding) -> Resul
 #[tauri::command]
 fn mounted_notes_save_ordinary(state: State<'_, Fixture>, request: FixtureWireOrdinary) -> Result<FixtureWireOrdinaryAck> {
     let mut lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
-    if state.phase != Phase::Run || lane.finalized || lane.task_saved_during_close
+    if state.phase == Phase::Reopen || lane.finalized || lane.task_saved_during_close
         || request.binding != state.binding || request.snapshot_json.len() > 2 * 1024 * 1024
     { return Err("fixture_ordinary_denied"); }
     let mut db = NativeNoteCandidate::reopen(&state.path).map_err(storage_error)?;
@@ -295,7 +345,7 @@ fn mounted_notes_save_ordinary(state: State<'_, Fixture>, request: FixtureWireOr
         let before = state.head(&request.binding)?;
         if before.revision != request.revision || before.revision != operation.reference.revision + 1
             || before.pending_operation_id.is_some()
-            || !matching_task_only(&snapshot(&before.snapshot_json)?, &snapshot(&request.snapshot_json)?, &operation.reference.operation_id)
+            || !matching_task_only(&snapshot(&before.snapshot_json)?, &snapshot(&request.snapshot_json)?, &operation.reference.operation_id, state.cold)
         { return Err("fixture_ordinary_close_payload_mismatch"); }
         let ack = db.save_fixture_wire_ordinary(request).map_err(storage_error)?;
         lane.task_saved_during_close = true;
@@ -303,12 +353,13 @@ fn mounted_notes_save_ordinary(state: State<'_, Fixture>, request: FixtureWireOr
         return Ok(ack);
     }
     // Only ordinary AppProvider hydration may precede the exact fixture note.
-    if request.revision != 1 {
+    if request.revision != 1 || state.phase == Phase::Recover {
         return Err("fixture_bootstrap_ordinary_denied");
     }
     let data = snapshot(&request.snapshot_json)?;
-    if data["notes"].as_array().is_none_or(|notes| !notes.is_empty())
-        || data["tasks"].as_array().is_none_or(|tasks| !tasks.is_empty()) || data["subjects"] != seed()["subjects"]
+    let original = seed(state.cold);
+    if data["notes"] != original["notes"]
+        || data["tasks"].as_array().is_none_or(|tasks| !tasks.is_empty()) || data["subjects"] != original["subjects"]
     { return Err("fixture_bootstrap_shape_mismatch"); }
     let ack = db.save_fixture_wire_ordinary(request).map_err(storage_error)?;
     println!("Mounted fixture: ordinary bootstrap verified natively");
@@ -318,7 +369,8 @@ fn mounted_notes_save_ordinary(state: State<'_, Fixture>, request: FixtureWireOr
 #[tauri::command]
 fn mounted_notes_submit_reviewed(state: State<'_, Fixture>, intent: SubmitIntent) -> Result<Value> {
     let mut lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
-    if state.phase != Phase::Run || state.close_requested.load(Ordering::SeqCst) || lane.operation.is_some()
+    if !matches!(state.phase, Phase::Run | Phase::Interrupt)
+        || state.close_requested.load(Ordering::SeqCst) || lane.operation.is_some()
         || intent.binding != state.binding || intent.revision != 2 || !uuid(&intent.operation_id)
         || intent.draft.title != TITLE || intent.draft.content != BODY
         || intent.draft.destination.subject_id != SUBJECT || intent.draft.destination.unit_id != UNIT
@@ -331,6 +383,10 @@ fn mounted_notes_submit_reviewed(state: State<'_, Fixture>, intent: SubmitIntent
     if saved.revision != reference.revision + 1 || saved.note_id != format!("notebook-import-{}", reference.operation_id) {
         return Err("fixture_reviewed_receipt_mismatch");
     }
+    if state.phase == Phase::Interrupt {
+        println!("Mounted cold fixture: native exact commit, exiting before any IPC reply");
+        std::process::exit(48);
+    }
     let response = json!({"version":1,"binding":&reference.binding,"revision":saved.revision,"operationId":&reference.operation_id});
     lane.operation = Some(Operation {reference,proof:None,acknowledged:false});
     println!("Mounted fixture: reviewed note committed; native receipt pending");
@@ -341,7 +397,7 @@ fn mounted_notes_submit_reviewed(state: State<'_, Fixture>, intent: SubmitIntent
 fn mounted_notes_inspect_reviewed(state: State<'_, Fixture>, intent: Reference) -> Result<Value> {
     let mut lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
     let operation = lane.operation.as_mut().ok_or("fixture_operation_missing")?;
-    if state.phase != Phase::Run || operation.reference != intent { return Err("fixture_operation_mismatch"); }
+    if !matches!(state.phase, Phase::Run | Phase::Recover) || operation.reference != intent { return Err("fixture_operation_mismatch"); }
     let checked = NativeNoteCandidate::read_verified(&state.path, &intent.binding, &intent.operation_id).map_err(storage_error)?;
     if checked.revision != intent.revision + 1 || checked.note != expected_note(&intent.operation_id) {
         return Err("fixture_exact_proof_mismatch");
@@ -357,7 +413,7 @@ fn mounted_notes_acknowledge_reviewed(state: State<'_, Fixture>, receipt: Refere
     let mut lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
     let operation = lane.operation.as_mut().ok_or("fixture_operation_missing")?;
     let proof = operation.proof.as_ref().ok_or("fixture_readback_required")?;
-    if state.phase != Phase::Run || operation.acknowledged || receipt.binding != operation.reference.binding
+    if !matches!(state.phase, Phase::Run | Phase::Recover) || operation.acknowledged || receipt.binding != operation.reference.binding
         || receipt.operation_id != operation.reference.operation_id || receipt.revision != proof.revision
         || receipt.revision != operation.reference.revision + 1
     { return Err("fixture_ack_mismatch"); }
@@ -371,14 +427,16 @@ fn mounted_notes_acknowledge_reviewed(state: State<'_, Fixture>, receipt: Refere
 async fn mounted_notes_request_close(app: tauri::AppHandle, state: State<'_, Fixture>) -> Result<()> {
     {
         let lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
-        if lane.finalized || state.close_requested.load(Ordering::SeqCst) { return Err("fixture_close_already_requested"); }
+        if state.phase == Phase::Interrupt || lane.finalized || state.close_requested.load(Ordering::SeqCst) {
+            return Err("fixture_close_already_requested_or_denied");
+        }
         let head = state.head(&state.binding)?;
         let data = snapshot(&head.snapshot_json)?;
-        if state.phase == Phase::Run {
+        if matches!(state.phase, Phase::Run | Phase::Recover) {
             let operation = lane.operation.as_ref().ok_or("fixture_close_note_missing")?;
             // Prove the task is still dirty before requesting the actual OS close.
             if !operation.acknowledged || head.revision != operation.reference.revision + 1 ||
-                head.pending_operation_id.is_some() || !one_note(&data, &operation.reference.operation_id)
+                head.pending_operation_id.is_some() || !exact_notes(&data, &operation.reference.operation_id, state.cold)
                 || data["tasks"].as_array().is_none_or(|tasks| !tasks.is_empty())
             { return Err("fixture_close_not_yet_ready"); }
         }
@@ -390,7 +448,8 @@ async fn mounted_notes_request_close(app: tauri::AppHandle, state: State<'_, Fix
 #[tauri::command]
 fn mounted_notes_finalize_close(app: tauri::AppHandle, state: State<'_, Fixture>, proof: CloseProof) -> Result<()> {
     let mut lane = state.lane.lock().map_err(|_| "fixture_lane_unavailable")?;
-    if !state.close_requested.load(Ordering::SeqCst) || lane.finalized || !hex(&proof.snapshot_hash, 64) {
+    if state.phase == Phase::Interrupt || !state.close_requested.load(Ordering::SeqCst)
+        || lane.finalized || !hex(&proof.snapshot_hash, 64) {
         return Err("fixture_native_close_not_requested");
     }
     let head = state.head(&proof.binding)?;
@@ -425,7 +484,7 @@ fn mounted_notes_fail(app: tauri::AppHandle) {
 fn main() {
     let cli: Vec<String> = std::env::args().collect();
     let run = || -> Result<()> {
-        if cli.len() != 3 { return Err("usage_mounted_fixture_uuid_run_or_reopen"); }
+        if cli.len() != 3 { return Err("usage_mounted_fixture_uuid_run_interrupt_recover_or_reopen"); }
         require_hosted(&cli[1])?;
         let phase = Phase::from_arg(&cli[2])?;
         let context = tauri::generate_context!("mounted/tauri.conf.json");

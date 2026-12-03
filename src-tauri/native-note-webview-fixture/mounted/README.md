@@ -29,7 +29,7 @@ synthetic task edit after native close has been requested.
 
 | Command | Invocation arguments | Return |
 |---|---|---|
-| mounted_notes_boot | none | version, phase (run/reopen), actual typed head |
+| mounted_notes_boot | none | version, validated phase (run/interrupt/recover/reopen), actual typed head |
 | mounted_notes_read_head | binding | C2 authoritative raw wire head |
 | mounted_notes_save_ordinary | request (C2 type) | typed C2 ACK |
 | mounted_notes_submit_reviewed | intent (full) | version, binding, operationId, committed revision |
@@ -49,12 +49,37 @@ its serialized flush. Native code checks the task was absent on disk before
 the request, verifies the full ordinary diff adds only that synthetic task,
 then independently reads the exact note, task and revision before exiting.
 
-The separate **reopen** process requires the same original random lineage and
-verified prior receipt, repeats native proof from SQLite, then mounts real
-Notes and confirms both the note and unrelated task in the new renderer. It
-allows no ordinary or note writes. Both processes produce markers only after
-fresh native and renderer proof. Unknown or pending restarts are not admitted
-as writable in this fixture. None of this enables the production save UI.
+The runner preserves that normal run/reopen scenario, then creates a second
+sealed UUID session and executes **interrupt / recover / reopen**:
+
+1. The real PDF editor commits one exact note at the native SQLite boundary.
+   Rust exits with code 48 before an IPC reply, React merge, or ACK. The
+   launcher rejects any premature success marker. The baseline has a second
+   note with the same title, which must survive unchanged.
+2. In a fresh process, the explicit **recover** phase reads only the pinned
+   generation/revision, pending receipt and independent native SQLite proof.
+   It has no old draft and never calls submit. A provisional read-only
+   AppProvider withholds the pending note and any save receipt. Tests send
+   denied current-revision ordinary saves, early close, wrong scope/revision
+   and premature ACK. A second, actual AppProvider hydrates from the full
+   freshly verified snapshot while its UI and writer are still locked.
+   Only a matching live React note plus typed ACK and clean fresh head
+   unlocks the fixture. A lost ACK is reconciled read-only by the original
+   operation, without resending the write. A delivered but invalid typed ACK remains
+   fenced even when a later raw head is clean.
+3. The runner adds the unrelated task only after recovery succeeds. It
+   remains dirty until the actual OS close event prevents exit and flushes
+   the same ordinary lane. The recovered writer keeps the previously stored
+   idle clock timestamp when React re-stamps it, but rejects changed timer
+   data and every other non-task divergence before CAS. A third process
+   independently confirms the exact note, chapter, unchanged same-title
+   neighbor and persisted task in SQLite and the real Notes view.
+
+The separate **reopen** phase always admits the same original random lineage
+and its verified prior receipt. It allows no ordinary or note writes.
+The fixture does not claim to recover pre-crash in-memory edits, authorize
+recovery outside an explicitly validated pending process, or enable anything
+in production.
 
 ## Build and verify
 

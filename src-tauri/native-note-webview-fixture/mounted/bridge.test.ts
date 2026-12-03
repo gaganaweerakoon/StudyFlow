@@ -9,7 +9,7 @@ import type { NoteItem } from '../../../src/types/studyflow';
 import {
   fixtureReviewedNote, type ReviewedNoteFixtureIntent, type ReviewedNoteFixtureBinding,
 } from '../../../src/notes/reviewedNoteFixtureSave';
-import { createMountedNotesBridge, MOUNTED_COMMANDS as C, type MountedInvoke } from './bridge';
+import { createMountedNotesBridge, MOUNTED_COMMANDS as C, type MountedInvoke, type MountedPhase } from './bridge';
 
 const binding: ReviewedNoteFixtureBinding = {workspaceId: '0123456789abcdef'.repeat(2), generation: 1};
 const operationId = 'fixture-stage-d-exact-operation';
@@ -32,10 +32,13 @@ function mockNative(t: TestContext) {
   db.exec('CREATE TABLE head (revision INTEGER NOT NULL, raw TEXT NOT NULL, pending TEXT)');
   db.prepare('INSERT INTO head VALUES (1,?,NULL)').run(JSON.stringify(seed));
   const events: string[] = [];
-  let phase: 'run' | 'reopen' = 'run';
+  let phase: MountedPhase = 'run';
   let live: NoteItem[] | undefined = [];
   let lastNote: NoteItem | undefined;
-  const flags = {badProof:false, malformedAck:false, malformedOrdinaryAck:false, lostAck:false, invalidHead:false};
+  const flags = {badProof:false, malformedAck:false, malformedOrdinaryAck:false, malformedCommittedAck:false, holdCommittedAck:false, lostAck:false, invalidHead:false};
+  let signalAck!: () => void;
+  let releaseAck!: () => void;
+  const committedAck = new Promise<void>(resolve => {signalAck = resolve;});
   function disk() {
     const fresh = new DatabaseSync(path, {readOnly: true});
     try {
@@ -67,11 +70,13 @@ function mockNative(t: TestContext) {
       const receipt = args?.receipt as {binding: unknown; operationId: string; revision: number};
       sameScope(receipt.binding);
       assert.equal(receipt.operationId, operationId);
-      assert.deepEqual(live, [lastNote]);
+      assert.deepEqual(live?.[0], lastNote);
       if (flags.malformedAck) return {version:1,binding,operationId:'different-operation-id',revision:receipt.revision};
       assert.equal(db.prepare('UPDATE head SET pending=NULL WHERE revision=? AND pending=?')
         .run(receipt.revision, receipt.operationId).changes, 1);
+      if (flags.holdCommittedAck) await new Promise<void>(resolve => {releaseAck = resolve; signalAck();});
       if (flags.lostAck) throw new Error('lost ACK after synthetic commit');
+      if (flags.malformedCommittedAck) return {version:1,binding,revision:receipt.revision+1,operationId};
       return {version:1,binding,operationId,revision:receipt.revision};
     }
     const intent = args?.intent as ReviewedNoteFixtureIntent;
@@ -93,16 +98,24 @@ function mockNative(t: TestContext) {
     }
     return assert.fail(command);
   };
-  return {invoke, disk, events, flags, db, live: () => live,
+  return {invoke, disk, events, flags, db, committedAck, releaseAck:() => releaseAck?.(), live: () => live,
     setLive(value: NoteItem[] | undefined) {live = value;},
     reopen() {phase = 'reopen';},
+    primeCold(revision = 3) {
+      phase = 'recover';
+      lastNote = fixtureReviewedNote(operation);
+      const neighbor = {...lastNote,id:'unrelated-same-title',content:'Keep this disambiguated note.'};
+      const initial = {...seed,notes:[lastNote,neighbor],focusClock:{at:100,timer:{running:false,secondsLeft:90}}};
+      db.prepare('UPDATE head SET revision=?,raw=?,pending=?').run(revision,JSON.stringify(initial),operationId);
+      return {note:lastNote,neighbor,initial};
+    },
   };
 }
 
 test('C1 decoded SQLite head, exact proof/local merge/typed ACK, ordinary flush, independent reopen', async t => {
   const host = mockNative(t);
   const bridge = await createMountedNotesBridge(host.invoke, host.live);
-  const phase: 'run' | 'reopen' = bridge.phase; // Also checked by the fixture typecheck.
+  const phase: 'run' | 'reopen' | 'interrupt' | 'recover' = bridge.phase; // Also checked by fixture typecheck.
   assert.equal(phase,'run');
   const transport = bridge.persistence.reviewedNoteFixtureTransport!;
   const writer = bridge.persistence.writer;
@@ -152,7 +165,8 @@ test('corrupt proof, invalid typed ACK, and a fenced close remain blocked', asyn
   host.setLive([proof.note]);
   host.flags.malformedAck = true;
   await assert.rejects(transport.acknowledge(proof), /verification failed/);
-  assert.equal((await transport.readHead()).pendingOperationId, operationId);
+  assert.equal(host.disk().pendingOperationId, operationId);
+  await assert.rejects(transport.readHead(), /verification failed/);
   await assert.rejects(bridge.persistence.writer.save(asSnapshot(seed)), /verification failed/);
 });
 
@@ -192,7 +206,7 @@ test('boot does not mount a pending restarted fixture or a non-native scope shap
   await assert.rejects(createMountedNotesBridge(host.invoke, host.live), /verification failed/);
 });
 
-test('only exact run/reopen phase literals are admitted on the native boot wire', async t => {
+test('unknown phase values are rejected on the native boot wire', async t => {
   const host = mockNative(t);
   for (const phase of ['RUN','resume','reopen\n',0,null,undefined]) {
     await assert.rejects(createMountedNotesBridge(async command => {
@@ -200,4 +214,120 @@ test('only exact run/reopen phase literals are admitted on the native boot wire'
       return {version:1,phase,head:host.disk()};
     }, host.live), /verification failed/);
   }
+});
+
+test('cold boot hides the pending row until independent native proof and actual hydrated AppProvider state', async t => {
+  const host = mockNative(t);
+  const {note,neighbor,initial} = host.primeCold();
+  const bridge = await createMountedNotesBridge(host.invoke,host.live);
+  assert.equal(bridge.phase,'recover');
+  assert.deepEqual(bridge.persistence.initial?.notes,[neighbor]);
+  const cold = bridge.coldRecovery!;
+  assert.deepEqual(cold.reference,{binding,revision:2,operationId});
+  await assert.rejects(bridge.persistence.writer.save(asSnapshot(initial)),/verification failed/);
+  await assert.rejects(bridge.verifyClose(async () => {assert.fail('old state must not flush');}),/verification failed/);
+  await assert.rejects(bridge.persistence.reviewedNoteFixtureTransport!.submit({...operation,revision:2}),/verification failed/);
+  await assert.rejects(cold.acknowledgeMounted(),/verification failed/);
+  const hydrated = await cold.verifySnapshot();
+  assert.deepEqual(hydrated.initial,initial);
+  await assert.rejects(cold.acknowledgeMounted(),/verification failed/);
+  assert.equal(host.disk().pendingOperationId,operationId);
+  host.setLive([note,neighbor]);
+  await cold.acknowledgeMounted();
+  assert.equal(host.disk().pendingOperationId,null);
+  const task = {id:'unrelated',title:'Held after recovery'};
+  const next = {...initial,tasks:[task],focusClock:{...initial.focusClock,at:500}};
+  // Refreshing the idle UI clock is not a persisted user edit; retain its
+  // stored timestamp, reject all non-task or actual timer mutations.
+  await assert.rejects(hydrated.writer.save(asSnapshot({...next,precision:0})),/verification failed/);
+  await assert.rejects(hydrated.writer.save(asSnapshot({...next,focusClock:{...next.focusClock,
+    timer:{...next.focusClock.timer,secondsLeft:91}}})),/verification failed/);
+  const closed = await bridge.verifyClose(() => hydrated.writer.save(asSnapshot(next)));
+  assert.equal(closed.revision,4);
+  assert.deepEqual(JSON.parse(host.disk().snapshotJson),{...initial,tasks:[task]});
+  assert.equal(host.events.filter(event=>event===C.submit).length,0);
+  assert.equal(host.events.filter(event=>event===C.ordinary).length,1);
+  host.reopen();
+  const reopened = await createMountedNotesBridge(host.invoke,host.live);
+  assert.deepEqual(reopened.persistence.initial?.notes,[note,neighbor]);
+  assert.deepEqual(reopened.persistence.initial?.tasks,[task]);
+});
+
+test('cold proof rejects damaged native note and raw-head divergence without acknowledging', async t => {
+  const host = mockNative(t);
+  const {initial} = host.primeCold();
+  const bridge = await createMountedNotesBridge(host.invoke,host.live);
+  host.flags.badProof = true;
+  await assert.rejects(bridge.coldRecovery!.verifySnapshot(),/verification failed/);
+  host.flags.badProof = false;
+  host.db.prepare('UPDATE head SET raw=?').run(JSON.stringify({...initial,precision:0}));
+  await assert.rejects(bridge.coldRecovery!.verifySnapshot(),/verification failed/);
+  assert.equal(host.disk().pendingOperationId,operationId);
+  assert.equal(host.events.filter(event=>event===C.acknowledge).length,0);
+});
+
+test('cold boot blocks absent, duplicate and malformed pending notes', async t => {
+  const host = mockNative(t);
+  const {note,initial} = host.primeCold();
+  for (const forged of [[],[note,note],[{id:note.id,title:note.title}]]) {
+    host.db.prepare('UPDATE head SET raw=?').run(JSON.stringify({...initial,notes:forged}));
+    await assert.rejects(createMountedNotesBridge(host.invoke,host.live),/verification failed/);
+  }
+  host.db.prepare('UPDATE head SET raw=?,pending=NULL').run(JSON.stringify(initial));
+  await assert.rejects(createMountedNotesBridge(host.invoke,host.live),/verification failed/);
+});
+
+test('lost cold ACK reconciles by readback of the same operation, never by re-submit or repeated ACK', async t => {
+  const host = mockNative(t);
+  const {note,neighbor} = host.primeCold();
+  const bridge = await createMountedNotesBridge(host.invoke,host.live);
+  await bridge.coldRecovery!.verifySnapshot();
+  host.setLive([note,neighbor]);
+  host.flags.lostAck = true;
+  await bridge.coldRecovery!.acknowledgeMounted();
+  assert.equal(host.disk().pendingOperationId,null);
+  assert.equal(host.events.filter(event=>event===C.acknowledge).length,1);
+  assert.equal(host.events.filter(event=>event===C.submit).length,0);
+  await bridge.verifyClose(async () => {});
+});
+
+test('cold delivered invalid typed ACK remains permanently fenced even after a clean durable head', async t => {
+  const host = mockNative(t);
+  const {note,neighbor,initial} = host.primeCold();
+  const bridge = await createMountedNotesBridge(host.invoke,host.live);
+  await bridge.coldRecovery!.verifySnapshot();
+  host.setLive([note,neighbor]);
+  host.flags.malformedCommittedAck = true;
+  await assert.rejects(bridge.coldRecovery!.acknowledgeMounted(),/verification failed/);
+  assert.equal(host.disk().pendingOperationId,null);
+  await assert.rejects(bridge.persistence.reviewedNoteFixtureTransport!.readHead(),/verification failed/);
+  await assert.rejects(bridge.coldRecovery!.acknowledgeMounted(),/verification failed/);
+  await assert.rejects(bridge.persistence.writer.save(asSnapshot({...initial,tasks:[{id:'unsafe'}]})),/verification failed/);
+  await assert.rejects(bridge.verifyClose(async () => {assert.fail('invalid ACK must not flush');}),/verification failed/);
+  assert.equal(host.events.filter(event=>event===C.acknowledge).length,1);
+  assert.equal(host.events.filter(event=>event===C.submit || event===C.ordinary).length,0);
+});
+
+test('a concurrent head cannot adopt an ACK committed in SQLite but still unresolved at the renderer', async t => {
+  const host = mockNative(t);
+  const {note,neighbor,initial} = host.primeCold();
+  const bridge = await createMountedNotesBridge(host.invoke,host.live);
+  await bridge.coldRecovery!.verifySnapshot();
+  host.setLive([note,neighbor]);
+  host.flags.malformedCommittedAck = true;
+  host.flags.holdCommittedAck = true;
+  const pending = assert.rejects(bridge.coldRecovery!.acknowledgeMounted(),/verification failed/);
+  await host.committedAck;
+  try {
+    assert.equal(host.disk().pendingOperationId,null);
+    await assert.rejects(bridge.coldRecovery!.acknowledgeMounted(),/verification failed/);
+    await assert.rejects(bridge.persistence.reviewedNoteFixtureTransport!.readHead(),/verification failed/);
+    await assert.rejects(bridge.persistence.writer.save(asSnapshot({...initial,tasks:[{id:'unsafe'}]})),/verification failed/);
+    await assert.rejects(bridge.verifyClose(async () => {assert.fail('unsettled ACK must not flush');}),/verification failed/);
+  } finally {host.releaseAck();}
+  await pending;
+  await assert.rejects(bridge.persistence.reviewedNoteFixtureTransport!.readHead(),/verification failed/);
+  await assert.rejects(bridge.persistence.writer.save(asSnapshot(initial)),/verification failed/);
+  assert.equal(host.events.filter(event=>event===C.acknowledge).length,1);
+  assert.equal(host.events.filter(event=>event===C.submit || event===C.ordinary).length,0);
 });

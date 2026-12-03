@@ -1,7 +1,8 @@
 // Self-driving acceptance for the separately compiled disposable Windows host.
 // No CDP, user file picker, credentials, live network or production bridge.
 import type { NoteItem } from '../../../src/types/studyflow';
-import { MOUNTED_COMMANDS, type MountedInvoke } from './bridge';
+import { MOUNTED_COMMANDS, type MountedInvoke, type MountedPhase } from './bridge';
+import type { ReviewedNoteFixtureBinding } from '../../../src/notes/reviewedNoteFixtureSave';
 
 export const TITLE = 'Mounted exact Sinhala fixture';
 export const BODY = '**තාපය** · ක\u200d්‍රමය / ක්\u200cරමය · Cafe\u0301\n\nEdited exact draft.  ';
@@ -104,9 +105,36 @@ declare global {
 }
 
 type CloseHook = () => Promise<unknown>;
+type ColdDriver = {
+  reference: {readonly binding: ReviewedNoteFixtureBinding; readonly revision: number; readonly operationId: string};
+  hydrate(): Promise<void>;
+  acknowledge(): Promise<void>;
+};
+const sameTitleBody = 'Unrelated same-title synthetic note; never replace it.';
+
+function hasMountedExact(notes: readonly NoteItem[] | undefined, requireNeighbor?: boolean): boolean {
+  const imported = notes?.filter(note => note.id.startsWith('notebook-import-')) ?? [];
+  const note = imported[0];
+  return Boolean(notes && imported.length === 1 && note.title === TITLE && note.content === BODY &&
+    note.syllabusLinks?.chapterIds?.length === 1 && note.syllabusLinks.chapterIds[0] === 'fixture-chapter' &&
+    (requireNeighbor === true || (requireNeighbor === undefined && notes.length === 2)
+      ? notes.length === 2 && notes.some(other => other.id === 'unrelated-same-title' &&
+          other.title === TITLE && other.content === sameTitleBody)
+      : notes.length === 1));
+}
+
+async function expectDenied(native: MountedInvoke, command: string, args: Record<string, unknown>, code: string) {
+  try { await native(command,args); }
+  catch (error) {
+    if (String(error).includes(code)) return;
+    throw new Error('unexpected_cold_fixture_denial_' + command);
+  }
+  throw new Error('unexpected_cold_fixture_admission_' + command);
+}
 
 export function createNativeScenario(native: MountedInvoke) {
   let dirty = false;
+  let phaseNow: MountedPhase | undefined;
   let closeSeen = false;
   let releaseClose!: () => void;
   const closeOpened = new Promise<void>(resolve => {releaseClose = resolve;});
@@ -121,6 +149,7 @@ export function createNativeScenario(native: MountedInvoke) {
     if (command === MOUNTED_COMMANDS.ordinary && dirty && !closeSeen) await closeOpened;
     const response = await native(command,args);
     if (command === MOUNTED_COMMANDS.submit) {
+      if (phaseNow !== 'run') throw new Error('interrupt_must_not_return_an_ipc_reply');
       if (dirty || content('mounted-notes-count') !== '0') throw new Error('fixture_note_visible_before_native_proof');
       // Actual AppProvider Task action while its modal still owns the pending
       // note. Hold only the later ordinary IPC until native close is signaled.
@@ -146,10 +175,11 @@ export function createNativeScenario(native: MountedInvoke) {
       closeHook = hook;
       return () => { if (closeHook === hook) closeHook = undefined; };
     },
-    async run(phase: 'run' | 'reopen', live: () => readonly NoteItem[] | undefined) {
+    async run(phase: MountedPhase, live: () => readonly NoteItem[] | undefined, cold?: ColdDriver) {
+      phaseNow = phase;
       try {
         await waitFor('fixture_phase_not_rendered', () => content('mounted-notes-phase') === phase);
-        if (phase === 'run') {
+        if (phase === 'run' || phase === 'interrupt') {
           await click('Inspect PDFs');
           const input = await labelled<HTMLInputElement>('Choose local PDF files', 'input[type=file]');
           const files = new DataTransfer();
@@ -170,15 +200,50 @@ export function createNativeScenario(native: MountedInvoke) {
           await click('Confirm draft destination',activeDialog);
           await click('Review edited Markdown',activeDialog);
           await click('Save reviewed note in fixture',activeDialog);
+          if (phase === 'interrupt') {
+            // The native fixture must genuinely terminate before IPC returns.
+            await waitFor('interrupt_process_did_not_terminate', () => undefined);
+            return;
+          }
           await click('Return to Notes after verified save',activeDialog);
           if (!dirty) throw new Error('fixture_never_held_unrelated_edit');
         }
-        await waitFor('fixture_note_and_task_not_shown', () => {
-          const notes = live();
-          return notes?.length === 1 && notes[0].title === TITLE && notes[0].content === BODY &&
-            notes[0].syllabusLinks?.chapterIds?.[0] === 'fixture-chapter' &&
-            textExists(document,TITLE) && content('mounted-notes-task') === TASK;
-        });
+        if (phase === 'recover') {
+          if (!cold) throw new Error('cold_recovery_driver_missing');
+          const {reference} = cold;
+          await waitFor('cold_provisional_app_not_mounted', () => {
+            const notes = live();
+            return notes?.length === 1 && notes[0].id === 'unrelated-same-title' &&
+              content('mounted-notes-recovery') === 'Cold recovery pending; no save receipt.';
+          });
+          const current = {...reference,revision:reference.revision + 1};
+          await expectDenied(native,MOUNTED_COMMANDS.ordinary,{request:{
+            version:1,binding:reference.binding,revision:current.revision,
+            snapshotJson:'{"notes":[],"subjects":[]}',
+          }},'fixture_ordinary_held_until_native_close');
+          await expectDenied(native,MOUNTED_COMMANDS.acknowledge,{receipt:current},'fixture_readback_required');
+          await expectDenied(native,MOUNTED_COMMANDS.inspect,{intent:{
+            ...reference,binding:{...reference.binding,generation:reference.binding.generation+1},
+          }},'fixture_operation_mismatch');
+          await expectDenied(native,MOUNTED_COMMANDS.inspect,{intent:{...reference,revision:current.revision}},'fixture_operation_mismatch');
+          await expectDenied(native,HOST_CLOSE,{},'fixture_close_not_yet_ready');
+          await cold.hydrate();
+          await waitFor('cold_exact_note_not_hydrated', () => hasMountedExact(live(),true) &&
+            content('mounted-notes-recovery') === 'Cold recovery pending; no save receipt.');
+          await expectDenied(native,MOUNTED_COMMANDS.acknowledge,{receipt:{
+            ...current,revision:current.revision+1,
+          }},'fixture_ack_mismatch');
+          await expectDenied(native,MOUNTED_COMMANDS.acknowledge,{receipt:{
+            ...current,binding:{...current.binding,generation:current.binding.generation+1},
+          }},'fixture_ack_mismatch');
+          await cold.acknowledge();
+          await waitFor('cold_fresh_unlocked_head_not_displayed', () =>
+            content('mounted-notes-recovery') === 'Cold recovery verified and unlocked.');
+          dirty = true;
+          await click('Add unrelated fixture task');
+        }
+        await waitFor('fixture_note_and_task_not_shown', () => hasMountedExact(live()) &&
+          textExists(document,TITLE) && content('mounted-notes-task') === TASK);
         await native(HOST_CLOSE);
       } catch (error) { await fail(error); }
     },

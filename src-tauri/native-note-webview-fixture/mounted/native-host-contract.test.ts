@@ -40,9 +40,11 @@ test('native run and reopen map to the runner; event must prevent actual close b
   const [host, launcher, driver] = await Promise.all([
     load('../src/mounted_main.rs'), load('../scripts/run-mounted-windows.ps1'), load('./native-scenario.ts'),
   ]);
-  const phases = [...launcher.matchAll(/^\s*Invoke-Phase -Phase '([a-z-]+)' -ExpectedExit 0$/gmu)].map(([,phase])=>phase);
-  assert.deepEqual(phases,['run','reopen']);
-  for (const phase of phases) assert.match(host,new RegExp('"'+phase+'"\\s*=>\\s*Ok\\(Self::','u'));
+  const phases = [...launcher.matchAll(/^\s*Invoke-Phase -Phase '([a-z-]+)' -ExpectedExit (\d+) -Session \$session$/gmu)]
+    .map(([,phase,exit])=>[phase,Number(exit)]);
+  assert.deepEqual(phases,[['interrupt',48],['recover',0],['run',0],['reopen',0]]);
+  for (const [phase] of phases) assert.match(host,new RegExp('"'+phase+'"\\s*=>\\s*Ok\\(Self::','u'));
+  assert.match(launcher,/Invoke-MountedScenario -Cold \$false\s+Invoke-MountedScenario -Cold \$true/u);
   assert.match(launcher,/Assert-SterileWebView2/u);
   assert.match(launcher,/STUDYFLOW_MOUNTED_NOTES_PREFLIGHT/u);
   assert.match(launcher,/studyflow-mounted-note-fixture-/u);
@@ -54,6 +56,21 @@ test('native run and reopen map to the runner; event must prevent actual close b
   assert.match(driver,/root\.inert = true[\s\S]*?releaseClose\(\)[\s\S]*?closeHook\(\)/u);
   assert.match(host,/!lane\.task_saved_during_close/u);
   assert.match(host,/fixture\.close_receipt\(&start, &receipt\.operation_id\)\?/u);
+});
+
+test('hard native interruption precedes IPC reply; cold launch uses pending SQLite proof and not an old draft', async () => {
+  const [host, launcher, driver, entry] = await Promise.all([
+    load('../src/mounted_main.rs'), load('../scripts/run-mounted-windows.ps1'), load('./native-scenario.ts'), load('./entry.tsx'),
+  ]);
+  const submit = host.split('fn mounted_notes_submit_reviewed')[1].split('#[tauri::command]')[0];
+  assert.match(submit,/submit_new_note\([\s\S]*?if state.phase == Phase::Interrupt \{[\s\S]*?exit\(48\)[\s\S]*?let response/u);
+  assert.match(host,/phase == Phase::Recover[\s\S]*?start.pending_operation_id[\s\S]*?read_verified\(&fixture.path[\s\S]*?proof:None/u);
+  assert.match(launcher,/Interrupted process emitted a false success marker/u);
+  const recovery = driver.split("if (phase === 'recover')")[1].split("await native(HOST_CLOSE);")[0];
+  assert.doesNotMatch(recovery,/MOUNTED_COMMANDS\.submit|Save reviewed note in fixture/u);
+  assert.match(recovery,/fixture_readback_required[\s\S]*?cold\.hydrate\(\)[\s\S]*?cold\.acknowledge\(\)[\s\S]*?Add unrelated fixture task/u);
+  assert.match(entry,/inert=\{bridge.phase === 'recover' && !recoveryVerified\}/u);
+  assert.match(entry,/key='verified-native-snapshot'|key:'verified-native-snapshot'/u);
 });
 
 test('renderer and native host use exactly the same synthetic fixture text and local PDF offsets', async () => {
