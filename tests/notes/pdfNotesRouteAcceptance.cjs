@@ -319,6 +319,91 @@ async function checkDraft(page,requests) {
   await checkNoWrites(page);
 }
 
+async function checkDraftExport(page,requests) {
+  const first=makePdf([{text:'Original source for portable draft'},{text:'FINAL_SOURCE_LINE'}]);
+  const second=makePdf([{scan:true},{text:'SECOND_UNSELECTED_SOURCE'}]);
+  await open(page);
+  await pick(page,[first,second]);
+  await approveDraftPage(page,'PDF 1, viewer page 2');
+  const source=await openDraft(page,'FINAL_SOURCE_LINE');
+  const editor=draftModal(page);
+  const title=editor.getByLabel('Draft title');
+  const body=editor.getByLabel('Draft body');
+  const exact=editor.getByLabel('Exact portable Markdown');
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await title.fill('Edited [portable] note');
+  await body.fill(' ');
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  const bodyText='**තාපය** — my authored explanation\n\nEdited body final canary.  ';
+  await body.fill(bodyText);
+
+  const chapter=editor.getByLabel('Draft chapter');
+  await editor.getByLabel('Draft subject').selectOption('synthetic-subject-id');
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await editor.getByLabel('Draft unit').selectOption('synthetic-unit-id');
+  await chapter.selectOption('draft-active');
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await button(page,'Confirm draft destination').click();
+  await page.evaluate(()=>{
+    window.__exportCalls=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__exportCalls.push(value)}});
+  });
+  await button(page,'Review edited Markdown').click();
+  assert.equal(await exact.evaluate(el=>el===document.activeElement),true);
+  const artifact=await exact.inputValue();
+  assert.ok(artifact.startsWith('<!-- StudyFlow PDF text excerpt -->\n\n# Edited \\[portable\\] note'));
+  assert.match(artifact,/Syllabus reference \(not assigned in StudyFlow\): Test subject → Unit → Distinct verified chapter/u);
+  assert.match(artifact,/1 included of 4 viewer pages in the inspected selection; 1 unavailable/u);
+  assert.match(artifact,/edited from a PDF study excerpt; not a faithful transcript\. Partial source\./u);
+  assert.ok(artifact.endsWith('\n\n'+bodyText));
+  assert.doesNotMatch(artifact,/FINAL_SOURCE_LINE|SECOND_UNSELECTED_SOURCE|draft-active/u);
+  assert.deepEqual(await page.evaluate(()=>window.__exportCalls),[]);
+  await button(page,'Copy edited draft').click();
+  await editor.getByText('Edited Markdown copied to the clipboard. Nothing was saved in StudyFlow.',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__exportCalls),[artifact]);
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText=async value=>{window.__exportCalls.push(value);throw new Error('Permission denied');};
+  });
+  await button(page,'Copy edited draft').click();
+  await editor.getByText('Clipboard access failed. The Markdown is selected above; copy it manually.',{exact:true}).waitFor();
+  assert.equal(await exact.evaluate(el=>el===document.activeElement && el.selectionStart===0 && el.selectionEnd===el.value.length),true);
+  assert.equal(await exact.inputValue(),artifact);
+  assert.deepEqual(await page.evaluate(()=>window.__exportCalls),[artifact,artifact]);
+
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText=value=>new Promise(resolve=>{
+      window.__exportCalls.push(value);window.__resolveExport=resolve;
+    });
+  });
+  await button(page,'Copy edited draft').click();
+  await page.waitForFunction(()=>typeof window.__resolveExport==='function');
+  await body.fill(bodyText+'\nCHANGED_AFTER_COPY');
+  assert.equal(await exact.count(),0);
+  await page.evaluate(()=>window.__resolveExport());
+  await button(page,'Review edited Markdown').click();
+  assert.match(await exact.inputValue(),/CHANGED_AFTER_COPY/u);
+  assert.equal(await editor.getByText(/copied to the clipboard/u).count(),0);
+  await editor.getByLabel('Draft subject').selectOption('');
+  assert.equal(await exact.count(),0);
+  await button(page,'Review unplaced Markdown').click();
+  assert.match(await exact.inputValue(),/Syllabus reference \(not assigned in StudyFlow\): None selected/u);
+  assert.doesNotMatch(await exact.inputValue(),/Distinct verified chapter/u);
+  await button(page,'Return to Notes').click();
+  await editor.getByRole('group',{name:'Confirm discarding unsaved draft'}).waitFor();
+  await button(page,'Keep editing').click();
+  assert.equal(await body.inputValue(),bodyText+'\nCHANGED_AFTER_COPY');
+  await button(page,'Return to Notes').click();
+  await button(page,'Discard draft and return to Notes').click();
+  await editor.waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Inspect PDFs');
+  await open(page);
+  assert.equal(await exact.count(),0);
+  assert.notEqual(source,artifact);
+  assert.equal((await getTrace(page)).length,0);
+  assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
+  await checkNoWrites(page);
+}
+
 async function checkDraftTooLong(page) {
   const tall = makePdf(Array.from({length:8},(_,index)=>({height:5400,text:
     Array.from({length:245},(_unused,line)=>`Formula explanation page ${index+1} line ${line}: test source text. TAIL_${index+1}_${line}`).join('\n')
@@ -353,13 +438,24 @@ async function checkDraftRevocation(page,kind) {
   await pick(page,[oldFile]);
   await approveDraftPage(page,'PDF 1, viewer page 1');
   await openDraft(page,'ROUTE_STALE_CANARY');
+  await draftModal(page).getByLabel('Draft title').fill('Discard pending export');
   await draftModal(page).getByLabel('Draft body').fill('DIRTY_DRAFT_NOT_PRESERVED');
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>new Promise(resolve=>{
+      window.__releasePdfDraftClipboard=resolve;
+    })}});
+  });
+  await button(page,'Review unplaced Markdown').click();
+  await button(page,'Copy edited draft').click();
+  await page.waitForFunction(()=>typeof window.__releasePdfDraftClipboard==='function');
   let restored;
   if(kind==='restore') restored=await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.restoreSameIds());
   if(kind==='route') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.leaveNotes());
   if(kind==='auth') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setAccount('fixture-auth-account-b',true));
   if(restored) assert.ok(restored.after>restored.before && restored.sameIds && restored.payloadChanged);
   await draftModal(page).waitFor({state:'detached'});
+  await page.evaluate(()=>window.__releasePdfDraftClipboard());
+  assert.equal(await page.getByText(/Edited Markdown copied to the clipboard/u).count(),0);
   if(kind==='route') await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.returnToNotes());
   await open(page);
   assert.equal(await page.getByText(/DIRTY_DRAFT_NOT_PRESERVED/u).count(),0);
@@ -578,6 +674,8 @@ async function main(){
     console.log('PASS local study pack with 69-page PDF, second same-name file, scan, invalid-file recovery, clean excerpt, transcription, exact clipboard, and no save');
     await runPage(browser,enabled,'',checkDraft);
     console.log('PASS exact editable PDF note draft, explicit unambiguous destination, dirty discard, focus and clipboard fallback; zero writes');
+    await runPage(browser,enabled,'',checkDraftExport);
+    console.log('PASS portable edited note, explicit syllabus status, exact clipboard/manual fallback, stale receipt and return to Notes');
     await runPage(browser,enabled,'',checkDraftTooLong);
     console.log('PASS oversized exact excerpt disables draft but keeps Copy, narrowing re-enables exact draft');
     for(const mode of ['route','auth','restore']){

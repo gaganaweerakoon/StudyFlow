@@ -1,23 +1,33 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { revalidatePdfStudyNoteDestination, type PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import {
-  listReviewedPdfNoteDestinations, verifyExplicitReviewedPdfNoteDestination,
-  REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT, REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT, type ReviewedPdfNoteDraftSeed,
+  listReviewedPdfNoteDestinations, prepareReviewedPdfNoteMarkdown, verifyExplicitReviewedPdfNoteDestination,
+  REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT, REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT, type ReviewedPdfNoteDraftSeed, type ReviewedPdfNoteMarkdown,
 } from './reviewedPdfNoteDraft';
 
 const editorClass = 'mt-1 block w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2';
 const smallButton = 'rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm disabled:opacity-50';
 
 export default function ReviewedPdfNoteDraft({
-  seed, subjects, discardRequested, onRequestDiscard, onKeepEditing, onDiscard,
+  seed, subjects, discardRequested, returnToNotes, onRequestDiscard, onRequestReturnToNotes, onKeepEditing, onDiscard,
 }: {
   readonly seed: ReviewedPdfNoteDraftSeed;
   readonly subjects: readonly PdfStudyNoteSyllabusSubject[];
   readonly discardRequested: boolean;
+  readonly returnToNotes: boolean;
   readonly onRequestDiscard: () => void;
+  readonly onRequestReturnToNotes: () => void;
   readonly onKeepEditing: () => void;
   readonly onDiscard: () => void;
 }) {
+  const mounted = useRef(false);
+  const portableText = useRef<HTMLTextAreaElement>(null);
+  const exportVersion = useRef(0);
+  const clipboardBusy = useRef(false);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [reviewedExport, setReviewedExport] = useState<Extract<ReviewedPdfNoteMarkdown, {status: 'ready'}>>();
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed'>();
+  const liveExport = useRef<typeof reviewedExport>(undefined);
   const titleInput = useRef<HTMLInputElement>(null);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const discardTrigger = useRef<HTMLButtonElement>(null);
@@ -37,7 +47,61 @@ export default function ReviewedPdfNoteDraft({
     ? revalidatePdfStudyNoteDestination(subjects, seed.scope, currentPath, confirmed.binding) : undefined;
   const liveConfirmation = rechecked?.status === 'ready' ? rechecked : undefined;
 
-  useLayoutEffect(() => {titleInput.current?.focus();}, []);
+  const currentExport = useMemo(() => prepareReviewedPdfNoteMarkdown({
+    seed, title, body, subjects, selection: {subjectId, unitId, chapterId}, confirmed,
+  }), [seed, title, body, subjects, subjectId, unitId, chapterId, confirmed]);
+  const reviewed = currentExport === reviewedExport ? reviewedExport : undefined;
+  const exportBlocked = {
+    blank_title: 'Enter a title before reviewing the Markdown.',
+    blank_body: 'Enter note text before reviewing the Markdown.',
+    over_limit: 'The edited draft exceeds the editor limit.',
+    destination_unconfirmed: 'Confirm the selected syllabus destination, or clear the subject to export without a destination.',
+  };
+  useLayoutEffect(() => {
+    liveExport.current = discardRequested ? undefined : reviewed;
+    exportVersion.current++;
+    return () => {liveExport.current = undefined; exportVersion.current++;};
+  }, [reviewed, discardRequested]);
+  useLayoutEffect(() => {
+    if (reviewed && !discardRequested) portableText.current?.focus();
+  }, [reviewed, discardRequested]);
+
+  function invalidateExport() {
+    exportVersion.current++;
+    liveExport.current = undefined;
+    setReviewedExport(undefined);
+    setCopyResult(undefined);
+  }
+
+  async function copyEditedDraft() {
+    if (!reviewed || liveExport.current !== reviewed || clipboardBusy.current) return;
+    const version = exportVersion.current;
+    clipboardBusy.current = true;
+    setCopyBusy(true);
+    setCopyResult(undefined);
+    const stillCurrent = () => liveExport.current === reviewed && exportVersion.current === version;
+    try {
+      // An explicit clipboard write cannot be cancelled after dispatch. A later
+      // edit, discard or context change only suppresses the stale receipt.
+      await navigator.clipboard.writeText(reviewed.text);
+      if (stillCurrent()) setCopyResult('copied');
+    } catch {
+      if (stillCurrent()) {
+        setCopyResult('failed');
+        portableText.current?.focus();
+        portableText.current?.select();
+      }
+    } finally {
+      clipboardBusy.current = false;
+      if (mounted.current) setCopyBusy(false);
+    }
+  }
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    titleInput.current?.focus();
+    return () => {mounted.current = false;};
+  }, []);
   useLayoutEffect(() => {
     if (discardRequested) keepEditing.current?.focus();
     else if (previouslyConfirming.current) discardTrigger.current?.focus();
@@ -56,19 +120,19 @@ export default function ReviewedPdfNoteDraft({
       {seed.partial ? ' · Partial source' : ' · Extracted text only'}
     </p>
     {discardRequested ? <div role="group" aria-label="Confirm discarding unsaved draft" className="rounded-lg border border-[var(--border-subtle)] p-3">
-      <p className="mb-3 text-sm">Discard this draft and return to the PDF review? Unsaved edits and the draft destination will be lost.</p>
+      <p className="mb-3 text-sm">Discard this draft and return to {returnToNotes ? 'Notes' : 'the PDF review'}? Unsaved edits and the draft destination will be lost.</p>
       <div className="flex flex-wrap gap-2">
         <button ref={keepEditing} type="button" onClick={onKeepEditing} className={smallButton}>Keep editing</button>
-        <button type="button" onClick={onDiscard} className={smallButton}>Discard and return to PDF review</button>
+        <button type="button" onClick={onDiscard} className={smallButton}>{returnToNotes ? 'Discard draft and return to Notes' : 'Discard and return to PDF review'}</button>
       </div>
     </div> : <>
       <label className="block text-sm">Draft title
         <input ref={titleInput} value={title} maxLength={REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT}
-          onChange={event => setTitle(event.currentTarget.value)} className={editorClass} />
+          onChange={event => {invalidateExport(); setTitle(event.currentTarget.value);}} className={editorClass} />
       </label>
       <label className="block text-sm">Draft body
         <textarea value={body} maxLength={REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT}
-          onChange={event => setBody(event.currentTarget.value)} className={editorClass + ' h-52 font-mono'} />
+          onChange={event => {invalidateExport(); setBody(event.currentTarget.value);}} className={editorClass + ' h-52 font-mono'} />
       </label>
       <fieldset className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
         <legend className="px-1 text-sm font-medium">Optional syllabus destination for this draft</legend>
@@ -76,7 +140,7 @@ export default function ReviewedPdfNoteDraft({
         {catalogue.length === 0 && <p className="text-sm">No unambiguous active chapter destination is available in this scope.</p>}
         <label className="block text-sm">Draft subject
           <select value={subjectId} onChange={event => {
-            setSubject(event.target.value); setUnit(''); setChapter(''); setConfirmed(undefined);
+            invalidateExport(); setSubject(event.target.value); setUnit(''); setChapter(''); setConfirmed(undefined);
           }} className={editorClass}>
             <option value="">Choose a subject</option>
             {catalogue.map(subject => <option value={subject.id} key={subject.id}>{subject.label}</option>)}
@@ -84,7 +148,7 @@ export default function ReviewedPdfNoteDraft({
         </label>
         <label className="block text-sm">Draft unit
           <select value={unitId} disabled={!subjectId} onChange={event => {
-            setUnit(event.target.value); setChapter(''); setConfirmed(undefined);
+            invalidateExport(); setUnit(event.target.value); setChapter(''); setConfirmed(undefined);
           }} className={editorClass}>
             <option value="">Choose a unit</option>
             {unitOptions.map(unit => <option value={unit.id} key={unit.id}>{unit.label}</option>)}
@@ -92,19 +156,43 @@ export default function ReviewedPdfNoteDraft({
         </label>
         <label className="block text-sm">Draft chapter
           <select value={chapterId} disabled={!unitId} onChange={event => {
-            setChapter(event.target.value); setConfirmed(undefined);
+            invalidateExport(); setChapter(event.target.value); setConfirmed(undefined);
           }} className={editorClass}>
             <option value="">Choose a chapter</option>
             {chapterOptions.map(chapter => <option value={chapter.id} key={chapter.id}>{chapter.label}</option>)}
           </select>
         </label>
         <button type="button" className={smallButton} disabled={!chapterId} onClick={() => {
+          invalidateExport();
           setConfirmed(verifyExplicitReviewedPdfNoteDestination(subjects, seed.scope, currentPath));
         }}>Confirm draft destination</button>
         <p role="status" className="text-sm">{liveConfirmation
           ? 'Draft destination: ' + [liveConfirmation.display.subject, liveConfirmation.display.unit, liveConfirmation.display.chapter].join(' → ')
           : 'No destination selected for this draft.'}</p>
       </fieldset>
+      <section aria-label="Portable Markdown export" className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
+        <h3 className="text-sm font-semibold">Export edited note as Markdown</h3>
+        <p className="text-sm">Review your edited text and syllabus reference before copying. Copying does not create a note or assign a chapter.</p>
+        {currentExport.status !== 'ready' && <p className="text-sm">{exportBlocked[currentExport.status]}</p>}
+        <button type="button" className={smallButton} disabled={currentExport.status !== 'ready'} onClick={() => {
+          if (currentExport.status !== 'ready') return;
+          setCopyResult(undefined);
+          setReviewedExport(currentExport);
+        }}>{currentExport.status === 'ready' && !currentExport.hasDestination ? 'Review unplaced Markdown' : 'Review edited Markdown'}</button>
+        {reviewed && <>
+          <label className="block text-sm">Exact portable Markdown
+            <textarea ref={portableText} readOnly value={reviewed.text} className={editorClass + ' h-40 font-mono'} />
+          </label>
+          <button type="button" className={smallButton} disabled={copyBusy} onClick={() => void copyEditedDraft()}>
+            {copyBusy ? 'Copying…' : 'Copy edited draft'}
+          </button>
+          {copyResult && <p role="status" className="text-sm">{copyResult === 'copied'
+            ? 'Edited Markdown copied to the clipboard. Nothing was saved in StudyFlow.'
+            : 'Clipboard access failed. The Markdown is selected above; copy it manually.'}</p>}
+          <button type="button" className={smallButton} onClick={onRequestReturnToNotes}>Return to Notes</button>
+          <p className="text-sm">After copying, open Notes and create a note manually. Paste the Markdown and choose the syllabus destination there if needed. In Practice Tests or Flashcards, select that note and explicitly choose an excerpt to generate from.</p>
+        </>}
+      </section>
       <button ref={discardTrigger} type="button" onClick={onRequestDiscard} className={smallButton}>Discard draft</button>
     </>}
   </section>;

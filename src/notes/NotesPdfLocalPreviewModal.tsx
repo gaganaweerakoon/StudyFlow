@@ -73,7 +73,7 @@ export default function NotesPdfLocalPreviewModal({
   const openedDraft = useRef(false);
   const openDraftButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<ReviewedPdfNoteDraftSeed>();
-  const [discardRequested, setDiscardRequested] = useState(false);
+  const [discardRequested, setDiscardRequested] = useState<'review' | 'notes'>();
   const current = useRef<AbortController | undefined>(undefined);
   const liveInput = useRef<PdfStudyRunInput | undefined>(undefined);
   const startedAnalysis = useRef<AbortController | undefined>(undefined);
@@ -109,7 +109,7 @@ export default function NotesPdfLocalPreviewModal({
   function clearReview() {
     openedDraft.current = false;
     setDraft(undefined);
-    setDiscardRequested(false);
+    setDiscardRequested(undefined);
     reviewVersion.current++;
     setReviewPageKey('');
     setDecisions(new Map());
@@ -257,16 +257,17 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   function discardDraft() {
+    if (discardRequested === 'notes') {onClose(); return;}
     setDraft(undefined);
-    setDiscardRequested(false);
+    setDiscardRequested(undefined);
     openedDraft.current = false;
     requestAnimationFrame(() => openDraftButton.current?.focus());
   }
 
   function dismiss() {
     if (!draft) onClose();
-    else if (discardRequested) setDiscardRequested(false);
-    else setDiscardRequested(true);
+    else if (discardRequested) setDiscardRequested(undefined);
+    else setDiscardRequested('review');
   }
 
   return <dialog
@@ -287,8 +288,8 @@ export default function NotesPdfLocalPreviewModal({
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
     </header>
-    {draft ? <ReviewedPdfNoteDraft seed={draft} subjects={subjects} discardRequested={discardRequested}
-      onRequestDiscard={() => setDiscardRequested(true)} onKeepEditing={() => setDiscardRequested(false)}
+    {draft ? <ReviewedPdfNoteDraft seed={draft} subjects={subjects} discardRequested={Boolean(discardRequested)} returnToNotes={discardRequested === 'notes'}
+      onRequestDiscard={() => setDiscardRequested('review')} onRequestReturnToNotes={() => setDiscardRequested('notes')} onKeepEditing={() => setDiscardRequested(undefined)}
       onDiscard={discardDraft} /> : <div className="space-y-4 p-5">
       <p className="text-sm text-[var(--text-secondary)]">
         {provider ? 'Isolated test analysis only.' : 'AI analysis is unavailable in this preview.'} No files are uploaded or saved.

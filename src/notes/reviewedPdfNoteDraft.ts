@@ -1,3 +1,4 @@
+import { REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
 import {
   resolvePdfStudyNoteDestination, revalidatePdfStudyNoteDestination,
   type PdfStudyNoteDestinationPath, type PdfStudyNoteDestinationScope, type PdfStudyNoteSyllabusSubject,
@@ -66,4 +67,63 @@ export function verifyExplicitReviewedPdfNoteDestination(subjects: readonly PdfS
   if (result.status !== 'ready') return undefined;
   const checked = revalidatePdfStudyNoteDestination(subjects, scope, path, result.binding);
   return checked.status === 'ready' ? checked : undefined;
+}
+
+
+export type ReviewedPdfNoteMarkdown =
+  | {readonly status: 'blank_title' | 'blank_body' | 'over_limit' | 'destination_unconfirmed'}
+  | {readonly status: 'ready'; readonly text: string; readonly hasDestination: boolean; readonly bodyEdited: boolean};
+
+function literalMarkdownLine(value: string): string {
+  // Titles and syllabus labels are metadata, not part of the user's authored Markdown.
+  // Keep significant joiners used in Indic scripts; controls cannot create a new line/section.
+  return value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, character => /[\u200C\u200D]/u.test(character) ? character : ' ')
+    .trim().replace(/([\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])/gu, '\\$1');
+}
+
+/** One deterministic, local, non-persisted artifact. No provider inputs, PDF handles or internal IDs. */
+export function prepareReviewedPdfNoteMarkdown(input: {
+  readonly seed: ReviewedPdfNoteDraftSeed;
+  readonly title: string;
+  readonly body: string;
+  readonly subjects: readonly PdfStudyNoteSyllabusSubject[];
+  readonly selection: PdfStudyNoteDestinationPath;
+  readonly confirmed?: ReturnType<typeof verifyExplicitReviewedPdfNoteDestination>;
+}): ReviewedPdfNoteMarkdown {
+  const {seed, body, subjects, selection, confirmed} = input;
+  if (input.title.length > REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT || body.length > REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT)
+    return {status: 'over_limit'};
+  const title = literalMarkdownLine(input.title);
+  if (!title) return {status: 'blank_title'};
+  if (!body.trim()) return {status: 'blank_body'};
+
+  let destination = '';
+  if (selection.subjectId || selection.unitId || selection.chapterId || confirmed) {
+    // Do not quietly drop a partially chosen, changed, archived, or ambiguous path from the artifact.
+    const available = listReviewedPdfNoteDestinations(subjects, seed.scope)
+      .find(subject => subject.id === selection.subjectId)?.units.find(unit => unit.id === selection.unitId)
+      ?.chapters.some(chapter => chapter.id === selection.chapterId);
+    if (!confirmed || !available || !selection.chapterId) return {status: 'destination_unconfirmed'};
+    const checked = revalidatePdfStudyNoteDestination(subjects, seed.scope, selection, confirmed.binding);
+    if (checked.status !== 'ready' || !checked.display.chapter) return {status: 'destination_unconfirmed'};
+    destination = [checked.display.subject, checked.display.unit, checked.display.chapter].map(literalMarkdownLine).join(' → ');
+  }
+  const normalizedBody = body.replace(/\r\n?/gu, '\n');
+  const bodyEdited = normalizedBody !== seed.text;
+  const countLine = `Original PDF review: ${seed.includedPages} included of ${seed.inspectedSelectionPages} viewer pages in the inspected selection` +
+    (seed.unavailablePages ? `; ${seed.unavailablePages} unavailable` : '') +
+    (seed.excludedFiles ? `; ${seed.excludedFiles} PDF files excluded` : '') + '.';
+  const origin = seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
+  const text = [
+    REVIEWED_PDF_EXCERPT_MARKER,
+    '# ' + title,
+    [
+      '> Syllabus reference (not assigned in StudyFlow): ' + (destination || 'None selected') + '.',
+      '> ' + countLine,
+      '> Source: ' + (bodyEdited ? 'edited from a PDF ' + origin + '; not a faithful transcript.' : 'reviewed PDF ' + origin + '.') +
+        (seed.partial ? ' Partial source.' : '') + ' This note does not verify full PDF coverage.',
+    ].join('\n'),
+    normalizedBody,
+  ].join('\n\n');
+  return Object.freeze({status: 'ready', text, hasDestination: Boolean(destination), bodyEdited});
 }
