@@ -1,6 +1,6 @@
 import { SyllabusLinkPicker } from '../components/syllabus/SyllabusLinkPicker';
 import type { SyllabusLinks } from '../utils/syllabusHierarchy';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -14,6 +14,12 @@ import {
 import { useApp } from '../context/AppContext';
 import { useAssistant } from '../assistant/AssistantContext';
 import { CHAT_LIMITS } from '../assistant/protocol';
+import type { NoteItem } from '../types/studyflow';
+import { projectStudyGenerationNote } from './studyGenerationNoteSources';
+import {
+  createStudyGenerationScopeCatalog, resolveStudyGenerationScope,
+  MAX_STUDY_GENERATION_SOURCE_CHARACTERS, type StudyGenerationScopeChoice,
+} from './studyGenerationScope';
 import { readGeneratedCards, readGeneratedQuestions, type GeneratedCard } from './generatedStudyItems';
 
 interface StudyGenerationProps {
@@ -29,12 +35,12 @@ export function StudyGeneration({
   onQuizCreated,
   onDeckSaved,
 }: StudyGenerationProps) {
-  const { notes, decks, subjects, selectedNoteId, addDeck, addQuiz, addFlashcard, pushToast } = useApp();
+  const { notes, decks, subjects, selectedNoteId, route, addDeck, addQuiz, addFlashcard, pushToast } = useApp();
   const { generate, cooldown } = useAssistant();
 
   const [open, setOpen] = useState(defaultOpen);
   const [noteId, setNoteId] = useState(() => selectedNoteId || notes[0]?.id || '');
-  const [sectionIdx, setSectionIdx] = useState(0);
+  const [selectedScope, setSelectedScope] = useState<StudyGenerationScopeChoice>();
   const [deckMode, setDeckMode] = useState<'existing' | 'new'>('new');
   const [deckId, setDeckId] = useState(() => decks[0]?.id ?? '');
   const [newDeckTitle, setNewDeckTitle] = useState('');
@@ -42,8 +48,17 @@ export function StudyGeneration({
   const [difficulty, setDifficulty] = useState<'Standard' | 'Challenge' | 'Exam Level'>('Standard');
   const [count, setCount] = useState(5);
   const [kind, setKind] = useState<'mixed' | 'mcq' | 'multi' | 'short'>('mixed');
-  const [cards, setCards] = useState<GeneratedCard[]>([]);
-  const [createdQuizId, setCreatedQuizId] = useState<string | null>(null);
+  const [draftCards, setCards] = useState<GeneratedCard[]>([]);
+  const [cardBinding, setCardBinding] = useState<object>();
+  const [createdQuiz, setCreatedQuiz] = useState<{id: string; binding: object}>();
+  const inFlight = useRef<symbol | undefined>(undefined);
+  const consumedCards = useRef<GeneratedCard[] | undefined>(undefined);
+  const liveBinding = useRef<object | undefined>(undefined);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {mounted.current = false;};
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -52,7 +67,7 @@ export function StudyGeneration({
     if (!noteId || !notes.some((n) => n.id === noteId)) {
       const next = notes.find((n) => n.id === selectedNoteId)?.id ?? notes[0]?.id ?? '';
       setNoteId(next);
-      setSectionIdx(0);
+      setSelectedScope(undefined);
     }
   }, [notes, noteId, selectedNoteId]);
 
@@ -64,70 +79,60 @@ export function StudyGeneration({
   }, [decks, deckId]);
 
   const note = notes.find((n) => n.id === noteId);
-  const [linkOverride,setLinkOverride]=useState<{noteId:string;links:SyllabusLinks}|null>(null);
-  const syllabusLinks=linkOverride?.noteId===noteId?linkOverride.links:note?.syllabusLinks;
-  const sourceSubject=subjects.find(s=>s.id===note?.subjectId);
-
-  const sections = useMemo(() => {
-    if (!note) return [];
-    const list: Array<{ label: string; text: string }> = [];
-    const mdParts = note.content
-      .split(/(?=^#{1,6} )/m)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const pdfPages = (note.pdf?.pages ?? [])
-      .map((p, idx) => ({
-        label: `PDF Page ${idx + 1}`,
-        text: p.text.trim(),
-      }))
-      .filter((p) => p.text);
-
-    const fullText = [note.content.trim(), ...pdfPages.map((p) => `${p.label}\n${p.text}`)]
-      .filter(Boolean)
-      .join('\n\n')
-      .slice(0, Math.min(28_000, CHAT_LIMITS.context - 500));
-
-    if (fullText) {
-      list.push({
-        label: `Entire note (${Math.max(1, Math.round(fullText.split(/\s+/).length))} words)`,
-        text: fullText,
-      });
-    }
-    if (mdParts.length > 1) {
-      for (const part of mdParts) {
-        const heading = part.split('\n')[0].replace(/^#+\s*/, '').trim().slice(0, 72);
-        list.push({ label: `Section: ${heading || 'Excerpt'}`, text: part });
-      }
-    }
-    for (const page of pdfPages) {
-      list.push({ label: page.label, text: page.text });
-    }
-    return list;
-  }, [note]);
-
-  const activeSection = sections[sectionIdx] ?? sections[0];
-  const canGenerate =
-    Boolean(note && activeSection?.text) &&
-    (quiz || deckMode === 'new' ? Boolean(quiz || newDeckTitle.trim() || note?.title) : Boolean(deckId)) &&
-    Number.isInteger(count) &&
-    count >= 1 &&
-    count <= 20;
+  const [linkOverride, setLinkOverride] = useState<{note: NoteItem; links: SyllabusLinks}>();
+  const syllabusLinks = linkOverride?.note === note ? linkOverride?.links : note?.syllabusLinks;
+  const sourceSubject = subjects.find(subject => subject.id === note?.subjectId);
+  const targetDeck = deckMode === 'existing' ? decks.find(deck => deck.id === deckId) : undefined;
+  const catalog = useMemo(() => note ? createStudyGenerationScopeCatalog(
+    projectStudyGenerationNote(note, crypto.randomUUID()),
+    Math.min(MAX_STUDY_GENERATION_SOURCE_CHARACTERS, CHAT_LIMITS.context),
+  ) : undefined, [note]);
+  const selection = useMemo(() => catalog ? resolveStudyGenerationScope(catalog, selectedScope) : undefined,
+    [catalog, selectedScope]);
+  const confirmed = selection?.status === 'ready' ? selection : undefined;
+  const binding = useMemo(() => ({
+    open, route, quiz, note, catalog, confirmed, sourceSubject, syllabusLinks, targetDeck,
+    deckMode, newDeckTitle, quizTitle, difficulty, kind, count,
+  }), [open, route, quiz, note, catalog, confirmed, sourceSubject, syllabusLinks, targetDeck,
+    deckMode, newDeckTitle, quizTitle, difficulty, kind, count]);
+  useLayoutEffect(() => {
+    liveBinding.current = binding;
+    return () => {liveBinding.current = undefined;};
+  }, [binding]);
+  const cards = cardBinding === binding ? draftCards : [];
+  const createdQuizId = createdQuiz?.binding === binding ? createdQuiz?.id : undefined;
+  const canGenerate = Boolean(open && note && confirmed && (!note.subjectId || sourceSubject && !sourceSubject.archived)) &&
+    (quiz || (deckMode === 'new' ? Boolean(newDeckTitle.trim() || note?.title) : Boolean(targetDeck))) &&
+    Number.isInteger(count) && count >= 1 && count <= 20;
+  const blockedFullScope = catalog?.entireNoteText;
+  const knownUnsafePages = catalog?.pdfCoverage.reduce((total, pdf) =>
+    total + pdf.unreadableViewerPages.length + (pdf.missingViewerPageCount ?? 0), 0) ?? 0;
 
   const handleGenerate = async () => {
-    if (!note || !activeSection || !canGenerate) return;
+    if (!note || !catalog || !canGenerate || inFlight.current || liveBinding.current !== binding) return;
+    // The Generate gesture confirms this exact selected context. No implicit fallback.
+    const exact = resolveStudyGenerationScope(catalog, selectedScope);
+    if (exact.status !== 'ready') return;
+    const operation = Symbol('study-generation-request');
+    inFlight.current = operation;
+    const isCurrent = () => inFlight.current === operation && liveBinding.current === binding && mounted.current;
     setBusy(true);
     setError('');
-    setCreatedQuizId(null);
+    setCreatedQuiz(undefined);
+    setCards([]);
+    setCardBinding(undefined);
     try {
       if (quiz) {
         const result = await generate(
           'practice',
           `Generate ${count} ${kind} practice test questions strictly grounded in the provided note excerpt. Write chemical formulas cleanly with Unicode subscripts/superscripts (e.g., Na₂CO₃) and use standard KaTeX $...$ only for equations. Return an items array where each item has type (mcq, multi, or short), prompt, options (4 choices for mcq/multi), answer (exact option string for mcq, array of exact option strings for multi, concise expected answer for short), and explanation with evidence. For short questions also include a concise rubric string.`,
-          activeSection.text,
+          exact.text,
         );
+        if (!isCurrent()) return;
         const questions = readGeneratedQuestions(result, note.title, count, kind);
         const finalTitle = quizTitle.trim() || `${note.title} Practice Test`;
         const id = crypto.randomUUID();
+        if (!isCurrent()) return;
         addQuiz({
           id,
           title: finalTitle,
@@ -137,9 +142,9 @@ export function StudyGeneration({
           questions,
           sourceNoteId: note.id,
           syllabusLinks,
-          sourceSection: activeSection.label.slice(0, 120),
+          sourceSection: exact.sourceSection,
         });
-        setCreatedQuizId(id);
+        setCreatedQuiz({id, binding});
         pushToast(`Practice test ready (${questions.length} questions)`);
         return;
       }
@@ -147,41 +152,53 @@ export function StudyGeneration({
       const result = await generate(
         'flashcards',
         `Generate ${count} high-yield active-recall flashcards strictly grounded in the provided note excerpt. Write chemical formulas cleanly with Unicode subscripts/superscripts (e.g., Na₂CO₃) and use KaTeX $...$ only for math equations. Return an items array of objects with concise front (question/prompt) and back (clear answer) strings.`,
-        activeSection.text,
+        exact.text,
       );
-      setCards(readGeneratedCards(result, count));
+      if (!isCurrent()) return;
+      const reviewed = readGeneratedCards(result, count);
+      if (!isCurrent()) return;
+      setCards(reviewed);
+      setCardBinding(binding);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not generate study items. Try again.');
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'Could not generate study items. Try again.');
     } finally {
-      setBusy(false);
+      if (inFlight.current === operation) {
+        inFlight.current = undefined;
+        if (mounted.current) setBusy(false);
+      }
     }
   };
 
   const handleSaveCards = () => {
-    if (!cards.length || cards.some((c) => !c.front.trim() || !c.back.trim())) return;
-    let targetDeckId = deckId;
-    if (deckMode === 'new' || !targetDeckId) {
-      const title = newDeckTitle.trim() || (note ? `${note.title} Deck` : 'AI Generated Deck');
+    if (!note || !confirmed || !open || !mounted.current || liveBinding.current !== binding || cardBinding !== binding ||
+      inFlight.current || consumedCards.current === draftCards || !cards.length ||
+      (note.subjectId && (!sourceSubject || sourceSubject.archived)) ||
+      cards.some((c) => !c.front.trim() || !c.back.trim())) return;
+    consumedCards.current = draftCards;
+    let targetDeckId = targetDeck?.id;
+    if (deckMode === 'new') {
+      const title = newDeckTitle.trim() || `${note.title} Deck`;
       targetDeckId = addDeck({
         title,
-        subjectId: note?.subjectId ?? '',
+        subjectId: note.subjectId,
         syllabusLinks,
-        description: note ? `Generated from note: ${note.title}` : 'AI-generated flashcard deck',
+        description: `Generated from note: ${note.title}`,
       });
       setDeckId(targetDeckId);
       setDeckMode('existing');
-      setNewDeckTitle('');
     }
+    if (!targetDeckId) return;
     for (const card of cards) {
       addFlashcard({
         front: card.front.trim(),
         back: card.back.trim(),
         deckId: targetDeckId,
-        hint: note?.title,
+        hint: note.title,
       });
     }
     const savedCount = cards.length;
     setCards([]);
+    setCardBinding(undefined);
     pushToast(`Saved ${savedCount} flashcards to deck`);
     onDeckSaved?.(targetDeckId);
   };
@@ -239,17 +256,19 @@ export function StudyGeneration({
               Add a note or upload a PDF/DOCX in Notes first, then generate {quiz ? 'practice tests' : 'flashcards'} from it here.
             </p>
           ) : (
-            <fieldset disabled={busy || cooldown > 0} className="space-y-3">
+            <fieldset className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <label className="space-y-1">
                   <span className="block text-[11.5px] font-medium text-[var(--text-secondary)]">Source Note</span>
                   <select
+                    aria-label="Source Note"
                     value={noteId}
                     onChange={(e) => {
                       setNoteId(e.target.value);
-                      setSectionIdx(0);
+                      setSelectedScope(undefined);
                       setCards([]);
-                      setCreatedQuizId(null);
+                      setCreatedQuiz(undefined);
+                      setError('');
                     }}
                     className={inputClass}
                     style={inputStyle}
@@ -265,23 +284,21 @@ export function StudyGeneration({
                 <label className="space-y-1">
                   <span className="block text-[11.5px] font-medium text-[var(--text-secondary)]">Scope / Section</span>
                   <select
-                    value={sectionIdx}
+                    aria-label="Scope / Section"
+                    value={confirmed?.choice.id ?? ''}
                     onChange={(e) => {
-                      setSectionIdx(Number(e.target.value));
+                      setSelectedScope(catalog?.choices.find(option => option.id === e.target.value));
                       setCards([]);
+                      setCreatedQuiz(undefined);
+                      setError('');
                     }}
                     className={inputClass}
                     style={inputStyle}
                   >
-                    {sections.length === 0 ? (
-                      <option value={0}>Note has no text yet</option>
-                    ) : (
-                      sections.map((s, i) => (
-                        <option key={i} value={i}>
-                          {s.label}
-                        </option>
-                      ))
-                    )}
+                    <option value="">{catalog?.choices.length ? 'Choose source text' : 'No selectable source text'}</option>
+                    {catalog?.choices.map(option => <option key={option.id} value={option.id}>
+                      {option.label} (≈{option.contextCharacters.toLocaleString()} characters)
+                    </option>)}
                   </select>
                 </label>
 
@@ -335,6 +352,7 @@ export function StudyGeneration({
                     <label className="space-y-1">
                       <span className="block text-[11.5px] font-medium text-[var(--text-secondary)]">Target Deck</span>
                       <select
+                        aria-label="Target Deck"
                         value={deckMode === 'new' ? '__new__' : deckId}
                         onChange={(e) => {
                           if (e.target.value === '__new__') {
@@ -372,7 +390,25 @@ export function StudyGeneration({
                 )}
               </div>
 
-              {(quiz||deckMode==='new')&&sourceSubject&&<SyllabusLinkPicker subject={sourceSubject} links={syllabusLinks} onChange={links=>setLinkOverride({noteId,links})}/>}
+              {blockedFullScope === 'over_cap' && <p className="text-[12px] text-[var(--text-secondary)]">
+                The entire note text exceeds the {catalog?.cap.toLocaleString()}-character limit. Choose a heading, readable PDF page, or bounded excerpt.
+              </p>}
+              {blockedFullScope === 'unverified_sources' && <p className="text-[12px] text-[var(--text-secondary)]">
+                PDF coverage is unverified. Choose explicitly from the readable cached pages or stored-note excerpts. Images and scans are not included.
+              </p>}
+              {knownUnsafePages > 0 && <p className="text-[12px] text-[var(--text-secondary)]">
+                {knownUnsafePages} unreadable or missing PDF {knownUnsafePages === 1 ? 'page was' : 'pages were'} excluded.
+              </p>}
+              {confirmed && <details className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-[12px]">
+                <summary className="cursor-pointer">Review exact source text (no images)</summary>
+                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{confirmed.text}</pre>
+              </details>}
+              {busy && <p role="status" className="text-[12px] text-[var(--text-muted)]">
+                Changing your source discards pending results; it does not stop an analysis already started.
+              </p>}
+              {(quiz || deckMode === 'new') && note && sourceSubject && <SyllabusLinkPicker
+                subject={sourceSubject} links={syllabusLinks} onChange={links => setLinkOverride({note, links})}
+              />}
               {/* Optional new deck name or custom quiz title */}
               <div className="flex flex-wrap items-end justify-between gap-3">
                 {quiz ? (
@@ -478,6 +514,7 @@ export function StudyGeneration({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
                       Review Draft Flashcards ({cards.length})
+                      <p className="text-[11.5px] text-[var(--text-muted)]">Source: {confirmed?.sourceSection}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
