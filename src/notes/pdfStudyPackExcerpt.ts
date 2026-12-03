@@ -1,4 +1,5 @@
 import { looksLikeCopiedQuestionList, type PdfStudyPlan } from './pdfStudyNoteCoverage';
+import type { LocalPdfReviewLedger } from './localPdfReviewLedger';
 import type { PdfStudyRunInput } from './pdfStudyNoteRun';
 
 export const REVIEWED_PDF_EXCERPT_MARKER = '<!-- StudyFlow PDF text excerpt -->';
@@ -10,6 +11,8 @@ export type PdfStudyPackPage = {
   readonly label: string;
   readonly text: string;
   readonly questionList: boolean;
+  readonly printedLabel?: string;
+  readonly anchor: {readonly sourceId: string; readonly sourceVersion: string; readonly pageNumber: number};
 };
 
 export function pdfStudyPackPageKey(sourceId: string, pageNumber: number): string {
@@ -17,9 +20,13 @@ export function pdfStudyPackPageKey(sourceId: string, pageNumber: number): strin
 }
 
 /** Local snapshot only. No model, storage, inferred syllabus binding, or semantic coverage. */
-export function createPdfStudyPackCatalog(sources: PdfStudyRunInput['sources'], inventory: PdfStudyPlan) {
+export function createPdfStudyPackCatalog(sources: PdfStudyRunInput['sources'], inventory: PdfStudyPlan,
+  ledger?: LocalPdfReviewLedger) {
+  if (ledger && ledger.runId !== inventory.runId) throw new Error('PDF review selection changed');
+  const localSlot = new Map(ledger?.rows.flatMap(row => row.source ? [[row.source.id,row] as const] : []));
   const sourcePages = new Map(sources.map(source => [source.sourceId, {
     version: source.sourceVersion,
+    digest: source.contentSha256,
     byPage: new Map(source.pages.map(page => [page.pageNumber, page])),
   }]));
   const reviewable: PdfStudyPackPage[] = [];
@@ -32,15 +39,23 @@ export function createPdfStudyPackCatalog(sources: PdfStudyRunInput['sources'], 
     if (status !== 'ready') { unavailable++; continue; }
     const source = sourcePages.get(ref.sourceId);
     const page = source?.version === ref.sourceVersion ? source.byPage.get(ref.pageNumber) : undefined;
-    if (page?.textState !== 'text' || !page.text?.trim()) { unavailable++; continue; }
+    const slot = localSlot.get(ref.sourceId);
+    if (page?.textState !== 'text' || !page.text?.trim() || (ledger && (!slot?.source ||
+      slot.source.version !== ref.sourceVersion || slot.source.sha256 !== source?.digest ||
+      !slot.coverage.readable.some(([first,last])=>ref.pageNumber>=first && ref.pageNumber<=last)))) {
+      unavailable++; continue;
+    }
     reviewable.push({
       key: pdfStudyPackPageKey(ref.sourceId, ref.pageNumber),
-      label: `PDF ${ref.sourceNumber}, viewer page ${ref.pageNumber}`,
+      label: 'PDF ' + (slot?.fileNumber ?? ref.sourceNumber) + ', viewer page ' + ref.pageNumber,
+      anchor:Object.freeze({sourceId:ref.sourceId,sourceVersion:ref.sourceVersion,pageNumber:ref.pageNumber}),
       text: page.text,
+      ...(ref.printedLabel && {printedLabel:ref.printedLabel}),
       questionList: looksLikeCopiedQuestionList([page.text]),
     });
   }
-  return {runId: inventory.runId, total: inventory.pages.length, reviewable, blank, uninspected, unavailable};
+  return {runId: inventory.runId, total: inventory.pages.length, reviewable, blank, uninspected, unavailable,
+    ...(ledger && {ledgerPartial:ledger.partial})};
 }
 
 export function buildReviewedPdfStudyExcerpt(
@@ -61,7 +76,7 @@ export function buildReviewedPdfStudyExcerpt(
   }
   return {
     included, excluded, questionLists, unreviewed,
-    partial: included.length < catalog.total,
+    partial: included.length < catalog.total || Boolean(catalog.ledgerPartial),
     // Adopt the textarea's LF representation once, for both preview and copy.
     // Preserve raw extracted pages and their identity/ranges; PDF labels stay local.
     text: included.length ? REVIEWED_PDF_EXCERPT_MARKER + '\n\n' + included

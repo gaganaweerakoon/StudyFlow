@@ -42,6 +42,12 @@ jobs:
           trap 'kill "$VITE_PID" 2>/dev/null || true' EXIT
           curl --fail --silent --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/tests/pip/ >/dev/null
           PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node tests/pip/acceptance.cjs
+      - name: Local PDF review and draft evidence
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --import tsx --test src/notes/pdfStudyNotePreviewAdapter.test.ts src/notes/pdfStudyPackExcerpt.test.ts src/notes/reviewedPdfNoteDraft.test.ts src/notes/pdfStudyNoteDestination.test.ts src/notes/pdfStudyNoteRun.test.ts
+      - name: Exercise local PDF review in disposable Notes
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node tests/notes/pdfNotesRouteAcceptance.cjs
       - name: TypeScript check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run lint

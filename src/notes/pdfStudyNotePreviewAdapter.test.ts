@@ -4,7 +4,10 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { test, before } from 'node:test';
 import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
-import { preparePdfStudyNotePreview, type PdfStudyPreviewFile, type PdfStudyPreviewInput } from './pdfStudyNotePreviewAdapter';
+import { prepareLocalPdfReview, preparePdfStudyNotePreview, type PdfStudyPreviewFile, type PdfStudyPreviewInput } from './pdfStudyNotePreviewAdapter';
+import { buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, formatViewerRanges, parseLocalViewerRanges, summarizeLocalPdfReview, viewerRanges }
+  from './localPdfReviewLedger';
+import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog } from './pdfStudyPackExcerpt';
 
 // The production browser build is exercised with the shipped worker, in PDF.js' local fake-worker mode.
 // Layout output uses coordinates and does not render DOMMatrix/canvas in this test process.
@@ -277,4 +280,127 @@ test('Sinhala base letters alone still qualify for the joiner probe', async () =
   assert.deepEqual(result.issues, [{reason: 'source_text_fidelity_loss', fileNumber: 1, viewerPage: 1}]);
   assert.equal(result.input.sources[0].pages[0].textState, 'unreadable');
   assert.ok(result.input.sources[0].pages[1].text?.includes('කණ'));
+});
+
+function localReady(value: Awaited<ReturnType<typeof prepareLocalPdfReview>>) {
+  if (value.status !== 'ready') throw new Error('Expected local evidence: ' + JSON.stringify(value));
+  const plan = createPdfStudyNotePlan(value.input.scope.runId,value.input.sources);
+  const ledger = buildLocalPdfReviewLedger(value.manifest,plan);
+  return {...value,ledger,plan};
+}
+
+test('local ledger preserves 69- and 3-page same-name files across bad original slot and exact viewer ranges', async () => {
+  const malformed = new TextEncoder().encode('not a PDF');
+  const input = base([
+    {file:file(long),selectedPages:[1,34,69]},
+    {file:file(malformed,'invalid.pdf')},
+    {file:file(second),selectedPages:[2,3]},
+  ]);
+  const result = localReady(await prepareLocalPdfReview(input));
+  const [one,bad,three] = result.ledger.rows;
+  assert.deepEqual(result.ledger.rows.map(row=>row.fileNumber),[1,2,3]);
+  assert.equal(one.name,three.name);
+  assert.equal(one.source?.sha256,digest(long));
+  assert.equal(three.source?.sha256,digest(second));
+  assert.equal(bad.content?.sha256,digest(malformed));
+  assert.equal(bad.source,undefined);
+  assert.equal(bad.unavailable,'invalid_pdf');
+  assert.equal(bad.expectedPages,undefined);
+  assert.equal(result.ledger.knownViewerPages,72);
+  assert.equal(result.ledger.unknownPageTotals,1);
+  assert.equal(result.ledger.inspected,5);
+  assert.equal(result.ledger.partial,true);
+  assert.deepEqual(one.coverage.readable,[[1,1],[34,34],[69,69]]);
+  assert.deepEqual(one.coverage['not-selected'],[[2,33],[35,68]]);
+  assert.deepEqual(three.coverage.scan,[[2,2]]);
+  const catalog = createPdfStudyPackCatalog(result.input.sources,result.plan,result.ledger);
+  assert.deepEqual(catalog.reviewable.map(page=>page.label),[
+    'PDF 1, viewer page 1','PDF 1, viewer page 34','PDF 1, viewer page 69','PDF 3, viewer page 3',
+  ]);
+  const excerpt = buildReviewedPdfStudyExcerpt(catalog,'study',new Map(catalog.reviewable.map(page=>[page.key,'include'])));
+  assert.match(excerpt.text,/First PDF page 34/);
+  assert.match(excerpt.text,/FIRST_69_CANARY/);
+  assert.match(excerpt.text,/SECOND_FINAL_CANARY/);
+  assert.doesNotMatch(excerpt.text,/### PDF 2/);
+  const evidence = buildLocalPdfDraftEvidence(result.ledger,result.input.scope.runId,excerpt.included.map(page=>page.anchor));
+  assert.deepEqual(evidence?.rows.map(row=>row.approved),[[[1,1],[34,34],[69,69]],[],[[3,3]]]);
+  assert.equal(evidence?.rows[1].expectedPages,undefined);
+  assert.equal(buildLocalPdfDraftEvidence(result.ledger,'different-run',excerpt.included.map(page=>page.anchor)),undefined);
+  assert.equal(buildLocalPdfDraftEvidence(result.ledger,result.input.scope.runId,[
+    {...excerpt.included[0].anchor,sourceVersion:'forged-version'},
+  ]),undefined);
+});
+
+test('all readable inventoried pages still produce a partial excerpt when a later PDF is rejected', async () => {
+  const result = localReady(await prepareLocalPdfReview(base([
+    {file:file(pdf([{text:'Early intact theory EARLIER'}]))},
+    {file:file(new TextEncoder().encode('bad trailing file'))},
+  ])));
+  const catalog = createPdfStudyPackCatalog(result.input.sources,result.plan,result.ledger);
+  const excerpt = buildReviewedPdfStudyExcerpt(catalog,'study',new Map([[catalog.reviewable[0].key,'include']]));
+  assert.equal(excerpt.included.length,catalog.total);
+  assert.equal(excerpt.partial,true);
+  assert.match(excerpt.text,/EARLIER/);
+});
+
+test('local extraction cap keeps earlier text, attributes the attempted page and bounds missing viewer ranges', async () => {
+  const tiny = pdf([{text:'Saved prior page FIRST'}, {text:'Unretained after cap SECOND PAGE'}, {text:'Should not inspect'}]);
+  const result = localReady(await prepareLocalPdfReview({...base([{file:file(tiny)},{file:file(second)}]),
+    extractionLimits:{maxExtractedTextBytes:35}}));
+  assert.deepEqual(result.ledger.rows[0].coverage.readable,[[1,1]]);
+  assert.deepEqual(result.ledger.rows[0].coverage.capped,[[2,3]]);
+  assert.equal(result.ledger.rows[0].inspected,2);
+  assert.equal(result.ledger.rows[1].expectedPages,undefined);
+  assert.equal(result.ledger.rows[1].unavailable,'extracted_text_limit');
+  assert.match(result.input.sources[0].pages[0].text ?? '',/FIRST/);
+  assert.equal(result.input.sources[0].pages[1].text,undefined);
+  const limited = localReady(await prepareLocalPdfReview({...base([{file:file(second)}, {file:file(long)}]),
+    extractionLimits:{maxTotalPages:5}}));
+  assert.equal(limited.ledger.rows[1].expectedPages,69);
+  assert.deepEqual(limited.ledger.rows[1].coverage.capped,[[1,69]]);
+  assert.equal(limited.ledger.rows[1].unavailable,'total_page_limit');
+  assert.deepEqual(summarizeLocalPdfReview(limited.ledger),{
+    knownViewerPages:72, inspected:3, readable:2, blank:0, unavailable:1,
+    notSelected:0, notInspected:0, capped:69,
+  });
+  const catalog = createPdfStudyPackCatalog(limited.input.sources,limited.plan,limited.ledger);
+  const evidence = buildLocalPdfDraftEvidence(limited.ledger,limited.input.scope.runId,[catalog.reviewable[0].anchor]);
+  assert.deepEqual(evidence?.coverage,summarizeLocalPdfReview(limited.ledger));
+});
+
+test('stop exposes a bounded immutable completed-slot checkpoint, never late bytes', async () => {
+  const controller = new AbortController();
+  let used!: () => void;
+  const entered = new Promise<void>(resolve=>{used=resolve;});
+  let release!: (bytes:ArrayBuffer)=>void;
+  const delayed: PdfStudyPreviewFile = {name:'delayed.pdf',size:second.length,arrayBuffer:()=>{
+    used(); return new Promise(resolve=>{release=resolve;});
+  }};
+  let checkpoint: Awaited<ReturnType<typeof prepareLocalPdfReview>> | undefined;
+  const run = prepareLocalPdfReview(base([{file:file(long),selectedPages:[69]}, {file:delayed}]),
+    {signal:controller.signal,onCheckpoint:result=>{checkpoint=result;}});
+  await entered;
+  assert.ok(checkpoint);
+  const before = localReady(checkpoint);
+  assert.equal(before.ledger.rows[1].unavailable,'not-inspected');
+  assert.equal(before.ledger.rows[1].expectedPages,undefined);
+  assert.equal(before.ledger.partial,true);
+  assert.ok(Object.isFrozen(before.manifest) && Object.isFrozen(before.manifest.slots));
+  controller.abort();
+  release(second.buffer);
+  assert.equal((await run).status,'cancelled');
+  assert.equal(checkpoint.input.sources.length,1);
+  assert.match(checkpoint.input.sources[0].pages[68].text ?? '',/FIRST_69_CANARY/);
+});
+
+test('viewer range input is bounded and rejects printed labels/overflow rather than clipping', () => {
+  const valid = parseLocalViewerRanges('1, 5–7, 6, 69');
+  assert.ok(valid.ok);
+  assert.deepEqual(valid.pages,[1,5,6,7,69]);
+  assert.equal(formatViewerRanges(viewerRanges(valid.pages ?? [])),'1, 5–7, 69');
+  assert.deepEqual(parseLocalViewerRanges('none'),{ok:true,pages:[]});
+  assert.deepEqual(parseLocalViewerRanges('  '),{ok:true});
+  for (const bad of ['i','Sheet-7','1,','7-2','0','501','1-501','1e2','1,,2','1,'.repeat(900)]) {
+    assert.deepEqual(parseLocalViewerRanges(bad),{ok:false});
+  }
 });

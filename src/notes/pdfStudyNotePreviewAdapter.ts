@@ -4,6 +4,7 @@ import { extractPageMarkdown, type PdfTextRun, type PdfTextStyle } from './pdfMa
 import { hasBrokenPdfText } from './syllabusMarkdown';
 import type { PdfStudyPageInput, PdfStudyBatchLimits } from './pdfStudyNoteCoverage';
 import type { PdfStudyRunInput, PdfStudyRunRequestLimits } from './pdfStudyNoteRun';
+import { LOCAL_PDF_REVIEW_SLOTS, type LocalPdfReviewManifest, type LocalPdfSlot } from './localPdfReviewLedger';
 
 /** Only user-selected file handles/bytes belong here. No path, URL, or resolver is accepted. */
 export interface PdfStudyPreviewFile {
@@ -99,7 +100,7 @@ function issue(reason: IssueReason, fileNumber?: number, viewerPage?: number): P
   });
 }
 
-function blocked(reason: IssueReason, fileNumber?: number, viewerPage?: number): PdfStudyPreviewPreparation {
+function blocked(reason: IssueReason, fileNumber?: number, viewerPage?: number): Extract<PdfStudyPreviewPreparation, {status: 'blocked'}> {
   return Object.freeze({status: 'blocked', issue: issue(reason, fileNumber, viewerPage)});
 }
 
@@ -143,7 +144,7 @@ function looksLikePdf(buffer: ArrayBuffer): boolean {
   return /%PDF-[12]\.\d/u.test(prefix);
 }
 
-function parseProblem(error: unknown): IssueReason {
+function parseProblem(error: unknown): 'encrypted_pdf' | 'invalid_pdf' | 'parser_failed' {
   const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
   return name === 'PasswordException' ? 'encrypted_pdf' :
     name === 'InvalidPDFException' ? 'invalid_pdf' : 'parser_failed';
@@ -394,5 +395,213 @@ export async function preparePdfStudyNotePreview(
     if (!signal?.aborted) {
       try { await guarded(() => Promise.all(closing), signal); } catch { /* Aborted cleanup continues independently. */ }
     }
+  }
+}
+
+export interface LocalPdfReviewReady {
+  readonly status: 'ready';
+  readonly input: PdfStudyRunInput;
+  readonly manifest: LocalPdfReviewManifest;
+  readonly issues: readonly PdfStudyPreviewIssue[];
+}
+
+export type LocalPdfReviewPreparation = LocalPdfReviewReady |
+  Exclude<PdfStudyPreviewPreparation, {status:'ready'}>;
+
+/**
+ * Local review only. Unlike the strict provider staging API above, a later
+ * rejected slot cannot erase earlier evidence. One document is open at a time;
+ * existing budgets apply to inspected bytes/pages, and no work is repeated
+ * within the same run. Checkpoints contain completed slots only.
+ */
+export async function prepareLocalPdfReview(
+  request: PdfStudyPreviewInput, options: {
+    readonly signal?: AbortSignal;
+    readonly selectionCount?: number;
+    readonly onCheckpoint?: (completed: LocalPdfReviewReady) => void;
+  } = {},
+): Promise<LocalPdfReviewPreparation> {
+  const {signal} = options;
+  if (signal?.aborted) return cancelled;
+  const limits = bounds(request.extractionLimits);
+  if (!limits) return blocked('invalid_limits');
+  const raw = request.scope;
+  let outputLanguage: string;
+  try {
+    if (!id(raw.workspaceId) || !id(raw.runId) || (raw.subjectId !== undefined && !id(raw.subjectId)) ||
+      typeof request.outputLanguage !== 'string' || request.outputLanguage.length > 80) throw new Error();
+    [outputLanguage] = Intl.getCanonicalLocales(request.outputLanguage);
+    if (!outputLanguage) throw new Error();
+  } catch { return blocked('invalid_input'); }
+  if (!Array.isArray(request.files) || !request.files.length) return blocked('no_files');
+  const selectionCount = options.selectionCount ?? request.files.length;
+  if (request.files.length > LOCAL_PDF_REVIEW_SLOTS ||
+      !Number.isSafeInteger(selectionCount) || selectionCount < request.files.length)
+    return blocked('file_count_limit');
+
+  const entries = request.files.map((selection, index) => {
+    const file = selection?.file;
+    const selected = selection?.selectedPages;
+    const fileNumber = index + 1;
+    const goodFile = file && typeof file.name === 'string' && file.name.trim() && file.name.length <= 500 &&
+      Number.isSafeInteger(file.size) && file.size > 0 && typeof file.arrayBuffer === 'function';
+    const goodPages = selected === undefined || (Array.isArray(selected) && selected.length <= MAXIMA.maxPagesPerFile &&
+      selected.every(page => Number.isSafeInteger(page) && page >= 1 && page <= MAXIMA.maxPagesPerFile));
+    const name = goodFile ? file.name : 'PDF ' + fileNumber;
+    const size = goodFile ? file.size : 0;
+    const requested = selected !== undefined && goodPages
+      ? Object.freeze([...new Set<number>(selected)].sort((a,b)=>a-b)) : undefined;
+    return {file, size, fileNumber, name, requested,
+      bad: (!goodFile ? 'invalid_input' : !goodPages ? 'invalid_page_selection' : undefined) as LocalPdfSlot['unavailable']};
+  });
+  const scope = Object.freeze({workspaceId:raw.workspaceId, runId:raw.runId, subjectId:raw.subjectId});
+  const sources: PdfStudyRunInput['sources'][number][] = [];
+  const slots: LocalPdfSlot[] = [];
+  const issues: PdfStudyPreviewIssue[] = [];
+  let opened: LoadingTask | undefined;
+  let allocatedBytes = 0;
+  let allocatedPages = 0;
+  let textBytes = 0;
+  let textBudgetHit = false;
+  const close = () => {
+    const task = opened;
+    opened = undefined;
+    if (!task) return Promise.resolve();
+    try { return task.destroy().catch(()=>{}); } catch { return Promise.resolve(); }
+  };
+  const stopWorker = () => {void close();};
+  signal?.addEventListener('abort', stopWorker, {once:true});
+
+  function assembled(): LocalPdfReviewReady {
+    // Incomplete (e.g. explicit Stop) checkpoints show every original
+    // captured slot as uninspected, with unknown totals, not silently absent.
+    const rows = [...slots, ...entries.slice(slots.length).map(({fileNumber,name,requested}) =>
+      Object.freeze({fileNumber,name,requested,unavailable:'not-inspected' as const}))];
+    return Object.freeze({status:'ready',
+      input:Object.freeze({scope,outputLanguage,sources:Object.freeze([...sources])}),
+      manifest:Object.freeze({runId:scope.runId,selectionCount,slots:Object.freeze(rows)}),
+      issues:Object.freeze([...issues]),
+    });
+  }
+
+  try {
+    const pdf = await guarded(() => import('../vendor/pdf.min.mjs'), signal);
+    pdf.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+    const imageOps = new Set<number>((Object.entries(pdf.OPS) as [string,number][])
+      .filter(([name])=>/^(?:paintImage|paintInlineImage|paintJpeg)/u.test(name)).map(([,n])=>n));
+    for (const {file,size,fileNumber,name,requested,bad} of entries) {
+      checkSignal(signal);
+      let slot: LocalPdfSlot = {fileNumber,name,requested};
+      const reject = (reason: NonNullable<Exclude<LocalPdfSlot['unavailable'], 'not-inspected'>>) => {
+        slot = {...slot,unavailable:reason};
+        issues.push(issue(reason,fileNumber));
+      };
+      if (fileNumber > limits.maxFiles) reject('file_count_limit');
+      else if (bad && bad !== 'not-inspected') reject(bad);
+      else if (size > limits.maxBytesPerFile) reject('file_size_limit');
+      else if (allocatedBytes + size > limits.maxTotalBytes) reject('total_byte_limit');
+      else if (textBudgetHit) reject('extracted_text_limit');
+
+      if (!slot.unavailable) {
+        // A read attempt consumes its admitted byte allocation, even if the
+        // file turns out invalid; failures cannot expand the aggregate budget.
+        allocatedBytes += size;
+        let rawBytes: ArrayBuffer | undefined;
+        try {
+          const result = await guarded(() => file.arrayBuffer(), signal);
+          if (result instanceof ArrayBuffer && result.byteLength === size) rawBytes = result;
+          else reject('read_failed');
+        } catch (error) {
+          if (error === aborted || signal?.aborted) return cancelled;
+          reject('read_failed');
+        }
+        if (rawBytes) {
+          const bytes = rawBytes.slice(0);
+          try {
+              const digest = await guarded(() => crypto.subtle.digest('SHA-256',bytes), signal);
+              const sha256 = Array.from(new Uint8Array(digest), byte=>byte.toString(16).padStart(2,'0')).join('');
+              const sourceVersion = 'pdfjs-study-text-v1:' + sha256;
+              const sourceId = 'pdf-sha256-' + sha256 + '-' + fileNumber; // original selection slot, even for identical bytes
+              slot = {...slot,content:Object.freeze({version:sourceVersion,sha256})};
+              if (!looksLikePdf(bytes)) reject('invalid_pdf');
+              else {
+                opened = pdf.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, enableXfa:false,
+                  stopAtErrors:true,useSystemFonts:false,disableFontFace:true}) as LoadingTask;
+                const doc = await guarded(() => opened!.promise, signal);
+                const count = doc.numPages;
+                if (!Number.isSafeInteger(count) || count < 1) reject('invalid_pdf');
+                else {
+                  // No need to enumerate a rejected long doc to disclose its known total.
+                  slot = {...slot,expectedPages: count <= 100_000 ? count : undefined};
+                  if (count > limits.maxPagesPerFile) reject('file_page_limit');
+                  else if (allocatedPages + count > limits.maxTotalPages) reject('total_page_limit');
+                  else if (requested?.some(page=>page > count)) reject('invalid_page_selection');
+                  else {
+                    allocatedPages += count;
+                    let labels: string[] | null = null;
+                    try {labels = await guarded(()=>doc.getPageLabels(),signal);}
+                    catch (error) { if (error === aborted || signal?.aborted) return cancelled; }
+                    const selected = requested === undefined ? undefined : new Set(requested);
+                    const pages: PdfStudyPageInput[] = [];
+                    const fidelityPages: number[] = [];
+                    for (let pageNumber=1; pageNumber<=count; pageNumber++) {
+                      checkSignal(signal);
+                      const printedLabel = anchoredLabel(labels?.[pageNumber-1]);
+                      const anchor = {pageNumber,...(printedLabel ? {printedLabel} : {})};
+                      if (textBudgetHit || (selected && !selected.has(pageNumber))) {
+                        pages.push(Object.freeze(anchor));
+                        continue;
+                      }
+                      let page: PdfPage | undefined;
+                      let extracted: PageExtraction;
+                      try {
+                        page = await guarded(()=>doc.getPage(pageNumber),signal);
+                        extracted = await inspectPage(page,imageOps,pdf.OPS.showText,signal);
+                      } catch (error) {
+                        if (error === aborted || signal?.aborted) return cancelled;
+                        extracted = {textState:'unreadable'};
+                      } finally {
+                        try {page?.cleanup();} catch { /* teardown releases page resources */ }
+                      }
+                      const size = extracted.text ? encoder.encode(extracted.text).byteLength : 0;
+                      if (textBytes+size > limits.maxExtractedTextBytes) {
+                        textBudgetHit = true;
+                        slot = {...slot,cappedFrom:pageNumber,unavailable:'extracted_text_limit'};
+                        issues.push(issue('extracted_text_limit',fileNumber,pageNumber));
+                        pages.push(Object.freeze(anchor));
+                        continue;
+                      }
+                      textBytes += size;
+                      if (extracted.issue) {fidelityPages.push(pageNumber);issues.push(issue(extracted.issue,fileNumber,pageNumber));}
+                      else if (extracted.textState==='scan') issues.push(issue('scan_needs_ocr',fileNumber,pageNumber));
+                      else if (extracted.textState==='unreadable') issues.push(issue('page_unreadable',fileNumber,pageNumber));
+                      pages.push(Object.freeze({...anchor,textState:extracted.textState,
+                        ...(extracted.text === undefined ? {} : {text:extracted.text})}));
+                    }
+                    slot = {...slot,source:Object.freeze({id:sourceId,version:sourceVersion,sha256}),
+                      fidelityPages:Object.freeze(fidelityPages)};
+                    sources.push(Object.freeze({sourceId,sourceVersion,contentSha256:sha256,fileName:name,pageCount:count,
+                      pages:Object.freeze(pages), ...(requested === undefined ? {} : {selectedPages:requested})}));
+                  }
+                }
+              }
+          } catch (error) {
+            if (error === aborted || signal?.aborted) return cancelled;
+            reject(parseProblem(error));
+          } finally {
+            await guarded(close,signal);
+          }
+        }
+      }
+      slots.push(Object.freeze(slot));
+      if (options.onCheckpoint && sources.length) options.onCheckpoint(assembled());
+    }
+    checkSignal(signal);
+    return assembled();
+  } catch (error) {
+    return error === aborted || signal?.aborted ? cancelled : {status:'blocked', issue:issue('parser_failed')};
+  } finally {
+    signal?.removeEventListener('abort',stopWorker);
+    void close();
   }
 }

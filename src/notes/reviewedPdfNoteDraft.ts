@@ -1,3 +1,4 @@
+import type { LocalPdfDraftEvidence } from './localPdfReviewLedger';
 import { REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
 import {
   resolvePdfStudyNoteDestination, revalidatePdfStudyNoteDestination,
@@ -16,6 +17,7 @@ export interface ReviewedPdfNoteDraftSeed {
   readonly unavailablePages: number;
   readonly excludedFiles: number;
   readonly partial: boolean;
+  readonly localEvidence?: LocalPdfDraftEvidence;
 }
 
 export function canOpenReviewedPdfNoteDraft(text: string) {
@@ -110,8 +112,15 @@ export function prepareReviewedPdfNoteMarkdown(input: {
   }
   const normalizedBody = body.replace(/\r\n?/gu, '\n');
   const bodyEdited = normalizedBody !== seed.text;
-  const countLine = `Original PDF review: ${seed.includedPages} included of ${seed.inspectedSelectionPages} viewer pages in the inspected selection` +
+  const local = seed.localEvidence;
+  const countLine = (local
+    ? `Original PDF review: ${seed.includedPages} approved; attempted ${local.coverage.inspected} of ${local.coverage.knownViewerPages} known viewer pages`
+    : `Original PDF review: ${seed.includedPages} included of ${seed.inspectedSelectionPages} viewer pages in the inspected selection`) +
     (seed.unavailablePages ? `; ${seed.unavailablePages} unavailable` : '') +
+    (local?.coverage.capped ? `; ${local.coverage.capped} capped` : '') +
+    (local?.coverage.notSelected ? `; ${local.coverage.notSelected} not selected` : '') +
+    (local?.coverage.notInspected ? `; ${local.coverage.notInspected} not inspected` : '') +
+    (local?.unknownPageTotals ? `; viewer totals unknown for ${local.unknownPageTotals} PDF slots` : '') +
     (seed.excludedFiles ? `; ${seed.excludedFiles} PDF files excluded` : '') + '.';
   const origin = seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
   const text = [

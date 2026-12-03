@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { FileText, X } from 'lucide-react';
 import { createPdfStudyNotePlan, type PdfStudyPlan } from './pdfStudyNoteCoverage';
-import type { PdfStudyPreviewIssue, PdfStudyPreviewPreparation } from './pdfStudyNotePreviewAdapter';
+import type { LocalPdfReviewReady, PdfStudyPreviewIssue, PdfStudyPreviewPreparation } from './pdfStudyNotePreviewAdapter';
 import {
   buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey,
   type PdfStudyPackDisposition, type PdfStudyPackMode,
@@ -12,6 +12,11 @@ import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
 import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
+import { LocalPdfLedgerView } from './LocalPdfLedgerView';
+import {
+  buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, summarizeLocalPdfReview,
+  LOCAL_PDF_REVIEW_SLOTS, LOCAL_VIEWER_RANGE_INPUT_MAX, parseLocalViewerRanges, type LocalPdfReviewLedger,
+} from './localPdfReviewLedger';
 
 const issueText: Record<PdfStudyPreviewIssue['reason'], string> = {
   no_files: 'Choose one or more local PDF files.',
@@ -48,6 +53,13 @@ type LocalReady = {
   readonly inventory: PdfStudyPlan;
   readonly issues: readonly PdfStudyPreviewIssue[];
   readonly request: AbortController;
+  readonly ledger?: LocalPdfReviewLedger;
+};
+
+type LocalSelection = {
+  readonly files: readonly File[];
+  readonly total: number;
+  readonly ranges: readonly string[];
 };
 
 function formatIssue(problem: PdfStudyPreviewIssue): string {
@@ -87,6 +99,11 @@ export default function NotesPdfLocalPreviewModal({
   const startedAnalysis = useRef<AbortController | undefined>(undefined);
   const [skippedFiles, setSkippedFiles] = useState(0);
   const [failed, setFailed] = useState<{files: readonly File[]; issue: PdfStudyPreviewIssue; skipped: number}>();
+  const [initialRanges, setInitialRanges] = useState('');
+  const [localSelection, setLocalSelection] = useState<LocalSelection>();
+  const [appliedRanges, setAppliedRanges] = useState<readonly string[]>();
+  const checkpoint = useRef<{run:AbortController; prepared:LocalPdfReviewReady} | undefined>(undefined);
+  const rangesDirty = Boolean(localSelection && localSelection.ranges !== appliedRanges);
   const [reviewPageKey, setReviewPageKey] = useState('');
   const [mode, setMode] = useState<PdfStudyPackMode>('study');
   const [decisions, setDecisions] = useState<ReadonlyMap<string, PdfStudyPackDisposition>>(new Map());
@@ -126,6 +143,8 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   function cancelInspection() {
+    const done = checkpoint.current?.run === current.current ? checkpoint.current?.prepared : undefined;
+    checkpoint.current = undefined;
     liveInput.current = undefined;
     current.current?.abort();
     current.current = undefined;
@@ -137,21 +156,48 @@ export default function NotesPdfLocalPreviewModal({
     setFailed(undefined);
     setError('');
     setSkippedFiles(0);
+    if (done) {
+      // Explicit Stop keeps completed slots, but a new controller makes any
+      // late result from the old work unable to publish into this preview.
+      const preview = new AbortController();
+      current.current = preview;
+      publishLocal(done,preview);
+    }
+  }
+
+  function publishLocal(prepared: LocalPdfReviewReady, request: AbortController) {
+    if (!isCurrent(request)) return;
+    const {input,issues,manifest} = prepared;
+    const inventory = createPdfStudyNotePlan(input.scope.runId,input.sources);
+    const ledger = buildLocalPdfReviewLedger(manifest,inventory);
+    liveInput.current = input;
+    setReady({input,inventory,issues,request,ledger});
   }
 
   async function choose(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.currentTarget.files ?? []);
+    const all = event.currentTarget.files;
+    const total = all?.length ?? 0;
+    // Only the bounded prefix is retained locally; the ledger still reports
+    // unlisted original slots beyond that metadata cap.
+    const files = provider ? Array.from(all ?? []) :
+      Array.from({length:Math.min(total,LOCAL_PDF_REVIEW_SLOTS)},(_,i)=>all!.item(i)!);
     event.currentTarget.value = '';
     if (!files.length) return;
     setMode('study');
-    await inspect(files, 0, true);
+    if (provider) await inspect(files,0,true);
+    else {
+      const selection = {files,total,ranges:files.map(()=>initialRanges)};
+      setLocalSelection(selection);
+      await inspect(files,0,false,selection);
+    }
   }
 
-  async function inspect(files: readonly File[], skipped: number, useTestSelections = false) {
+  async function inspect(files: readonly File[], skipped: number, useTestSelections = false, local?: LocalSelection) {
     liveInput.current = undefined;
     current.current?.abort();
     const request = new AbortController();
     current.current = request;
+    checkpoint.current = undefined;
     clearReview();
     setSkippedFiles(skipped);
     setFailed(undefined);
@@ -161,10 +207,33 @@ export default function NotesPdfLocalPreviewModal({
     setAnalyzing(false);
     setIsReading(true);
     try {
-      const {preparePdfStudyNotePreview} = await import('./pdfStudyNotePreviewAdapter');
+      const adapter = await import('./pdfStudyNotePreviewAdapter');
       if (!isCurrent(request)) return;
-      const prepared: PdfStudyPreviewPreparation = await preparePdfStudyNotePreview({
-        scope: {workspaceId, runId: crypto.randomUUID(), subjectId},
+      const scope = {workspaceId,runId:crypto.randomUUID(),subjectId};
+      if (local) {
+        const choices = local.ranges.map(parseLocalViewerRanges);
+        if (choices.some(choice=>!choice.ok)) {
+          setError('Use viewer pages such as 1, 5–8, 69; leave blank for all or enter none.');
+          return;
+        }
+        setAppliedRanges(local.ranges);
+        const prepared = await adapter.prepareLocalPdfReview({
+          scope, outputLanguage:'und', files:files.map((file,index)=>{
+            const choice = choices[index];
+            return {file, ...(choice?.ok && choice.pages !== undefined ? {selectedPages:choice.pages} : {})};
+          }),
+        }, {
+          signal:request.signal,selectionCount:local.total,
+          onCheckpoint:completed=>{if (isCurrent(request)) checkpoint.current = {run:request,prepared:completed};},
+        });
+        if (!isCurrent(request)) return;
+        checkpoint.current = undefined;
+        if (prepared.status === 'blocked') setError(formatIssue(prepared.issue));
+        if (prepared.status === 'ready') publishLocal(prepared,request);
+        return;
+      }
+      const prepared: PdfStudyPreviewPreparation = await adapter.preparePdfStudyNotePreview({
+        scope,
         outputLanguage: 'und',
         files: files.map((file, index) => ({
           file, ...(useTestSelections && provider && selectedViewerPages?.[index] !== undefined ? {selectedPages: selectedViewerPages[index]} : {}),
@@ -210,7 +279,8 @@ export default function NotesPdfLocalPreviewModal({
     }
   }
 
-  const catalog = useMemo(() => ready ? createPdfStudyPackCatalog(ready.input.sources, ready.inventory) : undefined, [ready]);
+  const catalog = useMemo(() => ready ? createPdfStudyPackCatalog(ready.input.sources, ready.inventory, ready.ledger) : undefined, [ready]);
+  const localCoverage = useMemo(() => ready?.ledger ? summarizeLocalPdfReview(ready.ledger) : undefined,[ready]);
   const pagesByKey = useMemo(() => new Map(catalog?.reviewable.map(page => [page.key, page])), [catalog]);
   const reviewedPage = pagesByKey.get(reviewPageKey);
   const excerpt = useMemo(() => catalog ? buildReviewedPdfStudyExcerpt(catalog, mode, decisions) : undefined,
@@ -221,7 +291,7 @@ export default function NotesPdfLocalPreviewModal({
     ['read_failed', 'invalid_pdf', 'encrypted_pdf', 'parser_failed', 'file_size_limit', 'file_page_limit'].includes(failed.issue.reason);
 
   function markPage(disposition: PdfStudyPackDisposition) {
-    if (!ready || !reviewedPage || !isCurrent(ready.request) ||
+    if (rangesDirty || !ready || !reviewedPage || !isCurrent(ready.request) ||
         (mode === 'study' && reviewedPage.questionList)) return;
     reviewVersion.current++;
     setShowExcerpt(false);
@@ -230,7 +300,7 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   async function copyReviewedExcerpt() {
-    if (!ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || copyPending.current) return;
+    if (rangesDirty || !ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || copyPending.current) return;
     const {request} = ready;
     const revision = reviewVersion.current;
     copyPending.current = true;
@@ -247,16 +317,23 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   function openDraft() {
-    if (!ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || !catalog ||
+    if (rangesDirty || !ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || !catalog ||
         !canOpenReviewedPdfNoteDraft(excerpt.text) || openedDraft.current) return;
+    const localEvidence = ready.ledger && buildLocalPdfDraftEvidence(ready.ledger,ready.input.scope.runId,
+      excerpt.included.map(page=>page.anchor));
+    if (ready.ledger && !localEvidence) return;
     openedDraft.current = true;
-    // Only review text and counters cross into the unsaved editor, never the source
+    // Only verified review text and bounded coverage cross into the unsaved editor, never the source
     // File, extraction input, source list, provider, or workspace actions.
     setDraft(Object.freeze({
       scope: ready.input.scope, text: excerpt.text, mode,
-      includedPages: excerpt.included.length, inspectedSelectionPages: catalog.total,
-      unavailablePages: catalog.unavailable + catalog.uninspected,
-      excludedFiles: skippedFiles, partial: excerpt.partial || skippedFiles > 0,
+      includedPages: excerpt.included.length,
+      inspectedSelectionPages: localEvidence?.coverage.inspected ?? catalog.total,
+      unavailablePages: localEvidence?.coverage.unavailable ?? (catalog.unavailable + catalog.uninspected),
+      excludedFiles: skippedFiles + (ready.ledger?.rows.filter(row=>!row.source).length ?? 0) +
+        (ready.ledger?.omittedSlots ?? 0),
+      partial: excerpt.partial || skippedFiles > 0,
+      ...(localEvidence && {localEvidence}),
     }));
     // An already-clicked clipboard write cannot be revoked, but its receipt
     // no longer describes the visible page.
@@ -311,6 +388,32 @@ export default function NotesPdfLocalPreviewModal({
         <input ref={fileInput} type="file" className="mt-2 block w-full text-sm" multiple
           accept="application/pdf,.pdf" onChange={event => void choose(event)} />
       </label>
+      {!provider && !localSelection && <label className="block text-xs text-[var(--text-secondary)]">
+        Initial viewer pages (optional)
+        <input type="text" value={initialRanges} maxLength={LOCAL_VIEWER_RANGE_INPUT_MAX}
+          onChange={event=>setInitialRanges(event.currentTarget.value)}
+          className="mt-1 block w-full min-w-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5"
+          placeholder="All pages" />
+      </label>}
+      {!provider && !localSelection && <p className="text-xs text-[var(--text-secondary)]">Use viewer positions, such as 1, 5–8, 69. You can refine each PDF after choosing files.</p>}
+      {localSelection && <details className="rounded-xl border border-[var(--border-subtle)] p-3">
+        <summary className="cursor-pointer text-sm font-medium">Refine viewer pages by PDF</summary>
+        <p className="mt-2 text-xs text-[var(--text-secondary)]">Use viewer positions, not printed labels. Blank means all; none skips text inspection for that file.</p>
+        {localSelection.files.map((file,index)=><label key={index} className="mt-2 block break-words text-xs">
+          {'Viewer pages for PDF ' + (index+1) + ': ' + file.name}
+          <input type="text" value={localSelection.ranges[index]} maxLength={LOCAL_VIEWER_RANGE_INPUT_MAX}
+            onChange={event=>{
+              const ranges = localSelection.ranges.slice();
+              ranges[index] = event.target.value;
+              setLocalSelection({...localSelection,ranges});
+              clearReview();
+            }}
+            className="mt-1 block w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5" />
+        </label>)}
+        <button type="button" className="mt-2 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs"
+          disabled={isReading} onClick={()=>void inspect(localSelection.files,0,false,localSelection)}>Inspect selected ranges</button>
+        {rangesDirty && <p role="status" className="mt-1 text-xs">Updated ranges have not been inspected yet.</p>}
+      </details>}
       {isReading && <div className="flex items-center justify-between gap-2">
         <p role="status" className="text-sm">Inspecting the selected PDFs on this device…</p>
         <button type="button" onClick={cancelInspection} className="text-sm underline">Cancel inspection</button>
@@ -322,10 +425,12 @@ export default function NotesPdfLocalPreviewModal({
       </button>}
       {skippedFiles > 0 && <p className="text-sm">Files excluded after a failed inspection: {skippedFiles}. PDF numbers below refer to the new selection.</p>}
       {ready && catalog && <section aria-label="PDF page inventory" className="space-y-3">
-        <p className="text-sm">
+        {localCoverage ? <p className="text-sm">
+          {localCoverage.readable} readable of {localCoverage.knownViewerPages}{ready.ledger?.unknownPageTotals ? ' known' : ''} viewer pages · {localCoverage.blank} blank · {localCoverage.unavailable} unavailable · {localCoverage.notSelected} not selected · {localCoverage.notInspected} not inspected · {localCoverage.capped} capped
+        </p> : <p className="text-sm">
           {catalog.reviewable.length} readable of {catalog.total} viewer pages · {catalog.blank} blank · {catalog.unavailable} unavailable · {catalog.uninspected} not inspected
-        </p>
-        {(catalog.unavailable > 0 || catalog.uninspected > 0 || skippedFiles > 0) &&
+        </p>}
+        {(ready.ledger?.partial || catalog.unavailable > 0 || catalog.uninspected > 0 || skippedFiles > 0) &&
           <p className="text-sm text-[var(--text-secondary)]">Partial source coverage. To recover pages, use a readable or locally OCR-processed copy and select it again.</p>}
         {ready.issues.length > 0 && <ul aria-label="PDF inspection warnings"
           className="list-disc space-y-1 rounded-xl border border-[var(--border-subtle)] py-3 pl-8 pr-4 text-sm">
@@ -333,7 +438,9 @@ export default function NotesPdfLocalPreviewModal({
             {formatIssue(problem)}
           </li>)}
         </ul>}
-        {ready.input.sources.map((source, index) => <details key={source.sourceId}
+        {ready.ledger ? <LocalPdfLedgerView ledger={ready.ledger} reviewable={catalog.reviewable}
+          onReview={key=>{if (!rangesDirty) setReviewPageKey(key);}} /> :
+          ready.input.sources.map((source, index) => <details key={source.sourceId}
           className="rounded-xl border border-[var(--border-subtle)] p-3">
           <summary className="cursor-pointer text-sm font-medium">
             <FileText className="mr-1 inline h-4 w-4" aria-hidden="true" />
@@ -356,7 +463,7 @@ export default function NotesPdfLocalPreviewModal({
           </ol>
         </details>)}
       </section>}
-      {ready && catalog && excerpt && !provider && catalog.reviewable.length > 0 && <section aria-label="Local study pack" className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-3">
+      {ready && catalog && excerpt && !provider && !rangesDirty && catalog.reviewable.length > 0 && <section aria-label="Local study pack" className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-3">
         <h3 className="text-sm font-semibold">Build a local study excerpt</h3>
         <label className="block text-sm">Excerpt mode
           <select value={mode} onChange={event => {

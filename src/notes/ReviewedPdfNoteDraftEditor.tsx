@@ -1,3 +1,4 @@
+import { formatViewerRanges } from './localPdfReviewLedger';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { revalidatePdfStudyNoteDestination, type PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import {
@@ -147,11 +148,29 @@ export default function ReviewedPdfNoteDraft({
         : 'Unsaved draft. Edits are kept only while this editor is open; changing workspace, account or Notes context discards them. Saving and assigning this draft are not available here.'}
     </p>
     <p aria-label="Draft source coverage" className="text-sm">
-      {seed.mode === 'study' ? 'Study excerpt' : 'Extracted-text transcription'} · {seed.includedPages} included of {seed.inspectedSelectionPages} viewer pages
+      {seed.mode === 'study' ? 'Study excerpt' : 'Extracted-text transcription'} · {seed.localEvidence
+        ? seed.includedPages + ' approved · Attempted ' + seed.localEvidence.coverage.inspected + ' of ' +
+          seed.localEvidence.coverage.knownViewerPages + ' known viewer pages'
+        : seed.includedPages + ' included of ' + seed.inspectedSelectionPages + ' viewer pages'}
       {seed.unavailablePages ? ` · ${seed.unavailablePages} unavailable` : ''}
+      {seed.localEvidence?.coverage.capped ? ` · ${seed.localEvidence.coverage.capped} capped` : ''}
+      {seed.localEvidence?.coverage.notSelected ? ` · ${seed.localEvidence.coverage.notSelected} not selected` : ''}
+      {seed.localEvidence?.coverage.notInspected ? ` · ${seed.localEvidence.coverage.notInspected} not inspected` : ''}
       {seed.excludedFiles ? ` · ${seed.excludedFiles} PDF files excluded` : ''}
       {seed.partial ? ' · Partial source' : ' · Extracted text only'}
     </p>
+    {seed.localEvidence && <details aria-label="Reviewed PDF sources" className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs">
+      <summary className="cursor-pointer font-medium">Reviewed PDF sources</summary>
+      {seed.localEvidence.unknownPageTotals > 0 && <p>Viewer totals unknown for {seed.localEvidence.unknownPageTotals} PDF slots.</p>}
+      <ul className="mt-2 space-y-1">
+        {seed.localEvidence.rows.map(row => <li key={row.fileNumber} className="break-words">
+          PDF {row.fileNumber}: {row.name} · {row.approved.length
+            ? 'Viewer pages ' + formatViewerRanges(row.approved) + ' approved'
+            : 'No viewer pages approved'}
+        </li>)}
+      </ul>
+      <p className="mt-2 text-[var(--text-secondary)]">These ranges describe the original review, not later edits to your draft.</p>
+    </details>}
     {discardRequested ? <div role="group" aria-label="Confirm discarding unsaved draft" className="rounded-lg border border-[var(--border-subtle)] p-3">
       <p className="mb-3 text-sm">Discard this draft and return to {returnToNotes ? 'Notes' : 'the PDF review'}? Unsaved edits and the draft destination will be lost.</p>
       <div className="flex flex-wrap gap-2">

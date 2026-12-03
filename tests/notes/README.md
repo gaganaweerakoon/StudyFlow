@@ -74,3 +74,35 @@ native close flush, a digest or equivalent exact snapshot codec agreement,
 restore/migration/other writer admission, and a fresh readback after actual
 Windows close/reopen. Do not enable production saving based on the mounted
 Chromium fixture.
+
+## Local PDF review ledger
+
+The existing default-off local Notes preview has optional viewer-page ranges
+at file selection and per-PDF refinement. Its ledger anchors each original
+slot by exact bytes/source version once available, including rejected slots
+and explicitly unknown totals. Keep the hard file, byte, page and text caps;
+an invalid or capped later source, or explicit Stop after completed sources,
+does not erase already reviewed text. A new file selection or range run
+invalidates the prior excerpt and clipboard receipt. In-flight bytes from a
+cancelled or replaced run are never included.
+
+A selected readable page is included only from the same run and source
+version. The unsaved draft can disclose which ranges were approved, but this
+does not assign a chapter, verify semantic coverage, add metadata to edited
+text, or perform any new workspace, provider or clipboard action. The
+fixture-only provider retains its previous all-or-nothing staging path;
+whole-page teaching review and literal transcription remain separate.
+
+Run the deterministic local PDF tests (including a synthetic 69-page
+worker fixture) and the actual Notes route in a loopback Vite harness with the same credential-free
+practice described above:
+
+    node --import tsx --test src/notes/pdfStudyNotePreviewAdapter.test.ts src/notes/pdfStudyPackExcerpt.test.ts src/notes/reviewedPdfNoteDraft.test.ts
+    node tests/notes/pdfNotesRouteAcceptance.cjs
+
+The route also exercises 375px/keyboard range selection, exact excerpt
+handoff, retained earlier files after a later rejection or Stop, and an admitted
+source next to a known-but-capped source. The ledger reports those pages
+separately, and distinguishes attempted inspections from known viewer totals
+all the way into the unsaved draft. The existing default-off and no-write
+assertions remain. The source-checks workflow runs the same route test.

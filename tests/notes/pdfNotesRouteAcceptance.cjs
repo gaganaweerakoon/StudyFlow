@@ -166,10 +166,12 @@ async function checkStudyPack(page, requests) {
   await open(page);
   await pick(page,[first,broken,second]);
   await modal(page).getByText('PDF 2: This file could not be read as a valid PDF.',{exact:true}).waitFor();
-  assert.equal(await modal(page).getByRole('region',{name:'Local study pack'}).count(),0);
-  await button(page,'Retry without failed PDF 2').click();
-  await modal(page).getByText(/Files excluded after a failed inspection: 1/u).waitFor();
-  await modal(page).getByText('71 readable of 72 viewer pages · 0 blank · 1 unavailable · 0 not inspected',{exact:true}).waitFor();
+  // Earlier successful text remains after a later file fails. Never
+  // compact the original slot numbers or call the unknown total complete.
+  await modal(page).getByRole('region',{name:'Local study pack'}).waitFor();
+  await modal(page).getByText('PDF 2: broken.pdf (viewer total unknown)',{exact:true}).waitFor();
+  await modal(page).getByText(/Viewer totals unknown for 1 PDF slot/u).waitFor();
+  await modal(page).getByText('71 readable of 72 known viewer pages · 0 blank · 1 unavailable · 0 not selected · 0 not inspected · 0 capped',{exact:true}).waitFor();
   const choice=modal(page).getByLabel('Choose a readable viewer page to review');
   const exactBox=modal(page).getByLabel('Exact text to copy');
   assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
@@ -179,15 +181,15 @@ async function checkStudyPack(page, requests) {
   await choice.selectOption({label:'PDF 1, viewer page 69'});
   await modal(page).getByText(/FIRST_FINAL_STUDY_CANARY/u).waitFor();
   await button(page,'Include as teaching material').click();
-  await choice.selectOption({label:'PDF 2, viewer page 2'});
+  await choice.selectOption({label:'PDF 3, viewer page 2'});
   await button(page,'Exclude this page').click();
-  await choice.selectOption({label:'PDF 2, viewer page 3'});
+  await choice.selectOption({label:'PDF 3, viewer page 3'});
   await button(page,'Include as teaching material').click();
   await modal(page).getByText('2 included · 1 excluded by you · 1 apparent question lists withheld · 67 not reviewed',{exact:true}).waitFor();
   await button(page,'Review exact excerpt').click();
   const exact=await exactBox.inputValue();
   assert.ok(exact.includes('### PDF 1, viewer page 69\n\nExact late file one theory FIRST_FINAL_STUDY_CANARY'));
-  assert.ok(exact.includes('### PDF 2, viewer page 3\n\nExact late file two worked example SECOND_FINAL_STUDY_CANARY'));
+  assert.ok(exact.includes('### PDF 3, viewer page 3\n\nExact late file two worked example SECOND_FINAL_STUDY_CANARY'));
   assert.ok(!/WKS_|EARLY_OMIT|MANUAL_OMIT/u.test(exact));
   await modal(page).getByText('Partial excerpt, not the entire PDF selection.',{exact:true}).waitFor();
   await page.evaluate(()=>{
@@ -225,7 +227,7 @@ async function checkStudyPack(page, requests) {
   await modal(page).getByText('Clipboard access failed. Select and copy the text in the preview manually.',{exact:true}).waitFor();
   assert.equal(await exactBox.inputValue(),transcript);
   await pick(page,[freshFile]);
-  await modal(page).getByText('1 readable of 1 viewer pages · 0 blank · 0 unavailable · 0 not inspected',{exact:true}).waitFor();
+  await modal(page).getByText('1 readable of 1 viewer pages · 0 blank · 0 unavailable · 0 not selected · 0 not inspected · 0 capped',{exact:true}).waitFor();
   assert.equal(await exactBox.count(),0);
   assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
   assert.equal(await modal(page).getByText(/Files excluded after a failed inspection/u).count(),0);
@@ -273,7 +275,7 @@ async function checkDraft(page,requests) {
   assert.equal(await modal(page).getByLabel('Choose local PDF files').count(),0);
   assert.equal(await button(page,'Open as note draft').count(),0);
   assert.equal(await draftModal(page).getByLabel('Draft source coverage').innerText(),
-    'Study excerpt · 2 included of 71 viewer pages · 1 unavailable · Partial source');
+    'Study excerpt · 2 approved · Attempted 71 of 71 known viewer pages · 1 unavailable · Partial source');
   const subject=draftModal(page).getByLabel('Draft subject');
   const unit=draftModal(page).getByLabel('Draft unit');
   const chapter=draftModal(page).getByLabel('Draft chapter');
@@ -353,7 +355,7 @@ async function checkDraftExport(page,requests) {
   const artifact=await exact.inputValue();
   assert.ok(artifact.startsWith('<!-- StudyFlow PDF text excerpt -->\n\n# Edited \\[portable\\] note'));
   assert.match(artifact,/Syllabus reference \(not assigned in StudyFlow\): Test subject → Unit → Distinct verified chapter/u);
-  assert.match(artifact,/1 included of 4 viewer pages in the inspected selection; 1 unavailable/u);
+  assert.match(artifact,/1 approved; attempted 4 of 4 known viewer pages; 1 unavailable/u);
   assert.match(artifact,/edited from a PDF study excerpt; not a faithful transcript\. Partial source\./u);
   assert.ok(artifact.endsWith('\n\n'+bodyText));
   assert.doesNotMatch(artifact,/FINAL_SOURCE_LINE|SECOND_UNSELECTED_SOURCE|draft-active/u);
@@ -462,6 +464,86 @@ async function checkDraftRevocation(page,kind) {
   assert.equal(await button(page,'Open as note draft').count(),0);
   assert.equal(await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.noteCount()),0);
   if(kind!=='restore') await checkNoWrites(page);
+}
+
+async function checkLocalViewerRanges(page) {
+  await page.setViewportSize({width:375,height:690});
+  await open(page);
+  const first = makePdf(Array.from({length:69},(_,index)=>({
+    text:index===0?'Exact first page RANGE_ONE':index===33?'Exact reviewed formula RANGE_34':
+      index===68?'Worked conclusion RANGE_69':'UNSELECTED_SOURCE_CANARY',
+  })));
+  await page.evaluate(()=>{
+    window.__rangeCopyCalls=0;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.__rangeCopyCalls++;}}});
+  });
+  await modal(page).getByLabel('Initial viewer pages (optional)').fill('1, 34, 69');
+  await pick(page,[first]);
+  await modal(page).getByText('3 readable of 69 viewer pages · 0 blank · 0 unavailable · 66 not selected · 0 not inspected · 0 capped',{exact:true}).waitFor();
+  const chooser=modal(page).getByLabel('Choose a readable viewer page to review');
+  assert.deepEqual(await chooser.locator('option').allTextContents(),[
+    'Choose a page','PDF 1, viewer page 1','PDF 1, viewer page 34','PDF 1, viewer page 69',
+  ]);
+  assert.equal(await modal(page).evaluate(dialog=>dialog.scrollWidth <= dialog.clientWidth+1),true);
+  const refine = modal(page).getByText('Refine viewer pages by PDF',{exact:true});
+  await refine.focus();
+  await page.keyboard.press('Enter');
+  await modal(page).getByLabel(/^Viewer pages for PDF 1:/u).fill('34, 69');
+  await modal(page).getByText('Updated ranges have not been inspected yet.',{exact:true}).waitFor();
+  assert.equal(await button(page,'Review exact excerpt').count(),0);
+  await button(page,'Inspect selected ranges').click();
+  await modal(page).getByText('2 readable of 69 viewer pages · 0 blank · 0 unavailable · 67 not selected · 0 not inspected · 0 capped',{exact:true}).waitFor();
+  await chooser.selectOption({label:'PDF 1, viewer page 34'});
+  await button(page,'Include as teaching material').click();
+  await chooser.selectOption({label:'PDF 1, viewer page 69'});
+  await button(page,'Include as teaching material').click();
+  const exact=await openDraft(page,'RANGE_34');
+  assert.match(exact,/RANGE_69/u);
+  assert.doesNotMatch(exact,/RANGE_ONE|UNSELECTED_SOURCE_CANARY/u);
+  await draftModal(page).getByText('Reviewed PDF sources',{exact:true}).click();
+  await draftModal(page).getByText(/Viewer pages 34, 69 approved/u).waitFor();
+  assert.equal(await page.evaluate(()=>window.__rangeCopyCalls),0);
+  assert.equal(await draftModal(page).getByLabel('Draft chapter').inputValue(),'');
+  await checkNoWrites(page);
+}
+
+async function checkKnownCappedCoverage(page) {
+  await open(page);
+  const oversized = {...makePdf(Array.from({length:301},()=>({text:'MUST_NOT_EXTRACT_ANY_CAPPED_PAGE'}))),
+    name:'known-but-capped.pdf'};
+  await pick(page,[freshFile,oversized]);
+  await modal(page).getByText('1 readable of 302 viewer pages · 0 blank · 0 unavailable · 0 not selected · 0 not inspected · 301 capped',{exact:true}).waitFor();
+  await approveDraftPage(page,'PDF 1, viewer page 1');
+  const exact = await openDraft(page,'REPLACEMENT_ROUTE_CANARY');
+  assert.doesNotMatch(exact,/MUST_NOT_EXTRACT_ANY_CAPPED_PAGE/u);
+  assert.equal(await draftModal(page).getByLabel('Draft source coverage').innerText(),
+    'Study excerpt · 1 approved · Attempted 1 of 302 known viewer pages · 301 capped · 1 PDF files excluded · Partial source');
+  await checkNoWrites(page);
+}
+
+async function checkStopKeepsCompletedFile(page) {
+  await open(page);
+  await page.evaluate(()=>{
+    const original=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=function(){
+      if(this.name !== 'held-second.pdf') return original.call(this);
+      File.prototype.arrayBuffer=original;
+      return new Promise((resolve,reject)=>{
+        const file=this;
+        window.__releaseLateLedgerRead=()=>original.call(file).then(resolve,reject);
+      });
+    };
+  });
+  await pick(page,[freshFile,{...oldFile,name:'held-second.pdf'}]);
+  await page.waitForFunction(()=>typeof window.__releaseLateLedgerRead==='function');
+  await button(page,'Cancel inspection').click();
+  await modal(page).getByText('PDF 2: held-second.pdf (viewer total unknown)',{exact:true}).waitFor();
+  await modal(page).getByText(/Viewer totals unknown for 1 PDF slot/u).waitFor();
+  await page.evaluate(()=>window.__releaseLateLedgerRead());
+  await approveDraftPage(page,'PDF 1, viewer page 1');
+  const exact=await openDraft(page,'REPLACEMENT_ROUTE_CANARY');
+  assert.doesNotMatch(exact,/ROUTE_STALE_CANARY/u);
+  await checkNoWrites(page);
 }
 
 async function checkCancelInspection(page) {
@@ -602,10 +684,12 @@ async function checkBrowserRestore(page) {
 }
 
 async function startServer(env,temp,mode='development',offlineFonts=false) {
-  const [{createServer},{default:react}]=await Promise.all([import('vite'),import('@vitejs/plugin-react')]);
+  const [{createServer},{default:react},{default:tailwind}]=await Promise.all([
+    import('vite'),import('@vitejs/plugin-react'),import('@tailwindcss/vite'),
+  ]);
   const fake=path.join(__dirname,'pdfNotesRouteTestPorts.tsx');
   const server=await createServer({
-    root:project,configFile:false,mode,cacheDir:path.join(temp,'vite-'+env+'-'+mode),plugins:[react()],
+    root:project,configFile:false,mode,cacheDir:path.join(temp,'vite-'+env+'-'+mode),plugins:[react(),tailwind()],
     define:{'import.meta.env.VITE_STUDYFLOW_PDF_LOCAL_PREVIEW':env==='default'?'undefined':JSON.stringify(env)},
     resolve:{alias:[
       {find:/^(?:\.\.\/)+firebase\/AuthContext$/u,replacement:fake},
@@ -673,7 +757,13 @@ async function main(){
     await runPage(browser,enabled,'',checkLocalOnly);
     console.log('PASS opt-in local inspection, scan/fidelity warnings, digests, no provider');
     await runPage(browser,enabled,'',checkStudyPack);
-    console.log('PASS local study pack with 69-page PDF, second same-name file, scan, invalid-file recovery, clean excerpt, transcription, exact clipboard, and no save');
+    console.log('PASS local evidence through a failed original slot, 69 pages, same-name files and exact excerpt');
+    await runPage(browser,enabled,'',checkLocalViewerRanges);
+    console.log('PASS keyboard/375px viewer ranges, precise canaries, and unsaved draft evidence');
+    await runPage(browser,enabled,'',checkKnownCappedCoverage);
+    console.log('PASS admitted + known capped source stays truthful through unsaved draft');
+    await runPage(browser,enabled,'',checkStopKeepsCompletedFile);
+    console.log('PASS explicit stop preserves prior file, never accepts late bytes');
     await runPage(browser,enabled,'',checkDraft);
     console.log('PASS exact editable PDF note draft, explicit unambiguous destination, dirty discard, focus and clipboard fallback; zero writes');
     await runPage(browser,enabled,'',checkDraftExport);

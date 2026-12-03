@@ -1,6 +1,7 @@
 // Only this harness injects synthetic auth and a synthetic Notes preview provider.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../../src/index.css';
 import { AppProvider, useApp, type WorkspacePersistence } from '../../src/context/AppContext';
 import { NotesView } from '../../src/components/views/NotesView';
 import { openBrowserWorkspace } from '../../src/browserWorkspace';
