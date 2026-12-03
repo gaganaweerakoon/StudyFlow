@@ -4,6 +4,7 @@ import { extractPageMarkdown, type PdfTextRun, type PdfTextStyle } from './pdfMa
 import { hasBrokenPdfText } from './syllabusMarkdown';
 import type { PdfStudyPageInput, PdfStudyBatchLimits } from './pdfStudyNoteCoverage';
 import type { PdfStudyRunInput, PdfStudyRunRequestLimits } from './pdfStudyNoteRun';
+import { ensureLocalPdfOperatorCompatibility } from './localPdfOperatorCompatibility';
 import { LOCAL_PDF_REVIEW_SLOTS, type LocalPdfReviewManifest, type LocalPdfSlot } from './localPdfReviewLedger';
 
 /** Only user-selected file handles/bytes belong here. No path, URL, or resolver is accepted. */
@@ -281,6 +282,8 @@ export async function preparePdfStudyNotePreview(
   const stopWorkers = () => { for (const task of pending) void close(task); };
   signal?.addEventListener('abort', stopWorkers, {once: true});
   try {
+    checkSignal(signal);
+    ensureLocalPdfOperatorCompatibility();
     const pdf = await guarded(() => import('../vendor/pdf.min.mjs'), signal);
     // Match the app's vendored worker. No CMaps/font CDN or user-controlled URLs.
     pdf.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
@@ -485,6 +488,8 @@ export async function prepareLocalPdfReview(
   }
 
   try {
+    checkSignal(signal);
+    ensureLocalPdfOperatorCompatibility();
     const pdf = await guarded(() => import('../vendor/pdf.min.mjs'), signal);
     pdf.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
     const imageOps = new Set<number>((Object.entries(pdf.OPS) as [string,number][])

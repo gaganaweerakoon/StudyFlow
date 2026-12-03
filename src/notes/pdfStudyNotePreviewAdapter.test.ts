@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test, before } from 'node:test';
+import { ensureLocalPdfOperatorCompatibility } from './localPdfOperatorCompatibility';
 import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
 import { prepareLocalPdfReview, preparePdfStudyNotePreview, type PdfStudyPreviewFile, type PdfStudyPreviewInput } from './pdfStudyNotePreviewAdapter';
 import { buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, formatViewerRanges, parseLocalViewerRanges, summarizeLocalPdfReview, viewerRanges }
@@ -15,12 +16,6 @@ before(async () => {
   // This installed Node lacks the TypedArray helper required by the modern bundled worker.
   if (!('toHex' in Uint8Array.prototype)) Object.defineProperty(Uint8Array.prototype, 'toHex', {
     configurable: true, value(this: Uint8Array) { return Buffer.from(this).toString('hex'); },
-  });
-  if (!('getOrInsertComputed' in Map.prototype)) Object.defineProperty(Map.prototype, 'getOrInsertComputed', {
-    configurable: true, value(this: Map<unknown, unknown>, key: unknown, create: (key: unknown) => unknown) {
-      if (!this.has(key)) this.set(key, create(key));
-      return this.get(key);
-    },
   });
   Object.defineProperty(globalThis, 'DOMMatrix', { configurable: true, value: class UnusedDomMatrix {} });
   Object.defineProperty(globalThis, 'pdfjsWorker', {
@@ -389,8 +384,63 @@ test('stop exposes a bounded immutable completed-slot checkpoint, never late byt
   controller.abort();
   release(second.buffer);
   assert.equal((await run).status,'cancelled');
-  assert.equal(checkpoint.input.sources.length,1);
-  assert.match(checkpoint.input.sources[0].pages[68].text ?? '',/FIRST_69_CANARY/);
+  assert.equal(before.input.sources.length,1);
+  assert.match(before.input.sources[0].pages[68].text ?? '',/FIRST_69_CANARY/);
+});
+
+test('the exact hosted browser fixture reports Sinhala fidelity loss and scan on an older operator runtime', async () => {
+  const name = 'getOrInsertComputed';
+  const descriptor = Object.getOwnPropertyDescriptor(Map.prototype,name);
+  try {
+    assert.equal(Reflect.deleteProperty(Map.prototype,name),true);
+    assert.equal(Object.getOwnPropertyDescriptor(Map.prototype,name),undefined);
+    const checkedInSinhala = Uint8Array.from(readFileSync(new URL('../../tests/notes/pdfStudyNoteAcceptance.sinhala.pdf',import.meta.url)));
+    const result = localReady(await prepareLocalPdfReview(base([
+      {file:file(checkedInSinhala)},{file:file(pdf([{kind:'scan'}]))},
+      {file:file(pdf([{text:'Available neighboring fixture'}]))},
+    ])));
+    assert.deepEqual(result.issues,[
+      {reason:'source_text_fidelity_loss',fileNumber:1,viewerPage:1},
+      {reason:'scan_needs_ocr',fileNumber:2,viewerPage:1},
+    ]);
+    assert.deepEqual(result.input.sources.slice(0,2).map(source=>source.pages[0]),[
+      {pageNumber:1,textState:'unreadable'},{pageNumber:1,textState:'scan'},
+    ]);
+    assert.deepEqual(result.ledger.rows[0].coverage.fidelity,[[1,1]]);
+    const catalog = createPdfStudyPackCatalog(result.input.sources,result.plan,result.ledger);
+    assert.deepEqual(catalog.reviewable.map(page=>page.label),['PDF 3, viewer page 1']);
+  } finally {
+    if (descriptor) Object.defineProperty(Map.prototype,name,descriptor);
+    else Reflect.deleteProperty(Map.prototype,name);
+  }
+});
+
+test('PDF.js map compatibility preserves an existing native function and honors map callback semantics', () => {
+  const name = 'getOrInsertComputed';
+  const descriptor = Object.getOwnPropertyDescriptor(Map.prototype,name);
+  try {
+    const nativeStandIn = () => 'native';
+    Object.defineProperty(Map.prototype,name,{value:nativeStandIn,writable:true,configurable:true});
+    ensureLocalPdfOperatorCompatibility();
+    assert.equal(Object.getOwnPropertyDescriptor(Map.prototype,name)?.value,nativeStandIn);
+
+    assert.equal(Reflect.deleteProperty(Map.prototype,name),true);
+    ensureLocalPdfOperatorCompatibility();
+    const shim = Object.getOwnPropertyDescriptor(Map.prototype,name);
+    assert.equal(shim?.enumerable,false);
+    assert.equal(shim?.configurable,true);
+    assert.equal(shim?.writable,true);
+    const method = shim?.value as (this: Map<number,string|undefined>, key: number, compute: (key:number)=>string|undefined)=>string|undefined;
+    const map = new Map<number,string|undefined>([[1,undefined]]);
+    assert.equal(method.call(map,1,()=>{throw Error('Present key was computed');}),undefined);
+    assert.equal(method.call(map,-0,key=>{assert.ok(Object.is(key,0)); map.set(key,'reentrant'); return 'computed';}),'computed');
+    assert.equal(map.get(0),'computed');
+    assert.throws(()=>method.call(map,2,()=>{throw Error('not stored');}),/not stored/u);
+    assert.equal(map.has(2),false);
+  } finally {
+    if (descriptor) Object.defineProperty(Map.prototype,name,descriptor);
+    else Reflect.deleteProperty(Map.prototype,name);
+  }
 });
 
 test('viewer range input is bounded and rejects printed labels/overflow rather than clipping', () => {

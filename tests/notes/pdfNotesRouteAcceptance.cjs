@@ -113,6 +113,12 @@ async function checkDefaultOff(page, requests) {
 
 async function checkLocalOnly(page, requests) {
   await open(page);
+  // Exercise the older Chromium path intentionally, even if the pinned driver
+  // is later upgraded to a browser with this Map method.
+  await page.evaluate(()=>{
+    if(!Reflect.deleteProperty(Map.prototype,'getOrInsertComputed') || 'getOrInsertComputed' in Map.prototype)
+      throw Error('Could not exercise a renderer without Map#getOrInsertComputed');
+  });
   assert.equal(await modal(page).getByRole('button',{name:'Run injected analysis'}).count(),0);
   await modal(page).getByText(/AI analysis is unavailable in this preview/u).waitFor();
   await modal(page).getByText(/Extracted text only/u).waitFor();
@@ -120,6 +126,8 @@ async function checkLocalOnly(page, requests) {
   await pick(page,[sinhala,imageOnly,freshFile,mixedHeader]);
   await exact(page,'PDF 1, viewer page 1: Text fidelity warning: the PDF reader appears to have lost joining characters. This page was withheld.');
   await exact(page,'PDF 2, viewer page 1: Image-only page. Text recognition (OCR) is unavailable here.');
+  assert.deepEqual(await modal(page).getByLabel('Choose a readable viewer page to review')
+    .locator('option').allTextContents(),['Choose a page','PDF 3, viewer page 1','PDF 4, viewer page 1']);
   await modal(page).getByText('PDF 3: '+fileName+' (1 viewer pages)',{exact:true}).click();
   await exact(page,checksum(freshFile));
   await exact(page,'pdfjs-study-text-v1:'+checksum(freshFile));

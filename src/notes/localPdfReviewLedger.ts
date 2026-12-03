@@ -98,6 +98,11 @@ export const formatViewerRanges = (ranges: readonly ViewerRange[]) =>
 const categories: readonly LocalPageCoverage[] = [
   'readable','blank','scan','fidelity','unreadable','oversized','not-selected','not-inspected','capped',
 ];
+function emptyCoverageBuckets<T>(): Record<LocalPageCoverage, T[]> {
+  return {readable:[], blank:[], scan:[], fidelity:[], unreadable:[], oversized:[],
+    'not-selected':[], 'not-inspected':[], capped:[]};
+}
+
 const budgetIssues: readonly LocalPdfSlot['unavailable'][] = [
   'file_count_limit','file_size_limit','total_byte_limit','file_page_limit','total_page_limit','extracted_text_limit',
 ];
@@ -130,7 +135,7 @@ export function buildLocalPdfReviewLedger(manifest: LocalPdfReviewManifest, inve
       ? (slot.requested === undefined ? Object.freeze([[1,expected] as const]) : viewerRanges(slot.requested))
       : [];
     const selected = expected && requestValid ? countViewerRanges(requested) : undefined;
-    const coverage = Object.fromEntries(categories.map(status =>[status, []])) as Record<LocalPageCoverage, readonly ViewerRange[]>;
+    const coverage: Record<LocalPageCoverage, readonly ViewerRange[]> = emptyCoverageBuckets<ViewerRange>();
     let inspected = 0;
     if (expected && !slot.source) {
       if (requestValid) {
@@ -142,7 +147,7 @@ export function buildLocalPdfReviewLedger(manifest: LocalPdfReviewManifest, inve
       if (!expected || expected > LOCAL_VIEWER_PAGE_MAX || pages?.size !== expected || !requestValid)
         throw new Error('Incomplete PDF inventory');
       const fidelity = new Set(slot.fidelityPages);
-      const buckets = Object.fromEntries(categories.map(status =>[status, []])) as Record<LocalPageCoverage, number[]>;
+      const buckets = emptyCoverageBuckets<number>();
       for (const [page,status] of pages) {
         const category = status === 'not_selected' ? 'not-selected' :
           slot.cappedFrom && page >= slot.cappedFrom ? 'capped' :
