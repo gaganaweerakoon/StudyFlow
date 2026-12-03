@@ -41,3 +41,36 @@ both job logs show the compiled integration test passing alongside the
 existing storage suite. This is not proof of a PDF draft save, full Tauri
 IPC or UI, cross-workspace lineage/fencing, or Rust/JS canonical digest parity;
 those need their own native implementation and acceptance tests.
+
+## Mounted reviewed note save (disposable-only)
+
+`pdfReviewedNoteSaveAcceptance.html` mounts the **actual** AppProvider,
+NotesView, local PDF inspector, and editable ReviewedPdfNoteDraft. Save is
+reachable only when both a fixture workspace transport and an explicit Notes
+test port are supplied, and only in a desktop-shaped non-demo mount. No
+production App/desktop or browser construction supplies either port. The
+fixture still uses the actual local PDF excerpt and explicit chapter
+confirmation; only auth, general Pip, network stylesheet loading, and the
+synthetic durability adapter are isolated. The browser driver rejects all
+requests outside its loopback origin.
+
+Run `PIP_DRIVER=/path/to/playwright-core PIP_CHROMIUM_PATH=/path/to/chromium node tests/notes/pdfReviewedNoteSaveAcceptance.cjs`.
+The acceptance checks both gates, exact edited text (not the portable export
+wrapper), whole workspace revision/digest admission, verified merge before
+ACK, preservation of an unrelated held edit, no acknowledgment on scope
+change, and corrupt proof, failed inspect, and lost ACK recovery without a
+second insertion. A local mutation during an awaited ACK cannot publish a
+receipt or enqueue a snapshot that clobbers the verified disk note. After an uncertain dispatch the original editor is locked
+but retains the draft and can explicitly check the same receipt; no false
+“Saved” is shown. Ordinary fixture writes queue through the same AppProvider
+lane and remain fenced while waiting. Restore, whole-workspace replacement,
+A04 and Google paths are not supplied or used in this fixture.
+
+The injected adapter is **not** Tauri and survives only for the lifetime of
+the fixture page. In particular, one cannot recover a pending native receipt
+after leaving its editor scope/restart in this slice. The next Windows slice
+still needs the scoped native boot/readhead/ordinary and exact IPC, actual
+native close flush, a digest or equivalent exact snapshot codec agreement,
+restore/migration/other writer admission, and a fresh readback after actual
+Windows close/reopen. Do not enable production saving based on the mounted
+Chromium fixture.

@@ -1,3 +1,10 @@
+import {
+  fixtureReviewedNote, sameReviewedNoteBinding,
+  type ReviewedNoteFixtureIntent, type ReviewedNoteFixtureOutcome, type ReviewedNoteFixtureRequest,
+  type ReviewedNoteFixtureTransport,
+} from '../notes/reviewedNoteFixtureSave';
+import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNoteDraft';
+
 import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
 import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
@@ -235,6 +242,7 @@ interface AppContextValue {
   recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
   durableWorkspace: boolean;
   exactDurablePipNoteReady: boolean;
+  saveReviewedNoteFixture?: (request: ReviewedNoteFixtureRequest) => Promise<ReviewedNoteFixtureOutcome>;
   commitDurablePipNote: (input: DurablePipNoteCommitInput) => Promise<DurablePipNoteCommitResult>;
   inspectDurableReceipt: (
     operationId: string,
@@ -486,6 +494,8 @@ export interface ExactDesktopWorkspaceWriter {
 
 export interface WorkspacePersistence {
   initial: WorkspaceSnapshot | undefined;
+  /** Explicit disposable/test host only. Production desktop/browser constructors do not set this. */
+  reviewedNoteFixtureTransport?: ReviewedNoteFixtureTransport;
   writer: {
     flush: () => Promise<void>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
@@ -583,7 +593,8 @@ function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerS
 
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
-  const restoreBrowserWorkspace = workspace?.writer.restoreBrowserWorkspace;
+  const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
+  const restoreBrowserWorkspace = reviewedFixture ? undefined : workspace?.writer.restoreBrowserWorkspace;
   const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
   const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
   const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
@@ -781,6 +792,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const inFlightA04CommitRef = useRef<{ promise: Promise<void> } | null>(null);
   const a04CommitQueueRef = useRef<Promise<void>>(Promise.resolve());
   const workspaceReplacementRef = useRef(false);
+  const liveFixturePort = useRef(reviewedFixture);
+  liveFixturePort.current = reviewedFixture;
+  const liveFixtureWorkspace = useRef(workspace);
+  liveFixtureWorkspace.current = workspace;
+  const liveFixtureRoute = useRef(route);
+  liveFixtureRoute.current = route;
+  const reviewedAttempt = useRef<{
+    intent: ReviewedNoteFixtureIntent;
+    draftScope: string;
+    base: WorkspaceSnapshot;
+    transport: ReviewedNoteFixtureTransport;
+    merged: boolean;
+  } | undefined>(undefined);
+
 
   const queueExclusiveWorkspaceWrite = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
     const result = a04CommitQueueRef.current.then(work);
@@ -797,7 +822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     receipt: PipWriteReceipt;
   } | null>(null);
 
-  const exactWriter = desktop && workspace && isExactDesktopWriter(workspace.writer) ? workspace.writer : null;
+  const exactWriter = desktop && workspace && !reviewedFixture && isExactDesktopWriter(workspace.writer) ? workspace.writer : null;
   const exactDurablePipNoteReady = Boolean(exactWriter);
   const mountedWorkspaceRef = useRef(true);
   const exactWriterRef = useRef(exactWriter);
@@ -812,7 +837,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     while (inFlightA04CommitRef.current) {
       await inFlightA04CommitRef.current.promise.catch(() => {});
     }
-    if (workspaceReplacementRef.current) return;
+    if (workspaceReplacementRef.current || reviewedAttempt.current) return;
     const current = latestSnapshotRef.current;
     const hasQueued = Boolean(workspace.writer.hasPending?.());
     if (savedSnapshot.current === current && !hasQueued) return;
@@ -832,18 +857,123 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const saveWorkspace = useCallback(async () => {
     if (!workspace) return;
+    if (reviewedFixture) {
+      // The disposable host never has an out-of-band ordinary save path. Do
+      // not accumulate a queue of detached saves while one receipt is pending.
+      if (reviewedAttempt.current) return;
+      return queueExclusiveWorkspaceWrite(saveLatestOrdinaryWorkspace);
+    }
     if (inFlightA04CommitRef.current) {
       return saveLatestOrdinaryWorkspace();
     }
     if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
     return saveLatestOrdinaryWorkspace();
-  }, [workspace, snapshot, saveLatestOrdinaryWorkspace]);
+  }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
 
   function autosave() {
     void saveWorkspace().catch(() => {});
   }
 
   useEffect(autosave, [saveWorkspace]);
+
+  const saveReviewedNoteFixture = useCallback((request: ReviewedNoteFixtureRequest): Promise<ReviewedNoteFixtureOutcome> => {
+    // Copy plain intent synchronously: a queued turn must not read mutable props.
+    const draft = Object.freeze({
+      title: request.draft.title.trim(), content: request.draft.content,
+      destination: Object.freeze({...request.draft.destination}),
+    });
+    const draftScope = Object.freeze({...request.scope});
+    const draftScopeKey = canonicalJsonSha256(draftScope);
+    return queueExclusiveWorkspaceWrite(async () => {
+      const blocked = {status: 'blocked'} as const;
+      const pending = {status: 'pending'} as const;
+      const sameHost = () => mountedWorkspaceRef.current && liveFixturePort.current === reviewedFixture &&
+        liveFixtureWorkspace.current === workspace;
+      const current = () => sameHost() && liveFixtureRoute.current === 'notes' && request.isCurrent();
+      const placement = () => verifyExplicitReviewedPdfNoteDestination(
+        latestSnapshotRef.current.subjects, draftScope, draft.destination,
+      );
+      if (!reviewedFixture || !current() || !placement() || workspaceReplacementRef.current ||
+          !draft.title || !draft.content.trim() || draft.content.includes(String.fromCharCode(0))) return blocked;
+
+      let attempt = reviewedAttempt.current;
+      if (attempt) {
+        // Only original editor scope + byte-identical reviewed draft can retry.
+        if (attempt.transport !== reviewedFixture || attempt.draftScope !== draftScopeKey ||
+            canonicalJsonSha256(draft) !== canonicalJsonSha256(attempt.intent.draft) || !request.resume) return pending;
+      } else {
+        if (request.resume) return blocked;
+        try {
+          await saveLatestOrdinaryWorkspace();
+          if (!current() || !placement() || savedSnapshot.current !== latestSnapshotRef.current) return blocked;
+          const base = latestSnapshotRef.current;
+          const head = await reviewedFixture.readHead();
+          if (!current() || !placement() || latestSnapshotRef.current !== base ||
+              head.snapshotHash !== canonicalJsonSha256(base) || !head.binding.workspaceId || head.binding.generation < 1 ||
+              !Number.isSafeInteger(head.binding.generation) ||
+              head.pendingOperationId || !Number.isSafeInteger(head.revision) ||
+              head.revision < 1 || head.revision >= Number.MAX_SAFE_INTEGER) return blocked;
+          const intent = Object.freeze({
+            binding: Object.freeze({...head.binding}), revision: head.revision,
+            operationId: crypto.randomUUID(), draft,
+          });
+          attempt = {intent, draftScope: draftScopeKey, base, transport: reviewedFixture, merged: false};
+          // Guard *before* dispatch. A rejected promise is not proof of non-commit.
+          reviewedAttempt.current = attempt;
+          try { await reviewedFixture.submit(intent); } catch { /* Resolve ambiguity through readback. */ }
+        } catch {
+          return reviewedAttempt.current ? pending : blocked;
+        }
+      }
+
+      const {intent, base} = attempt;
+      const expected = fixtureReviewedNote(intent);
+      const diskSnapshot = {...base, notes: [expected, ...base.notes]};
+      const expectedHash = canonicalJsonSha256(diskSnapshot);
+      try {
+        if (!current()) return pending;
+        const {binding, revision, operationId} = intent;
+        const proof = await reviewedFixture.inspect({binding, revision, operationId});
+        const head = await reviewedFixture.readHead();
+        // If the ACK response was lost, a fresh verified receipt with no pending
+        // write can release only an attempt we already merged locally.
+        const ackRecovered = attempt.merged && !head.pendingOperationId;
+        if (!current() || !placement() || !sameReviewedNoteBinding(proof.binding, binding) ||
+            !sameReviewedNoteBinding(head.binding, binding) || proof.operationId !== operationId ||
+            proof.revision !== revision + 1 || head.revision !== proof.revision || head.snapshotHash !== expectedHash ||
+            (!ackRecovered && head.pendingOperationId !== operationId) ||
+            canonicalJsonSha256(proof.note) !== canonicalJsonSha256(expected)) return pending;
+
+        const old = latestSnapshotRef.current.notes.filter(note => note.id === expected.id);
+        if (old.length > 1 || (old.length === 1 && canonicalJsonSha256(old[0]) !== canonicalJsonSha256(expected))) return pending;
+        if (ackRecovered && old.length !== 1) return pending;
+        if (!old.length) flushSync(() => setNotes(previous => previous.some(note => note.id === expected.id)
+          ? previous : [structuredClone(proof.note), ...previous]));
+        const merged = latestSnapshotRef.current.notes.filter(note => note.id === expected.id);
+        if (merged.length !== 1 || canonicalJsonSha256(merged[0]) !== canonicalJsonSha256(expected) || !current()) return pending;
+
+        // No visible receipt before exact readback AND actual React merge AND an ACK readback.
+        attempt.merged = true;
+        if (!ackRecovered) await reviewedFixture.acknowledge(proof);
+        const acknowledged = await reviewedFixture.readHead();
+        const stillMerged = latestSnapshotRef.current.notes.filter(note => note.id === expected.id);
+        if (!sameHost() || !sameReviewedNoteBinding(acknowledged.binding, binding) ||
+            acknowledged.pendingOperationId || acknowledged.revision !== proof.revision ||
+            acknowledged.snapshotHash !== expectedHash || stillMerged.length !== 1 ||
+            canonicalJsonSha256(stillMerged[0]) !== canonicalJsonSha256(expected)) return pending;
+
+        savedSnapshot.current = canonicalJsonSha256(latestSnapshotRef.current) === canonicalJsonSha256(diskSnapshot)
+          ? latestSnapshotRef.current : diskSnapshot;
+        reviewedAttempt.current = undefined;
+        // Any ordinary edit received while fenced remains in React and goes
+        // through this same lane only after ACK; never queue a stale snapshot.
+        void queueExclusiveWorkspaceWrite(saveLatestOrdinaryWorkspace).catch(() => {});
+        return current() ? {status: 'saved', noteId: expected.id} : blocked;
+      } catch {
+        return pending;
+      }
+    });
+  }, [workspace, reviewedFixture, queueExclusiveWorkspaceWrite, saveLatestOrdinaryWorkspace]);
 
   const commitDurablePipNote = useCallback(
     (input: DurablePipNoteCommitInput): Promise<DurablePipNoteCommitResult> => {
@@ -2443,7 +2573,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       window.location.reload();
     });
 
-  const importLegacyBackup = workspace && !restoreBrowserWorkspace ? (async () => {
+  const importLegacyBackup = workspace && !restoreBrowserWorkspace && !reviewedFixture ? (async () => {
     try {
       const legacy = await chooseLegacyBackup();
       if (!legacy) return;
@@ -2466,7 +2596,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   }) : undefined;
 
-  const wipeData = workspace && !restoreBrowserWorkspace ? (async (sections: WipeSection[]) => {
+  const wipeData = workspace && !restoreBrowserWorkspace && !reviewedFixture ? (async (sections: WipeSection[]) => {
     if (!sections.length) return;
     try {
       await replaceWholeWorkspace((current) => sections.reduce(wipeWorkspace, current));
@@ -2492,7 +2622,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setPreferences(previous => mergeLedger(previous, accountSub, ledger));
       });
     }
-    const withCurrent = workspace?.writer.withCurrentBrowserWorkspace;
+    const withCurrent = reviewedFixture ? undefined : workspace?.writer.withCurrentBrowserWorkspace;
     if (!withCurrent) throw new Error('A durable browser workspace is required for Google writes.');
     return queueExclusiveWorkspaceWrite(async () => {
       await saveLatestOrdinaryWorkspace();
@@ -2687,6 +2817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         recordPipWriteReceipt,
         durableWorkspace: Boolean(workspace),
         exactDurablePipNoteReady,
+        saveReviewedNoteFixture: reviewedFixture ? saveReviewedNoteFixture : undefined,
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,

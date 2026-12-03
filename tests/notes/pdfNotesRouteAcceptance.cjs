@@ -601,7 +601,7 @@ async function checkBrowserRestore(page) {
   ]);
 }
 
-async function startServer(env,temp,mode='development') {
+async function startServer(env,temp,mode='development',offlineFonts=false) {
   const [{createServer},{default:react}]=await Promise.all([import('vite'),import('@vitejs/plugin-react')]);
   const fake=path.join(__dirname,'pdfNotesRouteTestPorts.tsx');
   const server=await createServer({
@@ -610,6 +610,8 @@ async function startServer(env,temp,mode='development') {
     resolve:{alias:[
       {find:/^(?:\.\.\/)+firebase\/AuthContext$/u,replacement:fake},
       {find:/^(?:\.\.\/)+assistant\/AssistantContext$/u,replacement:fake},
+      ...(offlineFonts ? [{find:/^(?:\.\.\/)+notes\/unicodeFonts$/u,
+        replacement:path.join(__dirname,'reviewedNoteSaveOfflineFonts.ts')}] : []),
     ]},
     server:{host:'127.0.0.1',port:0,strictPort:true,hmr:false,watch:null,
       fs:{allow:[project,fs.realpathSync(path.join(project,'node_modules')),temp]}},
@@ -618,7 +620,7 @@ async function startServer(env,temp,mode='development') {
   return server;
 }
 
-async function runPage(browser,server,query,check) {
+async function runPage(browser,server,query,check, entry='pdfNotesRouteAcceptance.html') {
   const origin='http://127.0.0.1:'+server.httpServer.address().port;
   const context=await browser.newContext({serviceWorkers:'block'});
   const outside=[],requests=[],errors=[];
@@ -643,7 +645,7 @@ async function runPage(browser,server,query,check) {
     page.on('pageerror',error=>errors.push(error));
     page.setDefaultTimeout(12_000);
     try {
-      await page.goto(origin+'/tests/notes/pdfNotesRouteAcceptance.html'+query);
+      await page.goto(origin+'/tests/notes/'+entry+query);
       await check(page,requests);
     } catch(error) {
       console.error('Page:',(await page.locator('body').innerText()).slice(0,2200));
@@ -698,4 +700,5 @@ async function main(){
     await browser?.close();await offline?.close();await enabled?.close();await sites?.close();fs.rmSync(temp,{recursive:true,force:true});
   }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+if (require.main === module) main().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports = {startServer, runPage, open, pick, approveDraftPage, openDraft, button, draftModal, pdf};

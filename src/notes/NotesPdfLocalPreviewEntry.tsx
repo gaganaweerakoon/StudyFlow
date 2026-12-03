@@ -17,12 +17,14 @@ type OpenScope = {
 // The actual app supplies no provider. Only isolated test mounts should inject one.
 export type NotesPdfPreviewTestPorts = {
   readonly provider?: PdfStudyRunProvider;
+  /** Also requires an explicit disposable AppProvider transport. */
+  readonly reviewedNoteSave?: true;
   /** Test fixture page choices indexed by selected file. Never used without the injected provider. */
   readonly selectedViewerPages?: readonly (readonly number[] | undefined)[];
 };
 
 export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: NotesPdfPreviewTestPorts }) {
-  const { route, subjects, notesSyllabusScope, selectedNoteId, demo, durableWorkspace, preferences } = useApp();
+  const { route, subjects, notesSyllabusScope, selectedNoteId, demo, durableWorkspace, preferences, saveReviewedNoteFixture } = useApp();
   const { user, authReady } = useAuth();
   const [opened, setOpened] = useState<OpenScope>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -73,6 +75,7 @@ export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: 
         subjects={active.subjects}
         onClose={close}
         provider={active.testPorts?.provider}
+        saveReviewedNoteFixture={active.testPorts?.reviewedNoteSave === true ? saveReviewedNoteFixture : undefined}
         selectedViewerPages={active.testPorts?.selectedViewerPages}
       />
     </Suspense>}

@@ -5,11 +5,14 @@ import {
   REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT, REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT, type ReviewedPdfNoteDraftSeed, type ReviewedPdfNoteMarkdown,
 } from './reviewedPdfNoteDraft';
 
+import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
+
 const editorClass = 'mt-1 block w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2';
 const smallButton = 'rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm disabled:opacity-50';
 
 export default function ReviewedPdfNoteDraft({
   seed, subjects, discardRequested, returnToNotes, onRequestDiscard, onRequestReturnToNotes, onKeepEditing, onDiscard,
+  fixtureSave, onFixtureGuardChange, onReturnAfterVerifiedSave,
 }: {
   readonly seed: ReviewedPdfNoteDraftSeed;
   readonly subjects: readonly PdfStudyNoteSyllabusSubject[];
@@ -19,8 +22,14 @@ export default function ReviewedPdfNoteDraft({
   readonly onRequestReturnToNotes: () => void;
   readonly onKeepEditing: () => void;
   readonly onDiscard: () => void;
+  readonly fixtureSave?: (request: ReviewedNoteFixtureRequest) => Promise<ReviewedNoteFixtureOutcome>;
+  readonly onFixtureGuardChange: (locked: boolean) => void;
+  readonly onReturnAfterVerifiedSave: () => void;
 }) {
   const mounted = useRef(false);
+  const saveBusy = useRef(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'pending' | 'blocked' | 'saved'>('idle');
+  const locked = saveState === 'saving' || saveState === 'pending' || saveState === 'saved';
   const portableText = useRef<HTMLTextAreaElement>(null);
   const exportVersion = useRef(0);
   const clipboardBusy = useRef(false);
@@ -73,6 +82,30 @@ export default function ReviewedPdfNoteDraft({
     setCopyResult(undefined);
   }
 
+  async function saveFixtureDraft(resume: boolean) {
+    if (!fixtureSave || !reviewed?.hasDestination || !liveConfirmation || saveBusy.current ||
+        discardRequested || saveState === 'saved') return;
+    saveBusy.current = true;
+    onFixtureGuardChange(true);
+    setSaveState('saving');
+    const version = exportVersion.current;
+    const isCurrent = () => mounted.current && liveExport.current === reviewed && exportVersion.current === version;
+    try {
+      const saved = await fixtureSave({
+        resume, scope: seed.scope, isCurrent,
+        draft: {title, content: body, destination: {...currentPath}},
+      });
+      if (isCurrent()) {
+        setSaveState(saved.status);
+        onFixtureGuardChange(saved.status === 'pending');
+      } else if (mounted.current) {
+        setSaveState('pending');
+      }
+    } catch {
+      if (mounted.current) setSaveState('pending');
+    } finally { saveBusy.current = false; }
+  }
+
   async function copyEditedDraft() {
     if (!reviewed || liveExport.current !== reviewed || clipboardBusy.current) return;
     const version = exportVersion.current;
@@ -110,8 +143,8 @@ export default function ReviewedPdfNoteDraft({
 
   return <section aria-label="Unsaved PDF note draft editor" className="space-y-4 p-5">
     <p className="rounded-lg border border-[var(--border-subtle)] p-3 text-sm">
-      Unsaved draft. Edits are kept only while this editor is open; changing workspace, account or Notes context discards them.
-      Saving and assigning this draft are not available here.
+      {fixtureSave ? 'Disposable fixture: only an explicitly reviewed draft can be tested against the isolated save transport.'
+        : 'Unsaved draft. Edits are kept only while this editor is open; changing workspace, account or Notes context discards them. Saving and assigning this draft are not available here.'}
     </p>
     <p aria-label="Draft source coverage" className="text-sm">
       {seed.mode === 'study' ? 'Study excerpt' : 'Extracted-text transcription'} · {seed.includedPages} included of {seed.inspectedSelectionPages} viewer pages
@@ -127,14 +160,14 @@ export default function ReviewedPdfNoteDraft({
       </div>
     </div> : <>
       <label className="block text-sm">Draft title
-        <input ref={titleInput} value={title} maxLength={REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT}
+        <input ref={titleInput} value={title} readOnly={locked} maxLength={REVIEWED_PDF_NOTE_DRAFT_TITLE_LIMIT}
           onChange={event => {invalidateExport(); setTitle(event.currentTarget.value);}} className={editorClass} />
       </label>
       <label className="block text-sm">Draft body
-        <textarea value={body} maxLength={REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT}
+        <textarea value={body} readOnly={locked} maxLength={REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT}
           onChange={event => {invalidateExport(); setBody(event.currentTarget.value);}} className={editorClass + ' h-52 font-mono'} />
       </label>
-      <fieldset className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
+      <fieldset disabled={locked} className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
         <legend className="px-1 text-sm font-medium">Optional syllabus destination for this draft</legend>
         <p className="text-sm">Choose an existing subject, unit and chapter, then confirm. Nothing is assigned or created in StudyFlow.</p>
         {catalogue.length === 0 && <p className="text-sm">No unambiguous active chapter destination is available in this scope.</p>}
@@ -174,7 +207,7 @@ export default function ReviewedPdfNoteDraft({
         <h3 className="text-sm font-semibold">Export edited note as Markdown</h3>
         <p className="text-sm">Review your edited text and syllabus reference before copying. Copying does not create a note or assign a chapter.</p>
         {currentExport.status !== 'ready' && <p className="text-sm">{exportBlocked[currentExport.status]}</p>}
-        <button type="button" className={smallButton} disabled={currentExport.status !== 'ready'} onClick={() => {
+        <button type="button" className={smallButton} disabled={locked || currentExport.status !== 'ready'} onClick={() => {
           if (currentExport.status !== 'ready') return;
           setCopyResult(undefined);
           setReviewedExport(currentExport);
@@ -183,17 +216,33 @@ export default function ReviewedPdfNoteDraft({
           <label className="block text-sm">Exact portable Markdown
             <textarea ref={portableText} readOnly value={reviewed.text} className={editorClass + ' h-40 font-mono'} />
           </label>
-          <button type="button" className={smallButton} disabled={copyBusy} onClick={() => void copyEditedDraft()}>
+          <button type="button" className={smallButton} disabled={locked || copyBusy} onClick={() => void copyEditedDraft()}>
             {copyBusy ? 'Copying…' : 'Copy edited draft'}
           </button>
           {copyResult && <p role="status" className="text-sm">{copyResult === 'copied'
             ? 'Edited Markdown copied to the clipboard. Nothing was saved in StudyFlow.'
             : 'Clipboard access failed. The Markdown is selected above; copy it manually.'}</p>}
-          <button type="button" className={smallButton} onClick={onRequestReturnToNotes}>Return to Notes</button>
+          <button type="button" className={smallButton} disabled={locked} onClick={onRequestReturnToNotes}>Return to Notes</button>
           <p className="text-sm">After copying, open Notes and create a note manually. Paste the Markdown and choose the syllabus destination there if needed. In Practice Tests or Flashcards, select that note and explicitly choose an excerpt to generate from.</p>
         </>}
       </section>
-      <button ref={discardTrigger} type="button" onClick={onRequestDiscard} className={smallButton}>Discard draft</button>
+      {fixtureSave && <section aria-label="Disposable fixture save" className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
+        <p className="text-sm">Test save stores the edited title and body, not the portable export wrapper.</p>
+        {(saveState === 'idle' || saveState === 'blocked') && <button type="button" className={smallButton}
+          disabled={!reviewed?.hasDestination || !liveConfirmation || copyBusy}
+          onClick={() => void saveFixtureDraft(false)}>Save reviewed note in fixture</button>}
+        {saveState === 'saving' && <p role="status">Checking the isolated save. No receipt yet.</p>}
+        {saveState === 'blocked' && <p role="status">The isolated save could not start. Your draft remains editable.</p>}
+        {saveState === 'pending' && <>
+          <p role="status">Save verification pending. The draft is held; this is not a save receipt.</p>
+          <button type="button" className={smallButton} onClick={() => void saveFixtureDraft(true)}>Check pending fixture save</button>
+        </>}
+        {saveState === 'saved' && <>
+          <p role="status">Verified and saved in the disposable workspace.</p>
+          <button type="button" className={smallButton} onClick={onReturnAfterVerifiedSave}>Return to Notes after verified save</button>
+        </>}
+      </section>}
+      <button ref={discardTrigger} type="button" disabled={locked} onClick={onRequestDiscard} className={smallButton}>Discard draft</button>
     </>}
   </section>;
 }

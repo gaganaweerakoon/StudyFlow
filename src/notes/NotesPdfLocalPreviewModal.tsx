@@ -10,6 +10,7 @@ import ReviewedPdfNoteDraft from './ReviewedPdfNoteDraft';
 import type { PdfStudyNoteSyllabusSubject } from './pdfStudyNoteDestination';
 import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
+import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
 
 const issueText: Record<PdfStudyPreviewIssue['reason'], string> = {
@@ -56,7 +57,7 @@ function formatIssue(problem: PdfStudyPreviewIssue): string {
 }
 
 export default function NotesPdfLocalPreviewModal({
-  workspaceId, subjectId, subjects, onClose, provider, selectedViewerPages,
+  workspaceId, subjectId, subjects, onClose, provider, selectedViewerPages, saveReviewedNoteFixture,
 }: {
   readonly workspaceId: string;
   readonly subjectId?: string;
@@ -65,6 +66,7 @@ export default function NotesPdfLocalPreviewModal({
   /** Explicit test-only injection, never read from app settings, globals, or a model registry. */
   readonly provider?: PdfStudyRunProvider;
   readonly selectedViewerPages?: readonly (readonly number[] | undefined)[];
+  readonly saveReviewedNoteFixture?: (request: ReviewedNoteFixtureRequest) => Promise<ReviewedNoteFixtureOutcome>;
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -74,6 +76,12 @@ export default function NotesPdfLocalPreviewModal({
   const openDraftButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<ReviewedPdfNoteDraftSeed>();
   const [discardRequested, setDiscardRequested] = useState<'review' | 'notes'>();
+  const guardedDraft = useRef(false);
+  const [closeGuarded, setCloseGuarded] = useState(false);
+  const guardDraft = (guarded: boolean) => {
+    guardedDraft.current = guarded;
+    setCloseGuarded(guarded);
+  };
   const current = useRef<AbortController | undefined>(undefined);
   const liveInput = useRef<PdfStudyRunInput | undefined>(undefined);
   const startedAnalysis = useRef<AbortController | undefined>(undefined);
@@ -265,6 +273,7 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   function dismiss() {
+    if (guardedDraft.current) return;
     if (!draft) onClose();
     else if (discardRequested) setDiscardRequested(undefined);
     else setDiscardRequested('review');
@@ -284,13 +293,16 @@ export default function NotesPdfLocalPreviewModal({
           {draft ? 'Edit reviewed text without changing your workspace.' : 'Extracted text only. Images and scans may contain material this inspection cannot read.'}
         </p>
       </div>
-      <button type="button" aria-label={draft ? 'Close note draft' : 'Close PDF inspection'} className="rounded-lg p-2 hover:bg-[var(--bg-surface-hover)]" onClick={dismiss}>
+      <button type="button" aria-label={draft ? 'Close note draft' : 'Close PDF inspection'} disabled={closeGuarded} className="rounded-lg p-2 hover:bg-[var(--bg-surface-hover)]" onClick={dismiss}>
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
     </header>
     {draft ? <ReviewedPdfNoteDraft seed={draft} subjects={subjects} discardRequested={Boolean(discardRequested)} returnToNotes={discardRequested === 'notes'}
       onRequestDiscard={() => setDiscardRequested('review')} onRequestReturnToNotes={() => setDiscardRequested('notes')} onKeepEditing={() => setDiscardRequested(undefined)}
-      onDiscard={discardDraft} /> : <div className="space-y-4 p-5">
+      onDiscard={discardDraft}
+      fixtureSave={saveReviewedNoteFixture}
+      onFixtureGuardChange={guardDraft}
+      onReturnAfterVerifiedSave={onClose} /> : <div className="space-y-4 p-5">
       <p className="text-sm text-[var(--text-secondary)]">
         {provider ? 'Isolated test analysis only.' : 'AI analysis is unavailable in this preview.'} No files are uploaded or saved.
       </p>
