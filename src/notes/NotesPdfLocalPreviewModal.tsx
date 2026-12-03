@@ -1,7 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { FileText, X } from 'lucide-react';
 import { createPdfStudyNotePlan, type PdfStudyPlan } from './pdfStudyNoteCoverage';
 import type { PdfStudyPreviewIssue, PdfStudyPreviewPreparation } from './pdfStudyNotePreviewAdapter';
+import {
+  buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey,
+  type PdfStudyPackDisposition, type PdfStudyPackMode,
+} from './pdfStudyPackExcerpt';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
 
 const issueText: Record<PdfStudyPreviewIssue['reason'], string> = {
@@ -64,6 +68,15 @@ export default function NotesPdfLocalPreviewModal({
   const current = useRef<AbortController | undefined>(undefined);
   const liveInput = useRef<PdfStudyRunInput | undefined>(undefined);
   const startedAnalysis = useRef<AbortController | undefined>(undefined);
+  const [skippedFiles, setSkippedFiles] = useState(0);
+  const [failed, setFailed] = useState<{files: readonly File[]; issue: PdfStudyPreviewIssue; skipped: number}>();
+  const [reviewPageKey, setReviewPageKey] = useState('');
+  const [mode, setMode] = useState<PdfStudyPackMode>('study');
+  const [decisions, setDecisions] = useState<ReadonlyMap<string, PdfStudyPackDisposition>>(new Map());
+  const [showExcerpt, setShowExcerpt] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+  const reviewVersion = useRef(0);
+  const copyPending = useRef(false);
   const [isReading, setIsReading] = useState(false);
   const [ready, setReady] = useState<LocalReady>();
   const [error, setError] = useState('');
@@ -84,14 +97,44 @@ export default function NotesPdfLocalPreviewModal({
 
   const isCurrent = (request: AbortController) => current.current === request && !request.signal.aborted;
 
+  function clearReview() {
+    reviewVersion.current++;
+    setReviewPageKey('');
+    setDecisions(new Map());
+    setShowExcerpt(false);
+    setCopyStatus('');
+  }
+
+  function cancelInspection() {
+    liveInput.current = undefined;
+    current.current?.abort();
+    current.current = undefined;
+    clearReview();
+    setIsReading(false);
+    setAnalyzing(false);
+    setTestAnalysis(undefined);
+    setReady(undefined);
+    setFailed(undefined);
+    setError('');
+    setSkippedFiles(0);
+  }
+
   async function choose(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (!files.length) return;
+    setMode('study');
+    await inspect(files, 0, true);
+  }
+
+  async function inspect(files: readonly File[], skipped: number, useTestSelections = false) {
     liveInput.current = undefined;
     current.current?.abort();
     const request = new AbortController();
     current.current = request;
+    clearReview();
+    setSkippedFiles(skipped);
+    setFailed(undefined);
     setReady(undefined);
     setError('');
     setTestAnalysis(undefined);
@@ -104,11 +147,14 @@ export default function NotesPdfLocalPreviewModal({
         scope: {workspaceId, runId: crypto.randomUUID(), subjectId},
         outputLanguage: 'und',
         files: files.map((file, index) => ({
-          file, ...(provider && selectedViewerPages?.[index] !== undefined ? {selectedPages: selectedViewerPages[index]} : {}),
+          file, ...(useTestSelections && provider && selectedViewerPages?.[index] !== undefined ? {selectedPages: selectedViewerPages[index]} : {}),
         })),
       }, {signal: request.signal});
       if (!isCurrent(request)) return;
-      if (prepared.status === 'blocked') setError(formatIssue(prepared.issue));
+      if (prepared.status === 'blocked') {
+        setError(formatIssue(prepared.issue));
+        setFailed({files, issue: prepared.issue, skipped});
+      }
       if (prepared.status === 'ready') {
         const {input, issues} = prepared;
         const inventory = createPdfStudyNotePlan(input.scope.runId, input.sources, input.limits);
@@ -144,6 +190,42 @@ export default function NotesPdfLocalPreviewModal({
     }
   }
 
+  const catalog = useMemo(() => ready ? createPdfStudyPackCatalog(ready.input.sources, ready.inventory) : undefined, [ready]);
+  const pagesByKey = useMemo(() => new Map(catalog?.reviewable.map(page => [page.key, page])), [catalog]);
+  const reviewedPage = pagesByKey.get(reviewPageKey);
+  const excerpt = useMemo(() => catalog ? buildReviewedPdfStudyExcerpt(catalog, mode, decisions) : undefined,
+    [catalog, mode, decisions]);
+  const failedFileNumber = failed?.issue.fileNumber;
+  // Combined limits are fixed by narrowing the selection, not by guessing that one PDF is to blame.
+  const canRetryWithoutFile = failed && failed.files.length > 1 && failedFileNumber !== undefined &&
+    ['read_failed', 'invalid_pdf', 'encrypted_pdf', 'parser_failed', 'file_size_limit', 'file_page_limit'].includes(failed.issue.reason);
+
+  function markPage(disposition: PdfStudyPackDisposition) {
+    if (!ready || !reviewedPage || !isCurrent(ready.request) ||
+        (mode === 'study' && reviewedPage.questionList)) return;
+    reviewVersion.current++;
+    setShowExcerpt(false);
+    setCopyStatus('');
+    setDecisions(previous => new Map(previous).set(reviewedPage.key, disposition));
+  }
+
+  async function copyReviewedExcerpt() {
+    if (!ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || copyPending.current) return;
+    const {request} = ready;
+    const revision = reviewVersion.current;
+    copyPending.current = true;
+    try {
+      // An explicitly clicked OS clipboard write cannot be cancelled or undone
+      // here. A later source/scope change only suppresses its stale receipt.
+      await navigator.clipboard.writeText(excerpt.text);
+      if (isCurrent(request) && revision === reviewVersion.current) setCopyStatus('Copied to the clipboard. Nothing was saved in StudyFlow.');
+    } catch {
+      if (isCurrent(request) && revision === reviewVersion.current) setCopyStatus('Clipboard access failed. Select and copy the text in the preview manually.');
+    } finally {
+      copyPending.current = false;
+    }
+  }
+
   return <dialog
     ref={dialog}
     aria-labelledby={titleId}
@@ -171,9 +253,22 @@ export default function NotesPdfLocalPreviewModal({
         <input ref={fileInput} type="file" className="mt-2 block w-full text-sm" multiple
           accept="application/pdf,.pdf" onChange={event => void choose(event)} />
       </label>
-      {isReading && <p role="status" className="text-sm">Inspecting the selected PDFs on this device…</p>}
+      {isReading && <div className="flex items-center justify-between gap-2">
+        <p role="status" className="text-sm">Inspecting the selected PDFs on this device…</p>
+        <button type="button" onClick={cancelInspection} className="text-sm underline">Cancel inspection</button>
+      </div>}
       {error && <p role="alert" className="rounded-lg border border-rose-400/50 p-3 text-sm">{error}</p>}
-      {ready && <section aria-label="PDF page inventory" className="space-y-3">
+      {canRetryWithoutFile && <button type="button" className="text-sm underline"
+        onClick={() => void inspect(failed.files.filter((_, index) => index + 1 !== failedFileNumber), failed.skipped + 1)}>
+        Retry without failed PDF {failedFileNumber}
+      </button>}
+      {skippedFiles > 0 && <p className="text-sm">Files excluded after a failed inspection: {skippedFiles}. PDF numbers below refer to the new selection.</p>}
+      {ready && catalog && <section aria-label="PDF page inventory" className="space-y-3">
+        <p className="text-sm">
+          {catalog.reviewable.length} readable of {catalog.total} viewer pages · {catalog.blank} blank · {catalog.unavailable} unavailable · {catalog.uninspected} not inspected
+        </p>
+        {(catalog.unavailable > 0 || catalog.uninspected > 0 || skippedFiles > 0) &&
+          <p className="text-sm text-[var(--text-secondary)]">Partial source coverage. To recover pages, use a readable or locally OCR-processed copy and select it again.</p>}
         {ready.issues.length > 0 && <ul aria-label="PDF inspection warnings"
           className="list-disc space-y-1 rounded-xl border border-[var(--border-subtle)] py-3 pl-8 pr-4 text-sm">
           {ready.issues.map(problem => <li key={problem.fileNumber + ':' + problem.viewerPage + ':' + problem.reason}>
@@ -192,9 +287,65 @@ export default function NotesPdfLocalPreviewModal({
           </dl>
           <ol aria-label={'Viewer pages for PDF ' + (index + 1)} className="mt-2 space-y-1 text-xs">
             {ready.inventory.pages.filter(page => page.ref.sourceId === source.sourceId).map(({ref, status}) =>
-              <li key={ref.pageNumber}>Viewer page {ref.pageNumber}{ref.printedLabel ? ' (printed ' + ref.printedLabel + ')' : ''}: {pageStatus[status]}</li>)}
+              <li key={ref.pageNumber}>
+                <span>Viewer page {ref.pageNumber}{ref.printedLabel ? ' (printed ' + ref.printedLabel + ')' : ''}: {pageStatus[status]}</span>
+                {!provider && pagesByKey.has(pdfStudyPackPageKey(ref.sourceId, ref.pageNumber)) && <>
+                  {' · '}<button type="button" className="underline"
+                    aria-label={`Review PDF ${ref.sourceNumber}, viewer page ${ref.pageNumber}`}
+                    onClick={() => setReviewPageKey(pdfStudyPackPageKey(ref.sourceId, ref.pageNumber))}>Review text</button>
+                </>}
+              </li>)}
           </ol>
         </details>)}
+      </section>}
+      {ready && catalog && excerpt && !provider && catalog.reviewable.length > 0 && <section aria-label="Local study pack" className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-3">
+        <h3 className="text-sm font-semibold">Build a local study excerpt</h3>
+        <label className="block text-sm">Excerpt mode
+          <select value={mode} onChange={event => {
+            clearReview();
+            setMode(event.target.value === 'transcription' ? 'transcription' : 'study');
+          }} className="mt-1 block rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+            <option value="study">Study material only</option>
+            <option value="transcription">Extracted-text transcription</option>
+          </select>
+        </label>
+        <p className="text-sm text-[var(--text-secondary)]">{mode === 'study'
+          ? 'Review page text and include only teaching material, formulas, or worked examples. Omit pages with unanswered exercises mixed into teaching; this mode cannot separate or reliably detect all questions.'
+          : 'Preserves the selected extracted text, including questions, without summarizing it. PDF layouts, images, and unreadable text are not reproduced.'}</p>
+        <p className="text-sm">{excerpt.included.length} included · {excerpt.excluded} excluded by you · {excerpt.questionLists} apparent question lists withheld · {excerpt.unreviewed} not reviewed</p>
+        <label className="block text-sm">Choose a readable viewer page to review
+          <select value={reviewPageKey} onChange={event => setReviewPageKey(event.target.value)}
+            className="mt-1 block max-w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5">
+            <option value="">Choose a page</option>
+            {catalog.reviewable.map(page => <option value={page.key} key={page.key}>
+              {page.label}{mode === 'study' && page.questionList ? ' (apparent question list)' : decisions.get(page.key) ? ' (' + decisions.get(page.key) + 'd)' : ''}
+            </option>)}
+          </select>
+        </label>
+        {reviewedPage && <div className="space-y-2" aria-label="Exact viewer-page review">
+          <h4 className="text-sm font-semibold">{reviewedPage.label}</h4>
+          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bg-surface)] p-2 text-xs">{reviewedPage.text}</pre>
+          {mode === 'study' && reviewedPage.questionList
+            ? <p className="text-sm">This apparent question list is withheld in study mode. Use transcription to review and include its extracted text.</p>
+            : <div className="flex flex-wrap items-center gap-3 text-sm">
+              <button type="button" className="underline" onClick={() => markPage('include')} aria-pressed={decisions.get(reviewedPage.key) === 'include'}>
+                {mode === 'study' ? 'Include as teaching material' : 'Include extracted page'}
+              </button>
+              <button type="button" className="underline" onClick={() => markPage('exclude')} aria-pressed={decisions.get(reviewedPage.key) === 'exclude'}>Exclude this page</button>
+            </div>}
+        </div>}
+        <button type="button" disabled={!excerpt.included.length} className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm disabled:opacity-50"
+          onClick={() => setShowExcerpt(true)}>Review exact excerpt</button>
+        {showExcerpt && <div className="space-y-2">
+          {(excerpt.partial || skippedFiles > 0) && <p className="text-sm font-medium">Partial excerpt, not the entire PDF selection.</p>}
+          <label className="block text-sm">Exact text to copy
+            <textarea readOnly value={excerpt.text} className="mt-1 block h-40 w-full rounded bg-[var(--bg-surface)] p-2 font-mono text-xs" />
+          </label>
+          <button type="button" className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm"
+            onClick={() => void copyReviewedExcerpt()}>Copy reviewed excerpt</button>
+          <p className="text-sm text-[var(--text-secondary)]">Paste into a new or existing note when ready. In Practice Tests or Flashcards, select that note and confirm the excerpt you want to use. This step creates nothing and does not assign a syllabus destination.</p>
+          {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
+        </div>}
       </section>}
       {provider && ready && <button type="button" disabled={analyzing || startedAnalysis.current === ready.request} onClick={() => void inspectWithTestProvider()}
         className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm">Run injected analysis</button>}

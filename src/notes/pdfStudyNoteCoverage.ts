@@ -271,7 +271,7 @@ function paragraphs(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.length <= MAX_SECTION_PARAGRAPHS &&
     value.every(validText);
 }
-function looksLikeCopiedQuestionList(parts: readonly string[]): boolean {
+export function looksLikeCopiedQuestionList(parts: readonly string[]): boolean {
   // A narrow deterministic backstop, not a language classifier: catch a raw
   // list of unanswered questions disguised as a study section. Teaching
   // headings and a single rhetorical question in prose remain valid.

@@ -35,6 +35,37 @@ function pdf(text, scan = false) {
   return {name:fileName,mimeType:'application/pdf',buffer:Buffer.from(output)};
 }
 
+function stream(body, extra = '') {
+  return '<< /Length ' + Buffer.byteLength(body) + ' ' + extra + ' >>\nstream\n' + body + '\nendstream';
+}
+
+function makePdf(pages) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [' + pages.map((_, n) => (5 + n * 2) + ' 0 R').join(' ') + '] /Count ' + pages.length + ' >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    stream('FF8800>', '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode'),
+  ];
+  for (const page of pages) {
+    const contentRef = objects.length + 2;
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> ' +
+      '/XObject << /Im1 4 0 R >> >> /Contents ' + contentRef + ' 0 R >>');
+    const textLines = String(page.text ?? '').split('\n').map(line => line.replace(/[\\()]/g, ''));
+    objects.push(stream(page.scan ? 'q 160 0 0 160 40 500 cm /Im1 Do Q' : 'BT /F1 12 Tf 40 700 Td ' + textLines.map(line => '(' + line + ') Tj').join(' 0 -20 Td ') + ' ET'));
+  }
+  let doc = '%PDF-1.4\n';
+  const offsets = [];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(doc));
+    doc += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+  }
+  const xref = Buffer.byteLength(doc);
+  doc += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n';
+  doc += offsets.map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('');
+  doc += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return {name: fileName, mimeType: 'application/pdf', buffer: Buffer.from(doc)};
+}
+
 const oldFile = pdf('Original ROUTE_STALE_CANARY');
 const freshFile = pdf('Replacement REPLACEMENT_ROUTE_CANARY');
 const imageOnly = {...pdf('', true), name:'image-only.pdf'};
@@ -102,6 +133,127 @@ async function checkLocalOnly(page, requests) {
   await page.keyboard.press('Escape');
   await modal(page).waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Inspect PDFs');
+  await checkNoWrites(page);
+}
+
+
+async function checkStudyPack(page, requests) {
+  // A real browser textarea canonicalizes CRLF and CR; this feeds such
+  // extractor output through the same pure production excerpt formatter.
+  const lineEndings = await page.evaluate(async ()=>{
+    const {buildReviewedPdfStudyExcerpt}=await import('/src/notes/pdfStudyPackExcerpt.ts');
+    const text='Alpha\r\n  තාපය\r\n\rBeta  \rGamma';
+    const review=buildReviewedPdfStudyExcerpt({runId:'fixture',total:1,reviewable:[{
+      key:'page',label:'PDF 1, viewer page 2',text,questionList:false,
+    }],blank:0,uninspected:0,unavailable:0},'transcription',new Map([['page','include']]));
+    const box=document.createElement('textarea');
+    box.value=review.text;
+    box.select();
+    return {programmatic:review.text, displayed:box.value,
+      manual:box.value.slice(box.selectionStart,box.selectionEnd), extracted:review.included[0].text};
+  });
+  assert.equal(lineEndings.programmatic,lineEndings.displayed);
+  assert.equal(lineEndings.programmatic,lineEndings.manual);
+  assert.ok(lineEndings.programmatic.endsWith('Alpha\n  තාපය\n\nBeta  \nGamma'));
+  assert.equal(lineEndings.extracted,'Alpha\r\n  තාපය\r\n\rBeta  \rGamma');
+  const first = makePdf(Array.from({length:69}, (_, index) => ({text:index===0 ?
+    '1. What is WKS_FIRST_QUESTION?\n2. What is WKS_SECOND_QUESTION?' :
+    index===68 ? 'Exact late file one theory FIRST_FINAL_STUDY_CANARY' : 'Unreviewed early theory EARLY_OMIT_CANARY'})));
+  const second = makePdf([{scan:true}, {text:'User-excluded example MANUAL_OMIT_CANARY'},
+    {text:'Exact late file two worked example SECOND_FINAL_STUDY_CANARY'}]);
+  const broken = {name:'broken.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a valid PDF')};
+  await open(page);
+  await pick(page,[first,broken,second]);
+  await modal(page).getByText('PDF 2: This file could not be read as a valid PDF.',{exact:true}).waitFor();
+  assert.equal(await modal(page).getByRole('region',{name:'Local study pack'}).count(),0);
+  await button(page,'Retry without failed PDF 2').click();
+  await modal(page).getByText(/Files excluded after a failed inspection: 1/u).waitFor();
+  await modal(page).getByText('71 readable of 72 viewer pages · 0 blank · 1 unavailable · 0 not inspected',{exact:true}).waitFor();
+  const choice=modal(page).getByLabel('Choose a readable viewer page to review');
+  const exactBox=modal(page).getByLabel('Exact text to copy');
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  await choice.selectOption({label:'PDF 1, viewer page 1 (apparent question list)'});
+  await modal(page).getByText(/This apparent question list is withheld/u).waitFor();
+  assert.equal(await button(page,'Include as teaching material').count(),0);
+  await choice.selectOption({label:'PDF 1, viewer page 69'});
+  await modal(page).getByText(/FIRST_FINAL_STUDY_CANARY/u).waitFor();
+  await button(page,'Include as teaching material').click();
+  await choice.selectOption({label:'PDF 2, viewer page 2'});
+  await button(page,'Exclude this page').click();
+  await choice.selectOption({label:'PDF 2, viewer page 3'});
+  await button(page,'Include as teaching material').click();
+  await modal(page).getByText('2 included · 1 excluded by you · 1 apparent question lists withheld · 67 not reviewed',{exact:true}).waitFor();
+  await button(page,'Review exact excerpt').click();
+  const exact=await exactBox.inputValue();
+  assert.ok(exact.includes('### PDF 1, viewer page 69\n\nExact late file one theory FIRST_FINAL_STUDY_CANARY'));
+  assert.ok(exact.includes('### PDF 2, viewer page 3\n\nExact late file two worked example SECOND_FINAL_STUDY_CANARY'));
+  assert.ok(!/WKS_|EARLY_OMIT|MANUAL_OMIT/u.test(exact));
+  await modal(page).getByText('Partial excerpt, not the entire PDF selection.',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+    window.__copyCalls=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__copyCalls.push(value)}});
+  });
+  assert.deepEqual(await page.evaluate(()=>window.__copyCalls),[]);
+  await button(page,'Copy reviewed excerpt').click();
+  await modal(page).getByText('Copied to the clipboard. Nothing was saved in StudyFlow.',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__copyCalls),[exact]);
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText=value=>new Promise(resolve=>{
+      window.__copyCalls.push(value);
+      window.__finishApprovedClipboardWrite=resolve;
+    });
+  });
+  await button(page,'Copy reviewed excerpt').click();
+  assert.deepEqual(await page.evaluate(()=>window.__copyCalls),[exact,exact]);
+  await modal(page).getByLabel('Excerpt mode').selectOption('transcription');
+  await page.evaluate(()=>window.__finishApprovedClipboardWrite());
+  assert.equal(await modal(page).getByText(/Copied to the clipboard/u).count(),0);
+  assert.equal(await exactBox.count(),0);
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  await choice.selectOption({label:'PDF 1, viewer page 1'});
+  await button(page,'Include extracted page').click();
+  await button(page,'Review exact excerpt').click();
+  const transcript=await exactBox.inputValue();
+  assert.match(transcript,/WKS_FIRST_QUESTION/u);
+  assert.match(transcript,/WKS_SECOND_QUESTION/u);
+  assert.doesNotMatch(transcript,/FINAL_STUDY_CANARY/u);
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async ()=>{throw new Error('Denied');}}});
+  });
+  await button(page,'Copy reviewed excerpt').click();
+  await modal(page).getByText('Clipboard access failed. Select and copy the text in the preview manually.',{exact:true}).waitFor();
+  assert.equal(await exactBox.inputValue(),transcript);
+  await pick(page,[freshFile]);
+  await modal(page).getByText('1 readable of 1 viewer pages · 0 blank · 0 unavailable · 0 not inspected',{exact:true}).waitFor();
+  assert.equal(await exactBox.count(),0);
+  assert.equal(await button(page,'Review exact excerpt').isDisabled(),true);
+  assert.equal(await modal(page).getByText(/Files excluded after a failed inspection/u).count(),0);
+  assert.equal((await getTrace(page)).length,0);
+  assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
+  await checkNoWrites(page);
+}
+
+async function checkCancelInspection(page) {
+  await open(page);
+  await page.evaluate(()=>{
+    const original=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=function(){
+      File.prototype.arrayBuffer=original;
+      return new Promise((resolve,reject)=>{
+        const file=this;
+        window.__releaseCancelledRead=()=>original.call(file).then(resolve,reject);
+      });
+    };
+  });
+  await pick(page,[oldFile]);
+  await page.waitForFunction(()=>typeof window.__releaseCancelledRead==='function');
+  await button(page,'Cancel inspection').click();
+  assert.equal(await modal(page).getByRole('region',{name:'PDF page inventory'}).count(),0);
+  await page.evaluate(()=>window.__releaseCancelledRead());
+  await pick(page,[freshFile]);
+  await modal(page).getByText('PDF 1: '+fileName+' (1 viewer pages)',{exact:true}).click();
+  await exact(page,checksum(freshFile));
+  assert.equal(await modal(page).getByText(checksum(oldFile),{exact:true}).count(),0);
   await checkNoWrites(page);
 }
 
@@ -287,6 +439,10 @@ async function main(){
     console.log('PASS Sites build stays excluded even with the flag true');
     await runPage(browser,enabled,'',checkLocalOnly);
     console.log('PASS opt-in local inspection, scan/fidelity warnings, digests, no provider');
+    await runPage(browser,enabled,'',checkStudyPack);
+    console.log('PASS local study pack with 69-page PDF, second same-name file, scan, invalid-file recovery, clean excerpt, transcription, exact clipboard, and no save');
+    await runPage(browser,enabled,'',checkCancelInspection);
+    console.log('PASS explicit local inspection cancellation discards late file bytes and permits a new selection');
     await runPage(browser,enabled,'',checkReadReselection);
     await runPage(browser,enabled,'?provider=test',checkProviderReselection);
     console.log('PASS same-name replacement during read and injected analysis');

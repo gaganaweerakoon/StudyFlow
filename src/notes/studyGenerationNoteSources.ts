@@ -1,3 +1,4 @@
+import { REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
 import type { NoteItem } from '../types/studyflow';
 import type { StudyGenerationScopeInput, StudyGenerationPdfInput } from './studyGenerationScope';
 
@@ -37,7 +38,7 @@ export function projectStudyGenerationNote(note: NoteProjection, snapshotVersion
     noteId: note.id,
     noteVersion: snapshotVersion,
     body: note.content,
-    bodyProvenance: pdfs.length > 0 || pdfPageMarker.test(note.content) ? 'legacy_mixed' : 'note_text',
+    bodyProvenance: pdfs.length > 0 || pdfPageMarker.test(note.content) || note.content.includes(REVIEWED_PDF_EXCERPT_MARKER) ? 'legacy_mixed' : 'note_text',
     pdfs,
   };
 }

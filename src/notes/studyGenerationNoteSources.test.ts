@@ -37,3 +37,13 @@ test('unstructured cache and old Markdown page markers cannot assert viewer-page
   assert.equal(c.choices.some(option=>option.kind==='viewer_page'),false);
   assert.ok(c.choices.every(option=>option.label.includes('coverage unverified')));
 });
+
+test('reviewed local PDF excerpt remains an unverified source in existing study generation after paste', () => {
+  const c = plan(project({...note, content: '<!-- StudyFlow PDF text excerpt -->\n\n### PDF 2, viewer page 69\n\nEXACT_FINAL_EXCERPT'}, 'fresh'));
+  assert.equal(c.entireNoteText, 'unverified_sources');
+  assert.ok(c.choices.length);
+  const selection = pick(c, c.choices[0]);
+  assert.equal(selection.status, 'ready');
+  assert.match(selection.status === 'ready' ? selection.text : '', /EXACT_FINAL_EXCERPT/u);
+  assert.ok(c.choices.every(option => option.kind !== 'viewer_page'));
+});
