@@ -302,10 +302,34 @@ export async function* streamNotesRestructure(
     } | null = null;
     let emittedLength = 0;
     let tokens: TokenUsage | undefined;
-    let truncated = false;
+    let terminalReason: 'STOP' | 'MAX_TOKENS' | undefined;
 
     for await (const chunk of stream) {
-      if (signal.aborted) break;
+      if (signal.aborted) return;
+      if (chunk.promptFeedback?.blockReason) {
+        yield { type: 'error', message: 'Gemini blocked this request.' };
+        return;
+      }
+      const candidates = chunk.candidates ?? [];
+      const candidate = candidates[0];
+      // Notes request a single response: omitted index and index 0 both refer to it.
+      if (candidates.length > 1 || (candidate?.index ?? 0) !== 0) {
+        yield { type: 'error', message: 'Gemini returned multiple responses for the notes.' };
+        return;
+      }
+      // A terminal frame may contain the final text, but later frames may only carry metadata.
+      if (terminalReason && candidates.length > 0) {
+        yield { type: 'error', message: 'Gemini sent more note output after it had finished.' };
+        return;
+      }
+      const reason = candidate?.finishReason;
+      if (reason && reason !== 'FINISH_REASON_UNSPECIFIED') {
+        if (reason !== 'STOP' && reason !== 'MAX_TOKENS') {
+          yield { type: 'error', message: 'Gemini stopped before it could complete the notes.' };
+          return;
+        }
+        terminalReason = reason;
+      }
       const delta = chunk.text ?? '';
       if (chunk.usageMetadata) {
         const u = chunk.usageMetadata;
@@ -320,10 +344,6 @@ export async function* streamNotesRestructure(
           total: safeCount(u.totalTokenCount) || input + output,
         };
       }
-      if (chunk.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
-        truncated = true;
-      }
-
       if (!delta) continue;
       rawBuffer += delta;
 
@@ -356,12 +376,22 @@ export async function* streamNotesRestructure(
       }
     }
 
-    // Flush if stream finished before newline
-    if (!metaResolved && rawBuffer.trim()) {
-      const cleaned = stripOuterFence(rawBuffer);
-      if (cleaned) {
-        yield { type: 'text', text: cleaned };
-      }
+    if (signal.aborted) return;
+    if (!terminalReason) {
+      yield { type: 'error', message: 'Gemini disconnected before it confirmed the notes were complete. Try again.' };
+      return;
+    }
+
+    const finalBody = stripOuterFence(rawBuffer);
+    const hasNoteContent = Boolean(finalBody && !parseMetaLine(finalBody));
+    if (terminalReason === 'STOP' && !hasNoteContent) {
+      yield { type: 'error', message: 'Gemini did not return any note content.' };
+      return;
+    }
+
+    // Flush if stream finished before newline, without returning a metadata-only comment as note content.
+    if (!metaResolved && hasNoteContent) {
+      yield { type: 'text', text: finalBody };
     }
 
     // Reconcile actual kept/removed figures against the final Markdown text
@@ -379,7 +409,7 @@ export async function* streamNotesRestructure(
     if (tokens) {
       yield { type: 'usage', usage: tokens };
     }
-    yield { type: 'done', truncated };
+    if (!signal.aborted) yield { type: 'done', truncated: terminalReason === 'MAX_TOKENS' };
   } catch (err) {
     if (signal.aborted) return;
     const formatted = formatGeminiError(err);
