@@ -58,13 +58,14 @@ async function open(page) {
   await modal(page).waitFor({state:'visible'});
 }
 
-async function checkNoWrites(page) {
-  const state = await page.evaluate(([key, seed]) => ({
+async function checkNoWrites(page, allowedPreferenceKeys = []) {
+  const state = await page.evaluate(([key, seed, allowedKeys]) => ({
     notes: window.__PDF_NOTES_ROUTE_FIXTURE__.noteCount(),
     workspaceWrites: window.__PDF_NOTES_ROUTE_FIXTURE__.writes(),
     storage: localStorage.getItem(key) === seed,
-    mutationCalls: window.__pdfRouteStorageMutations,
-  }), [seedKey,seedValue]);
+    mutationCalls: window.__pdfRouteStorageMutations.filter(entry =>
+      entry.name !== 'setItem' || !allowedKeys.includes(entry.key)),
+  }), [seedKey,seedValue,allowedPreferenceKeys]);
   assert.deepEqual(state,{notes:0,workspaceWrites:0,storage:true,mutationCalls:[]});
 }
 
@@ -210,7 +211,11 @@ async function checkBrowserRestore(page) {
   await startInjected(page,freshFile,2);
   await page.evaluate(() => window.__PDF_NOTES_ROUTE_FIXTURE__.release(2));
   await exact(page,'Fresh REPLACEMENT_ROUTE_CANARY');
-  await checkNoWrites(page);
+  // The signed-in AppProvider persists only these companion preferences on mount/restore.
+  await checkNoWrites(page, [
+    'studyflow.companion.ledger.v1.account.fixture-auth-account-a',
+    'studyflow.companion.followups.v1.account.fixture-auth-account-a',
+  ]);
 }
 
 async function startServer(env,temp,mode='development') {
@@ -246,7 +251,7 @@ async function runPage(browser,server,query,check) {
         const original=Storage.prototype[name];
         Storage.prototype[name]=function(...args){
           if(name==='setItem'||(name==='clear'?this.length>0:this.getItem(args[0])!==null))
-            window.__pdfRouteStorageMutations.push(name);
+            window.__pdfRouteStorageMutations.push({name,key:String(args[0] ?? '')});
           return original.apply(this,args);
         };
       }
