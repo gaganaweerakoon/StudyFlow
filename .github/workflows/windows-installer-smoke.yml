@@ -1,8 +1,19 @@
 name: Windows x64 clean installer smoke
 
-# The installer is built and exercised in this job only. Do not upload it from this public repo.
+# The ordinary smoke does not upload. Opt-in delivery may export one encrypted file, never the EXE.
 on:
   workflow_dispatch:
+    inputs:
+      delivery_recipient_der_b64:
+        description: 'Optional one-time RSA-3072 public certificate (base64 DER); together with delivery_source_sha'
+        type: string
+        required: false
+        default: ''
+      delivery_source_sha:
+        description: 'Expected full lowercase SHA of the dispatched canonical main revision'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -43,6 +54,13 @@ jobs:
             throw 'The installer smoke build target must be absent before the build.'
           }
           "Source SHA: $head" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+      - name: Validate the optional private handoff request
+        if: inputs.delivery_recipient_der_b64 != '' || inputs.delivery_source_sha != ''
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Validate
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.14.0'
@@ -59,6 +77,35 @@ jobs:
         run: |
           bun run tauri build --target x86_64-pc-windows-msvc -- --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pin the exact installer bytes before exercising them
+        if: inputs.delivery_recipient_der_b64 != ''
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Pin
       - name: Install, launch, and uninstall the built package
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
         run: |
           & ./.github/scripts/windows-installer-smoke.ps1
+          if ($env:STUDYFLOW_DELIVERY_RECIPIENT -and -not (Select-String -LiteralPath $env:GITHUB_STEP_SUMMARY -SimpleMatch -Quiet 'Rendered signed-out UI: verified via Windows UI Automation')) {
+            throw 'The tested installer must visibly render the expected signed-out UI before private delivery.'
+          }
+      - name: Seal only the successfully tested installer to the public recipient certificate
+        id: seal_installer
+        if: inputs.delivery_recipient_der_b64 != ''
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Seal
+      - name: Upload authenticated encrypted bytes only
+        if: inputs.delivery_recipient_der_b64 != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: studyflow-windows-encrypted-delivery
+          path: ${{ steps.seal_installer.outputs.ciphertext }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
