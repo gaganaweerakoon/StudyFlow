@@ -12,14 +12,18 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
     start.setMinutes(Math.round(session.startHour * 60));
     const durationMinutes = Math.round(session.durationHours * 60);
     if (!Number.isFinite(+start) || +start < cutoff || durationMinutes < 1 || durationMinutes > 1440) return [];
+    const type = session.blockType ?? (session.countsTowardStudy === false ? 'free' : 'study');
+    // Keep finished study rows and local settings, but the phone's next
+    // successful calendar sync must no longer schedule their reminders.
+    const finishedStudy = type === 'study' && (session.status === 'completed' || session.status === 'missed');
     return [{
       id: session.id,
       title: session.title,
       subjectId: session.subjectId,
       startAt: start.toISOString(),
       durationMinutes,
-      type: session.blockType ?? (session.countsTowardStudy === false ? 'free' : 'study'),
-      alarms: session.alarms,
+      type,
+      ...(finishedStudy ? {} : { alarms: session.alarms }),
     }];
   });
 }
