@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { isPortableUndoCheckpoint, type PortableBackupControls } from '../../portableStudyBackup';
+import { PortableStudyBackupSettings } from './PortableStudyBackupSettings';
 import {
   LOCAL_RECOVERY_LEGACY_UNSUPPORTED, LOCAL_RECOVERY_RELOAD, LOCAL_RECOVERY_STALE_TAB,
   type LocalRecoveryControls, type LocalRecoveryPreview, type LocalRecoverySummary, type LocalRecoveryView,
@@ -18,7 +20,7 @@ function CheckpointSummary({ checkpoint }: { checkpoint: LocalRecoverySummary })
   return <p className="text-[12.5px] text-[var(--text-secondary)]">{summary.join(', ')}</p>;
 }
 
-export function LocalRecoverySettings({ controls }: { controls?: LocalRecoveryControls }) {
+export function LocalRecoverySettings({ controls, portable }: { controls?: LocalRecoveryControls; portable?: PortableBackupControls }) {
   const status = controls?.status;
   const [view, setView] = useState<LocalRecoveryView>();
   const [preview, setPreview] = useState<LocalRecoveryPreview>();
@@ -69,6 +71,13 @@ export function LocalRecoverySettings({ controls }: { controls?: LocalRecoveryCo
   }
 
   return (
+    <>
+    {portable && <PortableStudyBackupSettings controls={portable} onRestored={view => {
+      setView(view);
+      setPreview(undefined);
+      setError('');
+      setMessage('');
+    }} />}
     <section aria-label="Same-browser recovery" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4">
       <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Same-browser recovery</h3>
       <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
@@ -127,8 +136,10 @@ export function LocalRecoverySettings({ controls }: { controls?: LocalRecoveryCo
             <p className="text-[13px]">Checkpoint from {timeLabel(preview.checkpoint.capturedAt)}:</p>
             <CheckpointSummary checkpoint={preview.checkpoint} />
             <p className="text-[12.5px] text-[var(--text-secondary)]">
-              Restore replaces your current study records. Your sign-in, settings, saved Pip memory, and timer stay unchanged.
-              The current study records become the single new checkpoint, so you can undo from here.
+              {isPortableUndoCheckpoint(preview.checkpoint.id)
+                ? 'Undo this portable restore by replacing subjects, tasks, one-off calendar entries and goals. Other data stays here. A stale idle Focus selection may be cleared. Newly added dependent study resources prevent undo.'
+                : 'Restore replaces your current study records. Your sign-in, settings, saved Pip memory, and timer stay unchanged.'}
+              {' The current study records become the single new checkpoint, so you can undo from here.'}
             </p>
           </div>
         )}
@@ -147,5 +158,6 @@ export function LocalRecoverySettings({ controls }: { controls?: LocalRecoveryCo
         </div>
       </dialog>
     </section>
+    </>
   );
 }

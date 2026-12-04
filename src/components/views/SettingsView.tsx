@@ -82,6 +82,7 @@ export const SettingsView: React.FC = () => {
     updatePreferences,
     exportWorkspace,
     localRecovery,
+    portableBackup,
     loadDemoData,
     importLegacyBackup,
     wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
@@ -737,7 +738,9 @@ export const SettingsView: React.FC = () => {
                       Local Workspace Export
                     </h3>
                     <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      Download a portable JSON archive of your subjects, notes, tasks, schedule, and flashcards.
+                      {portableBackup
+                        ? 'Raw JSON archive of this workspace. This export may include local settings and cannot be restored from a file. Use Portable study backup below for a restorable study-only file.'
+                        : 'Download a portable JSON archive of your subjects, notes, tasks, schedule, and flashcards.'}
                     </p>
                   </div>
                   <button
@@ -786,7 +789,7 @@ export const SettingsView: React.FC = () => {
                 )}
               </section>
 
-              <LocalRecoverySettings controls={localRecovery} />
+              <LocalRecoverySettings controls={localRecovery} portable={portableBackup} />
 
               {integrationsMode && <GoogleWorkspaceSettingsCard mode={integrationsMode} />}
 

@@ -86,6 +86,10 @@ import {
   localRecoveryHasEngagedFocus, type BrowserLocalRecovery, type LocalRecoveryControls,
   type LocalRecoveryPreview,
 } from '../localRecovery';
+import {
+  createPortableStudyBackup, isPortableUndoCheckpoint, previewPortableStudyBackup, readPortableStudyBackup,
+  type PortableBackupControls, type PortableRestorePreview,
+} from '../portableStudyBackup';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
 import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
@@ -282,6 +286,7 @@ interface AppContextValue {
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
   localRecovery?: LocalRecoveryControls;
+  portableBackup?: PortableBackupControls;
   getBackupWorkspaceState: () => { snapshot: WorkspaceSnapshot; revision: number };
   restoreWorkspaceFromBackup: (
     payload: SanitizedBackupWorkspace, guard: DriveRestoreGuard, verifyConnection?: () => Promise<void>,
@@ -751,6 +756,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const studyResetRequests = useRef(0);
   const studyResetWriting = useRef(false);
+  const portableFileWriting = useRef(false);
+  const portableFileRequests = useRef(0);
   const showStudyResetFocusBlock = useRef<() => void>(() => {});
   const [focusTimer, setUnfencedFocusTimer] = useState<FocusTimerState>(() => initial?.focusClock
     ? advanceFocusTimer(initial.focusClock.timer, Math.floor((Date.now() - initial.focusClock.at) / 1000))
@@ -772,17 +779,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const setFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
     // A Study Data reset can already be on its way to native storage. Do not
     // let a late Start/Resume replace the idle clock that reset just checked.
-    if (studyResetWriting.current) {
+    if (studyResetWriting.current || portableFileWriting.current) {
       showStudyResetFocusBlock.current();
       return;
     }
     const apply = () => setUnfencedFocusTimer(current => {
-      if (studyResetWriting.current) return current;
+      if (studyResetWriting.current || portableFileWriting.current) return current;
       return typeof action === 'function' ? action(current) : action;
     });
     // While a reset waits for earlier I/O, publish new Focus commands before
     // its asynchronous write admission can overtake React's default lane.
-    if (studyResetRequests.current > 0) flushSync(apply);
+    if (studyResetRequests.current > 0 || portableFileRequests.current > 0) flushSync(apply);
     else apply();
   }, []);
 
@@ -1386,7 +1393,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   useLayoutEffect(() => {
-    showStudyResetFocusBlock.current = () => pushToast('Study Data reset is finishing. Wait before starting Focus.', 'focus-reset-writing');
+    showStudyResetFocusBlock.current = () => pushToast(portableFileWriting.current
+      ? 'Study backup restore is finishing. Wait before starting Focus.'
+      : 'Study Data reset is finishing. Wait before starting Focus.', 'focus-reset-writing');
   }, [pushToast]);
 
   useEffect(() => {
@@ -1523,7 +1532,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const switchToPendingSession = useCallback(() => {
-    if (studyResetWriting.current) {
+    if (studyResetWriting.current || portableFileWriting.current) {
       showStudyResetFocusBlock.current();
       return;
     }
@@ -1739,7 +1748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [sessions]);
 
   const takeFocusBreak = useCallback((breakMinutes?: number) => {
-    if (studyResetWriting.current) {
+    if (studyResetWriting.current || portableFileWriting.current) {
       showStudyResetFocusBlock.current();
       return;
     }
@@ -1749,7 +1758,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [preferences.pomodoroBreakMin, pushToast]);
 
   const endFocusBreak = useCallback(() => {
-    if (studyResetWriting.current) {
+    if (studyResetWriting.current || portableFileWriting.current) {
       showStudyResetFocusBlock.current();
       return;
     }
@@ -1761,7 +1770,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     // The phone keeps retrying an offline record until a real Focus receipt.
     // During a confirmed Study Data reset, don't import/log an item or publish
     // an optimistic receipt that could make the phone discard its only copy.
-    if (studyResetRequests.current > 0 || studyResetWriting.current) return;
+    if (studyResetRequests.current > 0 || studyResetWriting.current || portableFileWriting.current) return;
     if (command.action === 'offline_sync') {
       const record = command.record;
       if (!validOfflineRecord(record)) return;
@@ -1921,7 +1930,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const submitFocusCompletion = useCallback(
     (rating: number) => {
-      if (studyResetWriting.current) {
+      if (studyResetWriting.current || portableFileWriting.current) {
         showStudyResetFocusBlock.current();
         return;
       }
@@ -2892,15 +2901,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     checkLocalRecovery();
     if (rendererRevision !== localWorkspaceRevisionRef.current) throw new Error(LOCAL_RECOVERY_STALE);
     if (!view.checkpoint) throw new Error('There is no local checkpoint to restore.');
+    if (isPortableUndoCheckpoint(view.checkpoint.id)) previewPortableStudyBackup(latestSnapshotRef.current);
     return { ...view, rendererRevision };
   });
 
-  const runLocalRecovery = (preview?: LocalRecoveryPreview) => queueExclusiveWorkspaceWrite(async () => {
+  type FileReview = { json: string; revision: number; rendererRevision: number; workspace: WorkspacePersistence };
+  const portableReviewRef = useRef(new WeakMap<PortableRestorePreview, FileReview>());
+  const runLocalRecovery = (preview?: LocalRecoveryPreview, file?: FileReview) => queueExclusiveWorkspaceWrite(async () => {
     // Cancel and stale confirmation must not create a checkpoint, change the current
     // workspace, or authorize a new preview against a different baseline.
-    if (preview && preview.rendererRevision !== localWorkspaceRevisionRef.current) throw new Error(LOCAL_RECOVERY_STALE);
+    const replacing = Boolean(preview || file);
+    const portableReplacement = Boolean(file || (preview?.checkpoint && isPortableUndoCheckpoint(preview.checkpoint.id)));
+    const expectedRevision = preview?.rendererRevision ?? file?.rendererRevision;
+    if ((replacing && expectedRevision !== localWorkspaceRevisionRef.current) ||
+        (file && file.workspace !== workspace) ||
+        (portableReplacement && (savedSnapshot.current !== latestSnapshotRef.current || pendingSave.current))) {
+      throw new Error(LOCAL_RECOVERY_STALE);
+    }
     await flushLocalRecovery();
-    if (preview && (!preview.checkpoint || preview.rendererRevision !== localWorkspaceRevisionRef.current)) {
+    if (portableReplacement) {
+      // Publish Focus and other queued renderer edits before admitting the
+      // portable write, then protect the checked idle clock through transaction ACK.
+      flushSync(() => {});
+      checkLocalRecovery();
+    }
+    if ((preview && !preview.checkpoint) || (replacing && expectedRevision !== localWorkspaceRevisionRef.current)) {
       throw new Error(LOCAL_RECOVERY_STALE);
     }
     const baseline = latestSnapshotRef.current;
@@ -2911,15 +2936,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     let reloadRequired = false;
     let adoptedRestore = false;
     workspaceReplacementRef.current = true;
-    if (preview) {
+    if (portableReplacement) portableFileWriting.current = true;
+    if (replacing) {
       taskWorkspaceReplacingRef.current = true;
       taskWorkspaceEpochRef.current += 1;
     }
     try {
-      const result = await localRecoveryPort!.write(preview && preview.checkpoint ? {
+      const result = await localRecoveryPort!.write(file ? {
+        kind: 'restore-file', expectedRevision: file.revision, json: file.json, snapshot: baseline, verify,
+      } : preview?.checkpoint ? {
         kind: 'swap', expectedRevision: preview.revision, checkpointId: preview.checkpoint.id, verify,
       } : { kind: 'capture', snapshot: baseline, verify });
-      if (!preview) return result.view;
+      if (!replacing) return result.view;
 
       const replacement = result.replacement;
       // The transaction already committed. If this tab changed in the final event
@@ -2934,6 +2962,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setSubjects(replacement.subjects);
         setTasks(replacement.tasks);
         setSessions(replacement.sessions);
+        if (portableReplacement && replacement.focusClock && JSON.stringify(replacement.focusClock.timer) !== JSON.stringify(baseline.focusClock?.timer)) {
+          // Adopt only the checked, detached idle selection from this verified
+          // file transaction while ordinary Focus controls remain fenced.
+          setUnfencedFocusTimer(replacement.focusClock.timer);
+        }
         setRemovedOccurrences(replacement.removedOccurrences ?? []);
         setGoals(replacement.goals);
         setFolders(replacement.folders);
@@ -2957,18 +2990,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       return result.view;
     } finally {
       workspaceReplacementRef.current = reloadRequired;
-      if (preview) taskWorkspaceReplacingRef.current = reloadRequired;
+      if (portableReplacement) portableFileWriting.current = reloadRequired;
+      if (replacing) taskWorkspaceReplacingRef.current = reloadRequired;
       if (!reloadRequired && !adoptedRestore && mountedWorkspaceRef.current && latestSnapshotRef.current !== baseline) {
         void saveLatestOrdinaryWorkspace().catch(() => {});
       }
     }
   });
 
+  const runPortableReplacement = (preview?: LocalRecoveryPreview, file?: FileReview) => {
+    // Focus actions before the write admission must publish synchronously
+    // while this confirmation is queued, not disappear into the later fence.
+    portableFileRequests.current += 1;
+    return runLocalRecovery(preview, file).finally(() => { portableFileRequests.current -= 1; });
+  };
+
   const localRecovery: LocalRecoveryControls | undefined = localRecoveryPort ? {
     status: readLocalRecovery,
     capture: () => runLocalRecovery(),
     prepareRestore: prepareLocalRecoveryRestore,
-    restore: runLocalRecovery,
+    restore: preview => preview.checkpoint && isPortableUndoCheckpoint(preview.checkpoint.id)
+      ? runPortableReplacement(preview) : runLocalRecovery(preview),
+  } : undefined;
+
+  const portableBackup: PortableBackupControls | undefined = localRecoveryPort && workspace ? {
+    download: () => {
+      if (!mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace) throw new Error(LOCAL_RECOVERY_STALE);
+      const data = createPortableStudyBackup(latestSnapshotRef.current, Date.now());
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `studyflow-study-backup-${localDay()}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    prepare: async file => {
+      const parsed = await readPortableStudyBackup(file);
+      return queueExclusiveWorkspaceWrite(async () => {
+        checkLocalRecovery();
+        if (workspaceReplacementRef.current || reviewedAttempt.current ||
+            savedSnapshot.current !== latestSnapshotRef.current || pendingSave.current) throw new Error(LOCAL_RECOVERY_STALE);
+        const rendererRevision = localWorkspaceRevisionRef.current;
+        const view = await readLocalRecovery();
+        checkLocalRecovery();
+        if (rendererRevision !== localWorkspaceRevisionRef.current) throw new Error(LOCAL_RECOVERY_STALE);
+        const preview: PortableRestorePreview = Object.freeze({
+          createdAt: parsed.createdAt,
+          incoming: Object.freeze(parsed.incoming),
+          items: parsed.items,
+          current: Object.freeze(previewPortableStudyBackup(latestSnapshotRef.current)),
+        });
+        portableReviewRef.current.set(preview, { json: parsed.json, revision: view.revision, rendererRevision, workspace });
+        return preview;
+      });
+    },
+    cancel: preview => { portableReviewRef.current.delete(preview); },
+    confirm: preview => {
+      const proof = portableReviewRef.current.get(preview);
+      portableReviewRef.current.delete(preview);
+      if (!proof) return Promise.reject(new Error(LOCAL_RECOVERY_STALE));
+      return runPortableReplacement(undefined, proof);
+    },
   } : undefined;
 
   const getBackupWorkspaceState = () => {
@@ -3151,6 +3233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         updateRecurringSeries,
         importLegacyBackup,
         localRecovery,
+        portableBackup,
         getBackupWorkspaceState,
         restoreWorkspaceFromBackup,
         wipeData,

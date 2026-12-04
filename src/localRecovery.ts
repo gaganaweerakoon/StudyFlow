@@ -55,6 +55,11 @@ export interface BrowserLocalRecovery {
     kind: 'swap';
     expectedRevision: number;
     checkpointId: string;
+  } | {
+    kind: 'restore-file';
+    expectedRevision: number;
+    json: string;
+    snapshot: WorkspaceSnapshot;
   }) & { verify: () => void }) => Promise<{
     view: LocalRecoveryView;
     replacement?: WorkspaceSnapshot;

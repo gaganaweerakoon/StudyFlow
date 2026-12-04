@@ -1,5 +1,6 @@
 import type { WorkspacePersistence, WorkspaceSnapshot } from './context/AppContext';
 import type { StoredSnapshot } from './desktop/storage';
+import { applyPortableStudyBackup, isPortableUndoCheckpoint, makePortableUndoId, undoPortableStudyBackup } from './portableStudyBackup';
 import {
   applyLocalRecoverySlot, localRecoveryHasEngagedFocus, localRecoverySummary, makeLocalRecoverySlot,
   readLocalRecoverySlot, LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_LEGACY_UNSUPPORTED, LOCAL_RECOVERY_STALE,
@@ -146,21 +147,29 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
           const row = active.result as StoredSnapshot<WorkspaceSnapshot> | undefined;
           if ((row?.revision ?? 0) !== revision) throw new Error(LOCAL_RECOVERY_STALE_TAB);
           if (!Number.isSafeInteger(nextRevision)) throw new Error('The local workspace revision cannot be advanced.');
-          if (request.kind === 'swap' && (!row || request.expectedRevision !== revision)) {
+          if ((request.kind !== 'capture' && request.expectedRevision !== revision) || (request.kind === 'swap' && !row)) {
             throw new Error(LOCAL_RECOVERY_STALE);
           }
-          const current = row?.data ?? (request.kind === 'capture' ? request.snapshot : undefined);
+          const current = row?.data ?? (request.kind !== 'swap' ? request.snapshot : undefined);
+          if (request.kind === 'restore-file' && row === undefined && revision !== 0) throw new Error(LOCAL_RECOVERY_STALE);
           if (!current) throw new Error(LOCAL_RECOVERY_STALE);
           if (localRecoveryHasEngagedFocus(current)) throw new Error(LOCAL_RECOVERY_FOCUS);
-          const slot = makeLocalRecoverySlot(
-            current, crypto.randomUUID(), Date.now(), request.kind === 'swap' ? 'before-restore' : 'checkpoint',
-          );
+          const original = request.kind === 'swap' ? readLocalRecoverySlot(savedSlot.result) : null;
+          if (request.kind === 'swap' && (!original || original.id !== request.checkpointId)) throw new Error(LOCAL_RECOVERY_STALE);
+          const portableUndo = Boolean(original && isPortableUndoCheckpoint(original.id));
           let replacement: WorkspaceSnapshot | undefined;
-          if (request.kind === 'swap') {
-            const original = readLocalRecoverySlot(savedSlot.result);
-            if (!original || original.id !== request.checkpointId) throw new Error(LOCAL_RECOVERY_STALE);
-            replacement = applyLocalRecoverySlot(original, current);
+          if (original) {
+            const fromCheckpoint = applyLocalRecoverySlot(original, current);
+            replacement = portableUndo ? undoPortableStudyBackup(fromCheckpoint, current) : fromCheckpoint;
+          } else if (request.kind === 'restore-file') {
+            // Revalidate the exact preview bytes against the durable current row
+            // inside the same transaction as both replacement and rollback.
+            replacement = applyPortableStudyBackup(request.json, current);
           }
+          const slot = makeLocalRecoverySlot(
+            current, request.kind === 'restore-file' || portableUndo ? makePortableUndoId() : crypto.randomUUID(),
+            Date.now(), request.kind === 'capture' ? 'checkpoint' : 'before-restore',
+          );
           const next = { data: replacement ?? current, revision: nextRevision };
           store.put(next, uid);
           store.put(slot, recoveryKey);
