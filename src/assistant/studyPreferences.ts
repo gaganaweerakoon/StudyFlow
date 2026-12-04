@@ -30,7 +30,7 @@ export function updateSavedMemory(current: StudyPreferences | undefined, action:
   } else {
     delete next[field.key];
   }
-  return { memory: next, label: field.label };
+  return { memory: next, label: field.label, field: field.key };
 }
 
 export type MemoryUpdate =
@@ -46,4 +46,23 @@ export function parseMemoryUpdate(data: unknown): MemoryUpdate | undefined {
   if (action === 'remember' && typeof value === 'string' && value.trim() && value.trim().length <= 300) {
     return { action, field: key, value: value.trim() };
   }
+}
+
+
+export type ExplicitMemoryCommit = Readonly<{
+  field: keyof StudyPreferences;
+  before: string | undefined;
+  value: string | undefined;
+  action: 'remember' | 'forget';
+  epoch: number;
+  ownsAccount: () => boolean;
+  ownsTurn: () => boolean;
+}>;
+export type ExplicitMemoryOutcome = 'saved' | 'unchanged' | 'changed' | 'unavailable' | 'unverified';
+
+export function patchMemoryField(current: StudyPreferences | undefined, field: keyof StudyPreferences, value: string | undefined) {
+  const memory = { ...current };
+  if (value === undefined) delete memory[field];
+  else memory[field] = value;
+  return memory;
 }

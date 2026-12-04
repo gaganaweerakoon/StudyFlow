@@ -7,7 +7,7 @@ import type { SyllabusScope } from '../utils/syllabusHierarchy';
 import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
 import { commandSources, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
-import { replyHistory } from './replyHistory';
+import { isExplicitMemoryInstruction, replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
 import { enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
 import { responsePreferences } from './responsePreferences';
@@ -402,6 +402,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const workspaceScope = desktopHistory?.workspaceScope ?? 'desktop-workspace';
   const workspaceScopeRef = useRef(workspaceScope);
   workspaceScopeRef.current = workspaceScope;
+  const memoryScopeRef = useRef({ accountScope, workspaceScope });
+  if (memoryScopeRef.current.accountScope !== accountScope || memoryScopeRef.current.workspaceScope !== workspaceScope) {
+    memoryScopeRef.current = { accountScope, workspaceScope };
+  }
   const exactA04DesktopReady = Boolean(
     desktopHistory?.exactDurableHistory === true &&
       typeof desktopHistory.savePdfNoteState === 'function' &&
@@ -513,6 +517,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const includeContextRef = useRef(includeContext);
   includeContextRef.current = includeContext;
   const [draft, setDraft] = useState('');
+  const liveDraftRef = useRef(draft);
+  liveDraftRef.current = draft;
   const [dismissedChannels, setDismissedChannels] = useState<WorkspaceChannelId[]>([]);
   const dismissedChannelsRef = useRef(dismissedChannels);
   dismissedChannelsRef.current = dismissedChannels;
@@ -1704,9 +1710,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
     const display = command && command.refs.length && selection && /@\{[^}]+\}/.test(typed)
       ? commandDisplay(command, selection) : typed;
-    const finishCommand = (replyFields: Partial<ChatMessage>) => {
-      if (overridePrompt === undefined) {
-        setDraft('');
+    const finishCommand = (replyFields: Partial<ChatMessage>, preserveNewDraft = false) => {
+      if (overridePrompt === undefined && (!preserveNewDraft || liveDraftRef.current === draft)) {
+        setDraft(current => !preserveNewDraft || current === draft ? '' : current);
         setDismissedChannels([]);
         setPinnedMentions({});
         setSkipScopeForTurn(false);
@@ -1756,9 +1762,35 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       const update = updateSavedMemory(localWorkspace.preferences.pipMemory, command.name, command.instructions);
       if (update.error !== undefined) { setNotice(update.error); return; }
-      localWorkspace.updatePreferences({ pipMemory: update.memory });
-      finishCommand({ localCommand: true, text: command.name === 'remember'
-        ? 'Memory updated · ' + update.label : 'Memory removed · ' + update.label });
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      if (epoch === undefined || !localWorkspace.durableWorkspace) {
+        setNotice('A saved workspace is required to change Pip memory.');
+        return;
+      }
+      const memoryScope = memoryScopeRef.current;
+      const ownsAccount = () => a04MountedRef.current && memoryScopeRef.current === memoryScope;
+      const ownsTurn = () => ownsAccount() && activeIdRef.current === active.id &&
+        scopeEpochRef.current === outboundScopeIdentity.epoch && currentApp.current.getTaskWorkspaceEpoch() === epoch;
+      setNotice('Saving Pip memory…');
+      const outcome = await localWorkspace.commitExplicitPipMemory({
+        field: update.field,
+        before: localWorkspace.preferences.pipMemory?.[update.field],
+        value: update.memory[update.field],
+        action: command.name,
+        epoch, ownsAccount, ownsTurn,
+      }).catch(() => 'unverified' as const);
+      if (!ownsTurn()) return;
+      if (outcome === 'saved') {
+        finishCommand({ localCommand: true, text: command.name === 'remember'
+          ? 'Memory updated · ' + update.label : 'Memory removed · ' + update.label }, true);
+      } else if (outcome === 'unchanged') {
+        finishCommand({ localCommand: true, text: command.name === 'remember'
+          ? 'That preference is already saved.' : 'There is no saved preference in that field.' }, true);
+      } else {
+        setNotice(outcome === 'changed' ? 'That preference changed while saving. Review it and try the command again.'
+          : outcome === 'unavailable' ? 'Verified memory writes are not available in this workspace.'
+          : 'Could not verify the memory change. Pip has not adopted the requested change.');
+      }
       return;
     }
     if (active.temporary && entry?.kind === 'write') {
@@ -1774,7 +1806,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (!query) { setNotice('Add text to search for after /recall.'); return; }
         const results = conversationsRef.current.filter(chat => chat.id !== active.id && !chat.temporary).flatMap(chat => {
           const match = chat.messages.slice().reverse().find(message => !message.localCommand && !message.commandReview &&
-            !message.commandInput && message.state !== 'error' && message.text.normalize('NFC').toLowerCase().includes(query));
+            !message.commandInput && !isExplicitMemoryInstruction(message) && message.state !== 'error' && message.text.normalize('NFC').toLowerCase().includes(query));
           if (!match) return [];
           const position = match.text.normalize('NFC').toLowerCase().indexOf(query);
           return [{ chat, passage: match.text.slice(Math.max(0, position - 70), position + 230), author: match.role === 'user' ? 'You' : 'Pip' }];

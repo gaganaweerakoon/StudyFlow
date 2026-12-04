@@ -205,6 +205,14 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
     initial: saved?.data,
     writer: {
       inspectSavedRecurringWorkspace,
+      // This capability never acknowledges a queued/deferred write as success:
+      // the strict account transaction has verified the exact row and committed.
+      commitPipMemoryWorkspace: (build, verify) => enqueue(() => withAccountLock(async () => {
+        let written: WorkspaceSnapshot | undefined;
+        await write(() => (written = build()), verify);
+        if (!written) throw new Error('The memory write did not finish.');
+        return written;
+      })),
       localRecovery,
       flush: () => tail,
       save: data => enqueue(() => withAccountLock(() => write(() => data))),

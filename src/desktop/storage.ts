@@ -90,6 +90,9 @@ export function snapshotWriter<T>(
     },
     {
       saveExact,
+      // A tracked transaction may drain earlier ordinary writes without
+      // accidentally awaiting its own close-barrier promise.
+      flushOrdinary: flush,
       trackDeferredWrites(completion: Promise<void>) { deferredWrites = completion; },
     },
   );
@@ -102,8 +105,9 @@ export function snapshotWriter<T>(
       do {
         observed = deferredWrites;
         await observed;
+        await flush();
+        // A deferred transaction may be admitted while an older save drains.
       } while (observed !== deferredWrites);
-      await flush();
     },
     save,
     hasPending() {

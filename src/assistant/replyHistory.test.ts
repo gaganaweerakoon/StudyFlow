@@ -25,3 +25,31 @@ test('reply history keeps the newest turns within message and total character bu
   assert.equal(history.map(turn => turn.text[0]).join(''), '2345');
   assert.ok(history.every(turn => turn.text.length === 6_000 && turn.text.endsWith('…')));
 });
+
+test('explicit memory instructions stay local even when older rows have no command metadata', () => {
+  assert.deepEqual(replyHistory([
+    {role:'user',text:'Ordinary request about earlier context'},
+    {role:'user',text:'  /ReMeMbEr feedback: private local preference'},
+    {role:'assistant',text:'Memory updated · Feedback preferences',state:'complete'},
+    {role:'user',text:'Rendered local instruction',commandInput:'/forget feedback'},
+    {role:'user',text:'/remembering is not a recognized command'},
+  ]), [
+    {role:'user',text:'Ordinary request about earlier context'},
+    {role:'assistant',text:'Memory updated · Feedback preferences'},
+    {role:'user',text:'/remembering is not a recognized command'},
+  ]);
+});
+
+test('recall results and queries stay local without suppressing an ordinary assistant reply', () => {
+  assert.deepEqual(replyHistory([
+    {role:'user',text:'/recall first local query'},
+    {role:'assistant',text:'Legacy recall copied private memory',state:'complete',localCommand:true},
+    {role:'user',text:'Rendered query',commandInput:'/recall second local query'},
+    {role:'assistant',text:'Identifiable recall copied private memory',state:'complete',recallLinks:[{id:'chat'}]},
+    {role:'user',text:'Explain ionic bonds'},
+    {role:'assistant',text:'An ordinary explanation',state:'complete'},
+  ]), [
+    {role:'user',text:'Explain ionic bonds'},
+    {role:'assistant',text:'An ordinary explanation'},
+  ]);
+});

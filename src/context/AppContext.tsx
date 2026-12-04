@@ -1,3 +1,4 @@
+import { patchMemoryField, type ExplicitMemoryCommit, type ExplicitMemoryOutcome } from '../assistant/studyPreferences';
 import {
   applyLinkedMilestoneTaskPatch, hasExactLinkedMilestone, planLinkedMilestoneEdit,
   type LinkedMilestoneApply, type LinkedMilestoneTaskAnchor,
@@ -285,6 +286,7 @@ interface AppContextValue {
     epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
   }) => Promise<boolean>;
   commitRecurringSubject: (binding: SeriesSubjectApproved) => Promise<SeriesSubjectCommit>;
+  commitExplicitPipMemory: (input: ExplicitMemoryCommit) => Promise<ExplicitMemoryOutcome>;
   withGoogleWorkspaceSnapshot: <T>(work: (
     snapshot: WorkspaceSnapshot,
     saveCalendarLedger: (accountSub: string, ledger: NonNullable<UserPreferences['googleCalendarSync']>) => Promise<void>,
@@ -527,7 +529,10 @@ export interface WorkspaceSnapshot {
 export interface ExactDesktopWorkspaceWriter {
   exactDurableCas: true;
   flush: () => Promise<void>;
-  save: (data: WorkspaceSnapshot) => Promise<void>;
+  save: ((data: WorkspaceSnapshot) => Promise<void>) & {
+    flushOrdinary?: () => Promise<void>;
+    trackDeferredWrites?: (completion: Promise<void>) => void;
+  };
   hasPending: () => boolean;
   isBusy: () => boolean;
   getRevision: () => number;
@@ -544,6 +549,7 @@ export interface WorkspacePersistence {
     localRecovery?: BrowserLocalRecovery;
     flush: () => Promise<void>;
     inspectSavedRecurringWorkspace?: () => Promise<WorkspaceSnapshot | undefined>;
+    commitPipMemoryWorkspace?: (build: () => WorkspaceSnapshot, verify: () => void) => Promise<WorkspaceSnapshot>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
     restoreBrowserWorkspace?: (
       build: () => WorkspaceSnapshot, verify: () => void, verifyConnection: () => Promise<void>,
@@ -1056,6 +1062,135 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       return verified() && stored?.revision === exactWriter.getRevision() && hasExpected(stored?.data) ? 'saved' : 'unverified';
     } catch {
       return 'unverified';
+    }
+  };
+
+  const activePipMemory = useRef<{ binding: ExplicitMemoryCommit; invalidated: boolean } | undefined>(undefined);
+  const commitExplicitPipMemory = async (binding: ExplicitMemoryCommit): Promise<ExplicitMemoryOutcome> => {
+    const writer = workspace?.writer;
+    const browserWrite = browserUserId && !reviewedFixture && writer?.inspectSavedRecurringWorkspace
+      ? writer.commitPipMemoryWorkspace : undefined;
+    const nativeWriter = exactWriter?.save.trackDeferredWrites && exactWriter.save.flushOrdinary ? exactWriter : undefined;
+    if (!writer || (!browserWrite && !nativeWriter) || activePipMemory.current) return 'unavailable';
+    const attempt = { binding, invalidated: false };
+    activePipMemory.current = attempt;
+    const ownsWriter = () => mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+      liveFixtureWorkspace.current?.writer === writer && taskWorkspaceEpochRef.current === binding.epoch &&
+      !taskWorkspaceReplacingRef.current;
+    const currentField = () => latestSnapshotRef.current.preferences.pipMemory?.[binding.field];
+    const sameField = () => !attempt.invalidated && currentField() === binding.before &&
+      (binding.action === 'forget' || latestSnapshotRef.current.preferences.pipMemoryEnabled !== false);
+    const canWrite = () => ownsWriter() && binding.ownsAccount() && binding.ownsTurn() && sameField();
+    try {
+      return await queueExclusiveWorkspaceWrite(async (): Promise<ExplicitMemoryOutcome> => {
+        if (!canWrite() || workspaceReplacementRef.current || reviewedAttempt.current) return 'changed';
+        let finishCloseWait: (error?: Error) => void = () => {};
+        if (nativeWriter) {
+          const closeWait = new Promise<void>((resolve, reject) => {
+            finishCloseWait = error => { if (error) reject(error); else resolve(); };
+          });
+          void closeWait.catch(() => {});
+          nativeWriter.save.trackDeferredWrites!(closeWait);
+        }
+        // Ordinary autosaves are paused only while the close-aware lane owns it.
+        workspaceReplacementRef.current = true;
+        let uncertain = false;
+        try {
+          // Publish the desktop close wait before yielding to older saves. A
+          // public flush opened during this drain must also see this memory op.
+          if (nativeWriter) await nativeWriter.save.flushOrdinary!();
+          else await writer.flush();
+          if (!canWrite()) return 'changed';
+          const readSaved = async () => {
+            if (nativeWriter) {
+              const row = await nativeWriter.inspect();
+              return { data: row?.data, revision: row?.revision ?? 0 };
+            }
+            return { data: await writer.inspectSavedRecurringWorkspace!(), revision: undefined };
+          };
+          const starting = await readSaved();
+          if (!canWrite() || (nativeWriter && starting.revision !== nativeWriter.getRevision())) return 'changed';
+          if (starting.data?.preferences.pipMemory?.[binding.field] !== binding.before) return 'changed';
+          if (binding.before === binding.value) return 'unchanged';
+          const baseline = starting.data ?? latestSnapshotRef.current;
+          const intended: WorkspaceSnapshot = {
+            ...baseline,
+            preferences: { ...baseline.preferences, pipMemory: patchMemoryField(baseline.preferences.pipMemory, binding.field, binding.value) },
+          };
+          const authorizedBuild = () => {
+            if (!canWrite()) throw new Error('The memory proposal is no longer current.');
+            return intended;
+          };
+          if (!canWrite()) return 'changed';
+          // Once dispatched, do not let an unrelated ordinary save overwrite a
+          // possible commit until the stored account row is checked.
+          uncertain = true;
+          try {
+            if (browserWrite) await browserWrite(authorizedBuild, authorizedBuild);
+            else await nativeWriter!.saveExact(authorizedBuild());
+          } catch { /* Neither a rejection nor an ACK alone settles this write. */ }
+          if (!ownsWriter()) return 'changed';
+
+          const actual = await readSaved();
+          if (!ownsWriter()) return 'changed';
+          const hash = (data: WorkspaceSnapshot | undefined) => data && canonicalJsonSha256(data);
+          if (hash(actual.data) === hash(starting.data) && actual.revision === starting.revision) {
+            uncertain = false;
+            return canWrite() ? 'unverified' : 'changed';
+          }
+          let acknowledged = hash(actual.data) === hash(intended);
+          if (acknowledged && nativeWriter) {
+            const committed = starting.revision! + 1;
+            acknowledged = actual.revision === committed && (nativeWriter.getRevision() === committed ||
+              nativeWriter.adoptCommittedRevision(starting.revision!, committed));
+          }
+          if (!acknowledged || !binding.ownsAccount()) return 'unverified';
+
+          // If a later edit changed this very field, preserve it. Otherwise
+          // publish only the verified field, never the older whole snapshot.
+          const mayAdopt = sameField();
+          if (mayAdopt) flushSync(() => setPreferences(previous =>
+            !attempt.invalidated && previous.pipMemory?.[binding.field] === binding.before
+              ? { ...previous, pipMemory: patchMemoryField(previous.pipMemory, binding.field, binding.value) }
+              : previous));
+          const adopted = mayAdopt && !attempt.invalidated && currentField() === binding.value;
+          const after = latestSnapshotRef.current;
+          savedSnapshot.current = canonicalJsonSha256(after) === canonicalJsonSha256(intended) ? after : intended;
+          uncertain = false;
+          setSaveError('');
+          return adopted && binding.ownsTurn() ? 'saved' : 'changed';
+        } catch {
+          return 'unverified';
+        } finally {
+          if (!ownsWriter()) {
+            finishCloseWait(new Error('The active workspace changed during the memory write.'));
+          } else {
+            workspaceReplacementRef.current = uncertain;
+            if (uncertain) {
+              const message = 'The memory change could not be verified. Preserve any unsaved edits before reloading this workspace.';
+              setSaveError(message);
+              finishCloseWait(new Error(message));
+            } else if (nativeWriter) {
+              try {
+                // Ordinary save(data) bypasses the token. Hold close until later
+                // edits accepted by the renderer have reached the real writer.
+                await saveLatestOrdinaryWorkspace();
+                finishCloseWait();
+              } catch {
+                const message = 'Later workspace edits could not be saved after the memory write.';
+                finishCloseWait(new Error(message));
+                // The native writer still retains the ordinary retry. Future
+                // close requests may flush it after this request sees failure.
+                nativeWriter.save.trackDeferredWrites!(Promise.resolve());
+              }
+            } else {
+              void saveLatestOrdinaryWorkspace().catch(() => {});
+            }
+          }
+        }
+      });
+    } finally {
+      if (activePipMemory.current === attempt) activePipMemory.current = undefined;
     }
   };
 
@@ -2941,7 +3076,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
-    setPreferences((prev) => ({ ...prev, ...patch }));
+    const attempt = activePipMemory.current;
+    const field = attempt?.binding.field;
+    const protectSibling = field && Object.hasOwn(patch, 'pipMemory');
+    const changesTarget = protectSibling && (patch.pipMemory?.[field] !== latestSnapshotRef.current.preferences.pipMemory?.[field] ||
+      !Object.keys(patch.pipMemory ?? {}).length);
+    if (attempt && (changesTarget || (patch.pipMemoryEnabled === false && attempt.binding.action === 'remember'))) {
+      attempt.invalidated = true;
+    }
+    setPreferences(previous => ({
+      ...previous, ...patch,
+      ...(field && protectSibling && !changesTarget
+        ? { pipMemory: patchMemoryField(patch.pipMemory, field, previous.pipMemory?.[field]) }
+        : {}),
+    }));
   }, []);
 
   // Whole-snapshot actions share the A04 lane. Derive replacement only AFTER any exact note
@@ -3431,6 +3579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         verifySavedTaskDate,
         commitRecurringSubject,
+        commitExplicitPipMemory,
         withGoogleWorkspaceSnapshot,
         savedSessions,
         legacyArchive: archive,
