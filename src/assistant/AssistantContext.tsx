@@ -11,7 +11,7 @@ import {
 import type { SyllabusScope } from '../utils/syllabusHierarchy';
 import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
 import { commandSources, tutorInstructions } from './commandSources';
-import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
+import { inspectInteractiveReply, interactiveFallback, isolateMalformedInteractiveFence, repairInteractiveReply } from './interactiveReply';
 import { isExplicitMemoryInstruction, replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
 import { enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
@@ -3357,6 +3357,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     let responseText = '';
     let finalAssistantText = '';
+    let interactiveTitleText: string | undefined;
     const actionCalls: string[] = [];
     let invalidAction = false;
     let rejectedUnboundTaskDate = false;
@@ -3476,7 +3477,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           let { text } = splitWorkspaceResponse(responseText, true);
           const allRawCommands = actionCalls;
           if (!allowedTools.length && !generateImage && inspectInteractiveReply(text).invalid) {
-            text = interactiveFallback;
+            const bounded = event.truncated ? undefined : isolateMalformedInteractiveFence(text);
+            const replaceDiagram = (replacement: string) => {
+              if (!bounded) return replacement;
+              // Keep recovered prose local to the displayed reply on this turn.
+              // The existing automatic title request sees the same snippet as before.
+              interactiveTitleText = replacement;
+              return bounded.before + replacement + bounded.after;
+            };
+            text = replaceDiagram(interactiveFallback);
             if (!event.truncated && !sendsPracticeContext) {
               setNotice('Rebuilding interactive diagram…');
               const repaired = await repairInteractiveReply(request, repair => sendChat(repair, key, control.signal));
@@ -3486,7 +3495,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 break;
               }
               setNotice('');
-              text = repaired.text;
+              text = replaceDiagram(repaired.text);
               if (repaired.usage) {
                 const extra = repaired.usage;
                 tokens = tokens ? {
@@ -3956,7 +3965,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           actionLinks: finalReceipt.actionLinks,
         }));
         if (status === 'complete' && !taskDate && !sendsPracticeContext && shouldAutoTitle && !isTauri()) {
-          void generateAiChatTitle(targetChatId, prompt, finalAssistantText || responseText, provider, model, key);
+          void generateAiChatTitle(targetChatId, prompt, interactiveTitleText ?? (finalAssistantText || responseText), provider, model, key);
         }
       }
 

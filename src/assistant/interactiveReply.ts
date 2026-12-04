@@ -26,6 +26,40 @@ export function inspectInteractiveReply(text: string) {
   return { invalid: invalid || rawWidget, widgets };
 }
 
+/**
+ * This is a narrow recognition rule, not a Markdown parser. Only replace one
+ * top-level, isolated widget block with exact and independently clear bounds.
+ * Other structures keep the existing whole-reply repair/fallback behavior.
+ */
+export function isolateMalformedInteractiveFence(text: string) {
+  if (text.length > 65_000) return;
+  // Count apparent fence lines, including differently indented/labeled ones,
+  // before considering the one supported opening/closing pair.
+  const markers = [...text.matchAll(/^[ \t]*(?:`{3,}|~{3,})[^\n]*/gm)];
+  if (markers.length !== 2) return;
+  const [open, close] = markers;
+  const marker = /^(```|~~~)(?:pip-interactive|interactive)[ \t]*\r?$/i.exec(open[0])?.[1];
+  if (!marker || (open.index > 0 && text[open.index - 1] !== '\n') || text[close.index - 1] !== '\n' ||
+      close[0].replace(/[ \t]*\r?$/u, '') !== marker) return;
+  const bodyStart = open.index + open[0].length + 1;
+  const body = text.slice(bodyStart, close.index);
+  // Includes a nested/quoted fence-looking token that the line scan didn't see.
+  if (/`{3,}|~{3,}/u.test(body)) return;
+  const spec = parseInteractiveSpec(body.trim());
+  if (spec?.controls.length && (spec.visual || spec.readouts.length || spec.states.length)) return;
+  const before = text.slice(0, open.index);
+  const end = close.index + close[0].replace(/\r$/u, '').length;
+  const after = text.slice(end);
+  const separated = (!before || /(?:\r?\n){2}$/u.test(before)) &&
+    (!after.trim() || /^(?:\r?\n){2}/u.test(after));
+  const prose = before + after;
+  // Keep Markdown in the usual renderer. Decline mixed/unfenced widget data
+  // or raw tags rather than trying to find the edge of those structures.
+  if (!separated || !prose.trim() ||
+      /`{3,}|~{3,}|<[!?/A-Za-z]|"[^"\n]*"\s*:|^[ \t]*(?:>+[ \t]*)?[\[{][ \t]*[\r\n]/mu.test(prose)) return;
+  return { before, after };
+}
+
 export async function repairInteractiveReply(
   request: ChatRequest,
   stream: (request: ChatRequest) => AsyncIterable<ChatEvent>,
