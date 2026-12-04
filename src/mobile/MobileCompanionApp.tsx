@@ -68,7 +68,7 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
     blocks,
     subjects,
     focus,
-    pcMirrorReadOnly,
+    scheduledSwitchTarget,
     pendingSessionPrompt,
     switchToPendingSession,
     dismissPendingSessionPrompt,
@@ -288,16 +288,21 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={switchToPendingSession}
-                    disabled={pcMirrorReadOnly}
-                    className="flex-1 min-h-[38px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    {pcMirrorReadOnly ? 'Reconnect to switch' : 'Switch & Start'}
-                  </button>
+                  {scheduledSwitchTarget === 'pc-engaged' || scheduledSwitchTarget === 'reconnect' ? (
+                    <p className="flex-1 px-3 text-[12px] font-medium text-[var(--text-secondary)]">
+                      {scheduledSwitchTarget === 'pc-engaged' ? 'Switch on your PC' : 'Reconnect to switch'}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={switchToPendingSession}
+                      className="flex-1 min-h-[38px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Switch &amp; Start
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={dismissPendingSessionPrompt}

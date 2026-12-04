@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand } from '../../src/companion/client';
 import { MobileCompanionApp } from '../../src/mobile/MobileCompanionApp';
+import type { PcScheduledSwitchState } from '../../src/mobile/CompanionContext';
 import { deviceAlerts } from '../../src/companion/alarms';
 import {
   isPairingFocusBinding, newPairingFocusBinding, ownOfflineReceipt, readOfflineQueue, readActiveOfflineRecord,
@@ -92,6 +93,7 @@ function AndroidCompanion() {
   const [connected, setConnectedState] = useState(false);
   const [focusReady, setFocusReady] = useState(false);
   const link = useRef({ connected: false, epoch: 0, focusReady: false, focusEpoch: 0 });
+  const pcScheduledSwitch = useRef<{ at: number; state: 'idle' | 'engaged' } | undefined>(undefined);
   function setFocusProof(ready: boolean) {
     if (link.current.focusReady !== ready) {
       link.current = { ...link.current, focusReady: ready, focusEpoch: link.current.focusEpoch + 1 };
@@ -102,7 +104,10 @@ function AndroidCompanion() {
     if (link.current.connected !== value || invalidate) {
       link.current = { ...link.current, connected: value, epoch: link.current.epoch + 1 };
     }
-    if (!value) setFocusProof(false);
+    if (!value) {
+      pcScheduledSwitch.current = undefined;
+      setFocusProof(false);
+    }
     setConnectedState(value);
   }
   useEffect(() => {
@@ -181,7 +186,23 @@ function AndroidCompanion() {
     // Calendar may be available during a PC restart before its timer has published.
     // That response neither unlocks the old mirror nor replaces its displayed identity.
     setFocusProof(ready);
-    if (!ready || !snapshot || typeof serverNowMs !== 'number') return;
+    if (!ready || !snapshot || !timer || typeof serverNowMs !== 'number') return;
+    // Use the Windows-published timer timestamp, not the arrival of competing
+    // polls and command replies. Equal-time disagreements must not grant
+    // permission to start. Update this proof before React paints the mirror.
+    if (Number.isSafeInteger(snapshot.at) && snapshot.at > 0) {
+      const state = timer.phase === 'focus' && !timer.running && timer.elapsedSeconds === 0 &&
+        timer.startedAtMs === undefined && !timer.pausedFocus && !timer.mobileRunId &&
+        timer.completionModalOpen === false ? 'idle' : 'engaged';
+      const previous = pcScheduledSwitch.current;
+      if (!previous || snapshot.at > previous.at || (snapshot.at === previous.at && state === 'engaged')) {
+        pcScheduledSwitch.current = { at: snapshot.at, state };
+      }
+    } else if (pcScheduledSwitch.current?.state === 'idle') {
+      // Keep the watermark on the same connection. A later older response
+      // must not reauthorize Start after an unorderable snapshot.
+      pcScheduledSwitch.current = { ...pcScheduledSwitch.current, state: 'engaged' };
+    }
     if (snapshot.offlineReceipts) removeAcknowledgedOfflineRecords(binding, snapshot.offlineReceipts);
     setPcFocus({ focus: snapshot, serverNowMs, receivedAtMs: Date.now() });
   }
@@ -203,6 +224,17 @@ function AndroidCompanion() {
     return Boolean(window.StudyFlowPairing && link.current.connected && link.current.focusReady &&
       link.current.epoch === expectedLinkEpoch && link.current.focusEpoch === expectedFocusEpoch &&
       current?.endpoint && current.focusBinding === expectedBinding);
+  }
+
+  function getPcScheduledSwitchState(
+    expectedBinding: PairingFocusBinding | undefined, expectedLinkEpoch: number, expectedFocusEpoch: number,
+  ): PcScheduledSwitchState {
+    const current = link.current;
+    if (current.epoch !== expectedLinkEpoch || current.focusEpoch !== expectedFocusEpoch ||
+        latestPair.current?.focusBinding !== expectedBinding) return 'unavailable';
+    if (!current.connected) return 'offline';
+    return canControlFocus(expectedBinding, expectedLinkEpoch, expectedFocusEpoch)
+      ? pcScheduledSwitch.current?.state ?? 'unavailable' : 'unavailable';
   }
 
   function tryFocusCommand(
@@ -469,6 +501,7 @@ ${diagnostic}`).then(
       onSync: () => void pull(),
       pcFocus: focusReady ? pcFocus : undefined,
       canControlFocus: () => focusReady && canControlFocus(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch),
+      pcScheduledSwitchState: () => getPcScheduledSwitchState(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch),
       onFocusCommand: (action, sessionId) => focusReady && tryFocusCommand(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch, action, sessionId),
       autoSync,
       syncIntervalSeconds,

@@ -47,6 +47,8 @@ import type {
   ViewportPreviewConfig,
 } from './types';
 
+export type PcScheduledSwitchState = 'idle' | 'engaged' | 'offline' | 'unavailable';
+
 export interface LiveCompanionData {
   focusOwner: OfflineFocusOwner;
   pcName: string;
@@ -60,6 +62,8 @@ export interface LiveCompanionData {
   pcFocus?: CompanionFocusUpdate;
   /** Runtime checks the current link, even before React shows the disconnected state. */
   canControlFocus?: () => boolean;
+  /** This is only used by the planned-session Switch banner, not ordinary Start. */
+  pcScheduledSwitchState: () => PcScheduledSwitchState;
   onFocusCommand?: (action: CompanionFocusCommand, sessionId?: string) => boolean;
   autoSync?: boolean;
   syncIntervalSeconds?: number;
@@ -73,6 +77,8 @@ export interface LiveCompanionData {
 }
 
 const PC_MIRROR_RECONNECT = 'Reconnect to your PC to control this Windows timer.';
+const PC_SWITCH_ON_DESKTOP = 'Switch on your PC';
+type ScheduledSwitchTarget = 'local' | 'pc-idle' | 'pc-engaged' | 'reconnect';
 
 function hasPcMirror(focus: CompanionFocusState, live: LiveCompanionData | undefined) {
   return Boolean(live && focus.origin === 'pc' && focus.phase !== 'idle');
@@ -80,6 +86,14 @@ function hasPcMirror(focus: CompanionFocusState, live: LiveCompanionData | undef
 
 function canControlPc(live: LiveCompanionData | undefined) {
   return live?.canControlFocus?.() === true;
+}
+
+function getScheduledSwitchTarget(focus: CompanionFocusState, live: LiveCompanionData | undefined): ScheduledSwitchTarget {
+  if (!live) return 'local';
+  if (hasPcMirror(focus, live)) return canControlPc(live) ? 'pc-engaged' : 'reconnect';
+  const desktop = live.pcScheduledSwitchState();
+  if (desktop === 'offline') return 'local';
+  return desktop === 'idle' ? 'pc-idle' : desktop === 'engaged' ? 'pc-engaged' : 'reconnect';
 }
 
 function sameActionTarget(expected: CompanionFocusState, current: CompanionFocusState) {
@@ -143,6 +157,7 @@ interface CompanionContextValue {
   // Navigation & overlays
   liveMode: boolean;
   pcMirrorReadOnly: boolean;
+  scheduledSwitchTarget: ScheduledSwitchTarget;
   profileName?: string;
   syncOptions?: { autoSync: boolean; intervalSeconds: number; setAutoSync: (enabled: boolean) => void; setIntervalSeconds: (seconds: number) => void };
   activeTab: MobileTabId;
@@ -326,6 +341,12 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   useLayoutEffect(() => { activeFocus.current = { focus, live }; }, [focus, live]);
   const finishedLocalRun = useRef<string | undefined>(undefined);
   const pcMirrorReadOnly = hasPcMirror(focus, live) && !canControlPc(live);
+  const scheduledSwitchTarget = getScheduledSwitchTarget(focus, live);
+  const switchPromptRef = useRef<typeof pendingSessionPrompt>(null);
+  useLayoutEffect(() => {
+    switchPromptRef.current = pendingSessionPrompt;
+    return () => { switchPromptRef.current = null; };
+  }, [pendingSessionPrompt]);
   useEffect(() => {
     if (!live) return;
     if (focus.origin === 'phone' && focus.pendingSyncWhenOnline) {
@@ -982,34 +1003,53 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, []);
 
   const switchToPendingSession = useCallback(() => {
-    if (!pendingSessionPrompt) return;
+    const currentPrompt = switchPromptRef.current;
+    if (!pendingSessionPrompt || !currentPrompt ||
+        pendingSessionPrompt.occurrenceKey !== currentPrompt.occurrenceKey) return;
     const latest = activeFocus.current;
-    if (!sameActionTarget(focus, latest.focus)) return;
-    if (hasPcMirror(latest.focus, latest.live) && !canControlPc(latest.live)) {
-      showPhoneToast(PC_MIRROR_RECONNECT);
+    if (live?.focusOwner !== latest.live?.focusOwner || !sameActionTarget(focus, latest.focus)) return;
+
+    // Ordinary Start cannot atomically save the old Windows run and start the
+    // new one. Never queue an outgoing record or send Start for an engaged PC.
+    const destination = getScheduledSwitchTarget(latest.focus, latest.live);
+    if (destination === 'pc-engaged' || destination === 'reconnect') {
+      showPhoneToast(destination === 'pc-engaged' ? PC_SWITCH_ON_DESKTOP : PC_MIRROR_RECONNECT);
       return;
     }
-    const targetBlock = pendingSessionPrompt.block;
-    const effectiveElapsed = focus.pausedFocus
-      ? focus.pausedFocus.elapsedActiveSeconds
-      : focus.elapsedActiveSeconds;
-    const loggedMinutes = Math.floor(Math.max(0, effectiveElapsed) / 60);
 
-    if (live && focus.origin === 'phone' && loggedMinutes >= 1) {
+    const targetBlock = blocks.find(block => block.id === currentPrompt.block.id &&
+      block.type === 'study' && block.dayIndex === currentPrompt.block.dayIndex &&
+      block.startMin === currentPrompt.block.startMin);
+    if (!targetBlock) return;
+    const activeMin = live ? currentAbsoluteMinute() : nowAbsMin;
+    const start = getBlockStartAbs(targetBlock);
+    if (activeMin < start || activeMin >= start + targetBlock.durationMin) return;
+
+    const outgoing = latest.focus;
+    const effectiveElapsed = outgoing.pausedFocus?.elapsedActiveSeconds ?? outgoing.elapsedActiveSeconds;
+    const loggedMinutes = Math.floor(Math.max(0, effectiveElapsed) / 60);
+    let logged = !live;
+    if (live && outgoing.origin === 'phone' && loggedMinutes >= 1) {
       try {
-        const record = phoneRecord(focus, 'completed', Date.now());
-        if (record) queueOfflineRecord(focusOwner, record);
+        const record = phoneRecord(outgoing, 'completed', Date.now());
+        if (record) {
+          queueOfflineRecord(focusOwner, record);
+          logged = true;
+        }
       } catch {
-        // Proceed with starting the newly scheduled session even if offline log queue fails.
+        // Starting the next session is still possible if local logging failed.
       }
     }
 
+    switchPromptRef.current = null;
     setPendingSessionPrompt(null);
     startFocusForBlock(targetBlock.id, 'phone');
-    if (loggedMinutes >= 1) {
+    // Windows' accepted reply only means Start was enqueued. Do not replace
+    // its "request sent" notice with a claim that the new timer already began.
+    if (destination === 'local' && logged && loggedMinutes >= 1) {
       showPhoneToast(`Logged ${loggedMinutes}m & started ${targetBlock.title}`);
     }
-  }, [pendingSessionPrompt, focus, focusOwner, live, startFocusForBlock, showPhoneToast]);
+  }, [pendingSessionPrompt, focus, focusOwner, live, blocks, nowAbsMin, startFocusForBlock, showPhoneToast]);
 
   const startCustomFocus = useCallback((subject: string, minutes: number) => {
     const latest = activeFocus.current;
@@ -1547,6 +1587,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   const value: CompanionContextValue = {
     liveMode: Boolean(live),
     pcMirrorReadOnly,
+    scheduledSwitchTarget,
     profileName: live?.profileName,
     syncOptions: live?.setAutoSync && live.setSyncIntervalSeconds ? {
       autoSync: live.autoSync !== false,
