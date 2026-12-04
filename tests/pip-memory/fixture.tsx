@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { AppProvider, useApp, type WorkspaceSnapshot } from '../../src/context/AppContext';
-import { AssistantProvider } from '../../src/assistant/AssistantContext';
+import { AssistantProvider, useAssistant } from '../../src/assistant/AssistantContext';
 import { AssistantChat } from '../../src/assistant/AssistantChat';
 import { AuthProvider } from '../../src/firebase/AuthContext';
 import { useState } from 'react';
@@ -80,7 +80,13 @@ function instrument(workspace:TestWorkspace,uid:string) {
 
 function Surface({ uid }: { uid:string }){
   const app=useApp();
+  const assistant=useAssistant();
   return <>
+    {new URLSearchParams(location.search).has('natural') && <button type="button" onClick={()=>{
+      const chat=assistant.conversations.find(row=>row.messages.some(message=>
+        message.role==='user' && message.text==='Please remember this feedback preference: NATURAL_REOPENED_CARD_VALUE'));
+      if(chat)assistant.switchChat(chat.id);
+    }}>Open stored natural review chat</button>}
     <button type="button" onClick={()=>app.updatePreferences({pipMemory:{...app.preferences.pipMemory,materials:'EDITED_SIBLING_DURING_SAVE'}})}>
       Edit sibling preference
     </button>

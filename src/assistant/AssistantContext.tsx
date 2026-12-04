@@ -599,6 +599,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, []);
   const requestSeqRef = useRef(0);
   const scopeEpochRef = useRef(0);
+  // Saved chat cards are only a transcript. Write authority must come from
+  // the current mounted owner's fresh review, never from a rehydrated row.
+  const freshNaturalMemory = useRef<{
+    messageId: string;
+    chatId: string;
+    scopeEpoch: number;
+    workspaceEpoch: number;
+    owner: typeof memoryScopeRef.current;
+    proposal: NonNullable<ChatMessage['memoryProposal']>;
+  } | null>(null);
+  const naturalMemoryInFlight = useRef(false);
   const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string; practiceQuizId?: string } | null>(null);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
@@ -1616,6 +1627,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : false;
     const isHistoricalSnapshot = Boolean(options?.regenerating || options?.baseMessages);
     const practiceWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
+    const naturalMemoryOwner = memoryScopeRef.current;
+    const naturalMemoryEpoch = localWorkspace.getTaskWorkspaceEpoch();
     const outboundScopeIdentity = {
       epoch: scopeEpochRef.current,
       chatId: active.id,
@@ -2288,17 +2301,36 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     if (meaning.memoryUpdate && !meaning.tool && writesAllowed && !options?.readOnly && !currentAttachments.length && !clarification) {
-      const update = meaning.memoryUpdate;
+      if (activeRequest.current !== control) return;
       activeRequest.current = null;
       setBusy(false);
-      if (update.action === 'remember' && localWorkspace.preferences.pipMemoryEnabled === false) {
+      const ownsCurrentChat = a04MountedRef.current && memoryScopeRef.current === naturalMemoryOwner &&
+        activeIdRef.current === targetChatId;
+      if (!ownsCurrentChat) return;
+      const live = currentApp.current;
+      const epoch = naturalMemoryEpoch;
+      if (!includeContextRef.current || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
+          epoch === undefined || live.getTaskWorkspaceEpoch() !== epoch ||
+          !live.durableWorkspace || isHistoricalSnapshot || naturalMemoryInFlight.current) {
+        setNotice('Send a fresh memory request in the current saved workspace to review it.');
+        return;
+      }
+      const update = meaning.memoryUpdate;
+      if (update.action === 'remember' && live.preferences.pipMemoryEnabled === false) {
         finishCommand({ localCommand: true, text: 'Enable saved memory in Pip Settings to remember preferences.' });
         return;
       }
+      const id = createId();
+      const proposal = { update, previous: live.preferences.pipMemory?.[update.field] };
+      freshNaturalMemory.current = {
+        messageId: id, chatId: targetChatId, scopeEpoch: outboundScopeIdentity.epoch,
+        workspaceEpoch: epoch, owner: naturalMemoryOwner, proposal,
+      };
       finishCommand({
+        id,
         localCommand: true,
         text: update.action === 'remember' ? 'Save this preference for future chats?' : 'Remove this saved preference?',
-        memoryProposal: { update, previous: localWorkspace.preferences.pipMemory?.[update.field] },
+        memoryProposal: proposal,
       });
       return;
     }
@@ -5197,34 +5229,84 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }
 
-  function respondToMemoryProposal(messageId: string, approve: boolean) {
-    const proposal = active.messages.find(message => message.id === messageId)?.memoryProposal;
-    if (!proposal || proposal.status || active.temporary || busy) return;
+  async function respondToMemoryProposal(messageId: string, approve: boolean) {
+    if (busy || activeRequest.current || naturalMemoryInFlight.current) return;
+    const chat = conversationsRef.current.find(item => item.id === activeIdRef.current);
+    const proposal = chat?.messages.find(message => message.id === messageId)?.memoryProposal;
+    if (!chat || chat.temporary || !proposal || proposal.status) return;
+    const binding = freshNaturalMemory.current;
+    const finish = (status: 'saved' | 'dismissed', text: string) => {
+      setConversations(items => items.map(item => item.id !== chat.id ? item : {
+        ...item,
+        messages: item.messages.map(message => message.id !== messageId || message.memoryProposal !== proposal ? message : {
+          ...message,
+          text,
+          memoryProposal: { ...proposal, status },
+        }),
+      }));
+    };
+    if (!approve) {
+      if (binding?.messageId === messageId) freshNaturalMemory.current = null;
+      finish('dismissed', 'Memory change dismissed');
+      return;
+    }
+    if (!binding || binding.chatId !== chat.id || binding.messageId !== messageId || binding.proposal !== proposal) {
+      finish('dismissed', 'This memory review expired. Send a fresh memory request.');
+      return;
+    }
+    const ownsAccount = () => a04MountedRef.current && memoryScopeRef.current === binding.owner;
+    const ownsChat = () => ownsAccount() && activeIdRef.current === binding.chatId;
+    const ownsTurn = () => ownsChat() && includeContextRef.current &&
+      scopeEpochRef.current === binding.scopeEpoch &&
+      currentApp.current.getTaskWorkspaceEpoch() === binding.workspaceEpoch &&
+      Boolean(conversationsRef.current.find(item => item.id === binding.chatId)?.messages
+        .some(message => message.id === binding.messageId && message.memoryProposal === proposal));
+    freshNaturalMemory.current = null; // One approval/thunk, even before React repaints.
+    if (!ownsTurn()) {
+      finish('dismissed', 'This memory review expired. Send a fresh memory request.');
+      return;
+    }
     const workspace = currentApp.current;
     const { update } = proposal;
-    if (approve) {
-      if (update.action === 'remember' && workspace.preferences.pipMemoryEnabled === false) {
-        setNotice('Enable saved memory in Pip Settings to save this preference.');
-        return;
-      }
-      if (workspace.preferences.pipMemory?.[update.field] !== proposal.previous) {
-        setNotice('This preference has changed. Send a new memory request to update it.');
-        return;
-      }
-      const input = update.action === 'remember' ? update.field + ': ' + update.value : update.field;
-      const result = updateSavedMemory(workspace.preferences.pipMemory, update.action, input);
-      if (result.error !== undefined) { setNotice(result.error); return; }
-      workspace.updatePreferences({ pipMemory: result.memory });
+    if (update.action === 'remember' && workspace.preferences.pipMemoryEnabled === false) {
+      finish('dismissed', 'Enable saved memory in Pip Settings, then send a fresh memory request.');
+      return;
     }
-    const label = memoryFields.find(field => field.key === update.field)?.label;
-    setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
-      ...chat,
-      messages: chat.messages.map(message => message.id !== messageId ? message : {
-        ...message,
-        text: !approve ? 'Memory change dismissed' : (update.action === 'remember' ? 'Memory updated · ' : 'Memory removed · ') + label,
-        memoryProposal: { ...proposal, status: approve ? 'saved' : 'dismissed' },
-      }),
-    }));
+    if (workspace.preferences.pipMemory?.[update.field] !== proposal.previous) {
+      finish('dismissed', 'This preference has changed. Send a fresh memory request.');
+      return;
+    }
+    naturalMemoryInFlight.current = true;
+    const saving = 'Saving Pip memory…';
+    setNotice(saving);
+    try {
+      const outcome = await workspace.commitExplicitPipMemory({
+        field: update.field,
+        action: update.action,
+        before: proposal.previous,
+        value: update.action === 'remember' ? update.value : undefined,
+        epoch: binding.workspaceEpoch,
+        ownsAccount,
+        ownsTurn,
+      }).catch(() => 'unverified' as const);
+      if (ownsChat()) setNotice(current => current === saving ? '' : current);
+      if (!ownsTurn()) return;
+      if (outcome === 'saved') {
+        const label = memoryFields.find(field => field.key === update.field)?.label;
+        finish('saved', (update.action === 'remember' ? 'Memory updated · ' : 'Memory removed · ') + label);
+      } else if (outcome === 'unchanged') {
+        finish('dismissed', update.action === 'remember'
+          ? 'That preference is already saved.' : 'There is no saved preference in that field.');
+      } else if (outcome === 'changed') {
+        finish('dismissed', 'This preference has changed. Send a fresh memory request.');
+      } else if (outcome === 'unavailable') {
+        finish('dismissed', 'Verified memory writes are not available in this workspace.');
+      } else {
+        finish('dismissed', 'Could not verify the memory change. Reload the workspace to check what was saved.');
+      }
+    } finally {
+      naturalMemoryInFlight.current = false;
+    }
   }
 
   async function reviewProgress(summary: ProgressSummary, area: ProgressReviewArea, scopeTitle: string,

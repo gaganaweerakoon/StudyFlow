@@ -9,6 +9,10 @@ const origin=process.env.PIP_MEMORY_ORIGIN||'http://127.0.0.1:4634';
 assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
 const A='synthetic-pip-memory-a', B='synthetic-pip-memory-b';
 const baseline=process.env.PIP_MEMORY_BASELINE==='1';
+const natural=process.env.PIP_NATURAL_MEMORY==='1';
+const naturalBaseline=process.env.PIP_NATURAL_BASELINE==='1';
+const naturalSave='Please remember this feedback preference: ';
+const naturalForget='Please forget my saved feedback preference.';
 const historyCanary='REMEMBER_VERIFIED_123';
 const rejectedCanary='UNVERIFIED_MUST_NOT_LEAVE';
 const legacyRememberCanary='LEGACY_REMEMBER_VALUE_PRIVATE';
@@ -55,8 +59,13 @@ async function launch(root,requests,mode=''){
     if(url.pathname==='/api/study-assistant/chat'){
       const request=route.request().postDataJSON();
       requests.push(request);
+      const proposal=natural&&request.studyGeneration==='turn_intent'
+        ? request.prompt.startsWith(naturalSave)
+          ? {action:'remember',field:'feedback',value:request.prompt.slice(naturalSave.length)}
+          : request.prompt===naturalForget ? {action:'forget',field:'feedback'} : undefined
+        : undefined;
       const text=request.studyGeneration==='turn_intent'
-        ? JSON.stringify({routingText:request.prompt,explicitWrite:false,detailed:false,reminder:'none'})
+        ? JSON.stringify({routingText:request.prompt,explicitWrite:false,detailed:false,reminder:'none',memoryUpdate:proposal})
         : request.prompt.startsWith('Write a crisp 3 to 6 word title') ? 'Fixture memory check'
         : request.prompt.startsWith('Generate 2 or 3 concise') ? '[]' : 'Synthetic read only.';
       return route.fulfill({contentType:'application/x-ndjson',
@@ -84,7 +93,7 @@ async function launch(root,requests,mode=''){
   },{origin,A,legacyRememberCanary,legacyRecallCanary,ordinarySavedPassage});
   const p=await context.newPage();
   p.setDefaultTimeout(12000);
-  await p.goto(origin+'/tests/pip-memory/fixture.html'+(mode==='desktop'?'?desktop':''));
+  await p.goto(origin+'/tests/pip-memory/fixture.html'+(mode==='desktop'?'?desktop':natural?'?natural':''));
   await p.getByTestId('memory-state').waitFor({state:'attached'});
   return {context,p};
 }
@@ -153,9 +162,172 @@ async function desktopClose(root,requests){
   } finally {await f.context.close();}
 }
 
+async function naturalApproval(root,requests) {
+ let f=await launch(root,requests);
+ const accepted='NATURAL_VERIFIED_VALUE';
+ const denied='NATURAL_REJECTED_VALUE';
+ const pending='NATURAL_REOPENED_CARD_VALUE';
+ const stale='NATURAL_STALE_OWNER_VALUE';
+ const original='ORIGINAL_VERIFIED_FEEDBACK';
+ const noEgress=n=>assert.equal(requests.length,n,'card actions are local only');
+ const ready=async(p,action,value)=>{
+  const prior=requests.length;
+  await send(p,action==='remember'?naturalSave+value:naturalForget);
+  await btn(p,action==='remember'?'Save preference':'Remove preference').last().waitFor();
+  assert.equal(requests.length,prior+1,'only the regular natural intent classification precedes approval');
+  assert.equal(requests.at(-1).studyGeneration,'turn_intent');
+ };
+ const save=p=>btn(p,'Save preference').last();
+ const separate=async p=>{
+  const newChat=p.getByLabel('New chat',{exact:true});
+  if(await newChat.isEnabled())await newChat.click();
+ };
+ try{
+  let p=f.p;
+  const initial=await stored(p);
+  if(naturalBaseline){
+   await p.evaluate(()=>window.fixtureMemory.rejectLegacy());
+   await ready(p,'remember','NATURAL_FALSE_SUCCESS_VALUE');
+   const n=requests.length;
+   await save(p).click();
+   await receipt(p,updated).waitFor();
+   assert.equal((await count(p)).exact,0);
+   assert.equal(memory(await stored(p)).feedback,original);
+   noEgress(n);
+   console.log('BASELINE: actual natural Save clicked, reports Memory updated with zero exact writes and durable value retains original after ordinary writer rejects');
+   return;
+  }
+
+  await ready(p,'remember','DECLINE_NATURAL_VALUE');
+  let n=requests.length;
+  await btn(p,'Dismiss').last().click();
+  await receipt(p,'Memory change dismissed').waitFor();
+  assert.equal((await count(p)).exact,0);
+  assert.deepEqual(await stored(p),initial);
+  noEgress(n);
+
+  await ready(p,'remember',accepted);
+  n=requests.length;
+  await mode(p,'hold');
+  await save(p).evaluate(node=>{node.click();node.click();});
+  await busy(p);
+  assert.equal((await count(p)).exact,1,'double click holds one exact write only');
+  assert.equal((await state(p)).memory.feedback,original);
+  assert.deepEqual(await stored(p),initial);
+  assert.equal(await receipt(p,updated).count(),0);
+  await btn(p,'Edit sibling preference').click();
+  await release(p);
+  await receipt(p,updated).waitFor();
+  await until(()=>stored(p),row=>memory(row)?.feedback===accepted&&memory(row)?.materials==='EDITED_SIBLING_DURING_SAVE','exact field and later sibling edit persist');
+  noEgress(n);
+  await f.context.close();
+  f=await launch(root,requests);p=f.p;
+  assert.equal((await state(p)).memory.feedback,accepted);
+  assert.equal((await state(p)).memory.materials,'EDITED_SIBLING_DURING_SAVE');
+  console.log('PASS natural verified Save, no optimistic adoption, double click, Dismiss, sibling and cold persistence');
+
+  await separate(p);
+  const probe=requests.length;
+  await send(p,'Please give me feedback on a review concept.');
+  await receipt(p,'Synthetic read only.').waitFor();
+  const first=requests.slice(probe).find(row=>!row.studyGeneration&&row.context);
+  assert.ok(first&&JSON.stringify(first).includes(accepted),'verified saved memory reaches relevant separate chat');
+  assert.doesNotMatch(JSON.stringify(first),/DECLINE_NATURAL_VALUE|ORIGINAL_VERIFIED_FEEDBACK/u);
+
+  await ready(p,'forget');
+  n=requests.length;
+  await btn(p,'Remove preference').last().click();
+  await receipt(p,removed).waitFor();
+  await until(()=>stored(p),row=>!Object.hasOwn(memory(row),'feedback'),'verified natural removal');
+  noEgress(n);
+  await f.context.close();
+  f=await launch(root,requests);p=f.p;
+  assert.equal(Object.hasOwn((await state(p)).memory,'feedback'),false);
+
+  await ready(p,'remember',denied);
+  n=requests.length;
+  await mode(p,'reject');
+  const old=await stored(p);
+  const savedCount=await receipt(p,updated).count();
+  await save(p).click();
+  await p.getByText(couldNotVerify).first().waitFor();
+  assert.deepEqual(await stored(p),old);
+  assert.equal((await state(p)).memory.feedback,undefined);
+  assert.equal(await receipt(p,updated).count(),savedCount);
+  noEgress(n);
+  await separate(p);
+  const later=requests.length;
+  await send(p,'Explain a practice feedback concept.');
+  await receipt(p,'Synthetic read only.').waitFor();
+  assert.doesNotMatch(JSON.stringify(requests.slice(later)),new RegExp([denied,accepted].join('|'),'u'));
+  console.log('PASS natural verified Remove survives cold reopen; rejected memory is absent from separate chat and no extra requests on approvals');
+
+  await mode(p,'success');
+  await ready(p,'remember','NATURAL_STALE_FIELD_VALUE');
+  await btn(p,'Edit reviewed field independently').click();
+  const changed=await until(()=>stored(p),row=>memory(row)?.feedback===absentForgetCanary,'independent field edit committed');
+  const afterEdit=await count(p);
+  n=requests.length;
+  await save(p).click();
+  await p.getByText(/preference has changed|memory review expired/i).first().waitFor();
+  assert.deepEqual(await count(p),afterEdit);
+  assert.deepEqual(await stored(p),changed);
+  noEgress(n);
+
+  await ready(p,'remember','NATURAL_REVOKED_SCOPE_VALUE');
+  n=requests.length;
+  const contextGate=btn(p,'Workspace');
+  assert.equal(await contextGate.getAttribute('aria-pressed'),'true');
+  await contextGate.click();
+  await contextGate.click();
+  assert.equal(await contextGate.getAttribute('aria-pressed'),'true');
+  await save(p).click();
+  await p.getByText(/memory review expired/i).first().waitFor();
+  assert.deepEqual(await count(p),afterEdit,'off/on does not restore old review authority');
+  assert.deepEqual(await stored(p),changed);
+  noEgress(n);
+
+  await ready(p,'remember',pending);
+  await until(()=>p.evaluate(A=>localStorage.getItem('studyflow.assistant.conversations.v1.'+A),A),
+    text=>text?.includes(pending),'pending card itself persists in chat history');
+  await f.context.close();
+  f=await launch(root,requests);p=f.p;
+  await btn(p,'Open stored natural review chat').click();
+  await save(p).waitFor();
+  n=requests.length;
+  await save(p).click();
+  await p.getByText(/memory review expired/i).first().waitFor();
+  assert.equal((await count(p)).exact,0,'rehydrated card has no authority');
+  assert.deepEqual(await stored(p),changed);
+  noEgress(n);
+
+  await ready(p,'remember',stale);
+  await mode(p,'hold');
+  n=requests.length;
+  const other=await stored(p,B);
+  await save(p).click();
+  await busy(p);
+  await btn(p,'Switch fixture account').click();
+  assert.equal((await state(p)).uid,B);
+  const operation=await count(p);
+  await release(p);
+  await until(()=>count(p),current=>current.settled===operation.settled+1,'abandoned owner settles');
+  assert.deepEqual(await stored(p),changed);
+  assert.deepEqual(await stored(p,B),other);
+  assert.equal(await receipt(p,updated).count(),0);
+  assert.equal((await state(p)).memory.feedback,'SECOND_ACCOUNT_ONLY');
+  noEgress(n);
+  console.log('PASS independent field edit, cold rehydrated proposal and held owner switch refuse without mutation or stale receipt');
+ }finally{await f.context.close();}
+}
 (async()=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'studyflow-pip-memory-'));
   const requests=[];
+  if(natural){
+    try { await naturalApproval(root,requests); }
+    finally { await fs.rm(root,{force:true,recursive:true,maxRetries:5,retryDelay:150}); }
+    return;
+  }
   let f;
   try {
     f=await launch(root,requests);
