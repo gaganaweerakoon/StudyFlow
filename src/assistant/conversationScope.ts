@@ -87,12 +87,22 @@ export interface ResolvedTurnScope {
   selection?: CommandScope;
   scope?: SyllabusScope;
   skippedSelection?: CommandScope;
+  unavailableRememberedScope?: true;
   error?: string;
   ambiguousSubjects?: { query: string; token?: string; options: Subject[] };
 }
 
 export const UNAVAILABLE_TASK_CALENDAR_SCOPE =
   'That conversation scope is no longer available. Choose a current subject with @ or start a new chat to use all subjects.';
+
+const UNAVAILABLE_LOCAL_READ_SCOPE =
+  'That conversation scope is no longer available. Choose a current subject with @, use Skip once, or clear the conversation scope.';
+
+function unavailableLocalReadScope(skipped: boolean): ResolvedTurnScope {
+  return skipped
+    ? { status: 'skipped', unavailableRememberedScope: true }
+    : { status: 'ambiguous', unavailableRememberedScope: true, error: UNAVAILABLE_LOCAL_READ_SCOPE };
+}
 
 export const SCOPE_CLEARED_REPLY =
   'Conversation scope cleared. Future messages will use all subjects until you pick one.';
@@ -166,6 +176,22 @@ function extractMessageScope(
   return undefined;
 }
 
+/**
+ * A current stable ID in the saved turn can be an inferred fallback from an
+ * unrelated turn. Only an actual subject reference can supersede a stale anchor.
+ */
+function explicitlySelectedSubject(message: ScopeMessageLike, subjectId: string, subjects: Subject[]): boolean {
+  const recorded = message.commandInput && parseCommand(message.commandInput);
+  if (recorded && recorded.refs.length) {
+    const selected = resolveSubjectReference(recorded.refs[0], subjects);
+    return selected.kind === 'matched' && selected.subject.id === subjectId;
+  }
+  return resolveInlineMentions(message.text, subjects, message.turnContext?.pinnedMentions).subject?.id === subjectId;
+}
+
+type InheritedScopeChoice = { status: 'active'; selection: CommandScope; scope: SyllabusScope } |
+  { status: 'ambiguous'; error: string };
+
 function resolveInheritedConversationScope(
   messages: readonly ScopeMessageLike[],
   subjects: Subject[],
@@ -173,18 +199,30 @@ function resolveInheritedConversationScope(
   isHistoricalPrefix = false,
   unsupportedChildNotice?: string,
   rejectStaleScope = false,
-): { status: 'active'; selection: CommandScope; scope: SyllabusScope } | { status: 'cleared' | 'none' } |
-   { status: 'ambiguous'; error:string } {
+  requireExplicitRepin = false,
+): InheritedScopeChoice | { status: 'cleared' | 'none' } {
   const { scanStart, hasClearBoundary } = computeScanFloor(messages, boundary, isHistoricalPrefix);
+  let inferred: InheritedScopeChoice | undefined;
 
   for (let i = messages.length - 1; i >= scanStart; i--) {
-    const message=messages[i];
+    const message = messages[i];
     const candidate = extractMessageScope(message, subjects);
-    if (unsupportedChildNotice && message.role==='user') {
+    if (unsupportedChildNotice && message.role === 'user') {
       const recorded = message.commandInput && parseCommand(message.commandInput);
       if (candidate?.unitId || candidate?.chapterId ||
-          (!candidate?.subjectId && recorded && recorded.refs.length>1)) {
-        return {status:'ambiguous',error:unsupportedChildNotice};
+          (!candidate?.subjectId && recorded && recorded.refs.length > 1)) {
+        // Retain the subject-only guidance for a live subject. An archived or
+        // deleted subject must instead offer recovery without labeling an older one.
+        const subjectRef = candidate?.subjectId
+          ? scopeReferences({ subjectId: candidate.subjectId })[0]
+          : recorded && recorded.refs[0];
+        if (rejectStaleScope && subjectRef && resolveSubjectReference(subjectRef, subjects).kind !== 'matched')
+          return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
+        const child = { status: 'ambiguous', error: unsupportedChildNotice } as const;
+        if (!requireExplicitRepin || !candidate?.subjectId ||
+            explicitlySelectedSubject(message, candidate.subjectId, subjects)) return inferred ?? child;
+        inferred ??= child;
+        continue;
       }
     }
     if (!candidate?.subjectId) {
@@ -199,12 +237,16 @@ function resolveInheritedConversationScope(
       subjects,
     );
     if (validated.error === undefined && validated.subject) {
-      return { status: 'active', selection: validated, scope: validated.scope };
+      const available = { status: 'active', selection: validated, scope: validated.scope } as const;
+      if (!requireExplicitRepin || explicitlySelectedSubject(message, validated.subject.id, subjects)) return inferred ?? available;
+      // Preserve the newest valid legacy hint when no stale anchor intervenes.
+      inferred ??= available;
+    } else if (rejectStaleScope) {
+      return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
     }
-    if (rejectStaleScope) return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
   }
 
-  return { status: hasClearBoundary ? 'cleared' : 'none' };
+  return inferred ?? { status: hasClearBoundary ? 'cleared' : 'none' };
 }
 
 /**
@@ -247,7 +289,7 @@ export function resolveConversationTurnScope(params: {
     scopeSkipped?: boolean;
   };
   isHistoricalSnapshot?: boolean;
-  /** Opt-in for ordinary outbound Tasks/Calendar, not local commands or writes. */
+  /** Separate opt-in for ordinary outbound Tasks/Calendar; canonical local subject-only reads also verify their remembered scope. */
   rejectStaleScope?: boolean;
 }): ResolvedTurnScope {
   const {
@@ -312,48 +354,46 @@ export function resolveConversationTurnScope(params: {
     };
   }
 
+  const inheritedScopeDisabled = Boolean(generateImage || !includeWorkspace ||
+    excludedChannels.includes('syllabus') || (command && commandAllowsScope === false));
+  // Workspace off/dismissing syllabus still has the old effect for a valid
+  // scope. It is not a replacement for an unavailable remembered subject.
+  const localRead = !generateImage && commandAllowsScope !== false && Boolean(subjectOnlyReadScopeNotice(command?.name));
+
   // 4. Chronology-specific Regenerate / Retry snapshot: completely independent of later clears & switches.
   if (turnContextSnapshot !== undefined) {
-    if (
-      generateImage ||
-      !includeWorkspace ||
-      excludedChannels.includes('syllabus') ||
-      (command && commandAllowsScope === false)
-    ) {
-      return { status: 'none' };
-    }
+    if (inheritedScopeDisabled && !localRead) return { status: 'none' };
     if (turnContextSnapshot.scopeSkipped) {
-      return { status: 'skipped' };
+      return { status: inheritedScopeDisabled ? 'none' : 'skipped' };
     }
     if (turnContextSnapshot.scope?.subjectId) {
-      const childNotice=subjectOnlyReadScopeNotice(command?.name);
-      if (childNotice && (turnContextSnapshot.scope.unitId || turnContextSnapshot.scope.chapterId))
-        return {status:'ambiguous',error:childNotice};
+      const childNotice = inheritedScopeDisabled ? undefined : subjectOnlyReadScopeNotice(command?.name);
+      if (childNotice && (turnContextSnapshot.scope.unitId || turnContextSnapshot.scope.chapterId)) {
+        if (localRead && resolveSubjectReference(scopeReferences({ subjectId:turnContextSnapshot.scope.subjectId })[0], subjects).kind !== 'matched')
+          return unavailableLocalReadScope(false);
+        return { status:'ambiguous', error:childNotice };
+      }
       const target = resolveCommandScope(
         {
-          name: command?.name ?? 'syllabus',
+          name: inheritedScopeDisabled ? 'syllabus' : command?.name ?? 'syllabus',
           refs: scopeReferences(turnContextSnapshot.scope),
           instructions: '',
         },
         subjects,
       );
       if (target.error === undefined && target.subject) {
-        return { status: 'snapshot', selection: target, scope: target.scope };
+        return inheritedScopeDisabled
+          ? { status: 'none' }
+          : { status: 'snapshot', selection: target, scope: target.scope };
       }
+      if (localRead) return unavailableLocalReadScope(false);
       if (rejectStaleScope) return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
     }
     return { status: 'none' };
   }
 
-  // 5. Image generation, workspace context off, non-scoped command, or explicit #syllabus exclusion.
-  if (
-    generateImage ||
-    !includeWorkspace ||
-    excludedChannels.includes('syllabus') ||
-    (command && commandAllowsScope === false)
-  ) {
-    return { status: 'none' };
-  }
+  // 5. Only check disabled contextual scope for the canonical local read guard.
+  if (inheritedScopeDisabled && !localRead) return { status: 'none' };
 
   // 6. Inherited scope bounded by immutable fail-closed Clear boundary and transient Skip.
   const inherited = resolveInheritedConversationScope(
@@ -361,10 +401,15 @@ export function resolveConversationTurnScope(params: {
     subjects,
     scopeClearBoundary,
     Boolean(isHistoricalSnapshot),
-    skipScopeForTurn ? undefined : subjectOnlyReadScopeNotice(command?.name),
-    Boolean(rejectStaleScope && !skipScopeForTurn),
+    skipScopeForTurn || inheritedScopeDisabled ? undefined : subjectOnlyReadScopeNotice(command?.name),
+    localRead || Boolean(rejectStaleScope && !skipScopeForTurn),
+    localRead,
   );
-  if (inherited.status==='ambiguous') return inherited;
+  if (localRead && inherited.status === 'ambiguous' && inherited.error === UNAVAILABLE_TASK_CALENDAR_SCOPE) {
+    return unavailableLocalReadScope(Boolean(skipScopeForTurn));
+  }
+  if (inheritedScopeDisabled) return { status: 'none' };
+  if (inherited.status === 'ambiguous') return inherited;
   if (skipScopeForTurn && inherited.status === 'active') {
     return { status: 'skipped', skippedSelection: inherited.selection };
   }

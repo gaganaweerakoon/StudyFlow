@@ -751,3 +751,96 @@ test('outbound-only strict scope refuses stale latest scope and cannot fall back
     ...strict, baseMessages: [baseMessages[0], { id: 'legacy', role: 'user', text: '@Physics', commandInput: '/tasks @' + ref }],
   }).status, 'ambiguous');
 });
+
+test('canonical local task and agenda reads refuse unavailable remembered scope, even with context excluded', () => {
+  const decoy: ScopeMessageLike = {
+    id: 'older', role: 'user', text: '/tasks @Maths', turnContext: { scope: { subjectId: combinedMaths.id } },
+  };
+  const latest: ScopeMessageLike = {
+    id: 'physics-remembered', role: 'user', text: '@Physics', turnContext: { scope: { subjectId: physics.id } },
+  };
+  const archived = { ...physics, archived: true };
+  for (const name of ['tasks', 'due', 'agenda']) {
+    const command = parseCommand('/' + name)!;
+    for (const current of [[combinedMaths, archived], [combinedMaths], [combinedMaths, { ...physics, id: 'replacement-physics' }]]) {
+      for (const baseMessages of [[decoy,latest], [latest], [decoy, {
+        ...latest, turnContext: { scope: { subjectId: physics.id, unitId: 'unit-mech' } },
+      }], [decoy,{
+        ...latest, turnContext: undefined, commandInput: '/tasks @{sub-phys}',
+      }]]) {
+        const input = { baseMessages, subjects: current, command, includeWorkspace: true, excludedChannels: [] };
+        for (const mode of [input, { ...input, includeWorkspace: false }, { ...input, excludedChannels: ['syllabus' as const] }]) {
+          const unavailable = resolveConversationTurnScope(mode);
+          assert.equal(unavailable.status, 'ambiguous');
+          assert.equal(unavailable.unavailableRememberedScope, true);
+          assert.equal(unavailable.selection, undefined);
+          assert.match(unavailable.error ?? '', /Choose a current subject with @/u);
+          const skipped = resolveConversationTurnScope({ ...mode, skipScopeForTurn: true });
+          assert.equal(skipped.status, 'skipped');
+          assert.equal(skipped.unavailableRememberedScope, true);
+          assert.equal(skipped.skippedSelection, undefined);
+          assert.equal(resolveConversationTurnScope({
+            ...mode, command: parseCommand('/' + name + ' @{sub-cmaths}'),
+          }).selection?.subject?.id, combinedMaths.id);
+          assert.equal(resolveConversationTurnScope({
+            ...mode, scopeClearBoundary: { afterMessageId: latest.id },
+          }).unavailableRememberedScope, undefined);
+        }
+      }
+    }
+  }
+});
+
+test('valid disabled scopes and other command paths preserve existing behavior; stale local retry snapshot fails closed', () => {
+  const input = {
+    baseMessages: [
+      { id:'old', role:'user' as const, text:'@Maths', turnContext:{scope:{subjectId:combinedMaths.id}} },
+      { id:'latest', role:'user' as const, text:'@Physics', turnContext:{scope:{subjectId:physics.id}} },
+    ],
+    subjects, includeWorkspace: false, excludedChannels: [],
+  };
+  assert.equal(resolveConversationTurnScope({ ...input, command: parseCommand('/tasks') }).status, 'none');
+  assert.equal(resolveConversationTurnScope({
+    ...input, includeWorkspace: true, excludedChannels: ['syllabus'], command: parseCommand('/due'),
+  }).status, 'none');
+  assert.equal(resolveConversationTurnScope({
+    ...input, includeWorkspace: true, command: parseCommand('/agenda'),
+  }).scope?.subjectId, physics.id);
+  const current = { ...input, includeWorkspace: true, subjects: [combinedMaths] };
+  for (const draft of ['', 'ordinary text', '/plan', '/explain', '/syllabus']) {
+    assert.equal(resolveConversationTurnScope({ ...current, command: parseCommand(draft) }).scope?.subjectId, combinedMaths.id);
+  }
+  const staleSnapshot = {
+    ...current, includeWorkspace: false, command: parseCommand('/tasks'),
+    turnContextSnapshot: { scope: { subjectId: physics.id } },
+  };
+  assert.equal(resolveConversationTurnScope(staleSnapshot).unavailableRememberedScope, true);
+  assert.equal(resolveConversationTurnScope({
+    ...staleSnapshot, turnContextSnapshot: { ...staleSnapshot.turnContextSnapshot, scopeSkipped: true },
+  }).unavailableRememberedScope, undefined);
+});
+
+test('an unrelated inferred fallback cannot supersede an archived anchor for local reads; genuine explicit and legacy reads still work', () => {
+  const older: ScopeMessageLike = { id:'old',role:'user',text:'/tasks @Maths',
+    commandInput:'/tasks @{sub-cmaths}',turnContext:{scope:{subjectId:combinedMaths.id}} };
+  const stale: ScopeMessageLike = { id:'stale',role:'user',text:'/tasks @Physics',
+    commandInput:'/tasks @{sub-phys}',turnContext:{scope:{subjectId:physics.id}} };
+  const inferred: ScopeMessageLike = { id:'infer',role:'user',text:'/syllabus',
+    commandInput:'/syllabus',turnContext:{scope:{subjectId:combinedMaths.id}} };
+  const explicit: ScopeMessageLike = { ...inferred, id:'explicit', text:'/syllabus @Maths', commandInput:'/syllabus @{sub-cmaths}' };
+  const inline: ScopeMessageLike = { ...inferred, id:'inline', text:'Please help with @සංයුක්ත ගණිතය', commandInput:undefined };
+  const input = { subjects:[combinedMaths,{...physics,archived:true}], includeWorkspace:true, excludedChannels:[] };
+  for (const name of ['tasks','due','agenda']) {
+    const command = parseCommand('/'+name);
+    const blocked = { ...input, command, baseMessages:[older,stale,inferred] };
+    assert.equal(resolveConversationTurnScope(blocked).unavailableRememberedScope,true);
+    assert.equal(resolveConversationTurnScope({ ...blocked, includeWorkspace:false }).unavailableRememberedScope,true);
+    assert.equal(resolveConversationTurnScope({ ...blocked, skipScopeForTurn:true }).status,'skipped');
+    assert.equal(resolveConversationTurnScope({ ...blocked, scopeClearBoundary:{afterMessageId:stale.id} }).scope?.subjectId,combinedMaths.id);
+    for (const latest of [explicit,inline]) {
+      assert.equal(resolveConversationTurnScope({ ...blocked, baseMessages:[...blocked.baseMessages,latest] }).scope?.subjectId,combinedMaths.id);
+    }
+    assert.equal(resolveConversationTurnScope({ ...blocked,baseMessages:[inferred] }).scope?.subjectId,combinedMaths.id);
+    assert.equal(resolveConversationTurnScope({ ...input, command:parseCommand('/syllabus'),baseMessages:blocked.baseMessages }).scope?.subjectId,combinedMaths.id);
+  }
+});

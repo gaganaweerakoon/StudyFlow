@@ -800,10 +800,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }, [draft, dismissedChannels.length, pinnedMentions.subject, pinnedMentions.unit, pinnedMentions.chapter]);
 
-  const draftResolution = useMemo(
-    () => resolveInlineMentions(draft, app.subjects, pinnedMentions),
+  const canonicalScopeDraft = useMemo(
+    () => buildCanonicalCommandInput(draft, app.subjects, pinnedMentions),
     [draft, app.subjects, pinnedMentions],
   );
+  const draftResolution = canonicalScopeDraft.resolved;
 
   useEffect(() => {
     if (skipScopeForTurn && (draftResolution.subject || draftResolution.ambiguousSubjects)) {
@@ -811,27 +812,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }, [skipScopeForTurn, draftResolution.subject, draftResolution.ambiguousSubjects]);
 
-  const draftScopeResolution = useMemo(
-    () =>
-      resolveConversationTurnScope({
-        baseMessages: active.messages,
-        subjects: app.subjects,
-        scopeClearBoundary: active.scopeClearBoundary,
-        includeWorkspace: includeContext,
-        excludedChannels: dismissedChannels,
-        skipScopeForTurn,
-        inline: draftResolution,
-      }),
-    [
-      active.messages,
-      active.scopeClearBoundary,
-      app.subjects,
-      includeContext,
-      dismissedChannels,
+  const draftScopeResolution = useMemo(() => {
+    // Keep empty composer, ordinary turns, tutors and writes on their existing
+    // policy. These three slash drafts use the same canonical command as Send.
+    const localCommand = subjectOnlyReadScopeNotice(canonicalScopeDraft.commandName)
+      ? parseCommand(canonicalScopeDraft.canonicalPrompt) : undefined;
+    const input = {
+      baseMessages: active.messages,
+      subjects: app.subjects,
+      scopeClearBoundary: active.scopeClearBoundary,
+      includeWorkspace: includeContext,
+      excludedChannels: dismissedChannels,
       skipScopeForTurn,
-      draftResolution,
-    ],
-  );
+      inline: canonicalScopeDraft.resolved,
+    };
+    if (localCommand) {
+      const guarded = resolveConversationTurnScope({ ...input, command: localCommand });
+      if (guarded.unavailableRememberedScope) return guarded;
+    }
+    // Preserve presentation/controls for valid and unsupported-child scopes.
+    return resolveConversationTurnScope(input);
+  }, [active.messages, active.scopeClearBoundary, app.subjects, includeContext,
+    dismissedChannels, skipScopeForTurn, canonicalScopeDraft]);
 
   const draftInheritedScope =
     draftScopeResolution.status === 'active' ? draftScopeResolution.selection : undefined;
@@ -907,6 +909,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       inheritedScope: draftInheritedScope,
       skippedScope: draftSkippedScope,
       scopeStatus: draftScopeResolution.status,
+      unavailableRememberedScope: draftScopeResolution.unavailableRememberedScope,
       chapter: draftResolution.chapter,
       chapterPath: draftResolution.chapterPath,
       ambiguousSubjects: draftResolution.ambiguousSubjects,
@@ -994,6 +997,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     draftInheritedScope,
     draftSkippedScope,
     draftScopeResolution.status,
+    draftScopeResolution.unavailableRememberedScope,
     pinnedMentions,
     clearConversationScope,
   ]);

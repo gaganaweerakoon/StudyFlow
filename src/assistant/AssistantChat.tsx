@@ -889,11 +889,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         ? assistant.draftMentions.autoChannels.map((id) => ({ id, explicit: false }))
         : []),
     ];
+    const unavailableScope = assistant.draftMentions.unavailableRememberedScope;
+    const isSkipped = assistant.draftMentions.scopeStatus === 'skipped';
     const hasScopeOrChannels = Boolean(
       assistant.draftMentions.subject ||
         assistant.draftMentions.unit ||
         assistant.draftMentions.inheritedScope ||
         assistant.draftMentions.skippedScope ||
+        unavailableScope ||
         assistant.draftMentions.chapter ||
         assistant.draftMentions.ambiguousSubjects ||
         assistant.draftMentions.ambiguousChapters ||
@@ -928,10 +931,26 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           </span>
         )}
 
-        {assistant.draftMentions.skippedScope?.subject && (
+        {unavailableScope && !isSkipped && (
+          <span className="pip-mention-chip pip-mention-chip-warn" title="Choose a current subject with @, skip once, or clear the remembered scope.">
+            <span className="pip-context-name">Remembered scope unavailable</span>
+            <button type="button" className="pip-mention-chip-action"
+              aria-label="Skip conversation scope for this message"
+              onClick={() => assistant.draftMentions.skipConversationScope()}>
+              Skip once
+            </button>
+            <button type="button" className="pip-mention-chip-action" aria-label="Clear conversation scope"
+              onClick={() => assistant.draftMentions.clearConversationScope()}>
+              Clear
+            </button>
+          </span>
+        )}
+
+        {(assistant.draftMentions.skippedScope?.subject || (unavailableScope && isSkipped)) && (
           <span
             className="pip-mention-chip pip-mention-chip-auto"
-            title={`Skipping ${assistant.draftMentions.skippedScope.chapterPath ?? assistant.draftMentions.skippedScope.subject.name} for this message only`}
+            title={unavailableScope ? 'Skipping the unavailable scope for this message only' :
+              `Skipping ${assistant.draftMentions.skippedScope?.chapterPath ?? assistant.draftMentions.skippedScope?.subject?.name} for this message only`}
           >
             <span className="pip-context-name">Scope skipped for this message</span>
             <button
@@ -2529,7 +2548,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         <strong>Request context</strong>
                         <p>Choose a subject, then optionally a unit and chapter. Press Tab to finish choosing. Pip keeps the scope for follow-ups in this chat.</p>
                         {contextChips}
-                        {assistant.context.text && assistant.includeContext && (
+                        {assistant.context.text && assistant.includeContext &&
+                          (!assistant.draftMentions.unavailableRememberedScope || assistant.draftMentions.scopeStatus === 'skipped') && (
                           <details>
                             <summary>Workspace preview · {assistant.context.label}</summary>
                             <pre>{assistant.context.text}</pre>
