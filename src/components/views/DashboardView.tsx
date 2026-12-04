@@ -81,7 +81,7 @@ export const DashboardView: React.FC = () => {
     const interval = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
-  const chartOptions = { date: now, liveFocus: focusTimer };
+  const chartOptions = { date: now, liveFocus: focusTimer, creditCompletedBlocks: false };
   const chartData = studyChart(chartRange, sessions, focusHistory, chartOptions);
   const adherence = calculateStudyAdherence(chartData);
   const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
@@ -140,7 +140,7 @@ export const DashboardView: React.FC = () => {
             {/* Study Time Today + Goal Ring */}
             <div className="rounded-xl p-4 flex items-center justify-between gap-3" style={surfaceStyle}>
               <div>
-                <div className="text-[12px] text-[var(--text-muted)]">Study time today</div>
+                <div className="text-[12px] text-[var(--text-muted)]">Focus time today</div>
                 <div className="mt-1 flex items-baseline gap-1.5">
                   <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">
                     {dailyStudyMinutes ? formatHoursMinutesCompact(dailyStudyMinutes * 60) : '0m'}
@@ -171,7 +171,7 @@ export const DashboardView: React.FC = () => {
 
             {/* Weekly Study Hours */}
             <div className="rounded-xl p-4" style={surfaceStyle}>
-              <div className="text-[12px] text-[var(--text-muted)]">Weekly study hours</div>
+              <div className="text-[12px] text-[var(--text-muted)]">Weekly focus time</div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">
                   {weekly.totalActual.toFixed(1)}h
@@ -253,6 +253,7 @@ export const DashboardView: React.FC = () => {
                     {adherence.adherencePercent}% adherence
                   </span>
                 </div>
+                <p className="text-[12px] text-[var(--text-muted)]">Focus time only, including the current timer.</p>
               </div>
 
               <div className="flex items-center gap-3">

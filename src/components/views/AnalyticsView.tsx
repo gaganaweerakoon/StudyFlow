@@ -108,7 +108,7 @@ export const AnalyticsView: React.FC = () => {
   };
 
   const liveChart = studyChart(dateRange, sessions.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter),
-    focusHistory.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter));
+    focusHistory.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter), { creditCompletedBlocks: false });
   const total = liveChart.reduce((sum, row) => sum + row.actual, 0);
   const planned = liveChart.reduce((sum, row) => sum + row.planned, 0);
   const subjectMatches = (item: { subjectId: string }) =>
@@ -155,7 +155,7 @@ export const AnalyticsView: React.FC = () => {
   const goalComparison = subjects.filter(subject => subjectFilter === 'all' || subject.id === subjectFilter)
     .map(subject => {
       const rows = studyChart('weekly', sessions.filter(session => session.subjectId === subject.id),
-        logs.filter(log => log.subjectId === subject.id));
+        logs.filter(log => log.subjectId === subject.id), { creditCompletedBlocks: false });
       return { subject: subject.code, target: rows.reduce((sum, row) => sum + row.planned, 0),
         actual: rows.reduce((sum, row) => sum + row.actual, 0) };
     });
@@ -170,7 +170,7 @@ export const AnalyticsView: React.FC = () => {
   const examScores = exams.filter(subjectMatches).flatMap(exam =>
     exam.mockHistory.map(attempt => ({ date: attempt.date, exam: exam.title, score: attempt.score })),
   ).sort((a, b) => a.date.localeCompare(b.date));
-  const totalStatsByRange = { total: total.toFixed(1) + 'h', delta: '', sub: 'Logged focus and completed study blocks' };
+  const totalStatsByRange = { total: total.toFixed(1) + 'h', delta: '', sub: 'Logged Focus sessions only' };
 
   return (
     <div className="space-y-4 pb-8">
@@ -245,7 +245,7 @@ export const AnalyticsView: React.FC = () => {
           <div className="mt-1 flex items-baseline gap-2">
             <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{planned ? `${(100 * total / planned).toFixed(1)}%` : '—'}</span>
           </div>
-          <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">Actual vs planned sessions</div>
+          <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">Logged focus time vs planned hours</div>
         </div>
 
         <div className="rounded-xl p-4" style={surfaceStyle}>
@@ -275,7 +275,7 @@ export const AnalyticsView: React.FC = () => {
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                 Planned vs Actual Study Time
               </h2>
-              <p className="text-[12px] text-[var(--text-muted)]">Smooth dual-line comparison ({dateRange})</p>
+              <p className="text-[12px] text-[var(--text-muted)]">Logged focus time vs planned hours ({dateRange})</p>
             </div>
             <div className="flex items-center gap-3 text-[11.5px] text-[var(--text-secondary)]">
               <span className="flex items-center gap-1.5">
@@ -305,7 +305,7 @@ export const AnalyticsView: React.FC = () => {
             <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
               Study Time by Subject
             </h2>
-            <p className="text-[12px] text-[var(--text-muted)] font-mono-num">{totalHoursAll}h semester total</p>
+            <p className="text-[12px] text-[var(--text-muted)] font-mono-num">{totalHoursAll}h logged across all dates</p>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -447,9 +447,9 @@ export const AnalyticsView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl p-4" style={surfaceStyle}>
           <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-            Goal Completion: Target vs Actual
+            Weekly Planned vs Logged by Subject
           </h2>
-          <p className="text-[12px] text-[var(--text-muted)] mb-3">Weekly planned hours and recorded study by subject</p>
+          <p className="text-[12px] text-[var(--text-muted)] mb-3">Calendar plan compared with saved Focus sessions</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={goalComparison} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
@@ -457,8 +457,8 @@ export const AnalyticsView: React.FC = () => {
                 <XAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="h" />
                 <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="target" name="Target (h)" fill="var(--border-strong)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                <Bar dataKey="actual" name="Actual (h)" fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="target" name="Planned (h)" fill="var(--border-strong)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="actual" name="Logged (h)" fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
