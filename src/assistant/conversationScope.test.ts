@@ -726,3 +726,28 @@ test('restricted reads stop at a remembered unit/chapter instead of displaying o
     assert.equal(unrelated.status,'active');
   }
 });
+
+test('outbound-only strict scope refuses stale latest scope and cannot fall back to an older subject', () => {
+  const subjectsWithArchived = [combinedMaths, { ...physics, archived: true }];
+  const baseMessages: ScopeMessageLike[] = [
+    { id: 'old', role: 'user', text: '@Maths', turnContext: { scope: { subjectId: combinedMaths.id } } },
+    { id: 'stale', role: 'user', text: '@Physics', turnContext: { scope: { subjectId: physics.id } } },
+  ];
+  const params = { baseMessages, subjects: subjectsWithArchived, includeWorkspace: true, excludedChannels: [] };
+  assert.equal(resolveConversationTurnScope(params).scope?.subjectId, combinedMaths.id);
+  const strict = { ...params, rejectStaleScope: true };
+  const stale = resolveConversationTurnScope(strict);
+  assert.equal(stale.status, 'ambiguous');
+  assert.equal(stale.scope, undefined);
+  assert.equal(resolveConversationTurnScope({ ...strict, skipScopeForTurn: true }).scope, undefined);
+  assert.equal(resolveConversationTurnScope({
+    ...strict, scopeClearBoundary: { afterMessageId: 'stale' },
+  }).status, 'cleared');
+  assert.equal(resolveConversationTurnScope({
+    ...strict, turnContextSnapshot: { scope: { subjectId: physics.id } }, isHistoricalSnapshot: true,
+  }).status, 'ambiguous');
+  const ref = scopeReferences({ subjectId: physics.id })[0];
+  assert.equal(resolveConversationTurnScope({
+    ...strict, baseMessages: [baseMessages[0], { id: 'legacy', role: 'user', text: '@Physics', commandInput: '/tasks @' + ref }],
+  }).status, 'ambiguous');
+});

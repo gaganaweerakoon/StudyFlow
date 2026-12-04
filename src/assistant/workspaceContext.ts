@@ -13,6 +13,11 @@ export interface WorkspaceContextOptions {
   subjectId?: string;
   chapterId?: string;
   unitId?: string;
+  /** Ordinary no-tool Gemini turns only; rows and counts are projected before ranking. */
+  taskCalendarProjection?: {
+    subjectId: string;
+    availabilityRequested: boolean;
+  };
 }
 
 export function localDay(date = new Date()) {
@@ -68,6 +73,10 @@ function matchesAnyRecordTitle(lowerPrompt: string, titles: string[]): boolean {
     if (clean.length >= 3 && lowerPrompt.includes(clean)) return true;
   }
   return false;
+}
+
+export function explicitlyRequestsCalendarAvailability(prompt: string): boolean {
+  return /(?:^|[.!?]\s+|\band\s+)(?:please\s+)?(?:(?:find|show(?: me)?|list|check|suggest)\s+(?:(?:my|some|the|any)\s+)?(?:free time|free slots?|open slots?|calendar availability)|when (?:am I|will I be) free)\b/i.test(prompt);
 }
 
 export function workspaceContext(
@@ -144,6 +153,18 @@ export function workspaceContext(
   const memory = relevantPreferences(cleanPrompt || prompt, enabledMemory(app.preferences));
   if (Object.keys(memory).length) add('Preferences set by the student', [memory]);
 
+  const wantedProjection = options.taskCalendarProjection;
+  const activeSubjects = app.subjects.filter((s) => !s.archived);
+  const projectionSubjectId = wantedProjection?.subjectId;
+  const projectionResolved = !wantedProjection ||
+    (app.subjects.filter(subject => subject.id === projectionSubjectId).length === 1 &&
+      activeSubjects.some(subject => subject.id === projectionSubjectId));
+  // Apply this before detection, fallbacks, diagnostics, and overnight/upcoming selection.
+  const tasks = !wantedProjection ? app.tasks
+    : projectionResolved ? app.tasks.filter(row => row.subjectId === projectionSubjectId) : [];
+  const sessions = !wantedProjection ? app.sessions
+    : projectionResolved ? app.sessions.filter(row => row.subjectId === projectionSubjectId) : [];
+
   const asksAnalysisOrAdvice =
     /\b(analy[sz]e|advice|overview|summary|summarize|how am i doing|progress|workload|priorit|rebalance|recommend|suggest|what should i|study next|plan my|plan this|coach|weak|behind|overdue|ready|review my|check my|my work|my week|my day|today|this week|improve)\b/i.test(
       lower,
@@ -153,13 +174,14 @@ export function workspaceContext(
     /\b(delete|remove|cancel|clear|drop|wipe|erase|purge|uncheck|reopen|undo|reset)\b/i.test(lower);
 
   const detectedCalendar =
+    Boolean(wantedProjection?.availabilityRequested) ||
     asksAnalysisOrAdvice ||
     asksDestructive ||
     page === 'planner' ||
     /\b(calendar|schedule|reschedule|session|event|class|block|slot|free time|busy|book|move|shift|put|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|what.?s next|what.?s on|upcoming|rebalance|planner)\b/i.test(
       lower,
     ) ||
-    matchesAnyRecordTitle(lower, app.sessions.map((s) => s.title));
+    matchesAnyRecordTitle(lower, sessions.map((s) => s.title));
 
   const detectedTasks =
     asksAnalysisOrAdvice ||
@@ -167,7 +189,7 @@ export function workspaceContext(
     page === 'tasks' ||
     /\b(goals?|milestones?)\b/i.test(lower) ||
     /\b(tasks?|to-?do|assignments?|deadlines?|homework|complete|finish|overdue|remind|priority|extract)\b/i.test(lower) ||
-    matchesAnyRecordTitle(lower, app.tasks.map((t) => t.title));
+    matchesAnyRecordTitle(lower, tasks.map((t) => t.title));
 
   const detectedExams =
     (asksAnalysisOrAdvice && app.exams.length > 0) ||
@@ -212,7 +234,6 @@ export function workspaceContext(
     page === 'focus' ||
     /\b(focus|pomodoro|timer|stopwatch|deep work|hours|streak)\b/i.test(lower);
 
-  const activeSubjects = app.subjects.filter((s) => !s.archived);
   const detectedSyllabus =
     page === 'subjects' ||
     Boolean(options.subjectId) ||
@@ -239,6 +260,10 @@ export function workspaceContext(
   );
   const activeChannels = [...activeChannelSet];
 
+  if (!projectionResolved) {
+    return { label: 'No workspace records', text: '', channels: [], autoChannels: [], explicitChannels: [...includedSet] };
+  }
+
   const asksCalendar = activeChannelSet.has('calendar');
   const asksTasks = activeChannelSet.has('tasks');
   const asksExams = activeChannelSet.has('exams');
@@ -263,8 +288,8 @@ export function workspaceContext(
   const diag = computeWorkspaceDiagnostics(
     {
       subjects: app.subjects,
-      tasks: app.tasks,
-      sessions: app.sessions,
+      tasks,
+      sessions,
       exams: app.exams,
       goals: app.goals,
       notes: app.notes,
@@ -287,7 +312,7 @@ export function workspaceContext(
         ...(asksCalendar
           ? {
               todayPlannedHours: diag.todayPlannedHours,
-              openSlotsToday: diag.openSlotsToday.map((s) => s.label),
+              ...(!wantedProjection ? { openSlotsToday: diag.openSlotsToday.map((s) => s.label) } : {}),
             }
           : {}),
         ...(asksFocus
@@ -322,7 +347,7 @@ export function workspaceContext(
       day.setUTCDate(day.getUTCDate() + offset);
       return day.toISOString().slice(0, 10);
     };
-    const chronological = [...app.sessions].sort(
+    const chronological = [...sessions].sort(
       (a, b) => a.date.localeCompare(b.date) || a.startHour - b.startHour,
     );
     const tonight = lower.includes('tomorrow') ? nextDay(1) : clock.date;
@@ -366,19 +391,20 @@ export function workspaceContext(
         subjectId,
       })),
     );
-    const targetDay = lower.includes('tomorrow') ? nextDay(1) : clock.date;
-    const openSlots = findOpenSlotsForDay(app.sessions, targetDay, targetDay === clock.date ? Math.ceil(currentHour) : 0, 24);
-    if (openSlots.length) {
+    if (!wantedProjection || wantedProjection.availabilityRequested) {
+      const targetDay = lower.includes('tomorrow') ? nextDay(1) : clock.date;
+      // Actual availability considers all busy intervals, but exports only anonymous gaps.
+      const openSlots = findOpenSlotsForDay(app.sessions, targetDay, targetDay === clock.date ? Math.ceil(currentHour) : 0, 24);
       add(
-        'Open Slots',
-        openSlots.map((slot) => ({ date: slot.date, startHour: slot.startHour, endHour: slot.endHour, label: slot.label })),
+        wantedProjection ? 'Available time across calendars' : 'Open Slots',
+        openSlots.map(({ date, startHour, endHour, label }) => ({ date, startHour, endHour, label })),
       );
     }
   }
 
   if (asksTasks) {
     const wantsCompleted = /\b(completed|done|finished)\b/i.test(lower);
-    const openFirst = [...app.tasks].sort((a, b) => {
+    const openFirst = [...tasks].sort((a, b) => {
       if (wantsCompleted) {
         if (a.status === 'done' && b.status !== 'done') return -1;
         if (a.status !== 'done' && b.status === 'done') return 1;
@@ -562,7 +588,7 @@ export function workspaceContext(
           code: sub.code,
           name: clip(sub.name),
           completionPercent: summary?.completionPercent ?? 0,
-          pendingTasks: summary?.pendingTasks ?? 0,
+          ...(!wantedProjection || asksTasks ? { pendingTasks: summary?.pendingTasks ?? 0 } : {}),
           ...(focusTopics.length ? { weakOrPendingTopics: focusTopics } : {}),
           ...(includeDetail
             ? {

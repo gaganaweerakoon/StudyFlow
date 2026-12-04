@@ -209,6 +209,24 @@ function matchAtPositions(text: string): Array<{ index: number; rest: string }> 
   return positions;
 }
 
+/** Check subject/child selector-shaped tokens, not email addresses or a bare "@".
+ * Used to fail closed when the outbound task/calendar scope cannot be verified.
+ */
+export function hasUnresolvedScopeMention(text: string, resolved: ResolvedInlineMentions): boolean {
+  const tokens = [resolved.subjectToken, resolved.unitToken, resolved.chapterToken]
+    .filter((token): token is string => Boolean(token));
+  let consumedThrough = 0;
+  for (const spot of matchAtPositions(text)) {
+    if (spot.index < consumedThrough || !/^[{"\p{L}\p{N}]/u.test(spot.rest)) continue;
+    const index = tokens.findIndex(token => text.startsWith(token, spot.index) &&
+      /^(?:$|[\s.,!?;:)])/.test(text.slice(spot.index + token.length)));
+    if (index < 0) return true;
+    consumedThrough = spot.index + tokens[index].length;
+    tokens.splice(index, 1);
+  }
+  return false;
+}
+
 export function resolveInlineMentions(
   text: string,
   subjects: Subject[],

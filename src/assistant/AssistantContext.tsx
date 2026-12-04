@@ -34,6 +34,7 @@ import {
   resolveConversationTurnScope,
   resolveLastReadScope,
   SCOPE_CLEARED_REPLY,
+  UNAVAILABLE_TASK_CALENDAR_SCOPE,
   validateStructuredScopeIntent,
   type ConversationScopeBoundary,
   type ScopeTurnGuardSnapshot,
@@ -131,9 +132,12 @@ import {
 } from './documentAttachments';
 import type { PdfFigure } from '../notes/pdfMarkdown';
 import { normalizeMarkdownForDisplay, stripOuterMarkdownFence } from './markdownNormalize';
-import { localDay, requestClock, workspaceContext, type WorkspacePage } from './workspaceContext';
+import {
+  explicitlyRequestsCalendarAvailability, localDay, requestClock, workspaceContext, type WorkspacePage,
+} from './workspaceContext';
 import {
   buildCanonicalCommandInput,
+  hasUnresolvedScopeMention,
   removeChannelTokenFromText,
   removeMentionTokenFromText,
   resolveInlineMentions,
@@ -1537,7 +1541,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? skipScopeForTurn
         : false;
     const isHistoricalSnapshot = Boolean(options?.regenerating || options?.baseMessages);
-    const turnScope = resolveConversationTurnScope({
+    const outboundScopeIdentity = {
+      epoch: scopeEpochRef.current,
+      chatId: active.id,
+      account: accountScopeRef.current,
+      workspace: workspaceScopeRef.current,
+    };
+    const turnScopeInput = {
       baseMessages: baseMsgs,
       subjects: localWorkspace.subjects,
       scopeClearBoundary: active.scopeClearBoundary,
@@ -1550,7 +1560,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       inline,
       turnContextSnapshot: options?.turnContext,
       isHistoricalSnapshot,
-    });
+    };
+    const turnScope = resolveConversationTurnScope(turnScopeInput);
     if (turnScope.status === 'ambiguous') {
       setNotice(turnScope.error ?? 'Choose a specific subject from the @ picker.');
       return;
@@ -2757,6 +2768,45 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       a04PdfNoteTurn?.validatedDestination ??
       (a04RegenerateDestination && a04RegenerateDestination.valid ? a04RegenerateDestination : null);
 
+    // Narrow ordinary feature: do not reuse this policy for writes, deterministic commands
+    // (including /plan), bound tutoring, or source-note retrieval.
+    const ordinaryTaskCalendarContext =
+      provider === 'gemini' && !generateImage && !command && !meaning.explicitWrite && !allowedTools.length &&
+      !boundTaskPayload && !isolatedA04Destination && !sourceNote && !destination?.subjectId;
+    const verifiedOutboundScope = ordinaryTaskCalendarContext
+      ? resolveConversationTurnScope({
+          ...turnScopeInput,
+          subjects: workspace.subjects,
+          // Dismissing syllabus data is not permission to expand task/calendar records.
+          excludedChannels: activeExcluded.filter(channel => channel !== 'syllabus'),
+          rejectStaleScope: true,
+        })
+      : undefined;
+    const verifiedScopeId = verifiedOutboundScope?.scope?.subjectId;
+    const outboundScopeChanged =
+      scopeEpochRef.current !== outboundScopeIdentity.epoch ||
+      activeIdRef.current !== outboundScopeIdentity.chatId ||
+      accountScopeRef.current !== outboundScopeIdentity.account ||
+      workspaceScopeRef.current !== outboundScopeIdentity.workspace;
+    const taskCalendarScopeError = !verifiedOutboundScope ? '' :
+      outboundScopeChanged
+        ? 'Your chat or workspace context changed while Pip was preparing this request. Review your scope and send again.'
+        : hasUnresolvedScopeMention(typed, inline)
+          ? 'Choose one current subject with @ before sending task or calendar context.'
+          : verifiedOutboundScope.status === 'ambiguous'
+            ? verifiedOutboundScope.error ?? UNAVAILABLE_TASK_CALENDAR_SCOPE
+            : verifiedOutboundScope.scope?.unitId || verifiedOutboundScope.scope?.chapterId
+              ? 'Task and calendar context support subject filters only. Choose only a subject with @.'
+              : verifiedScopeId && workspace.subjects.filter(subject => subject.id === verifiedScopeId).length !== 1
+                ? UNAVAILABLE_TASK_CALENDAR_SCOPE : '';
+    const taskCalendarProjection = verifiedScopeId && !taskCalendarScopeError
+      ? {
+          subjectId: verifiedScopeId,
+          availabilityRequested: explicitlyRequestsCalendarAvailability(
+            stripRecognizedChannels(inline.subjectToken ? typed.replace(inline.subjectToken, '') : typed).trim(),
+          ),
+        }
+      : undefined;
     const sendContextResult = generateImage || taskDate || boundTaskPayload || isolatedA04Destination
       ? null
       : !explicitOnly
@@ -2771,6 +2821,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               subjectId: scopedSubject?.id,
               unitId: selectedScope?.unit?.id,
               chapterId: scopedChapter?.id,
+              taskCalendarProjection,
             },
           )
         : explicitChannelsForTurn.length > 0
@@ -2785,9 +2836,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 subjectId: scopedSubject?.id,
                 unitId: selectedScope?.unit?.id,
                 chapterId: scopedChapter?.id,
+                taskCalendarProjection,
               },
             )
           : null;
+    if (taskCalendarScopeError && sendContextResult?.channels.some(channel => channel === 'tasks' || channel === 'calendar')) {
+      setNotice(taskCalendarScopeError);
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
 
     const sentChannelsList: WorkspaceChannelId[] = taskDate ? ['tasks'] : boundTaskPayload
       ? boundTaskPayload.channels
@@ -2901,6 +2959,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             title: scopedSubject?.name,
           }),
           scopedSubject ? `Focused syllabus scope: ${scopedPath ?? scopedSubject.name}.` : '',
+          taskCalendarProjection && sendContextResult?.channels.some(channel => channel === 'tasks' || channel === 'calendar')
+            ? 'Task and calendar records are limited to the selected subject. Any all-calendar availability contains only open time ranges.'
+            : '',
           explicitChannelsForTurn.length > 0
             ? `Explicitly tagged workspace channels: ${explicitChannelsForTurn.map((id) => '#' + id).join(', ')}.`
             : '',

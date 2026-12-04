@@ -5,13 +5,14 @@ import {
   buildCanonicalCommandInput,
   buildComposerPopover,
   extractExplicitChannels,
+  hasUnresolvedScopeMention,
   normalizeChannelToken,
   removeChannelTokenFromText,
   removeMentionTokenFromText,
   resolveInlineMentions,
 } from './mentions';
 import { executeReadCommand, parseCommand, resolveCommandScope } from './commands';
-import { workspaceContext } from './workspaceContext';
+import { explicitlyRequestsCalendarAvailability, workspaceContext } from './workspaceContext';
 
 const subjects: Subject[] = [
   {
@@ -261,6 +262,18 @@ test('workspaceContext auto-detects channels language-neutrally and honors exclu
   assert.ok(!excluded.channels.includes('tasks'));
   assert.doesNotMatch(excluded.text, /^Tasks:/m);
   assert.doesNotMatch(excluded.text, /openTasksCount/);
+
+  for (const unavailableApp of [
+    { ...baseApp, subjects: [] },
+    { ...baseApp, subjects: [{ ...subjects[0], archived: true }] },
+    { ...baseApp, subjects: [subjects[0], { ...subjects[0] }] },
+  ]) {
+    const unresolved = workspaceContext(unavailableApp, 'dashboard', 'Analyze my calendar and tasks today', clock, {
+      subjectId: 'sub-bio', taskCalendarProjection: { subjectId: 'sub-bio', availabilityRequested: true },
+    });
+    assert.equal(unresolved.text, '');
+    assert.deepEqual(unresolved.channels, []);
+  }
 });
 
 
@@ -287,5 +300,24 @@ test('subject-only read pickers never offer a child but still allow editing the 
     });
     assert.equal(firstMention?.mode, 'subject');
     assert.equal(firstMention?.items[0]?.id, 'sub-bio');
+  }
+});
+
+test('subject-scope coverage distinguishes recognized selectors, unresolved selectors and email', () => {
+  const unresolved = (text: string) => hasUnresolvedScopeMention(text, resolveInlineMentions(text, subjects));
+  for (const text of ['@Biology?', '@"日本語 会話" help', 'See user@example.org', '@', '@Biology @Genetics']) {
+    assert.equal(unresolved(text), false, text);
+  }
+  for (const text of ['@{removed}', '@NotASubject', '@Biology @日本語 会話', '@Biology @Biology']) {
+    assert.equal(unresolved(text), true, text);
+  }
+});
+
+test('scoped availability has a narrowly explicit opt-in, not incidental or negated phrases', () => {
+  for (const request of ['Find free time today', 'When am I free?', 'Overview, and check my calendar availability']) {
+    assert.equal(explicitlyRequestsCalendarAvailability(request), true, request);
+  }
+  for (const request of ["Don't show free time", 'I use my free time to study', 'What makes an open slot?', 'No free time please']) {
+    assert.equal(explicitlyRequestsCalendarAvailability(request), false, request);
   }
 });

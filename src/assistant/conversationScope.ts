@@ -91,6 +91,9 @@ export interface ResolvedTurnScope {
   ambiguousSubjects?: { query: string; token?: string; options: Subject[] };
 }
 
+export const UNAVAILABLE_TASK_CALENDAR_SCOPE =
+  'That conversation scope is no longer available. Choose a current subject with @ or start a new chat to use all subjects.';
+
 export const SCOPE_CLEARED_REPLY =
   'Conversation scope cleared. Future messages will use all subjects until you pick one.';
 
@@ -169,6 +172,7 @@ function resolveInheritedConversationScope(
   boundary?: ConversationScopeBoundary,
   isHistoricalPrefix = false,
   unsupportedChildNotice?: string,
+  rejectStaleScope = false,
 ): { status: 'active'; selection: CommandScope; scope: SyllabusScope } | { status: 'cleared' | 'none' } |
    { status: 'ambiguous'; error:string } {
   const { scanStart, hasClearBoundary } = computeScanFloor(messages, boundary, isHistoricalPrefix);
@@ -183,7 +187,13 @@ function resolveInheritedConversationScope(
         return {status:'ambiguous',error:unsupportedChildNotice};
       }
     }
-    if (!candidate?.subjectId) continue;
+    if (!candidate?.subjectId) {
+      const priorCommand = message.role === 'user' && message.commandInput && parseCommand(message.commandInput);
+      if (rejectStaleScope && priorCommand && priorCommand.refs.length > 0) {
+        return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
+      }
+      continue;
+    }
     const validated = resolveCommandScope(
       { name: 'syllabus', refs: scopeReferences(candidate), instructions: '' },
       subjects,
@@ -191,6 +201,7 @@ function resolveInheritedConversationScope(
     if (validated.error === undefined && validated.subject) {
       return { status: 'active', selection: validated, scope: validated.scope };
     }
+    if (rejectStaleScope) return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
   }
 
   return { status: hasClearBoundary ? 'cleared' : 'none' };
@@ -236,6 +247,8 @@ export function resolveConversationTurnScope(params: {
     scopeSkipped?: boolean;
   };
   isHistoricalSnapshot?: boolean;
+  /** Opt-in for ordinary outbound Tasks/Calendar, not local commands or writes. */
+  rejectStaleScope?: boolean;
 }): ResolvedTurnScope {
   const {
     baseMessages,
@@ -250,6 +263,7 @@ export function resolveConversationTurnScope(params: {
     inline,
     turnContextSnapshot,
     isHistoricalSnapshot,
+    rejectStaleScope,
   } = params;
 
   // 1. Explicit ambiguous inline subject alias: ask once, never fall back to an older subject.
@@ -326,6 +340,7 @@ export function resolveConversationTurnScope(params: {
       if (target.error === undefined && target.subject) {
         return { status: 'snapshot', selection: target, scope: target.scope };
       }
+      if (rejectStaleScope) return { status: 'ambiguous', error: UNAVAILABLE_TASK_CALENDAR_SCOPE };
     }
     return { status: 'none' };
   }
@@ -347,6 +362,7 @@ export function resolveConversationTurnScope(params: {
     scopeClearBoundary,
     Boolean(isHistoricalSnapshot),
     skipScopeForTurn ? undefined : subjectOnlyReadScopeNotice(command?.name),
+    Boolean(rejectStaleScope && !skipScopeForTurn),
   );
   if (inherited.status==='ambiguous') return inherited;
   if (skipScopeForTurn && inherited.status === 'active') {
