@@ -87,6 +87,7 @@ export default function NotesPdfLocalPreviewModal({
 }) {
   const titleId = useId();
   const descriptionId = useId();
+  const exactReviewTextId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const openedDraft = useRef(false);
@@ -613,9 +614,11 @@ export default function NotesPdfLocalPreviewModal({
         </section>}
         {reviewText && <div className="space-y-2">
           {(excerpt.partial || skippedFiles > 0) && <p className="text-sm font-medium">{outline ? 'Partial source, not the entire PDF selection.' : 'Partial excerpt, not the entire PDF selection.'}</p>}
-          <label className="block text-sm">{outline ? 'Exact outline text' : 'Exact text to copy'}
-            <textarea readOnly dir="auto" value={reviewText} className="mt-1 block h-40 w-full rounded bg-[var(--bg-surface)] p-2 font-mono text-xs" />
-          </label>
+          <div>
+            <label htmlFor={exactReviewTextId} className="block text-sm">{outline ? 'Exact outline text' : 'Exact text to copy'}</label>
+            <textarea id={exactReviewTextId} readOnly dir="auto" value={reviewText}
+              className="mt-1 block h-40 w-full rounded bg-[var(--bg-surface)] p-2 font-mono text-xs" />
+          </div>
           <button type="button" className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm"
             onClick={() => void copyReviewedExcerpt()}>{outline ? 'Copy reviewed outline' : 'Copy reviewed excerpt'}</button>
           <p className="text-sm text-[var(--text-secondary)]">Paste into a new or existing note when ready. In Practice Tests or Flashcards, select that note and confirm the excerpt you want to use. This step creates nothing and does not assign a syllabus destination.</p>

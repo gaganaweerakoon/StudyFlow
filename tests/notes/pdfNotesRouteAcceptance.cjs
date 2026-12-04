@@ -631,16 +631,26 @@ async function checkStructuredStudyOutline(page,requests) {
 
   await button(page,'Review structured outline').click();
   const outline = modal(page).getByRole('region',{name:'Structured study outline',exact:true});
-  const output = modal(page).getByLabel('Exact outline text',{exact:true});
+  const output = modal(page).getByRole('textbox',{name:'Exact outline text',exact:true});
+  const labeledOutput = modal(page).getByLabel('Exact outline text',{exact:true});
   await outline.getByText('5 of 5 approved pieces used · 3 of 72 known selected viewer pages used.',{exact:true}).waitFor();
+  assert.match(await output.inputValue(),/### Unsorted/u);
+  assert.equal(await labeledOutput.inputValue(),await output.inputValue());
   await outline.getByText(/Selected viewer totals unknown for 1 PDF slot/u).waitFor();
   await modal(page).getByText('Partial source, not the entire PDF selection.',{exact:true}).waitFor();
   const getCategory = ref => outline.getByRole('combobox',{name:ref,exact:true});
   assert.equal(await getCategory('PDF 3, viewer page 1 · text block 1 (partial page)').inputValue(),'unsorted');
-  await getCategory('PDF 1, viewer page 69').selectOption('concept');
-  await getCategory('PDF 3, viewer page 1 · text block 1 (partial page)').selectOption('concept');
-  await getCategory('PDF 3, viewer page 1 · text block 2 (partial page)').selectOption('formula');
-  await getCategory('PDF 3, viewer page 1 · text block 4 (partial page)').selectOption('example');
+  for(const [citation,group,heading] of [
+    ['PDF 1, viewer page 69','concept','Concepts'],
+    ['PDF 3, viewer page 1 · text block 1 (partial page)','concept','Concepts'],
+    ['PDF 3, viewer page 1 · text block 2 (partial page)','formula','Formulas'],
+    ['PDF 3, viewer page 1 · text block 4 (partial page)','example','Worked examples'],
+  ]) {
+    const select = getCategory(citation);
+    await select.selectOption(group);
+    assert.equal(await select.inputValue(),group);
+    assert.ok((await output.inputValue()).includes('### '+heading+'\n'));
+  }
   const structured = await output.inputValue();
   assert.match(structured,/### Concepts[\s\S]*PDF 1, viewer page 69[\s\S]*LATE_69_KEEP[\s\S]*තාපය THEORY_KEEP[\s\S]*### Formulas[\s\S]*FORMULA_KEEP[\s\S]*### Worked examples[\s\S]*ANSWER_KEEP[\s\S]*### Unsorted[\s\S]*PDF 2, viewer page 2[\s\S]*SECOND_FINAL_KEEP/u);
   for(const canary of ['LATE_69_KEEP','THEORY_KEEP','FORMULA_KEEP','ANSWER_KEEP','SECOND_FINAL_KEEP'])
@@ -653,7 +663,7 @@ async function checkStructuredStudyOutline(page,requests) {
   await checkNoWrites(page);
 
   await button(page,'Review exact excerpt').click();
-  const original=await modal(page).getByLabel('Exact text to copy').inputValue();
+  const original=await modal(page).getByRole('textbox',{name:'Exact text to copy',exact:true}).inputValue();
   assert.match(original,/LATE_69_KEEP[\s\S]*SECOND_FINAL_KEEP[\s\S]*THEORY_KEEP/u);
   assert.doesNotMatch(original,/### Concepts|EXERCISE_OMIT|UNCLEAR_OMIT/u);
   await button(page,'Review structured outline').click();
