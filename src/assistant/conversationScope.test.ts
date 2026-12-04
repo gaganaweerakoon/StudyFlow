@@ -691,3 +691,38 @@ test('deferred classifier response after switching away and back cannot commit a
     true,
   );
 });
+
+test('restricted reads stop at a remembered unit/chapter instead of displaying older broad rows', () => {
+  const older:ScopeMessageLike={id:'older-subject',role:'user',text:'Earlier Physics',turnContext:{scope:{subjectId:physics.id}}};
+  const narrowChoices=[
+    {subjectId:combinedMaths.id,unitId:'unit-calc'},
+    {subjectId:combinedMaths.id,unitId:'unit-calc',chapterId:'ch-int'},
+    {subjectId:combinedMaths.id,unitId:'removed-unit',chapterId:'removed-chapter'},
+  ];
+  for (const scope of narrowChoices) {
+    const recent:ScopeMessageLike={id:'remembered-child',role:'user',text:'Captured syllabus selection',turnContext:{scope}};
+    const options={baseMessages:[older,recent],subjects,includeWorkspace:true,excludedChannels:[],commandAllowsScope:true};
+    for (const name of ['agenda','due','tasks']) {
+      const command=parseCommand('/'+name)!;
+      const inherited=resolveConversationTurnScope({...options,command});
+      assert.equal(inherited.status,'ambiguous');
+      assert.equal(inherited.selection,undefined);
+      assert.match(inherited.error??'',/Choose only a subject from the @ picker/u);
+      const legacy:ScopeMessageLike={id:recent.id,role:'user',text:recent.text,
+        commandInput:'/syllabus '+scopeReferences(scope).map(ref=>'@'+ref).join(' ')};
+      assert.equal(resolveConversationTurnScope({...options,baseMessages:[older,legacy],command}).status,'ambiguous');
+      assert.equal(resolveConversationTurnScope({...options,command,turnContextSnapshot:{scope}}).status,'ambiguous');
+      const cleared=resolveConversationTurnScope({...options,command,scopeClearBoundary:{afterMessageId:recent.id}});
+      assert.equal(cleared.status,'cleared');
+      assert.equal(cleared.selection,undefined);
+      const skipped=resolveConversationTurnScope({...options,command,skipScopeForTurn:true});
+      assert.equal(skipped.status,'skipped');
+      assert.equal(skipped.selection,undefined);
+      const explicit=resolveConversationTurnScope({...options,command:{...command,refs:scopeReferences({subjectId:physics.id})}});
+      assert.equal(explicit.status,'explicit');
+      assert.equal(explicit.selection?.scope.subjectId,physics.id);
+    }
+    const unrelated=resolveConversationTurnScope({...options,command:parseCommand('/syllabus')!});
+    assert.equal(unrelated.status,'active');
+  }
+});

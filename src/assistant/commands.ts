@@ -5,11 +5,11 @@ import type { SyllabusResource } from '../utils/syllabusResources';
 import { resolveSubjectReference } from './subjectAliases';
 
 export const commands = {
-  due: { kind: 'read', description: 'List open deadlines. Today, overdue, tomorrow, or this week.', scope: true },
-  tasks: { kind: 'read', description: 'List all, open, completed, or undated tasks.', scope: true },
+  due: { kind: 'read', description: 'List open deadlines by subject. Today, overdue, tomorrow, or this week.', scope: true },
+  tasks: { kind: 'read', description: 'List all, open, completed, or undated tasks by subject.', scope: true },
   syllabus: { kind: 'read', description: 'Browse your subjects, chapters, and linked resources.', scope: true },
   find: { kind: 'read', description: 'Find notes, tasks, decks, and practice tests by title.', scope: true },
-  agenda: { kind: 'read', description: 'Show sessions and deadlines for a date.', scope: true },
+  agenda: { kind: 'read', description: 'Show sessions and deadlines for a date, optionally filtered by subject.', scope: true },
   progress: { kind: 'read', description: 'Open a progress card with study time, tasks, and syllabus completion.', scope: true },
   remember: { kind: 'memory', description: 'Save a preference. Use /remember field: preference.', scope: false },
   forget: { kind: 'memory', description: 'Remove a saved preference. Use /forget field.', scope: false },
@@ -74,6 +74,8 @@ export type CommandScope = { scope: SyllabusScope; subject?: Subject; unit?: Uni
 type MissingScope = { error: string; scope?: never; subject?: never; unit?: never; chapter?: never; chapterPath?: never };
 
 export function resolveCommandScope(part: CommandPart, subjects: Subject[]): CommandScope | MissingScope {
+  const scopeNotice=subjectOnlyReadScopeNotice(part.name);
+  if (scopeNotice && part.refs.length>1) return {error:scopeNotice};
   const [subjectRef, unitRef, chapterRef] = part.refs;
   if (!subjectRef) return { scope: { subjectId: '' } };
   const subjectMatch = resolveSubjectReference(subjectRef, subjects);
@@ -173,9 +175,27 @@ type CommandWorkspace = {
   quizzes: SyllabusResource[];
 };
 
+/** These records have subject IDs, but no stable links to individual units/chapters. */
+export function subjectOnlyReadScopeNotice(name: CommandName | undefined): string | undefined {
+  return name === 'agenda' || name === 'due' || name === 'tasks'
+    ? `/${name} supports subject filters only, not units or chapters. Choose only a subject from the @ picker, or clear conversation scope for all subjects.`
+    : undefined;
+}
+
+function isAgendaDate(value: string): boolean {
+  // UTC round-trip rejects automatic calendar rollover and locale/decoy input.
+  // Civil Gregorian years here are YYYY 0001–9999.
+  if (!/^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
+}
+
 export function executeReadCommand(part: CommandPart, selected: CommandScope, app: CommandWorkspace, today: string): CommandReply {
   const { name } = part;
   const { scope, subject, chapter, chapterPath } = selected;
+  const scopeNotice = subjectOnlyReadScopeNotice(name);
+  if (scopeNotice && (scope.unitId || scope.chapterId || selected.unit || chapter || part.refs.length > 1))
+    return { error:scopeNotice };
   const query = part.instructions.trim();
   const filter = query.toLowerCase().replace(/\s+/g, '-');
   const subjectId = subject?.id;
@@ -233,10 +253,13 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
         links: rows.map(({ item, route }) => ({ route, itemId: item.id, subjectId: item.subjectId, label: item.title })) };
     }
     case 'agenda': {
-      const tomorrow = new Date(today + 'T00:00:00Z');
-      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-      const date = !query || filter === 'today' ? today : filter === 'tomorrow' ? tomorrow.toISOString().slice(0, 10) : query;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Use a date in YYYY-MM-DD format or today.' };
+      let date = !query || filter === 'today' ? today : query;
+      if (filter === 'tomorrow' && isAgendaDate(today)) {
+        const tomorrow = new Date(today + 'T00:00:00Z');
+        tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        date = tomorrow.toISOString().slice(0,10);
+      }
+      if (!isAgendaDate(date)) return { error: 'Use a real date in YYYY-MM-DD format, today, or tomorrow.' };
       const sessions = app.sessions.filter(item => item.date === date && (!subjectId || item.subjectId === subjectId))
         .sort((a, b) => a.startHour - b.startHour);
       const tasks = filterAndSortTasks(app.tasks, { subjectId, scope: 'due-today', todayIso: date });

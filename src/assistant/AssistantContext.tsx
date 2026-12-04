@@ -1,5 +1,5 @@
 import type { SyllabusScope } from '../utils/syllabusHierarchy';
-import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, type CommandLink, type CommandPart } from './commands';
+import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
 import { commandSources, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, repairInteractiveReply } from './interactiveReply';
 import { replyHistory } from './replyHistory';
@@ -1487,7 +1487,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
     if (canonical.resolved.ambiguousChapters) {
-      setNotice('Open the context details or pick the unit first to choose a specific chapter.');
+      setNotice(subjectOnlyReadScopeNotice(command?.name) ??
+        'Open the context details or pick the unit first to choose a specific chapter.');
       return;
     }
     const inline = canonical.resolved;

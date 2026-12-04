@@ -106,3 +106,37 @@ test('local result lines link duplicate Unicode task titles to the correct recor
   ]);
   assert.deepEqual(display.remaining.map(link => link.label), ['Open in Tasks']);
 });
+
+
+test('agenda rejects impossible and inexact dates without treating arguments as relative names or returning links', () => {
+  const invalidDates = ['2026-02-31','2026-14-01','2026-04-31','2027-02-29','1900-02-29','0000-02-29',
+    '2026-00-01','2026-01-00','2026 02 28','2026-2-28','2026-02-28T00:00:00Z','2026-02-28 please',
+    'tomorrow 2028-02-29','next today','+2028-02-29','tomor row'];
+  for (const date of invalidDates) {
+    const result=run('/agenda '+date);
+    assert.deepEqual(result,{error:'Use a real date in YYYY-MM-DD format, today, or tomorrow.'},date);
+  }
+  for (const day of ['2028-02-29','2000-02-29','2026-04-30','0001-01-01','9999-12-31'])
+    assert.ok(text(run('/agenda '+day)).startsWith('Agenda · '+day),day);
+  assert.match(text(run('/agenda TODAY',[],'2028-02-29')),/^Agenda · 2028-02-29/u);
+  assert.match(text(run('/agenda tomorrow',[],'2028-02-29')),/^Agenda · 2028-03-01/u);
+  assert.match(text(run('/agenda tomorrow',[],'2026-12-31')),/^Agenda · 2027-01-01/u);
+  assert.match(text(run('/agenda',[],'2028-02-29')),/^Agenda · 2028-02-29/u);
+});
+
+test('agenda, due and tasks reject explicit child scopes without opening subject-wide results', () => {
+  const retained=[task('SUBJECT_ONLY_SYNTHETIC_TASK','2026-11-29')];
+  const subjectRef=mentionToken(subject.id);
+  const unitRef=mentionToken('unit-x');
+  const chapterRef=mentionToken('chapter-x');
+  for (const name of ['agenda','due','tasks']) {
+    for (const refs of [[unitRef],[unitRef,chapterRef],[mentionToken('removed-child')]]) {
+      const result=run('/'+name+' '+subjectRef+' '+refs.join(' '),retained);
+      assert.equal('text' in result,false);
+      assert.equal('links' in result,false);
+      assert.ok('error' in result);
+      assert.match(result.error??'',/subject filters only, not units or chapters.*Choose only a subject/u);
+    }
+    assert.match(text(run('/'+name+' '+subjectRef,retained)),/SUBJECT_ONLY_SYNTHETIC_TASK/u);
+  }
+});

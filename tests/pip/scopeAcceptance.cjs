@@ -39,6 +39,94 @@ async function sendAndWaitTurn(page, box, text) {
   return page.locator('article').last();
 }
 
+// Focused real composer/workspace fixture for #51; also run by the existing web acceptance job.
+async function runReadCommandAcceptance(browser, fixtureURL = BASE_URL) {
+  const origin = new URL(fixtureURL).origin;
+  assert.match(origin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
+  const context = await browser.newContext({ timezoneId:'UTC', serviceWorkers:'block' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const network=[];
+  try {
+    await page.route(/^https?:\/\/(?!127[.]0[.]0[.]1:)/, route=>route.abort());
+    await page.route('**/api/study-assistant/**',route=>{
+      const request=route.request();
+      if (new URL(request.url()).pathname==='/api/study-assistant/status')
+        return route.fulfill({json:{geminiConfigured:true}});
+      network.push({url:request.url(),body:request.postData()});
+      return route.abort();
+    });
+    await page.clock.setFixedTime(new Date('2028-02-29T10:00:00Z'));
+    await page.goto(fixtureURL);
+    await page.getByText('Gemini configured',{exact:true}).waitFor();
+    const box=page.getByRole('textbox',{name:'Message Pip'});
+    const send=page.getByRole('button',{name:'Send message',exact:true});
+    const articles=page.locator('article');
+    const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('scope_disposable')??'null'));
+    const seed=await until(snapshot,data=>Boolean(data?.subjects?.length===3&&data?.tasks?.length===3&&data?.sessions?.length===2),'fully seeded local workspace');
+    const command=async input=>{
+      const count=await articles.count();
+      await box.fill(input);
+      await send.click();
+      await until(()=>articles.count(),actual=>actual===count+2,input);
+      assert.equal(await box.inputValue(),'');
+      return articles.last().innerText();
+    };
+    const blocked=async(input,notice)=>{
+      const before=await articles.allTextContents();
+      await box.fill(input);
+      await send.click();
+      const displayed=page.locator('.pip-notice').filter({hasText:notice});
+      await displayed.waitFor();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await box.inputValue(),input);
+      assert.deepEqual(await articles.allTextContents(),before);
+      assert.doesNotMatch(await displayed.innerText(),/Maths Integration|Physics Mechanics|Physics Kinematics|Integration Formula Sheet|Kinematics Equations/u);
+      assert.equal(network.length,0);
+    };
+
+    const dateNotice = /Use a real date in YYYY-MM-DD format, today, or tomorrow[.]/u;
+    for(const input of ['/agenda 2026-02-31','/agenda 2026-14-01','/agenda 1900-02-29','/agenda 2028 02 29','/agenda 2028-02-29 please'])
+      await blocked(input,dateNotice);
+    for(const input of ['/agenda 2028-02-29','/agenda today']) {
+      const reply=await command(input);
+      assert.match(reply,/Agenda · 2028-02-29/u);
+      assert.match(reply,/Maths Integration Drill/u);
+      assert.match(reply,/Physics Mechanics Lab/u);
+    }
+    assert.match(await command('/agenda tomorrow'),/Agenda · 2028-03-01/u);
+
+    const childNotice=/supports subject filters only, not units or chapters[.] Choose only a subject from the @ picker/u;
+    for(const name of ['agenda','due','tasks']) {
+      await blocked('/'+name+' @{sub-cmaths} @{unit-calc}',childNotice);
+      await blocked('/'+name+' @{sub-cmaths} @{unit-calc} @{ch-int}',childNotice);
+    }
+    for(const selection of ['@{sub-cmaths} @{unit-calc}','@{sub-cmaths} @{unit-calc} @{ch-int}']) {
+      await command('/syllabus '+selection);
+      for(const name of ['agenda','due','tasks']) await blocked('/'+name,childNotice);
+    }
+    // An explicit subject-only retry overrides the previous narrow selection.
+    await command('/syllabus @{sub-cmaths} @{unit-calc} @{ch-int}');
+    const phys=await command('/agenda @Physics today');
+    assert.match(phys,/Physics Mechanics Lab[\s\S]*Physics Kinematics Set/u);
+    assert.doesNotMatch(phys,/Maths Integration/u);
+    const inherited=await command('/due');
+    assert.match(inherited,/Physics Kinematics Set/u);
+    assert.doesNotMatch(inherited,/Maths Integration/u);
+
+    // Clear an actual remembered *child* selection, not just a subject.
+    await command('/syllabus @{sub-cmaths} @{unit-calc} @{ch-int}');
+    await setContextPopover(page,true);
+    await page.getByRole('button',{name:'Clear conversation scope',exact:true}).click();
+    const cleared=await command('/agenda');
+    assert.match(cleared,/Maths Integration Drill/u);
+    assert.match(cleared,/Physics Mechanics Lab/u);
+    assert.equal(network.length,0,'deterministic reads, corrections and scope changes must not call a provider');
+    assert.deepEqual(await snapshot(),seed,'reads and rejected attempts leave the disposable workspace unchanged');
+    console.log('PASS: Pip #51 strict Gregorian dates, explicit/remembered subject-only guard, clear and zero provider/workspace writes.');
+  } finally {await context.close();}
+}
+
 async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.PIP_CHROMIUM,
@@ -46,6 +134,7 @@ async function main() {
   });
 
   try {
+    await runReadCommandAcceptance(browser);
     const page = await browser.newPage();
     page.setDefaultTimeout(60000);
     await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
@@ -525,7 +614,8 @@ async function main() {
   }
 }
 
-main().catch((e) => {
+if (require.main === module) main().catch((e) => {
   console.error(e.stack ?? e.message);
   process.exitCode = 1;
 });
+module.exports = {runReadCommandAcceptance};

@@ -364,6 +364,7 @@ async function main() {
       console.log('PASS: the interactive stepper keeps its value through chat renders and supports keyboard controls.');
     }
     console.log('PASS: single Sinhala note, verified subject/unit and exact-item link, unchanged calendar after reopen.');
+    if (!native) await require('./scopeAcceptance.cjs').runReadCommandAcceptance(browser);
   } finally { await browser.close(); }
 }
 main().catch(e=>{console.error(e.stack ?? e.message);process.exitCode=1;});

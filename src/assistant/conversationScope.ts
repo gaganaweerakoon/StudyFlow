@@ -4,6 +4,7 @@ import {
   parseCommand,
   resolveCommandScope,
   scopeReferences,
+  subjectOnlyReadScopeNotice,
   type CommandPart,
   type CommandScope,
 } from './commands';
@@ -167,11 +168,21 @@ function resolveInheritedConversationScope(
   subjects: Subject[],
   boundary?: ConversationScopeBoundary,
   isHistoricalPrefix = false,
-): { status: 'active'; selection: CommandScope; scope: SyllabusScope } | { status: 'cleared' | 'none' } {
+  unsupportedChildNotice?: string,
+): { status: 'active'; selection: CommandScope; scope: SyllabusScope } | { status: 'cleared' | 'none' } |
+   { status: 'ambiguous'; error:string } {
   const { scanStart, hasClearBoundary } = computeScanFloor(messages, boundary, isHistoricalPrefix);
 
   for (let i = messages.length - 1; i >= scanStart; i--) {
-    const candidate = extractMessageScope(messages[i], subjects);
+    const message=messages[i];
+    const candidate = extractMessageScope(message, subjects);
+    if (unsupportedChildNotice && message.role==='user') {
+      const recorded = message.commandInput && parseCommand(message.commandInput);
+      if (candidate?.unitId || candidate?.chapterId ||
+          (!candidate?.subjectId && recorded && recorded.refs.length>1)) {
+        return {status:'ambiguous',error:unsupportedChildNotice};
+      }
+    }
     if (!candidate?.subjectId) continue;
     const validated = resolveCommandScope(
       { name: 'syllabus', refs: scopeReferences(candidate), instructions: '' },
@@ -301,6 +312,9 @@ export function resolveConversationTurnScope(params: {
       return { status: 'skipped' };
     }
     if (turnContextSnapshot.scope?.subjectId) {
+      const childNotice=subjectOnlyReadScopeNotice(command?.name);
+      if (childNotice && (turnContextSnapshot.scope.unitId || turnContextSnapshot.scope.chapterId))
+        return {status:'ambiguous',error:childNotice};
       const target = resolveCommandScope(
         {
           name: command?.name ?? 'syllabus',
@@ -332,7 +346,9 @@ export function resolveConversationTurnScope(params: {
     subjects,
     scopeClearBoundary,
     Boolean(isHistoricalSnapshot),
+    skipScopeForTurn ? undefined : subjectOnlyReadScopeNotice(command?.name),
   );
+  if (inherited.status==='ambiguous') return inherited;
   if (skipScopeForTurn && inherited.status === 'active') {
     return { status: 'skipped', skippedSelection: inherited.selection };
   }
