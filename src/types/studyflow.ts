@@ -287,6 +287,8 @@ export interface PracticeAttempt {
   at: string;
   score: number;
   review?: {
+    // Absent on existing reviews, which must retain the markings awarded at the time.
+    objectiveScoring?: 'exact-v1';
     questions: QuizQuestion[];
     answers: Record<string, string>;
     marks: Record<string, { correct: boolean; feedback: string }>;

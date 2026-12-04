@@ -647,7 +647,7 @@ test('readGeneratedCards, readGeneratedQuestions, and normalizeMarkdownForDispla
         type: 'mcq',
         prompt: 'Pick the salt',
         options: ['Na₂CO₃', 'H₂O'],
-        answer: 'na₂co₃',
+        answer: 'Na₂CO₃',
         explanation: 'Sodium carbonate is a salt.',
       },
     ],

@@ -8,6 +8,7 @@ import type {
   TaskItem,
 } from '../types/studyflow';
 import { formatChapterTitle } from './syllabusHierarchy';
+import { isExactObjectiveAnswer } from './objectiveQuiz';
 
 export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
 
@@ -66,7 +67,8 @@ export function calculateSubjectProgress(chapters: ChapterItem[]): {
 export function gradePracticeTest(
   questions: QuizQuestion[],
   answers: Record<string, string>,
-  shortMarks: Record<string, boolean> = {}
+  shortMarks: Record<string, boolean> = {},
+  objectiveScoring: 'exact-v1' | 'legacy-review' = 'exact-v1',
 ): {
   correctCount: number;
   totalCount: number;
@@ -78,9 +80,14 @@ export function gradePracticeTest(
   const topicMap = new Map<string, { correct: number; total: number }>();
 
   for (const q of questions) {
-    const raw = (answers[q.id] ?? '').trim().toLowerCase();
+    const submitted = answers[q.id] ?? '';
+    const raw = submitted.trim().toLowerCase();
     const expected = q.correctAnswer.trim().toLowerCase();
-    const isCorrect = raw.length > 0 && (q.type === "short" ? shortMarks[q.id] ?? raw === expected : raw === expected);
+    const isCorrect = q.type === 'short'
+      ? raw.length > 0 && (shortMarks[q.id] ?? raw === expected)
+      : objectiveScoring === 'legacy-review'
+        ? raw.length > 0 && raw === expected
+        : isExactObjectiveAnswer(q, submitted);
 
     if (isCorrect) correctCount += 1;
     const entry = topicMap.get(q.topic) ?? { correct: 0, total: 0 };

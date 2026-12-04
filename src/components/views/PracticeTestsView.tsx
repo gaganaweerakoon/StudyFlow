@@ -45,7 +45,7 @@ export const PracticeTestsView: React.FC = () => {
   const [gradingError,setGradingError]=useState('');
   const [marks,setMarks]=useState<Record<string,{correct:boolean;feedback:string}>>({});
   const shortMarks=Object.fromEntries(Object.entries(marks).map(([id,mark])=>[id,mark.correct]));
-  const [review, setReview] = useState<PracticeAttempt['review']>();
+  const [pastAttempt, setPastAttempt] = useState<PracticeAttempt>();
   const [submitted, setSubmitted] = useState(false);
   const [organizingQuizId, setOrganizingQuizId] = useState<string | null>(null);
   const [openHistoryId, setOpenHistoryId] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export const PracticeTestsView: React.FC = () => {
     setActiveQuizId(id);
     setQuestionIdx(0);
     setAnswers({});
-    setReview(undefined);
+    setPastAttempt(undefined);
     setMarks({});
     setGradingError("");
     setSecondsLeft(q.durationMinutes * 60);
@@ -110,7 +110,7 @@ export const PracticeTestsView: React.FC = () => {
       id: crypto.randomUUID(),
       at: new Date().toISOString(),
       score: result.scorePercent,
-      review: { questions: activeQuiz.questions, answers, marks: assessed },
+      review: { objectiveScoring: 'exact-v1', questions: activeQuiz.questions, answers, marks: assessed },
     });
     setConfirmSubmit(false);
     setSubmitted(true);
@@ -123,8 +123,10 @@ export const PracticeTestsView: React.FC = () => {
   };
 
   if (activeQuiz && submitted) {
-    const questions = review?.questions ?? activeQuiz.questions;
-    const result = gradePracticeTest(questions, answers, shortMarks);
+    const questions = pastAttempt?.review?.questions ?? activeQuiz.questions;
+    const scoring = pastAttempt && pastAttempt.review?.objectiveScoring !== 'exact-v1' ? 'legacy-review' : 'exact-v1';
+    const result = gradePracticeTest(questions, answers, shortMarks, scoring);
+    const score = pastAttempt?.score ?? result.scorePercent;
     const sub = subjects.find((s) => s.id === activeQuiz.subjectId);
 
     return (
@@ -157,7 +159,7 @@ export const PracticeTestsView: React.FC = () => {
           </div>
           <div className="flex items-baseline gap-2 md:justify-center">
             <span className="font-mono-num text-[34px] font-semibold text-[var(--text-primary)]">
-              {result.scorePercent}%
+              {score}%
             </span>
             <span className="text-[13px] text-[var(--text-muted)] font-mono-num">
               ({result.correctCount}/{result.totalCount} marks)
@@ -173,7 +175,7 @@ export const PracticeTestsView: React.FC = () => {
                   type="button"
                   onClick={() =>
                     askPip(
-                      `I just scored ${result.scorePercent}% on "${activeQuiz.title}" with weak topics: ${result.weakTopics.join(', ')}. Give me targeted advice and schedule a 45-minute review session or make flashcards for these weak topics.`,
+                      `I just scored ${score}% on "${activeQuiz.title}" with weak topics: ${result.weakTopics.join(', ')}. Give me targeted advice and schedule a 45-minute review session or make flashcards for these weak topics.`,
                       { openFloating: true },
                     )
                   }
@@ -225,7 +227,7 @@ export const PracticeTestsView: React.FC = () => {
             const liveQuestion = activeQuiz.questions.find((item) => item.id === q.id) ?? q;
             const explanationText = liveQuestion.explanation || q.explanation;
             const given = (answers[q.id] ?? '').trim();
-            const isCorrect = gradePracticeTest([q],answers,shortMarks).correctCount === 1;
+            const isCorrect = gradePracticeTest([q], answers, shortMarks, scoring).correctCount === 1;
 
             return (
               <div key={q.id} className="p-4 space-y-1.5">
@@ -346,8 +348,8 @@ export const PracticeTestsView: React.FC = () => {
             {q.type !== 'short' && q.options ? (
               <div className="space-y-2.5">
                 {q.options.map((opt, idx) => {
-                  const chosen = (answers[q.id] ?? '').split('\n').filter(Boolean);
-                  const selected = chosen.includes(opt);
+                  const chosen = (answers[q.id] ?? '').split(/\r?\n/).filter(Boolean);
+                  const selected = q.type === 'multi' ? chosen.includes(opt) : answers[q.id] === opt;
                   return (
                     <button
                       key={opt}
@@ -692,7 +694,7 @@ export const PracticeTestsView: React.FC = () => {
                             style={{ color: 'var(--accent)' }}
                             onClick={() => {
                               setActiveQuizId(qz.id);
-                              setReview(attempt.review);
+                              setPastAttempt(attempt);
                               setAnswers(attempt.review!.answers);
                               setMarks(attempt.review!.marks);
                               setSubmitted(true);
