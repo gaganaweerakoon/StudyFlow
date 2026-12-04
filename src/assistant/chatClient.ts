@@ -108,8 +108,9 @@ export function estimatedTokens(request: ChatRequest) {
   return 80 + textTokens + imageTokens + request.maxOutput;
 }
 
-async function* sendDesktopChat(request: ChatRequest, key: string | undefined, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+async function* sendDesktopChat(request: ChatRequest, key: string | undefined, signal: AbortSignal, beforeDispatch?: () => void): AsyncGenerator<ChatEvent> {
   signal.throwIfAborted();
+  beforeDispatch?.();
   const id = crypto.randomUUID();
   const events = new Channel<ChatEvent>();
   const queue: ChatEvent[] = [];
@@ -168,9 +169,9 @@ async function* readNdjsonStream<T>(response: Response): AsyncGenerator<T> {
   }
 }
 
-async function* sendOnce(request: ChatRequest, key: string | undefined, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+async function* sendOnce(request: ChatRequest, key: string | undefined, signal: AbortSignal, beforeDispatch?: () => void): AsyncGenerator<ChatEvent> {
   if (isTauri()) {
-    yield* sendDesktopChat(request, key, signal);
+    yield* sendDesktopChat(request, key, signal, beforeDispatch);
     return;
   }
   if (!key && request.provider !== 'gemini') {
@@ -178,13 +179,19 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
   }
   if (isSitesBuild) {
     if (!key || request.provider !== 'gemini') throw new Error('Add your Gemini API key in AI Settings.');
+    beforeDispatch?.();
     const { streamProvider } = await import('../../server/studyAssistantProviders');
+    if (beforeDispatch) {
+      signal.throwIfAborted();
+      beforeDispatch(); // Lazy loading may outlive current-turn permission.
+    }
     yield* streamProvider(request, key, AbortSignal.any([signal, AbortSignal.timeout(90_000)]));
     return;
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
 
+  beforeDispatch?.();
   const response = await fetch(CHAT_ENDPOINT, {
     method: 'POST',
     signal,
@@ -280,11 +287,14 @@ function pause(seconds: number, signal: AbortSignal) {
   });
 }
 
-export async function* sendChat(request: ChatRequest, key: string | undefined, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+export async function* sendChat(
+  request: ChatRequest, key: string | undefined, signal: AbortSignal,
+  options?: { beforeDispatch: () => void; retry?: false },
+): AsyncGenerator<ChatEvent> {
   let retry: number | undefined;
   let received = false;
-  for await (const event of sendOnce(request, key, signal)) {
-    if (event.type === 'error' && event.status === 503 && !received && !request.generateImage) {
+  for await (const event of sendOnce(request, key, signal, options?.beforeDispatch)) {
+    if (options?.retry !== false && event.type === 'error' && event.status === 503 && !received && !request.generateImage) {
       const seconds = retrySeconds(503, event.retryAfter);
       if (seconds <= 10) {
         retry = seconds;
@@ -297,7 +307,7 @@ export async function* sendChat(request: ChatRequest, key: string | undefined, s
   if (retry !== undefined) {
     yield { type: 'retry', seconds: retry };
     await pause(retry, signal);
-    yield* sendOnce(request, key, signal);
+    yield* sendOnce(request, key, signal, options?.beforeDispatch);
   }
 }
 

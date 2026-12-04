@@ -1,3 +1,4 @@
+import { patchSeriesSubjectRow, seriesSubjectBaselineMatches, type SeriesSubjectApproved, type SeriesSubjectCommit } from '../assistant/seriesSubjectProposal';
 import {
   fixtureReviewedNote, sameReviewedNoteBinding,
   type ReviewedNoteFixtureIntent, type ReviewedNoteFixtureOutcome, type ReviewedNoteFixtureRequest,
@@ -274,6 +275,7 @@ interface AppContextValue {
   verifySavedTaskDate: (expected: {
     epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
   }) => Promise<boolean>;
+  commitRecurringSubject: (binding: SeriesSubjectApproved) => Promise<SeriesSubjectCommit>;
   withGoogleWorkspaceSnapshot: <T>(work: (
     snapshot: WorkspaceSnapshot,
     saveCalendarLedger: (accountSub: string, ledger: NonNullable<UserPreferences['googleCalendarSync']>) => Promise<void>,
@@ -531,6 +533,7 @@ export interface WorkspacePersistence {
   writer: {
     localRecovery?: BrowserLocalRecovery;
     flush: () => Promise<void>;
+    inspectSavedRecurringWorkspace?: () => Promise<WorkspaceSnapshot | undefined>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
     restoreBrowserWorkspace?: (
       build: () => WorkspaceSnapshot, verify: () => void, verifyConnection: () => Promise<void>,
@@ -959,6 +962,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     } catch {
       // A failed readback does not prove the write failed; do not claim either outcome.
       return false;
+    }
+  };
+
+  const commitRecurringSubject = async (binding: SeriesSubjectApproved): Promise<SeriesSubjectCommit> => {
+    const stillOwnsWriter = () => Boolean(workspace && (exactWriter || (browserUserId && workspace.writer.inspectSavedRecurringWorkspace))) &&
+      mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+      taskWorkspaceEpochRef.current === binding.epoch && !taskWorkspaceReplacingRef.current &&
+      !workspaceReplacementRef.current && !reviewedAttempt.current && binding.stillAuthorized();
+    const currentWorkspace = () => ({
+      recurringSeries:latestSnapshotRef.current.legacyArchive?.recurring_events ?? [],
+      legacyArchive:latestSnapshotRef.current.legacyArchive, subjects:latestSnapshotRef.current.subjects,
+      savedSessions:latestSnapshotRef.current.sessions, sessions:latestPlannerFocusSessions.current,
+    });
+    if (!stillOwnsWriter() || !seriesSubjectBaselineMatches(currentWorkspace(), binding)) return 'unavailable';
+    const updated = patchSeriesSubjectRow(binding);
+    const expectedHash = canonicalJsonSha256(updated);
+    const hasExpected = (data: WorkspaceSnapshot | undefined) => {
+      const rows = data?.legacyArchive?.recurring_events.filter(row => row.id === binding.seriesId) ?? [];
+      const subject = data?.subjects.filter(row => row.id === binding.toSubjectId) ?? [];
+      return rows.length === 1 && canonicalJsonSha256(rows[0]) === expectedHash &&
+        subject.length === 1 && !subject[0].archived && subject[0].name === binding.toSubjectLabel;
+    };
+    flushSync(() => {
+      setArchive(previous => {
+        if (!previous || !stillOwnsWriter()) return previous;
+        const hits = previous.recurring_events.filter(row => row.id === binding.seriesId);
+        if (hits.length !== 1 || hits[0] !== binding.baseline) return previous;
+        return { ...previous, recurring_events:previous.recurring_events.map(row => row === binding.baseline ? updated : row) };
+      });
+    });
+    if (!hasExpected(latestSnapshotRef.current)) return 'unavailable';
+    try {
+      // Use the latest-state writer. The use-render saveWorkspace callback can
+      // see the pre-flush snapshot and return while the changed one is pending.
+      await saveLatestOrdinaryWorkspace();
+      // A fulfilled ordinary save can still mean deferred or skipped. The actual
+      // acknowledged snapshot must contain this whole exact series template.
+      const verified = () => {
+        const projection = latestPlannerFocusSessions.current.filter(row => row.id === binding.occurrenceId);
+        return stillOwnsWriter() && !workspace?.writer.hasPending?.() &&
+          hasExpected(savedSnapshot.current) && hasExpected(latestSnapshotRef.current) &&
+          projection.length === 1 && projection[0].subjectId === binding.toSubjectId &&
+          projection[0].date === binding.occurrenceDate && projection[0].startHour === binding.start &&
+          projection[0].durationHours === binding.duration;
+      };
+      if (!verified()) return 'unverified';
+      if (!exactWriter) {
+        const stored = await workspace?.writer.inspectSavedRecurringWorkspace?.();
+        return verified() && hasExpected(stored) ? 'saved' : 'unverified';
+      }
+      const stored = await exactWriter.inspect();
+      return verified() && stored?.revision === exactWriter.getRevision() && hasExpected(stored?.data) ? 'saved' : 'unverified';
+    } catch {
+      return 'unverified';
     }
   };
 
@@ -3250,6 +3307,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         saveWorkspace,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         verifySavedTaskDate,
+        commitRecurringSubject,
         withGoogleWorkspaceSnapshot,
         savedSessions,
         legacyArchive: archive,

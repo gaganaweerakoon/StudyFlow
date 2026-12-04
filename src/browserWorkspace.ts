@@ -54,6 +54,19 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
     return completion;
   }
 
+  // A recurring-series receipt requires a read of the committed account row,
+  // not only the promise returned by an ordinary write.
+  const inspectSavedRecurringWorkspace = () => enqueue(() => new Promise<WorkspaceSnapshot | undefined>((resolve, reject) => {
+    const transaction = db.transaction(STORE, 'readonly');
+    const request = transaction.objectStore(STORE).get(uid);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not read the saved series.'));
+    transaction.oncomplete = () => {
+      const row = request.result as StoredSnapshot<WorkspaceSnapshot> | undefined;
+      if ((row?.revision ?? 0) !== revision) reject(new Error(LOCAL_RECOVERY_STALE_TAB));
+      else resolve(row?.data);
+    };
+  }));
+
   function withAccountLock<T>(work: () => Promise<T>): Promise<T> {
     return navigator.locks ? navigator.locks.request(DATABASE + ':' + uid, work) : work();
   }
@@ -191,6 +204,7 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
   return {
     initial: saved?.data,
     writer: {
+      inspectSavedRecurringWorkspace,
       localRecovery,
       flush: () => tail,
       save: data => enqueue(() => withAccountLock(() => write(() => data))),

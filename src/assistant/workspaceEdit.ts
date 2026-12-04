@@ -1,3 +1,4 @@
+import type { SeriesSubjectCommit } from './seriesSubjectProposal';
 import { resourceTitle } from '../utils/syllabusResources';
 import { parseSyllabusLinks, syllabusLinkLabels } from '../utils/syllabusHierarchy';
 import { readGeneratedCards, readGeneratedQuestions } from '../notes/generatedStudyItems';
@@ -31,6 +32,7 @@ export interface WorkspaceEdit {
   linkSubjectId?: string;
   verifyApplied?: (app: Workspace) => boolean;
   verifyPersisted?: (app: Workspace) => Promise<boolean>;
+  commitSeriesSubject?: (app: Workspace) => Promise<SeriesSubjectCommit>;
   failureMessage?: string;
   apply: (app: Workspace) => boolean;
   applySelected?: (app: Workspace, selectedIds: string[]) => boolean;
@@ -1566,6 +1568,9 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
 
     // 14. Update Recurring Event Series
     if (action === 'update_event' && edit.scope === 'series') {
+      // Metadata must go through the exact series-subject review. Do not
+      // silently accept unsupported metadata alongside legacy timing edits.
+      if (edit.subjectId !== undefined || edit.blockType !== undefined) return;
       const match = id?.match(/^legacy-series-(\d+)-\d{4}-\d{2}-\d{2}$/);
       if (!match || !app.updateRecurringSeries || edit.date !== undefined) return;
       const seriesId = Number(match[1]);

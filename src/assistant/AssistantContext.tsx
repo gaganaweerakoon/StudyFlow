@@ -1,3 +1,8 @@
+import {
+  couldBeSeriesSubjectRequest, makeSeriesSubjectEdit, matchesSeriesSubjectAction, resolveSeriesSubjectRequest,
+  seriesSubjectBaselineMatches, SERIES_SUBJECT_GUIDANCE, SERIES_SUBJECT_SAVE_UNVERIFIED, SERIES_SUBJECT_UNAVAILABLE,
+  type SeriesSubjectApproved,
+} from './seriesSubjectProposal';
 import type { SyllabusScope } from '../utils/syllabusHierarchy';
 import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
 import { commandSources, tutorInstructions } from './commandSources';
@@ -1284,6 +1289,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     selection?: Record<number, string[] | boolean>,
     persistSteps = false,
   ) {
+    if (edits.some(edit => edit.commitSeriesSubject)) {
+      const edit = edits.length === 1 ? edits[0] : undefined;
+      const chosen = edit && (selection ? selectedReviewAction(edit,selection[0]) : true);
+      const empty = { temporary:false,saved:false,appliedSummaries:[],failedSummaries:[],links:[] };
+      if (!chosen) return empty;
+      if (!edit?.commitSeriesSubject || !edit.success || !edit.route || !edit.routeLabel || persistSteps)
+        return { ...empty, failedSummaries:[SERIES_SUBJECT_UNAVAILABLE] };
+      const outcome = await edit.commitSeriesSubject(currentApp.current);
+      if (outcome !== 'saved') return { ...empty, failedSummaries:[
+        outcome === 'unavailable' ? SERIES_SUBJECT_UNAVAILABLE : SERIES_SUBJECT_SAVE_UNVERIFIED,
+      ] };
+      return { ...empty, saved:true, appliedSummaries:[edit.success],
+        links:[{route:edit.route,label:edit.routeLabel,itemId:edit.itemId?.()}] };
+    }
     const appliedSummaries: string[] = [];
     const failedSummaries: string[] = [];
     const links: AppliedActionLink[] = [];
@@ -1613,6 +1632,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !dismissedChannelsRef.current.includes('focus') &&
       activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
       accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace;
+    let seriesSubject: SeriesSubjectApproved | undefined;
+    if (!command && !generateImage && !options?.readOnly && !isHistoricalSnapshot &&
+        couldBeSeriesSubjectRequest(typed)) {
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      const stillAuthorized = () => a04MountedRef.current && epoch !== undefined &&
+        currentApp.current.getTaskWorkspaceEpoch() === epoch && includeContextRef.current &&
+        activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
+        accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace &&
+        !dismissedChannelsRef.current.includes('calendar') && !dismissedChannelsRef.current.includes('syllabus');
+      if (epoch === undefined || !stillAuthorized() || !includeWorkspace || active.temporary ||
+          !localWorkspace.durableWorkspace || activeExcluded.includes('calendar') || activeExcluded.includes('syllabus') ||
+          currentAttachments.length || options?.sourceNoteId || inline.subjectToken || settings.provider !== 'gemini') {
+        setNotice('Open a regular Gemini workspace chat with Calendar and syllabus enabled. ' + SERIES_SUBJECT_GUIDANCE);
+        return;
+      }
+      const resolved = resolveSeriesSubjectRequest(typed,localWorkspace,localDay());
+      if (!resolved.ok) {
+        setNotice(resolved.message);
+        return;
+      }
+      seriesSubject = { ...resolved.binding, epoch, stillAuthorized };
+    }
     const taskDateInput = !command && !generateImage && !options?.readOnly ? stripRecognizedChannels(typed) : '';
     const taskDateWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
     if (taskDateWorkspaceEpoch === undefined && couldBeTaskDateRequest(taskDateInput)) {
@@ -1990,12 +2031,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       scopeEpochRef.current === taskDateScopeEpoch && includeContextRef.current &&
       !dismissedChannelsRef.current.includes('tasks') && !dismissedChannelsRef.current.includes('syllabus');
     const meaningInput =
-      !taskDate && !resolvedBoundTask &&
+      !taskDate && !seriesSubject && !resolvedBoundTask &&
       shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
         ? (stripRecognizedChannels(typed) || typed)
         : '';
     const meaning: Awaited<ReturnType<typeof interpretTurn>> =
-      taskDate
+      seriesSubject
+        ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
+        : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
         : options?.readOnly || resolvedBoundTask
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
@@ -2568,6 +2611,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setBusy(false);
       return;
     }
+    if (seriesSubject && (!seriesSubject.stillAuthorized() || !seriesSubjectBaselineMatches(workspace,seriesSubject))) {
+      setNotice(SERIES_SUBJECT_UNAVAILABLE);
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
     const candidateTools = resolvedBoundTask
       ? []
       : resolveTurnAllowedTools({
@@ -3004,7 +3053,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ? (isolatedA04Destination.subject.units ?? []).find((u) => u.id === isolatedA04Destination.unitId)?.title
           : undefined
       : undefined;
-    const clientContextParts = taskDate
+    const clientContextParts = seriesSubject
+      ? ['Propose one update_event call for the exact recurring series occurrence ID and new subject ID in context, with scope series. Do not include any other fields or claim a change.']
+      : taskDate
       ? ['Propose only the exact update_task id and date from context. Do not set any other field, choose another task, or claim a change has been saved.']
       : boundTaskPayload
       ? [
@@ -3051,21 +3102,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ].filter(Boolean);
 
     const request: ChatRequest = {
-      prompt: taskDate ? 'Propose the provided task due date change for StudyFlow.' : prompt,
+      prompt: seriesSubject ? 'Propose the provided recurring-series subject change for StudyFlow.'
+        : taskDate ? 'Propose the provided task due date change for StudyFlow.' : prompt,
       provider,
       model,
       maxOutput: settings.maxOutput,
       generateImage,
       allowedTools,
       workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
-      context: requestContext,
+      context: seriesSubject ? JSON.stringify({
+        id:seriesSubject.occurrenceId, scope:'series', subjectId:seriesSubject.toSubjectId,
+      }) : requestContext,
       clientContext: generateImage ? undefined : clientContextParts.join(' '),
       image: boundTaskPayload ? undefined : attachedImage,
       documents: boundTaskPayload ? undefined : (attachedDocuments.length ? attachedDocuments : undefined),
       // A prior reply can quote records from an excluded channel, and bound-task tutoring
       // and A04 PDF-to-Notes turns stay isolated from older conversation history.
       history:
-        taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
+        seriesSubject || taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
           ? []
           : replyHistory(baseMsgs),
     };
@@ -3131,6 +3185,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
     const started = new Date();
     const shouldAutoTitle =
+      !seriesSubject &&
       !regenerate &&
       !isolatedA04Destination &&
       active.titleSource !== 'manual' &&
@@ -3180,6 +3235,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let invalidAction = false;
     let rejectedUnboundTaskDate = false;
     let strictTaskDateActionCount = 0;
+    let strictSeriesSubjectActionCount = 0;
     let strictFocusActionCount = 0;
     const seenActions = new Set<string>();
     let proposedEdits: WorkspaceEdit[] | undefined;
@@ -3197,7 +3253,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       yield { type: 'done' };
     }
     try {
-      const events = replyNote && destination?.subjectId ? noteFromReply() : sendChat(request, key, control.signal);
+      const seriesDispatch = seriesSubject && {
+        retry:false as const,
+        beforeDispatch() {
+          if (!seriesSubject.stillAuthorized() || activeRequest.current !== control || control.signal.aborted ||
+              !seriesSubjectBaselineMatches(currentApp.current,seriesSubject)) {
+            throw new Error(SERIES_SUBJECT_UNAVAILABLE);
+          }
+        },
+      };
+      const events = replyNote && destination?.subjectId ? noteFromReply() :
+        sendChat(request, key, control.signal, seriesDispatch);
       for await (const event of events) {
         if (event.type === 'text') {
           responseText += event.text;
@@ -3208,6 +3274,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           if (!request.workspaceActions || event.action !== 'start_focus_session' || strictFocusActionCount !== 1 ||
               !validToolArguments(event.action, event.arguments)) invalidAction = true;
           else actionCalls.push(JSON.stringify({ ...event.arguments, action: event.action }));
+          continue;
+        }
+        if (event.type === 'action' && seriesSubject) {
+          strictSeriesSubjectActionCount++;
+          if (!request.workspaceActions || !allowedTools.includes('update_event') || strictSeriesSubjectActionCount !== 1 ||
+              !matchesSeriesSubjectAction(seriesSubject,event.action,event.arguments)) invalidAction = true;
+          else actionCalls.push(JSON.stringify(event.arguments));
           continue;
         }
         if (event.type === 'action' && taskDate) {
@@ -3581,6 +3654,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 ),
               );
             }
+          } else if (seriesSubject) {
+            const activeSeries = seriesSubject.stillAuthorized() && seriesSubjectBaselineMatches(currentApp.current,seriesSubject);
+            if (!event.truncated && !invalidAction && allRawCommands.length === 1 && activeSeries) {
+              proposedEdits = [makeSeriesSubjectEdit(seriesSubject)];
+              finalAssistantText = 'Review the exact subject change for the recurring series before approving.';
+            } else {
+              finalAssistantText = activeSeries ? SERIES_SUBJECT_GUIDANCE : SERIES_SUBJECT_UNAVAILABLE;
+            }
+            updateMessage(message => ({ ...message, text:finalAssistantText }));
           } else if (focusBinding) {
             const binding = focusBinding;
             const stillIdle = () => binding.stillAuthorized() && currentApp.current.focusTimer === binding.baseline &&
