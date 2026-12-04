@@ -22,6 +22,7 @@ import {
   clampFocusHoursMinutes,
   currentStudySessionRemaining,
   formatHoursMinutesCompact,
+  formatFocusElapsedSeconds,
   hasStartedLocalScheduledFocus,
   MAX_BREAK_MINUTES,
   MAX_FOCUS_HOURS,
@@ -837,7 +838,7 @@ export const FocusTimerView: React.FC = () => {
             <span>
               Today:{' '}
               <strong className="font-mono-num font-medium text-[var(--text-primary)]">
-                {formatHoursMinutesCompact(todayMinutes * 60)}
+                {formatFocusElapsedSeconds(todayMinutes * 60)}
               </strong>{' '}
               {dailyPlan > 0 ? `of ${dailyPlan.toFixed(1)}h planned` : '· no study blocks planned'}
             </span>
@@ -913,7 +914,7 @@ export const FocusTimerView: React.FC = () => {
 
             <div className="flex items-center gap-3 text-[12px] text-[var(--text-muted)] whitespace-nowrap">
               <span className="font-mono-num">
-                {formatHoursMinutesCompact(todayMinutes * 60)}{dailyPlan > 0 ? ` / ${dailyPlan.toFixed(1)}h` : ' · no plan'}
+                {formatFocusElapsedSeconds(todayMinutes * 60)}{dailyPlan > 0 ? ` / ${dailyPlan.toFixed(1)}h` : ' · no plan'}
               </span>
               <button
                 type="button"
@@ -1120,7 +1121,7 @@ export const FocusTimerView: React.FC = () => {
                 </button>
               ) : (
                 <span className="text-[11.5px] font-mono-num text-[var(--text-muted)] whitespace-nowrap">
-                  {formatHoursMinutesCompact(totalLoggedMinutes * 60)} total
+                  {formatFocusElapsedSeconds(totalLoggedMinutes * 60)} total
                 </span>
               )}
             </div>
@@ -1211,7 +1212,7 @@ export const FocusTimerView: React.FC = () => {
                         </div>
                         <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                           {sub ? `${sub.code} · ` : ''}
-                          <span className="font-mono-num">{item.durationMinutes}m</span>{' '}
+                          <span className="font-mono-num">{formatFocusElapsedSeconds(item.durationMinutes * 60)}</span>{' '}
                           {item.mode} · {item.completedAt}
                         </div>
                       </div>

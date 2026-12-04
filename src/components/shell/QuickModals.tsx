@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { X, Star, CheckCircle2 } from 'lucide-react';
 import { localDay } from '../../assistant/workspaceContext';
 import { useApp } from '../../context/AppContext';
+import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
 import type { Priority, GoalItem, GoalMilestone } from '../../types/studyflow';
 
@@ -25,10 +26,13 @@ export const QuickModals: React.FC = () => {
     addFlashcard,
     addExam,
     focusTimer,
+    preferences,
     submitFocusCompletion,
     dismissFocusCompletion,
     toasts,
   } = useApp();
+
+  const completionSeconds = pendingFocusElapsedSeconds(focusTimer);
 
   // Task form
   const [taskTitle, setTaskTitle] = useState('');
@@ -961,7 +965,7 @@ export const QuickModals: React.FC = () => {
       )}
 
       {/* Focus Session Completion Summary Modal */}
-      {focusTimer.completionModalOpen && (
+      {completionSeconds !== undefined && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
@@ -988,7 +992,7 @@ export const QuickModals: React.FC = () => {
                 Session Complete
               </h2>
               <p className="text-[13px] text-[var(--text-secondary)] mt-1">
-                {focusTimer.lastCompletedMinutes} minutes logged on{' '}
+                {formatFocusElapsedSeconds(completionSeconds)} focused on{' '}
                 <span className="font-medium text-[var(--text-primary)]">{focusTimer.taskTitle}</span>
               </p>
             </div>
@@ -1031,7 +1035,7 @@ export const QuickModals: React.FC = () => {
                 className="flex-1 py-2 rounded-lg text-[13px] font-medium"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
-                Save & Start Break
+                {preferences.breaksEnabled !== false ? 'Save & Start Break' : 'Log Focus Session'}
               </button>
             </div>
           </div>

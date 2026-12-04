@@ -113,6 +113,11 @@ import {
   endFocusBreakState,
   formatHoursMinutesCompact,
   hasStartedLocalScheduledFocus,
+  pendingFocusElapsedSeconds,
+  prepareFocusCompletion,
+  restoreFocusCompletion,
+  settleFocusTimerDispatch,
+  type FocusTimerDispatchOrder,
   resolvePlannerFocusStart,
   studySessionRemainingSeconds,
   takeFocusBreakState,
@@ -678,10 +683,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [storedFlashcards, setFlashcards] = useState<FlashcardItem[]>(initial?.flashcards ?? (!demo ? [] : INITIAL_FLASHCARDS));
   const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (!demo ? [] : INITIAL_EXAMS));
   const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (!demo ? [] : INITIAL_QUIZZES));
-  const [focusHistory, setFocusHistory] = useState<FocusHistoryItem[]>(initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY));
   const [rewardLedger, setRewardLedger] = useState<RewardLedger>(initial?.rewardLedger ?? (!demo ? {} : INITIAL_REWARD_LEDGER));
   const [challenges, setChallenges] = useState<ChallengeItem[]>(initial?.challenges ?? (!demo ? [] : INITIAL_CHALLENGES));
-  const [xpPoints, setXpPoints] = useState<number>(initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS));
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial?.notifications ?? (!demo ? [] : INITIAL_NOTIFICATIONS));
   const [companionOutreachLedger, setCompanionOutreachLedger] = useState<CompanionOutreachLedger>(() => {
     if (initial?.companionOutreachLedger) return normalizeOutreachLedger(initial.companionOutreachLedger);
@@ -770,22 +773,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const portableFileWriting = useRef(false);
   const portableFileRequests = useRef(0);
   const showStudyResetFocusBlock = useRef<() => void>(() => {});
-  const [focusTimer, setUnfencedFocusTimer] = useState<FocusTimerState>(() => initial?.focusClock
-    ? advanceFocusTimer(initial.focusClock.timer, Math.floor((Date.now() - initial.focusClock.at) / 1000))
-    : ({
-    mode: 'Pomodoro',
-    phase: 'focus',
-    secondsLeft: 25 * 60,
-    totalSeconds: 25 * 60,
-    elapsedSeconds: 0,
-    running: false,
-    subjectId: subjects[0]?.id ?? '',
-    taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
-    cycleCount: desktop ? 0 : 1,
-    miniVisible: false,
-    completionModalOpen: false,
-    lastCompletedMinutes: 25,
+  // The ordinary writer observes each committed React snapshot. A rated
+  // completion must never expose a consumed timer ahead of its log and XP.
+  const issuedFocusTimerDispatch = useRef(0);
+  const [{ timer: focusTimer, focusHistory, xpPoints, timerOrder }, setFocusLedger] = useState<{
+    timer: FocusTimerState;
+    focusHistory: FocusHistoryItem[];
+    xpPoints: number;
+    timerOrder: FocusTimerDispatchOrder;
+  }>(() => ({
+    timerOrder: { through: 0, ahead: [] },
+    focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
+    xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
+    timer: initial?.focusClock
+      ? advanceFocusTimer(restoreFocusCompletion(initial.focusClock.timer), Math.floor((Date.now() - initial.focusClock.at) / 1000))
+      : {
+          mode: 'Pomodoro',
+          phase: 'focus',
+          secondsLeft: 25 * 60,
+          totalSeconds: 25 * 60,
+          elapsedSeconds: 0,
+          running: false,
+          subjectId: subjects[0]?.id ?? '',
+          taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
+          cycleCount: desktop ? 0 : 1,
+          miniVisible: false,
+          completionModalOpen: false,
+          lastCompletedMinutes: 0,
+        },
   }));
+  const setFocusHistory = useCallback((action: React.SetStateAction<FocusHistoryItem[]>) => {
+    setFocusLedger(current => {
+      const next = typeof action === 'function' ? action(current.focusHistory) : action;
+      return current.focusHistory === next ? current : { ...current, focusHistory: next };
+    });
+  }, []);
+  const setXpPoints = useCallback((action: React.SetStateAction<number>) => {
+    setFocusLedger(current => {
+      const next = typeof action === 'function' ? action(current.xpPoints) : action;
+      return Object.is(current.xpPoints, next) ? current : { ...current, xpPoints: next };
+    });
+  }, []);
+  const setUnfencedFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
+    const sequence = ++issuedFocusTimerDispatch.current;
+    setFocusLedger(current => {
+      const next = typeof action === 'function' ? action(current.timer) : action;
+      return { ...current, timer: next, timerOrder: settleFocusTimerDispatch(current.timerOrder, sequence) };
+    });
+  }, []);
 
   const pipFocusTimerEpoch = useRef(0);
   const setFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
@@ -1760,6 +1795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const startCurrentSessionFocus = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer((prev) => {
+      if (prev.completionModalOpen) return prev;
       if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
         return { ...prev, running: !prev.running };
       }
@@ -1794,6 +1830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const toggleFocusRunning = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
+      if (prev.completionModalOpen) return prev;
       if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
         return { ...prev, running: !prev.running };
       }
@@ -1954,22 +1991,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             mobileRunId: undefined,
             secondsLeft: prev.mode === 'Stopwatch' ? 0 : prev.totalSeconds,
           };
-        case 'complete': {
-          if (prev.completionModalOpen) return prev;
-          const source = prev.pausedFocus ?? prev;
-          const minutes = source.mode === 'Stopwatch'
-            ? Math.max(1, Math.round(source.elapsedSeconds / 60) || 25)
-            : Math.max(1, Math.round((source.elapsedSeconds || (source.totalSeconds - source.secondsLeft)) / 60) || Math.round(source.totalSeconds / 60));
-          return {
-            ...prev,
-            phase: 'focus',
-            mode: source.mode,
-            pausedFocus: undefined,
-            running: false,
-            completionModalOpen: true,
-            lastCompletedMinutes: minutes,
-          };
-        }
+        case 'complete':
+          return prepareFocusCompletion(prev);
         default:
           return prev;
       }
@@ -1983,6 +2006,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       pausedFocus: undefined,
       manualDurationOverride: prev.manualDurationOverride,
       running: false,
+      completionModalOpen: false,
       startedAtMs: undefined, mobileRunId: undefined,
       secondsLeft: prev.mode === 'Stopwatch' ? 0 : prev.totalSeconds,
       elapsedSeconds: 0,
@@ -1998,23 +2022,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const triggerCompleteFocusSession = useCallback(() => {
-    setFocusTimer((prev) => {
-      const source = prev.pausedFocus ?? prev;
-      const mins =
-        source.mode === 'Stopwatch'
-          ? Math.max(1, Math.round(source.elapsedSeconds / 60) || 25)
-          : Math.max(1, Math.round((source.elapsedSeconds || (source.totalSeconds - source.secondsLeft)) / 60) || Math.round(source.totalSeconds / 60));
-      return {
-        ...prev,
-        phase: 'focus',
-        mode: source.mode,
-        pausedFocus: undefined,
-        running: false,
-        completionModalOpen: true,
-        lastCompletedMinutes: mins,
-      };
-    });
-  }, []);
+    if (studyResetWriting.current || portableFileWriting.current) {
+      showStudyResetFocusBlock.current();
+      return;
+    }
+    if (workspaceReplacementRef.current) return;
+    const current = latestPlannerFocusTimer.current;
+    if (current.completionModalOpen) return;
+    if (prepareFocusCompletion(current) === current) {
+      pushToast('No measured focus time to log yet.');
+      return;
+    }
+    setFocusTimer(prepareFocusCompletion);
+  }, [pushToast, setFocusTimer]);
 
   const submitFocusCompletion = useCallback(
     (rating: number) => {
@@ -2022,41 +2042,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         showStudyResetFocusBlock.current();
         return;
       }
+      if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || latestPlannerFocusTimer.current !== focusTimer ||
+          !Number.isInteger(rating) || rating < 1 || rating > 5) return;
+      const elapsed = pendingFocusElapsedSeconds(focusTimer);
+      const through = timerOrder.through;
+      if (elapsed === undefined || through !== issuedFocusTimerDispatch.current) return;
       const breaksEnabled = preferences.breaksEnabled !== false;
-      const breakSec = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5) * 60;
-      setFocusHistory((prev) => [
-        {
-          id: focusTimer.mobileRunId || `fh-${Date.now()}`,
-          startedAtMs: focusTimer.startedAtMs ?? Date.now() - focusTimer.lastCompletedMinutes * 60000,
-          endedAtMs: Date.now(), source: focusTimer.mobileRunId ? 'phone' : 'pc',
-          subjectId: focusTimer.subjectId,
-          taskTitle: focusTimer.taskTitle,
-          calendarSessionId: focusTimer.calendarSessionId ?? null,
-          mode: focusTimer.mode,
-          durationMinutes: focusTimer.lastCompletedMinutes,
-          completedAt: localDay(),
-          qualityRating: rating,
-        },
-        ...prev,
-      ]);
-      setXpPoints((x) => x + 60);
-      setFocusTimer((prev) => ({
-        ...prev,
+      const breakDurationMin = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+      const breakSec = breakDurationMin * 60;
+      const next: FocusTimerState = {
+        ...focusTimer,
         completionModalOpen: false,
         pausedFocus: undefined,
         manualDurationOverride: false,
-        cycleCount: prev.cycleCount + 1,
+        cycleCount: focusTimer.cycleCount + 1,
         startedAtMs: undefined, mobileRunId: undefined,
         running: false,
-        phase: breaksEnabled && prev.phase === 'focus' ? 'break' : 'focus',
-        breakDurationMin: clampBreakMinutes(preferences.pomodoroBreakMin ?? 5),
-        totalSeconds: breaksEnabled && prev.phase === 'focus' ? breakSec : prev.totalSeconds,
-        secondsLeft: breaksEnabled && prev.phase === 'focus' ? breakSec : prev.mode === 'Stopwatch' ? 0 : prev.totalSeconds,
+        phase: breaksEnabled ? 'break' : 'focus',
+        breakDurationMin,
+        totalSeconds: breaksEnabled ? breakSec : focusTimer.totalSeconds,
+        secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusTimer.totalSeconds,
         elapsedSeconds: 0,
+      };
+      const endedAt = Date.now();
+      const entry: FocusHistoryItem = {
+        id: focusTimer.mobileRunId || `fh-${endedAt}`,
+        startedAtMs: focusTimer.startedAtMs ?? endedAt - elapsed * 1000,
+        endedAtMs: endedAt,
+        source: focusTimer.mobileRunId ? 'phone' : 'pc',
+        subjectId: focusTimer.subjectId,
+        taskTitle: focusTimer.taskTitle,
+        calendarSessionId: focusTimer.calendarSessionId ?? null,
+        mode: focusTimer.mode,
+        durationMinutes: elapsed / 60,
+        completedAt: localDay(new Date(endedAt)),
+        qualityRating: rating,
+      };
+
+      // Only the currently displayed pending run may be consumed. The prior
+      // timer, history and XP either all survive, or all three change together.
+      pipFocusTimerEpoch.current++;
+      const sequence = ++issuedFocusTimerDispatch.current;
+      flushSync(() => setFocusLedger(current => {
+        const order = settleFocusTimerDispatch(current.timerOrder, sequence);
+        return current.timer === focusTimer && current.timerOrder.through === through
+          ? { timer: next, focusHistory: [entry, ...current.focusHistory], xpPoints: current.xpPoints + 60, timerOrder: order }
+          : { ...current, timerOrder: order };
       }));
-      pushToast(`Focus session logged (+60 XP)`);
+      if (latestPlannerFocusTimer.current !== next) return;
+      pushToast('Focus session logged (+60 XP)');
     },
-    [focusTimer.lastCompletedMinutes, focusTimer.mode, focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.startedAtMs, focusTimer.mobileRunId, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast, workspace]
+    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
   );
 
   const dismissFocusCompletion = useCallback(() => {

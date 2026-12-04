@@ -71,6 +71,74 @@ export function formatHoursMinutesCompact(totalSeconds: number): string {
   return `${hrs}h ${mins}m`;
 }
 
+export function formatFocusElapsedSeconds(totalSeconds: number): string {
+  const seconds = Number.isFinite(totalSeconds) && totalSeconds > 0 ? Math.round(totalSeconds) : 0;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  const remainder = seconds % 60;
+  const pieces = [
+    hours ? `${hours}h` : '',
+    minutes ? `${minutes}m` : '',
+    remainder || seconds === 0 ? `${remainder}s` : '',
+  ];
+  return pieces.filter(Boolean).join(' ');
+}
+
+/** React can apply newer urgent timer actions ahead of an older transition.
+ * A maximum applied sequence is not proof that every earlier action settled.
+ */
+export type FocusTimerDispatchOrder = Readonly<{ through: number; ahead: readonly number[] }>;
+
+export function settleFocusTimerDispatch(order: FocusTimerDispatchOrder, sequence: number): FocusTimerDispatchOrder {
+  if (sequence <= order.through || order.ahead.includes(sequence)) return order;
+  if (sequence !== order.through + 1) return { through: order.through, ahead: [...order.ahead, sequence] };
+  let through = sequence;
+  while (order.ahead.includes(through + 1)) through++;
+  return { through, ahead: order.ahead.filter(value => value > through) };
+}
+
+function hasMeasuredSeconds(seconds: number): boolean {
+  return Number.isSafeInteger(seconds) && seconds > 0;
+}
+
+/** Stop and prepare one measured Focus run for rating, never a planned duration
+ * or a standalone break. The retained Focus seconds are also the review evidence.
+ */
+export function prepareFocusCompletion(timer: FocusTimerState): FocusTimerState {
+  if (timer.completionModalOpen) return timer;
+  const source = timer.phase === 'break' ? timer.pausedFocus : timer.phase === 'focus' && !timer.pausedFocus ? timer : undefined;
+  if (!source || !hasMeasuredSeconds(source.elapsedSeconds)) return timer;
+  return {
+    ...timer,
+    phase: 'focus',
+    mode: source.mode,
+    secondsLeft: source.secondsLeft,
+    totalSeconds: source.totalSeconds,
+    elapsedSeconds: source.elapsedSeconds,
+    pausedFocus: undefined,
+    running: false,
+    completionModalOpen: true,
+    lastCompletedMinutes: source.elapsedSeconds / 60,
+  };
+}
+
+export function pendingFocusElapsedSeconds(timer: FocusTimerState): number | undefined {
+  if (timer.completionModalOpen && timer.phase === 'focus' && !timer.running &&
+      !timer.pausedFocus && hasMeasuredSeconds(timer.elapsedSeconds)) return timer.elapsedSeconds;
+}
+
+/** Legacy snapshots can contain a fabricated pending duration. Never convert it
+ * into elapsed seconds, but a genuine retained Focus clock can still be rated.
+ */
+export function restoreFocusCompletion(timer: FocusTimerState): FocusTimerState {
+  if (!timer.completionModalOpen) return timer;
+  const seconds = pendingFocusElapsedSeconds(timer);
+  const minutes = seconds === undefined ? 0 : seconds / 60;
+  return seconds === undefined || minutes !== timer.lastCompletedMinutes
+    ? { ...timer, completionModalOpen: seconds !== undefined, lastCompletedMinutes: minutes }
+    : timer;
+}
+
 /**
  * Computes exact remaining seconds from `now` until `session` ends.
  * Handles cross-midnight sessions accurately and clamps active remainders to [60s, 10h].
@@ -248,13 +316,7 @@ export function advanceFocusTimerState(timer: FocusTimerState, seconds: number):
   if (timer.mode === 'Stopwatch') {
     const nextElapsed = Math.min(MAX_FOCUS_SECONDS, timer.elapsedSeconds + seconds);
     if (nextElapsed >= MAX_FOCUS_SECONDS) {
-      return {
-        ...timer,
-        elapsedSeconds: MAX_FOCUS_SECONDS,
-        running: false,
-        completionModalOpen: true,
-        lastCompletedMinutes: MAX_FOCUS_MINUTES,
-      };
+      return prepareFocusCompletion({ ...timer, elapsedSeconds: MAX_FOCUS_SECONDS });
     }
     return { ...timer, elapsedSeconds: nextElapsed };
   }
