@@ -8,7 +8,7 @@ import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData';
 import { computeWorkspaceBackupFingerprint, sanitizeWorkspaceForBackup } from '../../src/integrations/googleDrive/serializer';
 import type { StructuredPdfStudyFixturePort } from '../../src/notes/localPdfStructuredFixture';
-import type { PdfStudyRunProvider } from '../../src/notes/pdfStudyNoteRun';
+import type { PdfStudyRunProvider,PdfStudyRunProviderRequest } from '../../src/notes/pdfStudyNoteRun';
 import { SyntheticPreviewAuth } from './pdfNotesRouteTestPorts';
 import { consentTestSelection, useSyntheticConsent } from './pdfNotesConsentFixture';
 
@@ -32,6 +32,8 @@ const workspace: WorkspacePersistence = {
 
 declare global {
   interface Window {
+    __pdfNotesReviewedApprove?: (request:PdfStudyRunProviderRequest)=>Promise<{ticket:string;csrf:string}>;
+    __pdfNotesReviewedRevoke?: (ticket:string)=>Promise<void>;
     __PDF_NOTES_ROUTE_FIXTURE__?: {
       setChapter: (chapterId: string) => void;
       setAccount: (uid: string | null, authReady: boolean) => void;
@@ -49,7 +51,9 @@ declare global {
   }
 }
 
-function RouteFixture({structuredFixture=false}: {readonly structuredFixture?:boolean}) {
+function RouteFixture({structuredFixture=false,reviewedSendFixture=false}: {
+  readonly structuredFixture?:boolean;readonly reviewedSendFixture?:boolean;
+}) {
   const app = useApp();
   const consent = useSyntheticConsent();
   const [session, setSession] = useState<{authReady: boolean; user: {uid: string} | null}>({
@@ -91,10 +95,32 @@ function RouteFixture({structuredFixture=false}: {readonly structuredFixture?:bo
       }});
     }));
   }, [providerGeneration]);
+  const reviewedSendPort=useMemo<StructuredPdfStudyFixturePort>(()=>({
+    reviewBeforeSend:true,
+    async generate(request,signal) {
+      signal.throwIfAborted();
+      const issued=await window.__pdfNotesReviewedApprove?.(request);
+      if (!issued) throw Error('No fixture approval');
+      try {
+        signal.throwIfAborted();
+        const response=await fetch('/api/notes/pdf-study-batch',{
+          method:'POST',credentials:'same-origin',signal,
+          headers:{'Content-Type':'application/json','Authorization':'PdfFixture '+issued.ticket,'X-Pdf-Fixture-Csrf':issued.csrf},
+          body:JSON.stringify(request),
+        });
+        if (!response.ok) throw Error('Synthetic host refused send');
+        const settled=await response.json();
+        signal.throwIfAborted();
+        return settled;
+      } finally {
+        await window.__pdfNotesReviewedRevoke?.(issued.ticket);
+      }
+    },
+  }),[]);
   const mode = new URLSearchParams(location.search).get('provider');
-  const ports = useMemo(() => structuredFixture ? {structuredFixture:syntheticPort} : mode === 'test' ? {provider} : mode === 'consent'
+  const ports = useMemo(() => reviewedSendFixture ? {structuredFixture:reviewedSendPort} : structuredFixture ? {structuredFixture:syntheticPort} : mode === 'test' ? {provider} : mode === 'consent'
     ? {provider: consent.provider, selectedViewerPages: consentTestSelection} : undefined,
-  [mode, provider, consent.provider,structuredFixture,syntheticPort]);
+  [mode,provider,consent.provider,structuredFixture,syntheticPort,reviewedSendFixture,reviewedSendPort]);
 
   useEffect(() => {app.setRoute('notes');}, []);
   useEffect(() => {
@@ -151,12 +177,13 @@ function RouteFixture({structuredFixture=false}: {readonly structuredFixture?:bo
 
 const target=document.getElementById('root')!;
 const structuredFixture=target.hasAttribute('data-structured-fixture');
+const reviewedSendFixture=target.hasAttribute('data-reviewed-send-fixture');
 const root = createRoot(target);
 if (browserRestore) {
   const uid = 'fixture-auth-account-a';
   void openBrowserWorkspace(uid).then(opened => {
-    root.render(<AppProvider workspace={opened} browserUserId={uid}><RouteFixture structuredFixture={structuredFixture} /></AppProvider>);
+    root.render(<AppProvider workspace={opened} browserUserId={uid}><RouteFixture structuredFixture={structuredFixture} reviewedSendFixture={reviewedSendFixture} /></AppProvider>);
   });
 } else {
-  root.render(<AppProvider workspace={workspace}><RouteFixture structuredFixture={structuredFixture} /></AppProvider>);
+  root.render(<AppProvider workspace={workspace}><RouteFixture structuredFixture={structuredFixture} reviewedSendFixture={reviewedSendFixture} /></AppProvider>);
 }

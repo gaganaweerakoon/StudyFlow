@@ -794,6 +794,87 @@ async function checkSyntheticStructuredStudy(page,requests) {
   await checkNoWrites(page);
 }
 
+async function checkReviewedSyntheticSend(page,host) {
+  const origin=new URL(page.url()).origin;
+  const session=host.newSession();
+  const [cookieName,value]=host.cookieFor(session).split('=');
+  await page.context().addCookies([{name:cookieName,value,url:origin,httpOnly:true,sameSite:'Strict'}]);
+  function sourceIsFixture(source) {
+    return source.frame===page.mainFrame() && source.frame.url()===origin+'/tests/notes/pdfNotesReviewedSendFixture.html';
+  }
+  await page.exposeBinding('__pdfNotesReviewedApprove',(source,request)=>{
+    assert.ok(sourceIsFixture(source));
+    return host.approve(session,request);
+  });
+  await page.exposeBinding('__pdfNotesReviewedRevoke',(source,ticket)=>{
+    if (sourceIsFixture(source)) host.revoke(session,ticket);
+  });
+  await page.getByTestId('active-scope').filter({hasText:/^private-chapter-one$/u}).waitFor();
+  await page.getByRole('combobox',{name:'Filter notes by chapter',exact:true}).selectOption('draft-active');
+  await page.getByTestId('active-scope').filter({hasText:/^draft-active$/u}).waitFor();
+  await open(page);
+  await page.evaluate(()=>{
+    window.__reviewSendClipboard=0;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.__reviewSendClipboard++;}}});
+  });
+  await pick(page,[{name:fileName,mimeType:'application/pdf',buffer:mixedStudyPdf()},
+    {name:'unreadable-second.pdf',mimeType:'application/pdf',buffer:Buffer.from('invalid')}]);
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label:'PDF 1, viewer page 1'});
+  await button(page,'Review teaching by text block').click();
+  await modal(page).getByRole('group',{name:'Text block 1',exact:true}).getByRole('button',{name:'Include teaching',exact:true}).click();
+  const sendReview=modal(page).getByRole('region',{name:'Review before sending PDF note',exact:true});
+  const exact=sendReview.getByLabel('Exact synthetic request',{exact:true});
+  await button(page,'Review before sending').click();
+  assert.equal(JSON.parse(await exact.textContent()).chunks[0].text,'තාපය THEORY_KEEP');
+  await sendReview.getByText(/Gemini-shaped stub.*gemini-3[.]8-flash.*loopback test only/u).waitFor();
+  await sendReview.getByText(/Unapproved text is withheld.*Some PDF totals are unknown/u).waitFor();
+  assert.deepEqual([host.reviews.length,host.requests.length,host.upstream.length],[0,0,0]);
+  await button(page,'Cancel without sending').click();
+  await sendReview.waitFor({state:'hidden'});
+  assert.deepEqual([host.reviews.length,host.requests.length,host.upstream.length],[0,0,0]);
+  await button(page,'Retry unverified pieces').click();
+  const approved=await exact.textContent();
+  assert.doesNotMatch(approved,/EXERCISE_OMIT|FORMULA_KEEP|UNCLEAR_OMIT|same-source-title|draft-active|unreadable-second/u);
+  assert.deepEqual(Object.keys(JSON.parse(approved)).sort(),['batchId','chunks','outputLanguage']);
+  assert.deepEqual([host.reviews.length,host.requests.length,host.upstream.length],[0,0,0]);
+  await button(page,'Confirm one synthetic send').evaluate(el=>{el.click();el.click();});
+  const shown=modal(page).getByRole('region',{name:'Synthetic structured study fixture',exact:true});
+  await shown.getByText('Synthetic coverage: 1 of 1 approved pieces verified.',{exact:true}).waitFor();
+  assert.deepEqual([host.reviews.length,host.requests.length,host.upstream.length],[1,1,1]);
+  assert.equal(host.upstream[0].serialized,approved);
+  assert.equal(await button(page,'Open synthetic note draft').isDisabled(),true);
+  await button(page,'Acknowledge partial synthetic result').click();
+  await button(page,'Open synthetic note draft').click();
+  const editor=draftModal(page);
+  const body=await editor.getByLabel('Draft body').inputValue();
+  assert.match(body,/PDF 1, viewer page 1 · text block 1 \(partial page\)[\s\S]*තාපය THEORY_KEEP/u);
+  assert.doesNotMatch(body,/EXERCISE_OMIT|FORMULA_KEEP|UNCLEAR_OMIT/u);
+  await editor.getByLabel('Draft title').fill('Reviewed loopback note');
+  await button(page,'Use current Notes chapter').click();
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await button(page,'Confirm draft destination').click();
+  await button(page,'Review edited Markdown').click();
+  assert.match(await editor.getByLabel('Exact portable Markdown').inputValue(),/Test subject → Unit → Distinct verified chapter/u);
+  assert.equal(await page.evaluate(()=>window.__reviewSendClipboard),0);
+  await checkNoWrites(page);
+
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-one'));
+  await editor.waitFor({state:'hidden'});
+  await open(page);
+  const approvedFile={name:fileName,mimeType:'application/pdf',buffer:mixedStudyPdf()};
+  await pick(page,[approvedFile]);
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label:'PDF 1, viewer page 1'});
+  await button(page,'Review teaching by text block').click();
+  await modal(page).getByRole('group',{name:'Text block 1',exact:true}).getByRole('button',{name:'Include teaching',exact:true}).click();
+  await button(page,'Review before sending').click();
+  await sendReview.waitFor();
+  await pick(page,[freshFile]);
+  await sendReview.waitFor({state:'hidden'});
+  assert.equal(await button(page,'Confirm one synthetic send').count(),0);
+  assert.deepEqual([host.reviews.length,host.requests.length,host.upstream.length],[1,1,1]);
+  await checkNoWrites(page);
+}
+
 async function checkKnownCappedCoverage(page) {
   await open(page);
   const oversized = {...makePdf(Array.from({length:301},()=>({text:'MUST_NOT_EXTRACT_ANY_CAPPED_PAGE'}))),
@@ -970,13 +1051,15 @@ async function checkBrowserRestore(page) {
   ]);
 }
 
-async function startServer(env,temp,mode='development',offlineFonts=false) {
+async function startServer(env,temp,mode='development',offlineFonts=false,reviewedHost) {
   const [{createServer},{default:react},{default:tailwind}]=await Promise.all([
     import('vite'),import('@vitejs/plugin-react'),import('@tailwindcss/vite'),
   ]);
   const fake=path.join(__dirname,'pdfNotesRouteTestPorts.tsx');
   const server=await createServer({
-    root:project,configFile:false,mode,cacheDir:path.join(temp,'vite-'+env+'-'+mode),plugins:[react(),tailwind()],
+    root:project,configFile:false,mode,cacheDir:path.join(temp,'vite-'+env+'-'+mode+(reviewedHost?'-reviewed-send':'')),plugins:[react(),tailwind(),
+      ...(reviewedHost ? [{name:'dedicated-reviewed-send-fixture',configureServer(vite){vite.middlewares.use(reviewedHost.middleware);}}] : []),
+    ],
     define:{'import.meta.env.VITE_STUDYFLOW_PDF_LOCAL_PREVIEW':env==='default'?'undefined':JSON.stringify(env)},
     resolve:{alias:[
       {find:/^(?:\.\.\/)+firebase\/AuthContext$/u,replacement:fake},
@@ -1030,7 +1113,7 @@ async function runPage(browser,server,query,check, entry='pdfNotesRouteAcceptanc
 
 async function main(){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studyflow-notes-route-'));
-  let browser,offline,enabled,sites;
+  let browser,offline,enabled,sites,sendServer,sendHost;
   try{
     browser=await chromium.launch({headless:true,executablePath:process.env.PIP_CHROMIUM_PATH,
       args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});
@@ -1053,6 +1136,13 @@ async function main(){
     console.log('PASS offline structured outline includes all exact approved pieces, late pages, partial scope and unsaved draft');
     await runPage(browser,enabled,'',checkSyntheticStructuredStudy,'pdfNotesStructuredFixture.html');
     console.log('PASS synthetic structured fixture keeps only exact approved source evidence, rejects cross-example answer, retries and revokes stale results');
+    require('tsx/cjs');
+    const {createReviewedSendHost}=require('./pdfNotesReviewedSendHost.cjs');
+    sendHost=createReviewedSendHost(['තාපය THEORY_KEEP']);
+    sendServer=await startServer('true',temp,'development',false,sendHost);
+    sendHost.wire('http://127.0.0.1:'+sendServer.httpServer.address().port);
+    await runPage(browser,sendServer,'',page=>checkReviewedSyntheticSend(page,sendHost),'pdfNotesReviewedSendFixture.html');
+    console.log('PASS reviewed send shows exact approved text, cancels without HTTP, confirms one authenticated stub call and opens only unsaved draft');
     await runPage(browser,enabled,'',checkKnownCappedCoverage);
     console.log('PASS admitted + known capped source stays truthful through unsaved draft');
     await runPage(browser,enabled,'',checkStopKeepsCompletedFile);
@@ -1080,7 +1170,7 @@ async function main(){
     console.log('PASS actual browser restore with same catalogue IDs and new workspace revision revoked pending preview');
     console.log('PDF Notes route Chromium acceptance passed; no external requests or workspace writes.');
   } finally {
-    await browser?.close();await offline?.close();await enabled?.close();await sites?.close();fs.rmSync(temp,{recursive:true,force:true});
+    await browser?.close();await offline?.close();await enabled?.close();await sites?.close();sendHost?.dispose();await sendServer?.close();fs.rmSync(temp,{recursive:true,force:true});
   }
 }
 if (require.main === module) main().catch(error=>{console.error(error);process.exitCode=1;});

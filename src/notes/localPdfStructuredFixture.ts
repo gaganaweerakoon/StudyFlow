@@ -5,7 +5,11 @@ import { createPdfStudyRunController, type PdfStudyRunInput, type PdfStudyRunPro
 import type { PdfStudyPageAnchor, PdfStudyTextBlock } from './pdfStudyTextBlocks';
 
 /** Separate, test-only injection. Never discovered through settings or a URL by the app. */
-export type StructuredPdfStudyFixturePort = Readonly<{generate:PdfStudyRunProvider}>;
+export type StructuredPdfStudyFixturePort = Readonly<{
+  generate:PdfStudyRunProvider;
+  /** Separate dedicated loopback consent rehearsal, injected only by its test mount. */
+  reviewBeforeSend?:true;
+}>;
 
 type Reviewed = ReturnType<typeof buildReviewedPdfStudyExcerpt>;
 type EvidencePiece = Readonly<{
@@ -34,7 +38,7 @@ export function createStructuredPdfStudyFixture(
   port:StructuredPdfStudyFixturePort, signal:AbortSignal, stillCurrent:()=>boolean,
 ) {
   const projection=buildLocalPdfStudyOutline(review,runId,groups);
-  if (!projection || projection.items.length>MAX_PIECES) return;
+  if (!projection || projection.items.length>(port.reviewBeforeSend ? 1 : MAX_PIECES)) return;
   const segments=review.included.flatMap(page=>(page.approvedBlocks ?? [undefined])
     .map(block=>({anchor:page.anchor,block})));
   const pieces:readonly EvidencePiece[]=Object.freeze(projection.items.map((item,index)=>Object.freeze({
@@ -52,7 +56,9 @@ export function createStructuredPdfStudyFixture(
       pages:Object.freeze(pieces.map((piece,index)=>Object.freeze({pageNumber:index+1,text:piece.text,textState:'text' as const}))),
     })]),
     limits:Object.freeze({maxChunks:1,maxTextBytes:MAX_PIECE_BYTES}),
-    requestLimits:Object.freeze({deadlineMs:8000,maxCalls:48,maxRequestBytes:512000,maxAttemptsPerBatch:2}),
+    requestLimits:Object.freeze(port.reviewBeforeSend
+      ? {deadlineMs:60000,maxCalls:2,maxRequestBytes:36000,maxAttemptsPerBatch:2}
+      : {deadlineMs:8000,maxCalls:48,maxRequestBytes:512000,maxAttemptsPerBatch:2}),
   });
   function admit(batch:PdfStudyBatch,envelope:PdfStudyProviderResponse):PdfStudyProviderResponse {
     const check=validatePdfStudyBatchResult(batch,envelope);

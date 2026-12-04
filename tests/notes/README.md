@@ -170,3 +170,25 @@ readiness to connect a real provider. Tests cover withheld misleading
 answers, independent earlier batch retention, narrow retry, late results
 after cancellation, source-vs-result coverage and explicit review before
 the same unsaved editor. Nothing is saved or assigned.
+
+## Review before sending: authenticated synthetic localhost rehearsal
+
+The separate `pdfNotesReviewedSendFixture.html` mount adds a deliberate
+preview of one short approved PDF piece, the exact canonical JSON, current
+source/withheld coverage, provider stub/model, and limits. Neither opening
+the panel nor cancelling makes an HTTP request. Selection changes revoke
+that panel. An explicit click starts one attempt; a retry needs fresh review.
+Original PDFs, original source IDs, filenames, chapter, account and
+workspace fields are not in the request body.
+
+The test runner alone provisions an opaque HttpOnly synthetic session for
+one fixture account and a separate CSRF value. A privileged mount bridge
+issues confirmation only for independently known synthetic text and binds
+the parsed digest, fixed stub model, exact serialized size and run/grant.
+The same-origin route checks session, CSRF, matching digest and a one-use
+ticket, then an existing reference lease encloses the intercepted stub.
+The response is admitted through the same verified local draft and separate
+chapter confirmation. The test host is not a production auth service or
+an authorization mechanism for accepting client-reported consent; it is
+single-process, loopback-only and has no SDK key, real provider or writes.
+Revocation after dispatch discards the result without claiming to recall it.
