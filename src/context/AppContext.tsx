@@ -1,3 +1,4 @@
+import { completedTaskReviewMatches, type ApprovedCompletedTaskReview, type CompletedTaskResult } from '../assistant/completedTaskReview';
 import { patchMemoryField, type ExplicitMemoryCommit, type ExplicitMemoryOutcome } from '../assistant/studyPreferences';
 import {
   applyLinkedMilestoneTaskPatch, hasExactLinkedMilestone, planLinkedMilestoneEdit,
@@ -376,6 +377,7 @@ interface AppContextValue {
   updateLinkedMilestoneTask: (anchor:LinkedMilestoneTaskAnchor,draft:{title:string;date:string}) => Promise<LinkedMilestoneApply>;
   updateTask: (id: string, patch: Partial<TaskItem>) => void;
   deleteTasks: (ids: string[]) => void;
+  commitCompletedTaskReview: (binding: ApprovedCompletedTaskReview) => Promise<CompletedTaskResult>;
   toggleTaskStatus: (id: string) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
 
@@ -2464,14 +2466,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
+  type CompletedTaskAttempt = {
+    binding: ApprovedCompletedTaskReview;
+    workspace: WorkspacePersistence;
+    resolve: (applied:boolean) => void;
+    startTimer?: number;
+    invalidated?: boolean;
+    admitted?: boolean;
+  };
+  const completedTaskAttempt = useRef<CompletedTaskAttempt | null>(null);
+  const invalidateCompletedSubject = useCallback((subjectId:string) => {
+    const attempt = completedTaskAttempt.current;
+    if (attempt && !attempt.admitted && attempt.binding.subjectId === subjectId) attempt.invalidated = true;
+  },[]);
+  const invalidateCompletedTask = useCallback((taskId:string) => {
+    const attempt = completedTaskAttempt.current;
+    if (attempt && !attempt.admitted && attempt.binding.rows.some(task=>task.id===taskId)) attempt.invalidated = true;
+  },[]);
   const updateSubject = useCallback(
     (subjectId: string, patch: Partial<Omit<Subject, 'id' | 'chapters'>>) => {
+      if (patch.name !== undefined || patch.archived !== undefined) invalidateCompletedSubject(subjectId);
       setSubjects((prev) =>
         prev.map((sub) => (sub.id === subjectId ? { ...sub, ...patch } : sub))
       );
       pushToast('Subject updated');
     },
-    [pushToast]
+    [pushToast,invalidateCompletedSubject]
   );
 
   type LinkedEditAttempt = {
@@ -2484,10 +2504,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const linkedMilestoneAttempt = useRef<LinkedEditAttempt | null>(null);
   // Ordinary edits keep their existing behavior; only a currently submitted
   // linked edit sharing this exact Task or relationship loses permission.
-  const invalidateLinkedTaskAttempt = useCallback((taskId:string) => {
+  const invalidateTaskReviewAttempts = useCallback((taskId:string) => {
+    invalidateCompletedTask(taskId);
     const attempt=linkedMilestoneAttempt.current;
     if (attempt?.anchor.task.id===taskId) attempt.invalidated=true;
-  },[]);
+  },[invalidateCompletedTask]);
   const invalidateLinkedGoalAttempt = useCallback((goalId:string, milestones?:GoalItem['milestones']) => {
     const attempt=linkedMilestoneAttempt.current;
     if (!attempt || attempt.anchor.goalId!==goalId) return;
@@ -2497,6 +2518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const deleteSubject = useCallback(
     (subjectId: string) => {
+      invalidateCompletedSubject(subjectId);
       const linkedAttempt=linkedMilestoneAttempt.current;
       if (linkedAttempt?.anchor.task.subjectId===subjectId) linkedAttempt.invalidated=true;
       setSubjects((prev) => prev.filter((sub) => sub.id !== subjectId));
@@ -2514,7 +2536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setSelectedSubjectId((curr) => (curr === subjectId ? null : curr));
       pushToast('Subject deleted; linked records kept as unassigned');
     },
-    [pushToast]
+    [pushToast,invalidateCompletedSubject]
   );
 
   const updateChapter = useCallback(
@@ -2568,13 +2590,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   );
 
   const updateTask = useCallback((id: string, patch: Partial<TaskItem>) => {
-    invalidateLinkedTaskAttempt(id);
+    invalidateTaskReviewAttempts(id);
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
     if (patch.status !== undefined) {
       const nextDone = patch.status === 'done';
       setGoals((prev) => syncGoalsForTaskStatusChange(prev, id, nextDone));
     }
-  }, [invalidateLinkedTaskAttempt]);
+  }, [invalidateTaskReviewAttempts]);
 
   const [linkedMilestoneStage,setLinkedMilestoneStage] = useState<{
     attempt: LinkedEditAttempt; next?:TaskItem;
@@ -2609,10 +2631,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const edit=planLinkedMilestoneEdit(snapshot,attempt.anchor,taskWorkspaceEpochRef.current,attempt.draft);
     if (edit.kind!=='change') return finish(edit.kind);
     const changed={...attempt.anchor.task,...edit.patch};
+    invalidateCompletedTask(attempt.anchor.task.id);
     setTasks(current => !attempt.invalidated && ownsLinkedWorkspace(attempt) && hasExactLinkedMilestone(latestSnapshotRef.current,attempt.anchor)
       ? applyLinkedMilestoneTaskPatch(current,attempt.anchor,changed) : current);
     setLinkedMilestoneStage({attempt,next:changed});
-  },[linkedMilestoneStage,ownsLinkedWorkspace]);
+  },[linkedMilestoneStage,ownsLinkedWorkspace,invalidateCompletedTask]);
 
   const updateLinkedMilestoneTask = async (
     anchor:LinkedMilestoneTaskAnchor, draft:{ title:string; date:string },
@@ -2627,30 +2650,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
   };
 
-  const deleteTasks = useCallback(
-    (ids: string[]) => {
-      for (const id of ids) invalidateLinkedTaskAttempt(id);
-      setTasks((prev) => prev.filter((t) => !ids.includes(t.id)));
-      setGoals(prev => removeTaskLinks(prev, ids));
-      const removed = new Set(ids);
-      setSessions(prev => detachPlannerTasks(prev, removed));
-      pushToast(`Deleted ${ids.length} task${ids.length === 1 ? '' : 's'}`);
-    },
-    [pushToast,invalidateLinkedTaskAttempt]
-  );
+  const removeSelectedTasks = useCallback((ids: string[]) => {
+    for (const id of ids) invalidateTaskReviewAttempts(id);
+    const removed = new Set(ids);
+    setTasks(prev => prev.filter(task => !removed.has(task.id)));
+    setGoals(prev => removeTaskLinks(prev, ids));
+    setSessions(prev => detachPlannerTasks(prev, removed));
+  }, [invalidateTaskReviewAttempts]);
+
+  const deleteTasks = useCallback((ids: string[]) => {
+    removeSelectedTasks(ids);
+    pushToast(`Deleted ${ids.length} task${ids.length === 1 ? '' : 's'}`);
+  }, [removeSelectedTasks,pushToast]);
+
+  const [completedTaskStage,setCompletedTaskStage] = useState<{
+    attempt:CompletedTaskAttempt; applied?:true;
+  } | null>(null);
+  const ownsCompletedTaskReview = useCallback((attempt:Pick<CompletedTaskAttempt,'binding'|'workspace'>) =>
+    mountedWorkspaceRef.current && liveFixtureWorkspace.current === attempt.workspace &&
+    taskWorkspaceEpochRef.current === attempt.binding.workspaceEpoch && !taskWorkspaceReplacingRef.current &&
+    !workspaceReplacementRef.current && !reviewedAttempt.current && attempt.binding.stillAuthorized(),[]);
+  useLayoutEffect(() => () => {
+    const attempt = completedTaskAttempt.current;
+    if (attempt) {
+      window.clearTimeout(attempt.startTimer);
+      attempt.resolve(false);
+      completedTaskAttempt.current = null;
+    }
+  },[]);
+  useLayoutEffect(() => {
+    if (!completedTaskStage || completedTaskAttempt.current !== completedTaskStage.attempt) return;
+    const {attempt,applied} = completedTaskStage;
+    const finish = (ok:boolean) => {
+      setCompletedTaskStage(null);
+      attempt.resolve(ok);
+    };
+    if (applied) return finish(true);
+    // Wait at transition priority before admission. Earlier queued Task/Subject
+    // updates must be present before the irreversible multi-cell cleanup starts.
+    if (attempt.invalidated || !ownsCompletedTaskReview(attempt) ||
+        !completedTaskReviewMatches(latestSnapshotRef.current,attempt.binding)) return finish(false);
+    attempt.admitted = true;
+    removeSelectedTasks(attempt.binding.rows.map(row=>row.id));
+    setCompletedTaskStage({attempt,applied:true});
+  },[completedTaskStage,ownsCompletedTaskReview,removeSelectedTasks]);
+
+  const commitCompletedTaskReview: AppContextValue['commitCompletedTaskReview'] = async (binding) => {
+    if (!workspace || completedTaskAttempt.current || !ownsCompletedTaskReview({binding,workspace}) ||
+        !completedTaskReviewMatches(latestSnapshotRef.current,binding)) return 'stale';
+    let attempt:CompletedTaskAttempt | undefined;
+    try {
+      const removed = new Set(binding.rows.map(row=>row.id));
+      const hasCleanup = (data: WorkspaceSnapshot | undefined) => Boolean(data &&
+        !data.tasks.some(row=>removed.has(row.id)) &&
+        !data.goals.some(goal=>goal.milestones.some(step=>step.taskId && removed.has(step.taskId))) &&
+        !data.sessions.some(row=>row.linkedTaskId && removed.has(row.linkedTaskId)));
+      const applied = await new Promise<boolean>(resolve => {
+        const request:CompletedTaskAttempt = {binding,workspace,resolve};
+        attempt = request;
+        completedTaskAttempt.current = request;
+        // Don't let a nested confirmation click get ahead of another intent
+        // dispatched during the same browser event (including its microtasks).
+        request.startTimer = window.setTimeout(() => {
+          if (completedTaskAttempt.current !== request) return resolve(false);
+          startTransition(()=>setCompletedTaskStage({attempt:request}));
+        },0);
+      });
+      if (!applied) return 'stale';
+      if (!attempt || !ownsCompletedTaskReview(attempt) || !hasCleanup(latestSnapshotRef.current)) return 'unverified';
+      await saveLatestOrdinaryWorkspace();
+      const verified = () => Boolean(attempt && ownsCompletedTaskReview(attempt) && !workspace.writer.hasPending?.() &&
+        hasCleanup(savedSnapshot.current) && hasCleanup(latestSnapshotRef.current));
+      if (!verified()) return 'unverified';
+      // A resolved ordinary save is not necessarily a write. Independent readback
+      // proves absence of exactly the selected IDs and cleanup of their links.
+      if (exactWriter) {
+        const persisted = await exactWriter.inspect();
+        return verified() && persisted?.revision === exactWriter.getRevision() && hasCleanup(persisted?.data)
+          ? 'saved' : 'unverified';
+      }
+      const persisted = browserUserId ? await workspace.writer.inspectSavedRecurringWorkspace?.() : undefined;
+      return verified() && hasCleanup(persisted) ? 'saved' : 'unverified';
+    } catch {
+      return 'unverified';
+    } finally {
+      if (completedTaskAttempt.current === attempt) completedTaskAttempt.current = null;
+    }
+  };
 
   const toggleTaskStatus = useCallback((id: string) => {
-    invalidateLinkedTaskAttempt(id);
+    invalidateTaskReviewAttempts(id);
     const existing = tasksRef.current.find((t) => t.id === id);
     const nextDone = existing ? existing.status !== 'done' : true;
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: nextDone ? 'done' : 'todo' } : t))
     );
     setGoals((prev) => syncGoalsForTaskStatusChange(prev, id, nextDone));
-  }, [invalidateLinkedTaskAttempt]);
+  }, [invalidateTaskReviewAttempts]);
 
   const toggleSubtask = useCallback((taskId: string, subtaskId: string) => {
-    invalidateLinkedTaskAttempt(taskId);
+    invalidateTaskReviewAttempts(taskId);
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id !== taskId) return t;
@@ -2660,7 +2759,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         };
       })
     );
-  }, [invalidateLinkedTaskAttempt]);
+  }, [invalidateTaskReviewAttempts]);
 
   // Study Session mutations
   const addSession = useCallback(
@@ -3726,6 +3825,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         updateTask,
         updateLinkedMilestoneTask,
         deleteTasks,
+        commitCompletedTaskReview,
         toggleTaskStatus,
         toggleSubtask,
         sessions,

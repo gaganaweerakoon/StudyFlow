@@ -733,12 +733,9 @@ test('negative & destructive actions across tasks, notes, exams, goals, mileston
   assert.equal(reopenEdit.confirmation, true);
   assert.equal(reopenEdit.destructive, true);
 
-  const clearDone = parseWorkspaceEdit(JSON.stringify({ action: 'delete_tasks', completedOnly: true }), ws);
-  assert.ok(clearDone);
-  assert.equal(clearDone.confirmation, true);
-  assert.equal(clearDone.destructive, true);
-  assert.equal(clearDone.apply(ws), true);
-  assert.equal(ws.tasks.some((t) => t.status === 'done'), false);
+  // Unscoped provider payloads may no longer propose deleting all completed tasks.
+  assert.equal(parseWorkspaceEdit(JSON.stringify({ action: 'delete_tasks', completedOnly: true }), ws), undefined);
+  assert.equal(ws.tasks.some((t) => t.status === 'done'), true);
 
   // Delete task by title
   const delTaskByTitle = parseWorkspaceEdit(

@@ -282,7 +282,7 @@
   },
   {
     "name": "delete_tasks",
-    "description": "Delete one or more existing tasks by ID or title, or clear all completed tasks. StudyFlow will ask the student to confirm before deleting.",
+    "description": "Delete specific existing tasks by ID or title. StudyFlow will ask the student to confirm. To clear completed tasks, tell the student to use the local request \"Clear completed tasks in @Subject\" instead.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -302,7 +302,7 @@
         },
         "completedOnly": {
           "type": "boolean",
-          "description": "Set true to delete all completed tasks."
+          "description": "Leave false or omit; the provider cannot clear a completed batch."
         }
       }
     }

@@ -1,4 +1,8 @@
 import {
+  captureCompletedTaskReview, COMPLETED_TASK_SCOPE, COMPLETED_TASK_UNAVAILABLE, COMPLETED_TASK_UNVERIFIED,
+  isExactCompletedTaskClear, looksLikeCompletedTaskClear, makeCompletedTaskReview,
+} from './completedTaskReview';
+import {
   couldBeSeriesSubjectRequest, makeSeriesSubjectEdit, matchesSeriesSubjectAction, resolveSeriesSubjectRequest,
   seriesSubjectBaselineMatches, SERIES_SUBJECT_GUIDANCE, SERIES_SUBJECT_SAVE_UNVERIFIED, SERIES_SUBJECT_UNAVAILABLE,
   type SeriesSubjectApproved,
@@ -1295,6 +1299,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     selection?: Record<number, string[] | boolean>,
     persistSteps = false,
   ) {
+    if (edits.some(edit => edit.commitCompletedTaskReview)) {
+      const edit = edits.length === 1 ? edits[0] : undefined;
+      const empty = { temporary:false, saved:false, appliedSummaries:[], failedSummaries:[], links:[] };
+      if (!edit || (selection && !selectedReviewAction(edit,selection[0]))) return empty;
+      if (!edit.commitCompletedTaskReview || !edit.success || persistSteps)
+        return { ...empty, failedSummaries:[COMPLETED_TASK_UNAVAILABLE] };
+      const outcome = await edit.commitCompletedTaskReview(currentApp.current);
+      if (outcome !== 'saved') return { ...empty, failedSummaries:[
+        outcome === 'stale' ? COMPLETED_TASK_UNAVAILABLE : COMPLETED_TASK_UNVERIFIED,
+      ] };
+      return { ...empty, saved:true, appliedSummaries:[edit.success],
+        links:[{route:'tasks' as const,label:'Open Tasks'}] };
+    }
     if (edits.some(edit => edit.commitSeriesSubject)) {
       const edit = edits.length === 1 ? edits[0] : undefined;
       const chosen = edit && (selection ? selectedReviewAction(edit,selection[0]) : true);
@@ -1750,6 +1767,37 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           : [...(options?.baseMessages ?? chat.messages), user, reply],
       }));
     };
+    const completedTaskText = !command && !generateImage ? stripRecognizedChannels(typed) : '';
+    if (looksLikeCompletedTaskClear(completedTaskText,inline.subjectToken)) {
+      if (activeRequest.current || busy) return;
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      const stillAuthorized = () => a04MountedRef.current && epoch !== undefined &&
+        currentApp.current.getTaskWorkspaceEpoch() === epoch && includeContextRef.current &&
+        activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
+        accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace &&
+        !dismissedChannelsRef.current.includes('tasks') && !dismissedChannelsRef.current.includes('syllabus');
+      if (epoch === undefined || overridePrompt !== undefined || options?.readOnly || isHistoricalSnapshot || options?.sourceNoteId ||
+          active.temporary || !localWorkspace.durableWorkspace || currentAttachments.length ||
+          !includeWorkspace || !stillAuthorized() || activeExcluded.includes('tasks') ||
+          activeExcluded.includes('syllabus') || activeSkipScope || !inline.subject || inline.unitToken ||
+          inline.chapterToken || inline.unit || inline.chapter || turnScope.scope?.unitId || turnScope.scope?.chapterId ||
+          !isExactCompletedTaskClear(completedTaskText,inline.subjectToken)) {
+        setNotice(COMPLETED_TASK_SCOPE);
+        return;
+      }
+      const result = captureCompletedTaskReview(localWorkspace,inline.subject.id);
+      if (result.kind !== 'review') {
+        setNotice(result.kind === 'empty' ? 'No completed tasks in that subject.' :
+          'Nothing deleted. Pip couldn’t build an exact review of up to 100 completed tasks. Check Tasks instead.');
+        return;
+      }
+      finishCommand({
+        localCommand:true,
+        text:'Confirm only the tasks listed below. Any linked goal milestones are removed, and Planner blocks are kept but unlinked.',
+        edit:makeCompletedTaskReview({ ...result.review, workspaceEpoch:epoch, stillAuthorized }),
+      });
+      return;
+    }
     if (command?.name === 'remember' || command?.name === 'forget') {
       if (activeRequest.current || busy) return;
       if (active.temporary || options?.readOnly || options?.regenerating || currentAttachments.length) {
@@ -5933,6 +5981,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
     },
     cancelEdit(id: string) {
+      const item = conversationsRef.current.find(chat=>chat.id===activeIdRef.current)?.messages.find(message=>message.id===id);
+      item?.edit?.cancelCompletedTaskReview?.();
       setConversations((items) =>
         items.map((chat) => ({
           ...chat,

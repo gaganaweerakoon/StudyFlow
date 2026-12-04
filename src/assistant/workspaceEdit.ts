@@ -1,3 +1,4 @@
+import type { CompletedTaskResult } from './completedTaskReview';
 import type { SeriesSubjectCommit } from './seriesSubjectProposal';
 import { resourceTitle } from '../utils/syllabusResources';
 import { parseSyllabusLinks, syllabusLinkLabels } from '../utils/syllabusHierarchy';
@@ -33,6 +34,8 @@ export interface WorkspaceEdit {
   verifyApplied?: (app: Workspace) => boolean;
   verifyPersisted?: (app: Workspace) => Promise<boolean>;
   commitSeriesSubject?: (app: Workspace) => Promise<SeriesSubjectCommit>;
+  commitCompletedTaskReview?: (app: Workspace) => Promise<CompletedTaskResult>;
+  cancelCompletedTaskReview?: () => void;
   failureMessage?: string;
   apply: (app: Workspace) => boolean;
   applySelected?: (app: Workspace, selectedIds: string[]) => boolean;
@@ -1319,38 +1322,36 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       const deleting = action === 'delete_tasks';
       const resolvedMap = new Map<string, TaskItem>();
 
-      if (deleting && edit.completedOnly === true) {
-        for (const task of app.tasks) {
-          if (task.status === 'done') resolvedMap.set(task.id, task);
-        }
-      } else {
-        const rawIds: string[] = [];
-        if (Array.isArray(edit.ids)) {
-          if (edit.ids.length > 100 || edit.ids.some((value) => typeof value !== 'string')) return;
-          rawIds.push(...edit.ids.map((s) => s.trim()).filter(Boolean));
-        } else if (id) {
-          rawIds.push(id);
-        }
-        const rawTitles: string[] = [];
-        if (Array.isArray(edit.titles)) {
-          if (edit.titles.length > 100 || edit.titles.some((value) => typeof value !== 'string')) return;
-          rawTitles.push(...edit.titles.map((s) => s.trim()).filter(Boolean));
-        } else if (title && rawIds.length === 0) {
-          rawTitles.push(title);
-        }
+      // Only the local, current-turn scoped review can clear completed tasks.
+      // No provider payload (including a replayed pending raw action) can pick this batch.
+      if (deleting && edit.completedOnly !== undefined && edit.completedOnly !== false) return;
 
-        if (rawIds.length === 0 && rawTitles.length === 0) return;
+      const rawIds: string[] = [];
+      if (Array.isArray(edit.ids)) {
+        if (edit.ids.length > 100 || edit.ids.some((value) => typeof value !== 'string')) return;
+        rawIds.push(...edit.ids.map((s) => s.trim()).filter(Boolean));
+      } else if (id) {
+        rawIds.push(id);
+      }
+      const rawTitles: string[] = [];
+      if (Array.isArray(edit.titles)) {
+        if (edit.titles.length > 100 || edit.titles.some((value) => typeof value !== 'string')) return;
+        rawTitles.push(...edit.titles.map((s) => s.trim()).filter(Boolean));
+      } else if (title && rawIds.length === 0) {
+        rawTitles.push(title);
+      }
 
-        for (const token of rawIds) {
-          const match = findSingleByIdOrTitle(app.tasks, token, undefined, (t) => t.id, (t) => t.title);
-          if (!match) return;
-          resolvedMap.set(match.id, match);
-        }
-        for (const tTitle of rawTitles) {
-          const match = findSingleByIdOrTitle(app.tasks, undefined, tTitle, (t) => t.id, (t) => t.title);
-          if (!match) return;
-          resolvedMap.set(match.id, match);
-        }
+      if (rawIds.length === 0 && rawTitles.length === 0) return;
+
+      for (const token of rawIds) {
+        const match = findSingleByIdOrTitle(app.tasks, token, undefined, (t) => t.id, (t) => t.title);
+        if (!match) return;
+        resolvedMap.set(match.id, match);
+      }
+      for (const tTitle of rawTitles) {
+        const match = findSingleByIdOrTitle(app.tasks, undefined, tTitle, (t) => t.id, (t) => t.title);
+        if (!match) return;
+        resolvedMap.set(match.id, match);
       }
 
       const targets = Array.from(resolvedMap.values());
@@ -1360,9 +1361,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       // Single-task completion is non-destructive and safe; deletion or bulk completion asks for confirmation
       const needsConfirm = deleting || targets.length > 1;
       const labelPrefix = deleting
-        ? edit.completedOnly === true
-          ? `Clear ${targets.length} completed ${targets.length === 1 ? 'task' : 'tasks'}`
-          : `Delete ${targets.length} ${targets.length === 1 ? 'task' : 'tasks'}`
+        ? `Delete ${targets.length} ${targets.length === 1 ? 'task' : 'tasks'}`
         : `Complete ${targets.length} ${targets.length === 1 ? 'task' : 'tasks'}`;
 
       return {

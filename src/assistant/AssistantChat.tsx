@@ -446,11 +446,15 @@ function PendingReviewCard({
           <li key={idx}>
             <span>{item.title}</span>
             {Boolean(item.details?.length) && (
-              <ul className="pip-confirm-details">
-                {item.details!.slice(0, 8).map((detail, detailIdx) => (
+              <ul className="pip-confirm-details"
+                {...(item.commitCompletedTaskReview && item.details!.length > 8 ? {
+                  tabIndex:0, 'aria-label':'All reviewed completed tasks', style:{maxHeight:'12rem', overflowY:'auto'},
+                } : {})}
+              >
+                {(item.commitCompletedTaskReview ? item.details! : item.details!.slice(0, 8)).map((detail, detailIdx) => (
                   <li key={detailIdx}>{detail}</li>
                 ))}
-                {item.details!.length > 8 && (
+                {!item.commitCompletedTaskReview && item.details!.length > 8 && (
                   <li className="pip-confirm-more">
                     +{item.details!.length - 8} more item
                     {item.details!.length - 8 === 1 ? '' : 's'}
