@@ -195,7 +195,7 @@ test('synthetic Notes fixture yields only request-safe exact evidence, retaining
     },
   },abort.signal,()=>live);
   assert.ok(run);
-  assert.deepEqual(requests,[]);
+  assert.equal(requests.length,0);
   const before=await run.controller.runPending();
   assert.equal(before.status,'active');
   assert.deepEqual(requests.map(request=>request.chunks[0].text),[work,misleading]);
