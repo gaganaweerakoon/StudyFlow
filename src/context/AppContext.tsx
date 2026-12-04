@@ -75,6 +75,11 @@ import {
   type SanitizedBackupWorkspace,
 } from '../integrations/googleDrive/types';
 import { localDay } from '../assistant/workspaceContext';
+import {
+  LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_LEGACY_UNSUPPORTED, LOCAL_RECOVERY_RELOAD, LOCAL_RECOVERY_STALE,
+  localRecoveryHasEngagedFocus, type BrowserLocalRecovery, type LocalRecoveryControls,
+  type LocalRecoveryPreview,
+} from '../localRecovery';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
 import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
@@ -267,6 +272,7 @@ interface AppContextValue {
   updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => void;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
+  localRecovery?: LocalRecoveryControls;
   getBackupWorkspaceState: () => { snapshot: WorkspaceSnapshot; revision: number };
   restoreWorkspaceFromBackup: (
     payload: SanitizedBackupWorkspace, guard: DriveRestoreGuard, verifyConnection?: () => Promise<void>,
@@ -501,6 +507,7 @@ export interface WorkspacePersistence {
   /** Explicit disposable/test host only. Production desktop/browser constructors do not set this. */
   reviewedNoteFixtureTransport?: ReviewedNoteFixtureTransport;
   writer: {
+    localRecovery?: BrowserLocalRecovery;
     flush: () => Promise<void>;
     save: (data: WorkspaceSnapshot) => Promise<void>;
     restoreBrowserWorkspace?: (
@@ -2690,6 +2697,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
   };
 
+  // Only the signed-in browser persistence has this sidecar. Demo, native,
+  // private-site and injected/general workspace ports don't advertise it.
+  const localRecoveryPort = !demo && browserUserId && !reviewedFixture ? workspace?.writer.localRecovery : undefined;
+  const readLocalRecovery = useCallback(async () => {
+    if (!localRecoveryPort) throw new Error('Local recovery is unavailable in this workspace.');
+    return localRecoveryPort.inspect();
+  }, [localRecoveryPort]);
+
+  const checkLocalRecovery = () => {
+    if (!localRecoveryPort || !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace) {
+      throw new Error('Local recovery is unavailable in this workspace.');
+    }
+    if (localRecoveryHasEngagedFocus(latestSnapshotRef.current)) throw new Error(LOCAL_RECOVERY_FOCUS);
+    if (latestSnapshotRef.current.legacyArchive) throw new Error(LOCAL_RECOVERY_LEGACY_UNSUPPORTED);
+  };
+
+  const flushLocalRecovery = async () => {
+    checkLocalRecovery();
+    if (workspaceReplacementRef.current || reviewedAttempt.current) {
+      throw new Error('Finish the other workspace operation before using local recovery.');
+    }
+    await saveLatestOrdinaryWorkspace();
+    await workspace!.writer.flush();
+    checkLocalRecovery();
+    if (savedSnapshot.current !== latestSnapshotRef.current || pendingSave.current) {
+      throw new Error('Workspace changes are still being saved. Try opening the checkpoint again.');
+    }
+  };
+
+  const prepareLocalRecoveryRestore = () => queueExclusiveWorkspaceWrite(async (): Promise<LocalRecoveryPreview> => {
+    await flushLocalRecovery();
+    const rendererRevision = localWorkspaceRevisionRef.current;
+    const view = await readLocalRecovery();
+    checkLocalRecovery();
+    if (rendererRevision !== localWorkspaceRevisionRef.current) throw new Error(LOCAL_RECOVERY_STALE);
+    if (!view.checkpoint) throw new Error('There is no local checkpoint to restore.');
+    return { ...view, rendererRevision };
+  });
+
+  const runLocalRecovery = (preview?: LocalRecoveryPreview) => queueExclusiveWorkspaceWrite(async () => {
+    // Cancel and stale confirmation must not create a checkpoint, change the current
+    // workspace, or authorize a new preview against a different baseline.
+    if (preview && preview.rendererRevision !== localWorkspaceRevisionRef.current) throw new Error(LOCAL_RECOVERY_STALE);
+    await flushLocalRecovery();
+    if (preview && (!preview.checkpoint || preview.rendererRevision !== localWorkspaceRevisionRef.current)) {
+      throw new Error(LOCAL_RECOVERY_STALE);
+    }
+    const baseline = latestSnapshotRef.current;
+    const verify = () => {
+      checkLocalRecovery();
+      if (latestSnapshotRef.current !== baseline) throw new Error(LOCAL_RECOVERY_STALE);
+    };
+    let reloadRequired = false;
+    let adoptedRestore = false;
+    workspaceReplacementRef.current = true;
+    if (preview) {
+      taskWorkspaceReplacingRef.current = true;
+      taskWorkspaceEpochRef.current += 1;
+    }
+    try {
+      const result = await localRecoveryPort!.write(preview && preview.checkpoint ? {
+        kind: 'swap', expectedRevision: preview.revision, checkpointId: preview.checkpoint.id, verify,
+      } : { kind: 'capture', snapshot: baseline, verify });
+      if (!preview) return result.view;
+
+      const replacement = result.replacement;
+      // The transaction already committed. If this tab changed in the final event
+      // gap, don't silently overwrite local edits or autosave stale pre-restore data.
+      if (!replacement || latestSnapshotRef.current !== baseline || !mountedWorkspaceRef.current ||
+          liveFixtureWorkspace.current !== workspace) {
+        reloadRequired = true;
+        if (mountedWorkspaceRef.current) setSaveError(LOCAL_RECOVERY_RELOAD);
+        throw new Error(LOCAL_RECOVERY_RELOAD);
+      }
+      flushSync(() => {
+        setSubjects(replacement.subjects);
+        setTasks(replacement.tasks);
+        setSessions(replacement.sessions);
+        setRemovedOccurrences(replacement.removedOccurrences ?? []);
+        setGoals(replacement.goals);
+        setFolders(replacement.folders);
+        setNotes(replacement.notes);
+        setSelectedNoteId(current => replacement.notes.some(note => note.id === current)
+          ? current : replacement.notes[0]?.id ?? '');
+        setDecks(replacement.decks);
+        setFlashcards(replacement.flashcards);
+        setCardReviews(replacement.cardReviews ?? {});
+        setExams(replacement.exams);
+        setQuizzes(replacement.quizzes);
+        setFocusHistory(replacement.focusHistory);
+        setChallenges(replacement.challenges);
+        setXpPoints(replacement.xpPoints);
+        setRewardLedger(replacement.rewardLedger ?? {});
+        setNotifications(replacement.notifications);
+      });
+      savedSnapshot.current = latestSnapshotRef.current;
+      adoptedRestore = true;
+      setSaveError('');
+      return result.view;
+    } finally {
+      workspaceReplacementRef.current = reloadRequired;
+      if (preview) taskWorkspaceReplacingRef.current = reloadRequired;
+      if (!reloadRequired && !adoptedRestore && mountedWorkspaceRef.current && latestSnapshotRef.current !== baseline) {
+        void saveLatestOrdinaryWorkspace().catch(() => {});
+      }
+    }
+  });
+
+  const localRecovery: LocalRecoveryControls | undefined = localRecoveryPort ? {
+    status: readLocalRecovery,
+    capture: () => runLocalRecovery(),
+    prepareRestore: prepareLocalRecoveryRestore,
+    restore: runLocalRecovery,
+  } : undefined;
+
   const getBackupWorkspaceState = () => {
     if (workspace && !restoreBrowserWorkspace) {
       throw new DriveBackupError('transport_error', 'This workspace is unavailable for Google Drive backup.');
@@ -2869,6 +2991,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setCalendarProjectionAnchor,
         updateRecurringSeries,
         importLegacyBackup,
+        localRecovery,
         getBackupWorkspaceState,
         restoreWorkspaceFromBackup,
         wipeData,

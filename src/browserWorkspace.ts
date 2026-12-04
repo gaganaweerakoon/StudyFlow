@@ -1,5 +1,10 @@
 import type { WorkspacePersistence, WorkspaceSnapshot } from './context/AppContext';
 import type { StoredSnapshot } from './desktop/storage';
+import {
+  applyLocalRecoverySlot, localRecoveryHasEngagedFocus, localRecoverySummary, makeLocalRecoverySlot,
+  readLocalRecoverySlot, LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_LEGACY_UNSUPPORTED, LOCAL_RECOVERY_STALE,
+  LOCAL_RECOVERY_STALE_TAB, type BrowserLocalRecovery, type LocalRecoveryView,
+} from './localRecovery';
 
 const DATABASE = 'studyflow-browser-workspaces';
 const STORE = 'account-workspaces';
@@ -29,6 +34,8 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
   }
 
   let revision = saved?.revision ?? 0;
+  // Array keys cannot collide with the existing string UID rows.
+  const recoveryKey = ['local-recovery', uid];
   let tail = Promise.resolve();
 
   function readRevision(): Promise<number> {
@@ -76,6 +83,9 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
           throw new Error('This workspace changed in another tab. Export unsaved changes before reloading.');
         }
         const data = build();
+        // A cleared/deleted account row starts a new workspace. Never inherit an
+        // orphaned rollback slot when making its first ordinary durable save.
+        if (current.result === undefined) store.delete(recoveryKey);
         store.put({ data, revision: nextRevision }, uid);
         if (verify) {
           const readback = store.get(uid);
@@ -91,9 +101,88 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
     });
   }
 
+  const localRecovery: BrowserLocalRecovery = {
+    inspect: () => enqueue(() => new Promise<LocalRecoveryView>((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readonly');
+      const store = transaction.objectStore(STORE);
+      const active = store.get(uid);
+      const slot = store.get(recoveryKey);
+      transaction.onabort = () => reject(transaction.error ?? new Error('Could not read the local checkpoint.'));
+      transaction.oncomplete = () => {
+        try {
+          const row = active.result as StoredSnapshot<WorkspaceSnapshot> | undefined;
+          if ((row?.revision ?? 0) !== revision) throw new Error(LOCAL_RECOVERY_STALE_TAB);
+          if (row?.data.legacyArchive) throw new Error(LOCAL_RECOVERY_LEGACY_UNSUPPORTED);
+          const checkpoint = row && readLocalRecoverySlot(slot.result);
+          resolve({ revision, checkpoint: checkpoint ? localRecoverySummary(checkpoint) : null });
+        } catch (error) { reject(error); }
+      };
+    })),
+    write: request => enqueue(() => withAccountLock(() =>
+      new Promise<Awaited<ReturnType<BrowserLocalRecovery['write']>>>((resolve, reject) => {
+        const transaction = db.transaction(STORE, 'readwrite', { durability: 'strict' });
+        const store = transaction.objectStore(STORE);
+        const active = store.get(uid);
+        const savedSlot = store.get(recoveryKey);
+        const nextRevision = revision + 1;
+        let failure: unknown;
+        let committed: Awaited<ReturnType<BrowserLocalRecovery['write']>> | undefined;
+        transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('The local recovery write was interrupted.'));
+        transaction.oncomplete = () => {
+          // Do not show a recovery receipt until exact readback and transaction completion.
+          if (!committed) {
+            reject(new Error('Could not verify the local recovery write.'));
+            return;
+          }
+          revision = nextRevision;
+          resolve(committed);
+        };
+        const attempt = (work: () => void) => {
+          try { work(); } catch (error) { failure = error; transaction.abort(); }
+        };
+
+        savedSlot.onsuccess = () => attempt(() => {
+          request.verify();
+          const row = active.result as StoredSnapshot<WorkspaceSnapshot> | undefined;
+          if ((row?.revision ?? 0) !== revision) throw new Error(LOCAL_RECOVERY_STALE_TAB);
+          if (!Number.isSafeInteger(nextRevision)) throw new Error('The local workspace revision cannot be advanced.');
+          if (request.kind === 'swap' && (!row || request.expectedRevision !== revision)) {
+            throw new Error(LOCAL_RECOVERY_STALE);
+          }
+          const current = row?.data ?? (request.kind === 'capture' ? request.snapshot : undefined);
+          if (!current) throw new Error(LOCAL_RECOVERY_STALE);
+          if (localRecoveryHasEngagedFocus(current)) throw new Error(LOCAL_RECOVERY_FOCUS);
+          const slot = makeLocalRecoverySlot(
+            current, crypto.randomUUID(), Date.now(), request.kind === 'swap' ? 'before-restore' : 'checkpoint',
+          );
+          let replacement: WorkspaceSnapshot | undefined;
+          if (request.kind === 'swap') {
+            const original = readLocalRecoverySlot(savedSlot.result);
+            if (!original || original.id !== request.checkpointId) throw new Error(LOCAL_RECOVERY_STALE);
+            replacement = applyLocalRecoverySlot(original, current);
+          }
+          const next = { data: replacement ?? current, revision: nextRevision };
+          store.put(next, uid);
+          store.put(slot, recoveryKey);
+          const activeProof = store.get(uid);
+          const slotProof = store.get(recoveryKey);
+          slotProof.onsuccess = () => attempt(() => {
+            request.verify();
+            if (JSON.stringify(activeProof.result) !== JSON.stringify(next) ||
+                JSON.stringify(slotProof.result) !== JSON.stringify(slot)) {
+              throw new Error('The browser did not verify both the workspace and checkpoint.');
+            }
+            committed = { view: { revision: nextRevision, checkpoint: localRecoverySummary(slot) }, replacement };
+          });
+        });
+      }),
+    )),
+  };
+
   return {
     initial: saved?.data,
     writer: {
+      localRecovery,
       flush: () => tail,
       save: data => enqueue(() => withAccountLock(() => write(() => data))),
       restoreBrowserWorkspace: (build, verify, verifyConnection) => enqueue(() => withAccountLock(async () => {

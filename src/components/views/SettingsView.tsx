@@ -29,6 +29,7 @@ import {
   type GoogleWorkspaceCardMode,
 } from '../../integrations/GoogleWorkspaceSettingsCard';
 import { useApp } from '../../context/AppContext';
+import { LocalRecoverySettings } from './LocalRecoverySettings';
 import { isSitesBuild } from '../../siteMode';
 import { useAuth } from '../../firebase/AuthContext';
 import { useAssistant } from '../../assistant/AssistantContext';
@@ -80,6 +81,7 @@ export const SettingsView: React.FC = () => {
     preferences,
     updatePreferences,
     exportWorkspace,
+    localRecovery,
     loadDemoData,
     importLegacyBackup,
     wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
@@ -720,7 +722,7 @@ export const SettingsView: React.FC = () => {
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Export a local copy of your workspace, manage mock Google services, or clear stored data.
+                  Export a copy of your workspace or manage available backup options.
                 </p>
               </div>
 
@@ -783,6 +785,8 @@ export const SettingsView: React.FC = () => {
                   </div>
                 )}
               </section>
+
+              <LocalRecoverySettings controls={localRecovery} />
 
               {integrationsMode && <GoogleWorkspaceSettingsCard mode={integrationsMode} />}
 
