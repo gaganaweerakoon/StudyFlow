@@ -25,7 +25,7 @@ export function desktopAssistantBridge(
         item && typeof item.id === 'string' && typeof item.chatId === 'string' &&
         typeof item.questionMessageId === 'string' && typeof item.originTurnId === 'string')
     : [];
-  let latestHistory: HistoryDocument = {
+  let committedHistory: HistoryDocument = {
     conversations: initialHistory.conversations.map((chat) => ({
       ...chat,
       messages: chat.messages.map((message) => {
@@ -41,6 +41,21 @@ export function desktopAssistantBridge(
   };
   let latestUsage = initialUsage;
   let historyWriteQueue: Promise<void> = Promise.resolve();
+  // Ordinary edits are already visible in the mounted controller. Keep only the
+  // newest intent for a same-window remount, independently of acknowledged state
+  // and the exact history lane. Failed intents remain editable rather than being
+  // silently replaced by the old disk transcript.
+  let ordinary: Pick<HistoryDocument, 'conversations' | 'companion'> & { failed: boolean; companionEpoch: number } | undefined;
+  let companionEpoch = 0;
+  let companionWritePending = false;
+  let remountAccount: string | undefined;
+  const ordinaryListeners = new Set<() => void>();
+  const notifyOrdinary = () => ordinaryListeners.forEach(notify => notify());
+  const subscribeOrdinary = (notify: () => void) => {
+    ordinaryListeners.add(notify);
+    return () => { ordinaryListeners.delete(notify); };
+  };
+
 
   function enqueueHistoryWrite(write: () => Promise<void>): Promise<void> {
     const result = historyWriteQueue.then(write);
@@ -100,32 +115,79 @@ export function desktopAssistantBridge(
     history: {
       exactDurableHistory: true as const,
       workspaceScope,
-      get conversations() { return latestHistory.conversations; },
-      get companion() { return latestHistory.companion; },
+      get conversations() { return committedHistory.conversations; },
+      get companion() { return committedHistory.companion; },
       get pdfNoteContinuations() { return committedA04.pdfNoteContinuations; },
       get pdfNoteJournals() { return committedA04.pdfNoteJournals; },
       get pdfNoteTombstones() { return committedA04.pdfNoteTombstones; },
-      save(conversations, companion) {
+      attachRemountAccount(scope) {
+        // Desktop has one local history document, not per-login native storage.
+        // Do not hand a running window's pending or recently saved data to a new login.
+        remountAccount ??= scope;
+        return remountAccount === scope;
+      },
+      getRemountHistory() {
+        return ordinary ? {
+          conversations: protectRecoveryTranscript(ordinary.conversations, committedHistory.conversations),
+          companion: ordinary.companionEpoch === companionEpoch ? ordinary.companion : committedHistory.companion,
+        } : { conversations: committedHistory.conversations, companion: committedHistory.companion };
+      },
+      getCompanionSaveEpoch() { return companionEpoch; },
+      getCompanionSaveGate(mountedEpoch) {
+        if (mountedEpoch !== companionEpoch) return 'stale';
+        return companionWritePending ? 'saving' : 'current';
+      },
+      hasUnsavedOrdinaryHistory() { return ordinary?.failed ?? false; },
+      subscribeOrdinary,
+      save(conversations, companion, mountedCompanionEpoch = companionEpoch) {
+        // Keep an existing failure notice visible until a subsequent write is acknowledged.
+        const intent = { conversations, companion, companionEpoch: mountedCompanionEpoch, failed: ordinary?.failed ?? false };
+        ordinary = intent;
         return enqueueHistoryWrite(async () => {
           // Merge at execution, not when queued: an earlier journal update may just have committed.
           const nextA04 = sanitizePdfNoteDurableState(committedA04);
           const candidate = buildMergedDoc(
-            protectRecoveryTranscript(conversations, latestHistory.conversations, nextA04),
-            companion,
+            protectRecoveryTranscript(intent.conversations, committedHistory.conversations, nextA04),
+            // A persist-before-display Companion write may have ACKed after
+            // this controller hydrated. An ordinary chat edit must not copy
+            // its older Companion state back over the independent commit.
+            intent.companionEpoch === companionEpoch ? intent.companion : committedHistory.companion,
             nextA04,
           );
-          await saveHistory(candidate);
+          try {
+            await saveHistory(candidate);
+          } catch (error) {
+            // A newer write represents the latest local lineage. It may still save it.
+            if (ordinary) ordinary.failed = true;
+            notifyOrdinary();
+            throw error;
+          }
           committedA04 = nextA04;
-          latestHistory = candidate;
+          committedHistory = candidate;
+          if (ordinary === intent) {
+            ordinary = undefined;
+            notifyOrdinary();
+          }
         });
       },
-      saveCompanion(companion) {
+      saveCompanion(companion, expectedEpoch = companionEpoch) {
+        const changed = () => new Error('Companion history changed. Reload the desktop session before sending.');
+        if (companionWritePending || expectedEpoch !== companionEpoch) return Promise.reject(changed());
+        companionWritePending = true;
+        notifyOrdinary();
         return enqueueHistoryWrite(async () => {
-          const nextA04 = sanitizePdfNoteDurableState(committedA04);
-          const candidate = buildMergedDoc(latestHistory.conversations, companion, nextA04);
-          await saveHistory(candidate);
-          committedA04 = nextA04;
-          latestHistory = candidate;
+          try {
+            if (expectedEpoch !== companionEpoch) throw changed();
+            const nextA04 = sanitizePdfNoteDurableState(committedA04);
+            const candidate = buildMergedDoc(committedHistory.conversations, companion, nextA04);
+            await saveHistory(candidate);
+            committedA04 = nextA04;
+            committedHistory = candidate;
+            companionEpoch += 1;
+          } finally {
+            companionWritePending = false;
+            notifyOrdinary();
+          }
         });
       },
       savePdfNoteState(updater, conversationsOverride, companionOverride) {
@@ -140,15 +202,19 @@ export function desktopAssistantBridge(
             throw new Error('Finish or remove an existing PDF note request before starting another.');
           }
           const conversations = conversationsOverride
-            ? protectRecoveryTranscript(conversationsOverride, latestHistory.conversations, nextA04)
-            : latestHistory.conversations;
-          const companion = companionOverride !== undefined ? companionOverride : latestHistory.companion;
+            ? protectRecoveryTranscript(conversationsOverride, committedHistory.conversations, nextA04)
+            : committedHistory.conversations;
+          const companion = companionOverride !== undefined ? companionOverride : committedHistory.companion;
           const candidate = buildMergedDoc(conversations, companion, nextA04);
           // A rejected journal must not enter the ordinary pending slot or flush at close.
           if (saveHistory.saveExact) await saveHistory.saveExact(candidate);
           else await saveHistory(candidate);
           committedA04 = nextA04;
-          latestHistory = candidate;
+          committedHistory = candidate;
+          if (companionOverride !== undefined) {
+            companionEpoch += 1;
+            notifyOrdinary();
+          }
         });
       },
     },

@@ -53,7 +53,7 @@ import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   buildActivityDigest,
   buildGenericStarters,
@@ -276,8 +276,14 @@ export interface DesktopHistory {
   pdfNoteContinuations?: PdfNoteContinuation[];
   pdfNoteJournals?: PdfNoteRecoveryJournal[];
   pdfNoteTombstones?: PdfNoteTombstone[];
-  save: (conversations: Conversation[], companion?: CompanionThreadState) => Promise<void>;
-  saveCompanion?: (companion: CompanionThreadState) => Promise<void>;
+  attachRemountAccount?: (scope: string) => boolean;
+  getRemountHistory?: () => Pick<DesktopHistory, 'conversations' | 'companion'>;
+  getCompanionSaveEpoch?: () => number;
+  getCompanionSaveGate?: (mountedEpoch: number | undefined) => CompanionSaveGate;
+  hasUnsavedOrdinaryHistory?: () => boolean;
+  subscribeOrdinary?: (notify: () => void) => () => void;
+  save: (conversations: Conversation[], companion?: CompanionThreadState, mountedCompanionEpoch?: number) => Promise<void>;
+  saveCompanion?: (companion: CompanionThreadState, mountedEpoch?: number) => Promise<void>;
   savePdfNoteState?: (
     updater: (current: Required<PdfNoteDurableState>) => PdfNoteDurableState,
     conversationsOverride?: Conversation[],
@@ -370,6 +376,13 @@ const documentPrompt = 'Summarize the key concepts, important formulas/tables, a
 const initial: Conversation = { id: 'first', title: 'New chat', titleSource: 'default', messages: [] };
 const createId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+const noHistorySubscription = () => () => {};
+const noUnsavedHistory = () => false;
+type CompanionSaveGate = 'current' | 'saving' | 'stale';
+const desktopCompanionGateNotice = (gate: CompanionSaveGate) =>
+  gate === 'stale' ? 'Companion history changed. Copy any unsent draft, then restart StudyFlow to reload it.'
+    : gate === 'saving' ? 'Companion is finishing a local save. Wait before sending.' : '';
+
 function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "demo") {
   const app = useApp();
   const auth = useAuth();
@@ -426,7 +439,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           pdfNoteTombstones: desktopHistory?.pdfNoteTombstones,
         })
       : null;
-    const loaded = (desktopHistory?.conversations ?? browserHistory(scopedHistoryKey))
+    const startup = desktopHistory?.getRemountHistory?.() ?? desktopHistory;
+    const loaded = (startup?.conversations ?? browserHistory(scopedHistoryKey))
       .map((chat) => ({
         ...chat,
         messages: stripFailedTurns(chat.messages ?? []).map((message) => {
@@ -463,8 +477,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [activeId, setActiveId] = useState(conversations[0].id);
   const [pipTab, setPipTab] = useState<'study' | 'companion'>('study');
   const [companionThread, setCompanionThread] = useState<CompanionThreadState>(() =>
-    normalizeCompanionThread(desktopHistory?.companion ?? browserCompanionHistory(scopedCompanionKey)),
+    normalizeCompanionThread(desktopHistory?.getRemountHistory
+      ? desktopHistory.getRemountHistory().companion
+      : (desktopHistory?.companion ?? browserCompanionHistory(scopedCompanionKey))),
   );
+  const mountedDesktopCompanionEpoch = useRef(desktopHistory?.getCompanionSaveEpoch?.());
+  const getCompanionSaveGate = useCallback(() =>
+    desktopHistory?.getCompanionSaveGate?.(mountedDesktopCompanionEpoch.current) ?? 'current', [desktopHistory]);
+  const companionSaveGate = useSyncExternalStore(desktopHistory?.subscribeOrdinary ?? noHistorySubscription, getCompanionSaveGate);
   const companionThreadRef = useRef(companionThread);
   companionThreadRef.current = companionThread;
   const [companionDraft, setCompanionDraft] = useState('');
@@ -515,6 +535,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [detail, setDetail] = useState<'standard' | 'high'>('standard');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const ordinaryHistoryUnsaved = useSyncExternalStore(
+    desktopHistory?.subscribeOrdinary ?? noHistorySubscription,
+    desktopHistory?.hasUnsavedOrdinaryHistory ?? noUnsavedHistory,
+  );
   const [lastPage, setLastPage] = useState<WorkspacePage>('dashboard');
   const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(() => readCachedOverview(scopedOverviewKey));
   const [dashboardOverviewLoading, setDashboardOverviewLoading] = useState(false);
@@ -650,8 +674,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     async (thread: CompanionThreadState) => {
       const normalized = normalizeCompanionThread(thread);
       if (desktopHistory) {
-        if (desktopHistory.saveCompanion) await desktopHistory.saveCompanion(normalized);
-        else await desktopHistory.save(serializeConversations(conversationsRef.current), normalized);
+        if (desktopHistory.saveCompanion) {
+          await desktopHistory.saveCompanion(normalized, mountedDesktopCompanionEpoch.current);
+          if (JSON.stringify(desktopHistory.companion) === JSON.stringify(normalized)) {
+            mountedDesktopCompanionEpoch.current = desktopHistory.getCompanionSaveEpoch?.();
+          }
+        } else await desktopHistory.save(serializeConversations(conversationsRef.current), normalized);
       } else {
         localStorage.setItem(scopedCompanionKey, JSON.stringify(normalized));
       }
@@ -692,7 +720,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (desktopHistory) desktopHistoryFingerprint.current = fingerprint;
     async function save() {
       try {
-        if (desktopHistory) await desktopHistory.save(saved, savedCompanion);
+        if (desktopHistory) await desktopHistory.save(saved, savedCompanion, mountedDesktopCompanionEpoch.current);
         else {
           localStorage.setItem(scopedHistoryKey, JSON.stringify(saved));
           localStorage.setItem(scopedCompanionKey, JSON.stringify(savedCompanion));
@@ -702,7 +730,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           // Restore eligibility for a subsequent save without reinitializing during render.
           desktopHistoryFingerprint.current = '';
         }
-        setNotice('Pip could not save the conversation history on this device.');
+        if (!desktopHistory?.subscribeOrdinary) setNotice('Pip could not save the conversation history on this device.');
       }
     }
     void save();
@@ -3824,9 +3852,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   const markCompanionThreadRead = useCallback(() => {
+    if (getCompanionSaveGate() !== 'current') return;
     const { now } = getEffectiveClock(settings.timezone);
     setCompanionThread((prev) => markCompanionRead(prev, now));
-  }, [settings.timezone]);
+  }, [settings.timezone, getCompanionSaveGate]);
 
   const openCompanionMessage = useCallback(
     (messageId?: string, options?: { inFloating?: boolean }) => {
@@ -3840,10 +3869,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (messageId) {
         setHighlightedCompanionMessageId(messageId);
       }
-      const { now } = getEffectiveClock(settings.timezone);
-      setCompanionThread((prev) => markCompanionRead(prev, now));
+      markCompanionThreadRead();
     },
-    [settings.timezone],
+    [markCompanionThreadRead],
   );
 
   // Mark Companion read automatically when the user is actively viewing the Companion tab
@@ -3864,7 +3892,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   async function sendCompanionMessage(overrideText?: string) {
     const typed = (overrideText ?? companionDraft).trim();
-    if (!typed || companionBusy || companionRequest.current || !available) return;
+    if (getCompanionSaveGate() !== 'current' || !typed || companionBusy || companionRequest.current || !available) return;
     if (cooldownUntil > Date.now()) {
       setCompanionNotice(`Pip is cooling down. Try again in ${Math.ceil((cooldownUntil - Date.now()) / 1000)}s.`);
       return;
@@ -3890,6 +3918,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (getCompanionSaveGate() !== 'current') return;
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -3920,7 +3949,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const lessonId = pending && pending.expiresAt > now && priorMessages.at(-1)?.id === pending.questionId
       ? pending.lessonIds[selectedNumber - 1] : undefined;
     const meaning = await interpretTurn(lessonId ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
-    if (control.signal.aborted) {
+    if (control.signal.aborted || getCompanionSaveGate() !== 'current') {
+      if (!control.signal.aborted && overrideText !== undefined) setCompanionDraft(typed);
       companionRequest.current = null;
       setCompanionBusy(false);
       return;
@@ -4093,6 +4123,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     try {
       for await (const event of sendChat(request, key, control.signal)) {
+        const gate = getCompanionSaveGate();
+        if (gate !== 'current') throw new Error(desktopCompanionGateNotice(gate));
         if (event.type === 'text') {
           responseText += event.text;
           setCompanionThread((prev) => ({
@@ -4202,6 +4234,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function retryCompanionFailedReply() {
+    if (getCompanionSaveGate() !== 'current') return;
     if (!companionFailedReply || companionBusy || companionRequest.current) return;
     const text = companionFailedReply.text;
     setCompanionFailedReply(null);
@@ -4220,6 +4253,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     suggestion: CompanionSuggestion,
     actionOverride?: 'focus' | 'note',
   ) {
+    if (getCompanionSaveGate() !== 'current') return;
     const state = currentApp.current;
     const targetKind = actionOverride ?? suggestion.kind;
     if (targetKind === 'note' && suggestion.noteId) {
@@ -4257,6 +4291,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function dismissCompanionSuggestion(message: CompanionMessage) {
+    if (getCompanionSaveGate() !== 'current') return;
     setCompanionThread((prev) => ({
       ...prev,
       messages: prev.messages.map((m) =>
@@ -4268,6 +4303,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function acceptCompanionFollowUpOffer(message: CompanionMessage) {
+    if (getCompanionSaveGate() !== 'current') return;
     const offer = message.followUpOffer;
     if (!offer || offer.accepted) return;
     const { now } = getEffectiveClock(settings.timezone);
@@ -4292,6 +4328,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function dismissCompanionFollowUpOffer(message: CompanionMessage) {
+    if (getCompanionSaveGate() !== 'current') return;
     setCompanionThread((prev) => ({
       ...prev,
       messages: prev.messages.map((m) =>
@@ -4303,6 +4340,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function rescheduleCompanionFollowUp(id: string, dueDate: string, dueTime: string) {
+    if (getCompanionSaveGate() !== 'current') return;
     const existing = currentApp.current.companionFollowUps.find((f) => f.id === id);
     if (!existing) return;
     const { now } = getEffectiveClock(settings.timezone);
@@ -4316,6 +4354,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function cancelCompanionFollowUp(id: string) {
+    if (getCompanionSaveGate() !== 'current') return;
     currentApp.current.cancelCompanionFollowUp(id);
   }
 
@@ -4375,6 +4414,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   );
 
   const runCompanionOutreachCheck = useCallback(async () => {
+    if (getCompanionSaveGate() !== 'current') return;
     if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current || Date.now() - lastStudyReply.current < 120_000) return;
     const state = currentApp.current;
     const { now, clock } = getEffectiveClock(settings.timezone);
@@ -4632,7 +4672,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       outreachInFlight.current = false;
     }
-  }, [busy, companionBusy, draftOutreachWithGemini, persistCompanionSnapshot, petOpen, pipTab, settings.timezone]);
+  }, [busy, companionBusy, draftOutreachWithGemini, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
 
   useEffect(() => {
     const first = window.setTimeout(() => {
@@ -5753,7 +5793,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     companionDraft,
     setCompanionDraft,
     companionBusy,
-    companionNotice,
+    companionNotice: desktopCompanionGateNotice(companionSaveGate) || companionNotice,
     setCompanionNotice,
     companionFailedReply,
     sendCompanionMessage,
@@ -5808,7 +5848,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     detail,
     setDetail,
     busy,
-    notice,
+    notice: ordinaryHistoryUnsaved
+      ? 'Recent Pip conversations are not saved on this device. Your changes are still open in this window.'
+      : notice,
     setNotice,
     failedAttempts,
     dismissFailedAttempt,
@@ -5827,19 +5869,47 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 type UsageEntryStatus = 'complete' | 'stopped' | 'error';
 const AssistantContext = createContext<ReturnType<typeof useAssistantController> | null>(null);
 
-export function AssistantProvider({
-  children,
-  desktopUsage,
-  desktopHistory,
-  browserScope,
-}: {
+type AssistantProviderProps = {
   children: ReactNode;
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
   browserScope?: string;
-}) {
+};
+
+function MountedAssistantProvider({ children, desktopUsage, desktopHistory, browserScope }: AssistantProviderProps) {
   const assistant = useAssistantController(desktopUsage, desktopHistory, browserScope);
   return <AssistantContext.Provider value={assistant}>{children}</AssistantContext.Provider>;
+}
+
+function BoundDesktopAssistantProvider(
+  props: AssistantProviderProps & { desktopHistory: DesktopHistory; claimAccount: NonNullable<DesktopHistory['attachRemountAccount']> },
+) {
+  const { desktopHistory, claimAccount } = props;
+  const { preferences } = useApp();
+  // The desktop sign-in gate uses this local Google identity, not the optional
+  // Firebase profile listener, which can become ready before or after this mount.
+  const scope = computeAccountScope({
+    googleAccountId: preferences.googleAccount?.id,
+    googleEmail: preferences.googleAccount?.email,
+  });
+  const [binding, setBinding] = useState<{ scope: string; history: DesktopHistory; allowed: boolean }>();
+  useLayoutEffect(() => {
+    setBinding({ scope, history: desktopHistory, allowed: claimAccount(scope) });
+  }, [scope, desktopHistory, claimAccount]);
+  if (binding?.scope !== scope || binding.history !== desktopHistory) return null;
+  if (!binding.allowed) {
+    return <p role="alert" className="p-5">This StudyFlow window was opened by a different account. Reopen StudyFlow to use this sign-in.</p>;
+  }
+  return <MountedAssistantProvider key={scope} {...props} />;
+}
+
+export function AssistantProvider(props: AssistantProviderProps) {
+  const { desktopHistory } = props;
+  if (desktopHistory?.attachRemountAccount) {
+    return <BoundDesktopAssistantProvider {...props}
+      desktopHistory={desktopHistory} claimAccount={desktopHistory.attachRemountAccount} />;
+  }
+  return <MountedAssistantProvider {...props} />;
 }
 
 export function useAssistant() {
