@@ -96,9 +96,12 @@ import {
   detectPlannedSessionInterruption,
   endFocusBreakState,
   formatHoursMinutesCompact,
+  hasStartedLocalScheduledFocus,
+  resolvePlannerFocusStart,
   studySessionRemainingSeconds,
   takeFocusBreakState,
   type PausedFocusSnapshot,
+  type PlannerFocusStartResult,
   type PendingSessionPrompt,
 } from '../utils/focusTimerLogic';
 import { playSessionStartChime, showBrowserSessionNotification } from '../utils/soundAlert';
@@ -404,6 +407,7 @@ interface AppContextValue {
   setFocusMode: (mode: FocusTimerState['mode'], customMinutes?: number) => void;
   setFocusDuration: (hours: number, minutes: number, mode?: 'Countdown' | 'Custom') => void;
   useCurrentSessionRemainder: () => void;
+  startPlannerFocus: (eventId: string) => PlannerFocusStartResult;
   startCurrentSessionFocus: () => void;
   toggleFocusRunning: () => void;
   takeFocusBreak: (breakMinutes?: number) => void;
@@ -776,6 +780,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusTimer.running ? undefined : focusTimer.secondsLeft,
     focusTimer.running ? undefined : focusTimer.elapsedSeconds,
   ]);
+  const latestPlannerFocusTimer = useRef(focusTimer);
+  latestPlannerFocusTimer.current = focusTimer;
+  const latestPlannerFocusSessions = useRef(sessions);
+  latestPlannerFocusSessions.current = sessions;
+
   const [cardReviews, setCardReviews] = useState(initial?.cardReviews ?? (!demo ? {} : INITIAL_CARD_REVIEWS));
   const flashcards = useMemo(() => storedFlashcards.map(card => card.nextReviewDate
     ? { ...card, dueToday: card.nextReviewDate <= calendarDay } : card), [storedFlashcards, calendarDay]);
@@ -1598,10 +1607,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }));
   }, [sessions]);
 
+  const startPlannerFocus = useCallback((eventId: string): PlannerFocusStartResult => {
+    if (workspaceReplacementRef.current) return { ok: false, reason: 'busy' };
+    const baseline = latestPlannerFocusTimer.current;
+    const liveSessions = latestPlannerFocusSessions.current;
+    const selected = resolvePlannerFocusStart(baseline, liveSessions, eventId);
+    if (!selected.ok) return selected;
+    // Commit one guarded local transition before navigation. If a pending timer
+    // update wins, do not overwrite it or report that the selected block started.
+    flushSync(() => {
+      setFocusTimer(current => current === baseline && latestPlannerFocusSessions.current === liveSessions
+        ? selected.timer : current);
+    });
+    return latestPlannerFocusTimer.current === selected.timer ? selected : { ok: false, reason: 'busy' };
+  }, []);
+
   const startCurrentSessionFocus = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer((prev) => {
-      if (prev.phase === 'break') {
+      if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
         return { ...prev, running: !prev.running };
       }
       const isIdle = !prev.running && prev.elapsedSeconds === 0 && !prev.pausedFocus &&
@@ -1635,7 +1659,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const toggleFocusRunning = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
-      if (prev.phase === 'break') {
+      if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
         return { ...prev, running: !prev.running };
       }
       if (prev.manualDurationOverride && !prev.running && prev.elapsedSeconds === 0 && !prev.pausedFocus) {
@@ -3110,6 +3134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setFocusMode,
         setFocusDuration,
         useCurrentSessionRemainder,
+        startPlannerFocus,
         startCurrentSessionFocus,
         toggleFocusRunning,
         takeFocusBreak,

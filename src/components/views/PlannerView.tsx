@@ -129,7 +129,7 @@ export const PlannerView: React.FC = () => {
     recurringSeries,
     setCalendarProjectionAnchor,
     deleteSession,
-    setFocusContext,
+    startPlannerFocus,
     setRoute,
     pushToast,
   } = useApp();
@@ -611,10 +611,19 @@ export const PlannerView: React.FC = () => {
     });
   };
 
-  const handleStartFocus = (ses: StudySession) => {
-    setFocusContext(ses.subjectId, ses.title, ses.id);
+  const handleStartFocus = (eventId: string) => {
+    const result = startPlannerFocus(eventId);
+    if (!result.ok) {
+      const message = result.reason === 'busy'
+        ? 'Finish, dismiss or reset the current focus session before starting another from Planner.'
+        : result.reason === 'not_in_progress'
+          ? 'Only in-progress blocks can start a linked timer from Planner. Open Focus to start a manual timer.'
+          : 'That study block is no longer available for focus. Choose a current study block in Planner.';
+      pushToast(message, 'planner-focus');
+      return;
+    }
     setRoute('focus');
-    pushToast(`Loaded "${ses.title}" in Focus Timer`);
+    pushToast(`Started "${result.timer.taskTitle}"`, 'planner-focus');
   };
 
   const toggleCompleted = (ses: StudySession) => {
@@ -1554,7 +1563,7 @@ export const PlannerView: React.FC = () => {
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleStartFocus(ses);
+                                        handleStartFocus(ses.id);
                                       }}
                                       aria-label={`Start focus for ${ses.title}`}
                                       title="Start Focus Timer"
@@ -1693,7 +1702,7 @@ export const PlannerView: React.FC = () => {
                     {study && (
                       <button
                         type="button"
-                        onClick={() => handleStartFocus(selectedSession)}
+                        onClick={() => handleStartFocus(selectedSession.id)}
                         className="w-full py-2 rounded-lg text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-95"
                         style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                       >

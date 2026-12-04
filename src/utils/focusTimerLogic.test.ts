@@ -18,6 +18,8 @@ import {
   endFocusBreakState,
   formatHoursMinutesCompact,
   getMobileBlockFocusSeconds,
+  hasStartedLocalScheduledFocus,
+  resolvePlannerFocusStart,
   MAX_FOCUS_MINUTES,
   MAX_FOCUS_SECONDS,
   takeFocusBreakState,
@@ -405,4 +407,76 @@ test('offline phone record continues overtime and requires explicit completion',
   const paused = phoneRecord({ ...phone, secondsLeft: 0, elapsedActiveSeconds: 4320, phase: 'paused' }, 'paused', 4321000, 4441000);
   assert.equal(paused?.state, 'paused');
   assert.equal(paused?.elapsedSeconds, 4320);
+});
+
+const plannerIdle: FocusTimerState = {
+  ...BASE_TIMER, subjectId:'', taskTitle:'', calendarSessionId:null, elapsedSeconds:0,
+  totalSeconds:1500, secondsLeft:1500, running:false,
+};
+const plannerNow = new Date(2028,1,29,10,0,5);
+const physicsEvent: StudySession = {
+  id:'physics', title:'Same title', subjectId:'physics', date:'2028-02-29',
+  startHour:9.5, durationHours:1.75, dayIndex:1, status:'upcoming', blockType:'study',
+};
+const mathsEvent: StudySession = {
+  ...physicsEvent,id:'maths',subjectId:'maths',startHour:9+50/60,durationHours:1,
+};
+
+test('Planner start uses the exact eligible event and its remaining time despite a more recent overlap', () => {
+  const baseline = structuredClone(plannerIdle);
+  const events = [mathsEvent, physicsEvent];
+  assert.equal(currentStudySessionRemaining(events,plannerNow)?.session.id,'maths');
+  const result = resolvePlannerFocusStart(plannerIdle,events,'physics',plannerNow);
+  assert.ok(result.ok);
+  assert.equal(result.timer.running,true);
+  assert.equal(result.timer.calendarSessionId,'physics');
+  assert.equal(result.timer.subjectId,'physics');
+  assert.equal(result.timer.secondsLeft,4495);
+  assert.equal(result.timer.totalSeconds,4495);
+  assert.equal(result.timer.startedAtMs,plannerNow.getTime());
+  assert.equal(result.timer.elapsedSeconds,0);
+  assert.deepEqual(plannerIdle,baseline);
+});
+
+test('Planner start fails closed for unavailable, ambiguous, past, future, completed, and non-study rows', () => {
+  const check = (events: StudySession[], expected: 'unavailable'|'not_in_progress') =>
+    assert.deepEqual(resolvePlannerFocusStart(plannerIdle,events,'physics',plannerNow),{ok:false,reason:expected});
+  check([mathsEvent],'unavailable');
+  check([physicsEvent,{...physicsEvent,subjectId:'decoy'}],'unavailable');
+  check([{...physicsEvent,status:'completed'}],'unavailable');
+  check([{...physicsEvent,status:'missed'}],'unavailable');
+  check([{...physicsEvent,blockType:'sleep'}],'unavailable');
+  check([{...physicsEvent,countsTowardStudy:false}],'unavailable');
+  check([{...physicsEvent,date:'2028-02-30'}],'unavailable');
+  check([{...physicsEvent,startHour:Infinity}],'unavailable');
+  check([{...physicsEvent,startHour:10.5}],'not_in_progress');
+  check([{...physicsEvent,startHour:7,durationHours:1}],'not_in_progress');
+});
+
+test('Planner start protects a running, zero-elapsed paused, break, mirrored, or completion-pending timer', () => {
+  const started = resolvePlannerFocusStart(plannerIdle,[physicsEvent],'physics',plannerNow);
+  assert.ok(started.ok);
+  const paused = {...started.timer,running:false};
+  const protectedTimers: FocusTimerState[] = [
+    started.timer, paused, {...plannerIdle,elapsedSeconds:2,secondsLeft:1498},
+    {...plannerIdle,phase:'break'}, {...plannerIdle,completionModalOpen:true},
+    {...plannerIdle,mobileRunId:'synthetic-phone-run'},
+  ];
+  for (const timer of protectedTimers) {
+    const before = structuredClone(timer);
+    assert.deepEqual(resolvePlannerFocusStart(timer,[mathsEvent],'maths',plannerNow),{ok:false,reason:'busy'});
+    assert.deepEqual(timer,before);
+  }
+  assert.equal(hasStartedLocalScheduledFocus(paused),true);
+  assert.equal(hasStartedLocalScheduledFocus({...paused,mobileRunId:'synthetic-phone-run'}),false);
+  assert.equal(hasStartedLocalScheduledFocus(plannerIdle),false);
+});
+
+test('Planner exact selection handles a currently active overnight event without using today’s competing block', () => {
+  const before = {...physicsEvent,date:'2028-02-28',startHour:23,durationHours:3};
+  const now = new Date(2028,1,29,0,30);
+  const result = resolvePlannerFocusStart(plannerIdle,[before,{...mathsEvent,startHour:0}],'physics',now);
+  assert.ok(result.ok);
+  assert.equal(result.timer.calendarSessionId,'physics');
+  assert.equal(result.timer.totalSeconds,5400);
 });

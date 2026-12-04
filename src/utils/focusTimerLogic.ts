@@ -91,6 +91,69 @@ export function studySessionRemainingSeconds(session: StudySession, now = new Da
   return clampFocusSeconds(rawRemainingSec);
 }
 
+/** A paused local calendar run can have zero elapsed seconds. It still owns its
+ * event and original start time, and must not take the idle auto-current branch.
+ */
+export function hasStartedLocalScheduledFocus(timer: FocusTimerState): boolean {
+  return Boolean(timer.calendarSessionId && timer.startedAtMs !== undefined && !timer.mobileRunId);
+}
+
+export type PlannerFocusStartResult =
+  | { ok: true; timer: FocusTimerState }
+  | { ok: false; reason: 'busy' | 'unavailable' | 'not_in_progress' };
+
+export function resolvePlannerFocusStart(
+  timer: FocusTimerState,
+  sessions: readonly StudySession[],
+  eventId: string,
+  now = new Date(),
+): PlannerFocusStartResult {
+  if (timer.running || timer.pausedFocus || timer.elapsedSeconds > 0 || timer.startedAtMs !== undefined ||
+      timer.mobileRunId || timer.phase !== 'focus' || timer.completionModalOpen ||
+      (timer.mode !== 'Stopwatch' && timer.secondsLeft !== timer.totalSeconds)) {
+    return { ok: false, reason: 'busy' };
+  }
+  // Resolve only the current row with the selected stable ID. Do not use titles,
+  // the auto-current calendar priority, or a previously rendered event object.
+  const matches = sessions.filter(session => session.id === eventId);
+  const session = matches[0];
+  if (!eventId || matches.length !== 1 || session.status !== 'upcoming' ||
+      session.countsTowardStudy === false || session.blockType === 'sleep' || session.blockType === 'free') {
+    return { ok: false, reason: 'unavailable' };
+  }
+  const day = new Date(session.date + 'T00:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(session.date) || !Number.isFinite(day.getTime()) ||
+      day.toISOString().slice(0, 10) !== session.date ||
+      !Number.isFinite(session.startHour) || session.startHour < 0 || session.startHour >= 24 ||
+      !Number.isFinite(session.durationHours) || session.durationHours <= 0 || session.durationHours > 24 ||
+      !Number.isFinite(now.getTime())) {
+    return { ok: false, reason: 'unavailable' };
+  }
+  const remaining = studySessionRemainingSeconds(session, now);
+  if (remaining === null) return { ok: false, reason: 'not_in_progress' };
+  return {
+    ok: true,
+    timer: {
+      ...timer,
+      mode: 'Custom',
+      phase: 'focus',
+      running: true,
+      pausedFocus: undefined,
+      manualDurationOverride: false,
+      completionModalOpen: false,
+      startedAtMs: now.getTime(),
+      mobileRunId: undefined,
+      calendarSessionId: session.id,
+      subjectId: session.subjectId,
+      taskTitle: session.title,
+      totalSeconds: remaining,
+      secondsLeft: remaining,
+      elapsedSeconds: 0,
+      lastCompletedMinutes: 0,
+    },
+  };
+}
+
 export interface CurrentSessionRemaining {
   session: StudySession;
   remainingSeconds: number;

@@ -22,6 +22,7 @@ import {
   clampFocusHoursMinutes,
   currentStudySessionRemaining,
   formatHoursMinutesCompact,
+  hasStartedLocalScheduledFocus,
   MAX_BREAK_MINUTES,
   MAX_FOCUS_HOURS,
   MIN_BREAK_MINUTES,
@@ -93,7 +94,9 @@ export const FocusTimerView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
+  const hasLocalScheduledRun = hasStartedLocalScheduledFocus(focusTimer);
   const isIdle =
+    !hasLocalScheduledRun &&
     !focusTimer.running &&
     focusTimer.elapsedSeconds === 0 &&
     !focusTimer.pausedFocus &&
@@ -322,7 +325,7 @@ export const FocusTimerView: React.FC = () => {
         : 'Start Break'
     : focusTimer.running
       ? 'Pause'
-      : focusTimer.elapsedSeconds > 0
+      : focusTimer.elapsedSeconds > 0 || hasLocalScheduledRun
         ? 'Resume'
         : showingCurrentSessionOneClick && activeSessionInfo
           ? `Start Focus (${formatHoursMinutesCompact(activeSessionInfo.remainingSeconds)})`
