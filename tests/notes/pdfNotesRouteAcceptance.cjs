@@ -518,8 +518,18 @@ async function checkLocalViewerRanges(page) {
 
 async function checkMixedBlocksAndExistingChapter(page) {
   await page.setViewportSize({width:375,height:700});
-  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('draft-active'));
-  await exact(page,'draft-active');
+  const readScope = page.getByTestId('active-scope');
+  const notesChapter = page.getByRole('combobox',{name:'Filter notes by chapter',exact:true});
+  // Initial navigation selects the fixture's default chapter. Observe that
+  // actual Notes state before operating the real filter; an immediate test
+  // hook can race the route effect and get overwritten by the default.
+  await readScope.filter({hasText:/^private-chapter-one$/u}).waitFor();
+  const chooseNotesChapter = async id => {
+    await notesChapter.selectOption(id);
+    await page.waitForFunction(chapter=>document.querySelector('[data-testid="active-scope"]')?.textContent===chapter,id);
+    assert.equal(await notesChapter.inputValue(),id);
+  };
+  await chooseNotesChapter('draft-active');
   await open(page);
   await page.evaluate(()=>{
     window.__mixedClipboardCalls=0;
@@ -574,11 +584,15 @@ async function checkMixedBlocksAndExistingChapter(page) {
   await button(page,'Review edited Markdown').click();
   const artifact = await editor.getByLabel('Exact portable Markdown').inputValue();
   assert.match(artifact,/1 approved only by text block/u);
+  assert.match(artifact,/Syllabus reference \(not assigned in StudyFlow\): Test subject → Unit → Distinct verified chapter/u);
   assert.doesNotMatch(artifact,/EXERCISE_OMIT|UNCLEAR_OMIT|draft-active/u);
 
-  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-one'));
+  // The native modal makes controls behind it inert. Inject an external
+  // scope change only to test revocation while the reviewed draft is open.
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-two'));
   await editor.waitFor({state:'hidden'});
-  await exact(page,'private-chapter-one');
+  await readScope.filter({hasText:/^private-chapter-two$/u}).waitFor();
+  await chooseNotesChapter('private-chapter-one');
   await open(page);
   await pick(page,[mixed]);
   await chooser.selectOption({label:'PDF 1, viewer page 1'});
