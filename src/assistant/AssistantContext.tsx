@@ -631,6 +631,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   } | null>(null);
   const naturalMemoryInFlight = useRef(false);
   const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string; practiceQuizId?: string } | null>(null);
+  const [, wakeQueuedAskPrompt] = useState(0);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const activeIdRef = useRef(activeId);
@@ -5178,6 +5179,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt:clean, sourceNoteId:options?.sourceNoteId, practiceQuizId:options?.practiceQuizId,
       };
       setDraft('');
+      // An already open floating Pip with an empty draft may not render otherwise.
+      wakeQueuedAskPrompt(count => count + 1);
     },
     [busy],
   );

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Plus, Calendar, MapPin, Target, ArrowRight, Sparkles, ClipboardCheck, FileText } from 'lucide-react';
 import { useAssistant } from '../../assistant/AssistantContext';
+import { mentionToken, resolveCommandScope } from '../../assistant/commands';
 import { useApp } from '../../context/AppContext';
 import { SyllabusDeepImportModal } from '../../notes/SyllabusDeepImportModal';
 
 export const ExamsView: React.FC = () => {
-  const { exams, subjects, setActiveModal, setRoute, updateExam, deleteExam } = useApp();
+  const { exams, subjects, setActiveModal, setRoute, updateExam, deleteExam, pushToast } = useApp();
   const { askPip } = useAssistant();
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id ?? '');
   const [syllabusOpen, setSyllabusOpen] = useState(false);
@@ -162,12 +163,20 @@ export const ExamsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  const sub = subjects.find((s) => s.id === selectedExam.subjectId);
+                  const subject = selectedExam.subjectId ? mentionToken(selectedExam.subjectId) : '';
+                  const target = subject
+                    ? resolveCommandScope({ name: 'plan', refs: [subject.slice(1)], instructions: '' }, subjects)
+                    : undefined;
+                  if (!target?.subject) {
+                    pushToast('Choose an active subject for this exam before building a prep plan.');
+                    return;
+                  }
                   const topics = selectedExam.syllabusTopics.length
                     ? selectedExam.syllabusTopics.join(', ')
                     : 'the mapped subject syllabus';
+                  // Use the real reviewed plan command, not a natural-language calendar write.
                   askPip(
-                    `Build a focused prep plan for my exam "${selectedExam.title}" (${sub?.name ?? 'General'}, ${selectedExam.date}, ${selectedExam.weightPercent}% weight, currently ${selectedExam.prepProgress}% ready). Prioritize weak or incomplete syllabus topics across ${topics}, and schedule concrete study sessions into my open calendar slots.`,
+                    `/plan ${subject} Build a focused prep plan for my exam "${selectedExam.title}" (${target.subject.name}, ${selectedExam.date}, ${selectedExam.weightPercent}% weight, currently ${selectedExam.prepProgress}% ready). Prioritize weak or incomplete syllabus topics across ${topics}, and schedule concrete study sessions into my open calendar slots.`,
                     { openFloating: true },
                   );
                 }}
