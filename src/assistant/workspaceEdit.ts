@@ -27,6 +27,10 @@ export interface WorkspaceEdit {
   route?: NavRoute;
   routeLabel?: string;
   itemId?: () => string | undefined;
+  linkSubjectId?: string;
+  verifyApplied?: (app: Workspace) => boolean;
+  verifyPersisted?: (app: Workspace) => Promise<boolean>;
+  failureMessage?: string;
   apply: (app: Workspace) => boolean;
   applySelected?: (app: Workspace, selectedIds: string[]) => boolean;
 }

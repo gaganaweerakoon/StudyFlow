@@ -251,6 +251,10 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  getTaskWorkspaceEpoch: () => number | undefined;
+  verifySavedTaskDate: (expected: {
+    epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
+  }) => Promise<boolean>;
   withGoogleWorkspaceSnapshot: <T>(work: (
     snapshot: WorkspaceSnapshot,
     saveCalendarLedger: (accountSub: string, ledger: NonNullable<UserPreferences['googleCalendarSync']>) => Promise<void>,
@@ -792,6 +796,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const inFlightA04CommitRef = useRef<{ promise: Promise<void> } | null>(null);
   const a04CommitQueueRef = useRef<Promise<void>>(Promise.resolve());
   const workspaceReplacementRef = useRef(false);
+  const taskWorkspaceEpochRef = useRef(0);
+  const taskWorkspaceReplacingRef = useRef(false);
   const liveFixturePort = useRef(reviewedFixture);
   liveFixturePort.current = reviewedFixture;
   const liveFixtureWorkspace = useRef(workspace);
@@ -869,6 +875,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
     return saveLatestOrdinaryWorkspace();
   }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
+
+  const verifySavedTaskDate: AppContextValue['verifySavedTaskDate'] = async (expected) => {
+    const sameWriter = () => Boolean(workspace) && mountedWorkspaceRef.current &&
+      liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === expected.epoch &&
+      !workspaceReplacementRef.current && !reviewedAttempt.current &&
+      !workspace?.writer.hasPending?.();
+    const hasExpectedTask = (snapshot: WorkspaceSnapshot | undefined) => {
+      const matches = snapshot?.tasks.filter(task => task.id === expected.taskId) ?? [];
+      return matches.length === 1 && matches[0].subjectId === expected.subjectId &&
+        matches[0].title === expected.title && matches[0].dueDate === expected.dueDate &&
+        matches[0].dueLabel === expected.dueDate &&
+        Boolean(snapshot?.subjects.some(subject => subject.id === expected.subjectId && !subject.archived));
+    };
+    // A fulfilled ordinary save can also mean deferred. Check its acknowledged snapshot,
+    // not the optimistic AppProvider state; use the existing fresh SQLite read when available.
+    if (!sameWriter() || !hasExpectedTask(savedSnapshot.current)) return false;
+    if (!exactWriter) return true;
+    try {
+      const persisted = await exactWriter.inspect();
+      return sameWriter() && persisted?.revision === exactWriter.getRevision() &&
+        hasExpectedTask(persisted?.data) && hasExpectedTask(savedSnapshot.current);
+    } catch {
+      // A failed readback does not prove the write failed; do not claim either outcome.
+      return false;
+    }
+  };
 
   function autosave() {
     void saveWorkspace().catch(() => {});
@@ -2562,11 +2594,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       await saveLatestOrdinaryWorkspace();
       const replacement = transform(latestSnapshotRef.current);
       if (!replacement) return;
+      taskWorkspaceEpochRef.current += 1;
+      taskWorkspaceReplacingRef.current = true;
       workspaceReplacementRef.current = true;
       try {
         if (exactWriter) await exactWriter.saveExact(replacement);
         else await workspace.writer.save(replacement);
       } catch (error) {
+        taskWorkspaceReplacingRef.current = false;
         workspaceReplacementRef.current = false;
         throw error;
       }
@@ -2746,6 +2781,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     await queueExclusiveWorkspaceWrite(async () => {
       await saveLatestOrdinaryWorkspace();
       verify();
+      taskWorkspaceEpochRef.current += 1;
+      taskWorkspaceReplacingRef.current = true;
       workspaceReplacementRef.current = true;
       try {
         let replacement: WorkspaceSnapshot | undefined;
@@ -2759,6 +2796,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           setSaveError('');
         }
       } finally {
+        taskWorkspaceReplacingRef.current = false;
         workspaceReplacementRef.current = false;
       }
     });
@@ -2821,6 +2859,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
+        verifySavedTaskDate,
         withGoogleWorkspaceSnapshot,
         savedSessions,
         legacyArchive: archive,

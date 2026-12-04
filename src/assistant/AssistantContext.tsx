@@ -8,6 +8,11 @@ import { enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, ty
 import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
 import { validToolArguments } from './toolArguments';
+import {
+  couldBeTaskDateRequest, hasTaskDateCollision, hasTaskDateField, hintsTaskDateChange, makeTaskDateEdit, matchesTaskDateAction,
+  resolveTaskDateRequest, taskDateMatches,
+  TASK_DATE_GUIDANCE, TASK_DATE_REJECTED, TASK_DATE_REPLACEMENT_NOTICE, TASK_DATE_SAVE_UNVERIFIED, TASK_DATE_UNAVAILABLE,
+} from './taskDateProposal';
 import type { CheckIn } from './checkIns';
 import { noteDestination, resolveNoteClarification } from './noteDestination';
 import { allowedTurnTools } from './turnPermissions';
@@ -181,6 +186,7 @@ export interface DesktopUsage {
 
 export interface AppliedActionLink {
   itemId?: string;
+  subjectId?: string;
   route: NavRoute;
   label: string;
 }
@@ -483,7 +489,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [pinnedMentions, setPinnedMentions] = useState<PinnedMentionScope>({});
   const [skipScopeForTurn, setSkipScopeForTurn] = useState(false);
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
-  const unsavedResults = useRef(new Map<string, {summaries: string[]; links: AppliedActionLink[]}>());
+  const unsavedResults = useRef(new Map<string, {
+    summaries: string[];
+    links: AppliedActionLink[];
+    verify?: () => boolean;
+    verifyPersisted?: () => Promise<boolean>;
+  }>());
   const pendingNote = useRef<{
     chatId: string;
     questionId: string;
@@ -1243,6 +1254,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const appliedSummaries: string[] = [];
     const failedSummaries: string[] = [];
     const links: AppliedActionLink[] = [];
+    const postconditions: NonNullable<WorkspaceEdit['verifyApplied']>[] = [];
+    const persistenceChecks: NonNullable<WorkspaceEdit['verifyPersisted']>[] = [];
+    const verify = () => postconditions.every(check => check(currentApp.current));
+    const verifyPersisted = async () => {
+      for (const check of persistenceChecks) if (!await check(currentApp.current)) return false;
+      return verify();
+    };
     try {
       for (let i = 0; i < edits.length; i++) {
         const edit = edits[i];
@@ -1267,19 +1285,39 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ok = Array.isArray(chosen) && edit.applySelected ? edit.applySelected(current, chosen) : edit.apply(current);
           if (!ok) return;
           if (edit.route && edit.routeLabel) {
-            link = { route: edit.route, label: edit.routeLabel, itemId: edit.itemId?.() };
+            link = {
+              route: edit.route, label: edit.routeLabel, itemId: edit.itemId?.(),
+              ...(edit.linkSubjectId ? { subjectId: edit.linkSubjectId } : {}),
+            };
           }
           if (persistSteps) current.recordPipWriteReceipt(receiptKey, { summary, link });
         });
-        if (!ok) failedSummaries.push(`Could not apply: ${edit.title}`);
-        else {
+        if (!ok || (edit.verifyApplied && !edit.verifyApplied(currentApp.current))) {
+          failedSummaries.push(edit.failureMessage ?? `Could not apply: ${edit.title}`);
+        } else {
+          if (edit.verifyApplied) postconditions.push(edit.verifyApplied);
+          if (edit.verifyPersisted) persistenceChecks.push(edit.verifyPersisted);
           appliedSummaries.push(summary);
           if (link) links.push(link);
         }
       }
       if (appliedSummaries.length > 0 && currentApp.current.durableWorkspace) {
-        unsavedResults.current.set(messageId, { summaries: appliedSummaries, links });
+        unsavedResults.current.set(messageId, { summaries: appliedSummaries, links,
+          ...(postconditions.length ? { verify } : {}),
+          ...(persistenceChecks.length ? { verifyPersisted } : {}) });
         await currentApp.current.saveWorkspace();
+        const persisted = !persistenceChecks.length || await verifyPersisted();
+        if (!verify()) {
+          unsavedResults.current.delete(messageId);
+          return {
+            temporary: false, saved: false, appliedSummaries: [], links: [],
+            failedSummaries: ['The task changed before Pip could verify the save. Check the task before trying again.'],
+          };
+        }
+        if (!persisted) return {
+          temporary: false, saved: false, appliedSummaries: [], links: [],
+          failedSummaries: [TASK_DATE_SAVE_UNVERIFIED],
+        };
         unsavedResults.current.delete(messageId);
       }
       return {
@@ -1519,6 +1557,42 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const selectedScope = turnScope.selection ?? (command ? { scope: { subjectId: '' } } : undefined);
+    const taskDateInput = !command && !generateImage && !options?.readOnly ? stripRecognizedChannels(typed) : '';
+    const taskDateWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
+    if (taskDateWorkspaceEpoch === undefined && couldBeTaskDateRequest(taskDateInput)) {
+      setNotice(TASK_DATE_REPLACEMENT_NOTICE);
+      return;
+    }
+    const taskDateResolution = taskDateInput && taskDateWorkspaceEpoch !== undefined
+      ? resolveTaskDateRequest(taskDateInput, localWorkspace, {
+          rememberedSubjectId: turnScope.status === 'active' ? turnScope.scope?.subjectId : undefined,
+          ...(inline.subject && inline.subjectToken ? {
+            explicitMention: { token: inline.subjectToken, subjectId: inline.subject.id },
+          } : {}),
+          hasExplicitChildScope: Boolean(inline.unitToken || inline.chapter),
+          hasRememberedChildScope: Boolean(turnScope.scope?.unitId || turnScope.scope?.chapterId),
+        })
+      : undefined;
+    if (taskDateResolution && (!includeWorkspace || activeExcluded.includes('tasks') ||
+        activeExcluded.includes('syllabus') || active.temporary || !localWorkspace.durableWorkspace ||
+        Boolean(options?.sourceNoteId) || currentAttachments.length > 0)) {
+      setNotice('Open a regular workspace chat, include Tasks and syllabus context, and remove any attachments before moving a task.');
+      return;
+    }
+    if (taskDateResolution?.kind === 'refused') {
+      setNotice(taskDateResolution.notice);
+      return;
+    }
+    const taskDate = taskDateResolution?.binding && taskDateWorkspaceEpoch !== undefined
+      ? { ...taskDateResolution.binding, workspaceEpoch: taskDateWorkspaceEpoch }
+      : undefined;
+    const taskDateAccountScope = accountScopeRef.current;
+    const taskDateWorkspaceScope = workspaceScopeRef.current;
+    const taskDateScopeEpoch = scopeEpochRef.current;
+    if (taskDate && settings.provider !== 'gemini') {
+      setNotice('Select Gemini to propose this task due date change.');
+      return;
+    }
     const selection = command ? selectedScope : undefined;
     const explicitChannelsForTurn = [...new Set([
       ...canonical.resolved.explicitChannels, ...(options?.turnContext?.explicitChannels ?? []),
@@ -1527,7 +1601,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       excludedChannels: activeExcluded,
       explicitChannels: explicitChannelsForTurn,
       pinnedMentions: activePinned,
-      scope: turnScope.scope?.subjectId ? turnScope.scope : undefined,
+      scope: taskDate ? { subjectId: taskDate.subjectId } : turnScope.scope?.subjectId ? turnScope.scope : undefined,
       ...(activeSkipScope ? { scopeSkipped: true } : {}),
       includeWorkspace,
     };
@@ -1854,14 +1928,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       return true;
     };
+    const taskDateActive = () => taskDateWorkspaceEpoch !== undefined && accountScopeRef.current === taskDateAccountScope &&
+      workspaceScopeRef.current === taskDateWorkspaceScope && activeIdRef.current === targetChatId &&
+      currentApp.current.getTaskWorkspaceEpoch() === taskDateWorkspaceEpoch &&
+      scopeEpochRef.current === taskDateScopeEpoch && includeContextRef.current &&
+      !dismissedChannelsRef.current.includes('tasks') && !dismissedChannelsRef.current.includes('syllabus');
     const meaningInput =
-      !resolvedBoundTask &&
+      !taskDate && !resolvedBoundTask &&
       shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
         ? (stripRecognizedChannels(typed) || typed)
         : '';
-    const meaning =
-      options?.readOnly || resolvedBoundTask
-        ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' as const }
+    const meaning: Awaited<ReturnType<typeof interpretTurn>> =
+      taskDate
+        ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
+        : options?.readOnly || resolvedBoundTask
+        ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
             { provider, model },
@@ -2418,6 +2499,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const workspace = currentApp.current;
+    if (taskDate && (!taskDateActive() || !taskDateMatches(workspace, taskDate, taskDate.previousDate))) {
+      setNotice(TASK_DATE_UNAVAILABLE);
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
     const sourceNote = workspace.notes.find(note => note.id === requestedSourceId);
     if (requestedSourceId && !sourceNote) {
       setNotice('The source note is no longer available.');
@@ -2435,6 +2522,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           candidateTools: allowedTurnTools(meaning.tool, meaning.explicitWrite),
           hasSourceNote: Boolean(sourceNote),
         });
+    if (!taskDate && allowedTools.includes('update_task') &&
+        (hintsTaskDateChange(typed) || hintsTaskDateChange(meaning.routingText))) {
+      setNotice(TASK_DATE_GUIDANCE);
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      return;
+    }
     const previousNoteId = /\bsame unit\b/i.test(meaning.routingText)
       ? baseMsgs.slice().reverse().flatMap(message => message.actionLinks ?? []).find(link => link.route === 'notes')?.itemId
       : undefined;
@@ -2663,7 +2757,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       a04PdfNoteTurn?.validatedDestination ??
       (a04RegenerateDestination && a04RegenerateDestination.valid ? a04RegenerateDestination : null);
 
-    const sendContextResult = generateImage || boundTaskPayload || isolatedA04Destination
+    const sendContextResult = generateImage || taskDate || boundTaskPayload || isolatedA04Destination
       ? null
       : !explicitOnly
         ? workspaceContext(
@@ -2695,7 +2789,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             )
           : null;
 
-    const sentChannelsList: WorkspaceChannelId[] = boundTaskPayload
+    const sentChannelsList: WorkspaceChannelId[] = taskDate ? ['tasks'] : boundTaskPayload
       ? boundTaskPayload.channels
       : isolatedA04Destination
         ? (['notes', 'syllabus'] as WorkspaceChannelId[])
@@ -2712,7 +2806,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ])]
         : sendContextResult?.channels ?? [];
 
-    const requestContext = boundTaskPayload
+    const requestContext = taskDate
+      ? JSON.stringify({ task: { id: taskDate.taskId, title: taskDate.title, subject: taskDate.subjectName,
+          previousDate: taskDate.previousDate, requestedDate: taskDate.requestedDate } })
+      : boundTaskPayload
       ? boundTaskPayload.context
       : isolatedA04Destination
         ? buildIsolatedPdfNoteContext({
@@ -2773,7 +2870,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ? (isolatedA04Destination.subject.units ?? []).find((u) => u.id === isolatedA04Destination.unitId)?.title
           : undefined
       : undefined;
-    const clientContextParts = boundTaskPayload
+    const clientContextParts = taskDate
+      ? ['Propose only the exact update_task id and date from context. Do not set any other field, choose another task, or claim a change has been saved.']
+      : boundTaskPayload
       ? [
           `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
           responsePreferences(settings, {
@@ -2811,7 +2910,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ].filter(Boolean);
 
     const request: ChatRequest = {
-      prompt,
+      prompt: taskDate ? 'Propose the provided task due date change for StudyFlow.' : prompt,
       provider,
       model,
       maxOutput: settings.maxOutput,
@@ -2825,7 +2924,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       // A prior reply can quote records from an excluded channel, and bound-task tutoring
       // and A04 PDF-to-Notes turns stay isolated from older conversation history.
       history:
-        boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
+        taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
           ? []
           : replyHistory(baseMsgs),
     };
@@ -2870,7 +2969,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const sentMentions: ChatMessage['sentMentions'] =
       scopedSubject || scopedChapter || sentChannelsList.length > 0
         ? {
-            subjectName: isolatedA04Destination?.subject.name ?? scopedSubject?.name,
+            subjectName: taskDate?.subjectName ?? isolatedA04Destination?.subject.name ?? scopedSubject?.name,
             unitTitle: selectedScope?.unit?.title,
             chapterTitle: scopedChapter?.title,
             chapterPath: scopedPath,
@@ -2938,6 +3037,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let finalAssistantText = '';
     const actionCalls: string[] = [];
     let invalidAction = false;
+    let rejectedUnboundTaskDate = false;
+    let strictTaskDateActionCount = 0;
     const seenActions = new Set<string>();
     let proposedEdits: WorkspaceEdit[] | undefined;
     let commandReview: ChatMessage['commandReview'];
@@ -2960,7 +3061,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           responseText += event.text;
           if (!allowedTools.length) updateMessage((message) => ({ ...message, text: splitWorkspaceResponse(responseText).text }));
         }
+        if (event.type === 'action' && taskDate) {
+          strictTaskDateActionCount++;
+          if (!request.workspaceActions || !allowedTools.includes('update_task') || strictTaskDateActionCount !== 1 ||
+              !matchesTaskDateAction(taskDate, event.action, event.arguments)) invalidAction = true;
+          else actionCalls.push(JSON.stringify({ id: taskDate.taskId, date: taskDate.requestedDate }));
+          continue;
+        }
         if (event.type === 'action' && allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, action: event.action })) {
+          if (hasTaskDateField(event.action, event.arguments)) {
+            invalidAction = true;
+            rejectedUnboundTaskDate = true;
+            continue;
+          }
           if (!validToolArguments(event.action, event.arguments)) {
             invalidAction = true;
             continue;
@@ -3319,15 +3432,23 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 ),
               );
             }
+          } else if (taskDate && (event.truncated || invalidAction || allRawCommands.length !== 1 ||
+              !taskDateActive() || !taskDateMatches(currentApp.current, taskDate, taskDate.previousDate))) {
+            finalAssistantText = TASK_DATE_REJECTED;
+            updateMessage((message) => ({ ...message, text: finalAssistantText }));
           } else if (invalidAction || !allRawCommands.length) {
-            finalAssistantText = allowedTools.length && !text.trim().endsWith('?')
-              ? 'No change was saved. Which item and destination should I use?'
-              : text;
+            finalAssistantText = rejectedUnboundTaskDate ? 'No change was saved. ' + TASK_DATE_GUIDANCE :
+              allowedTools.length && !text.trim().endsWith('?')
+                ? 'No change was saved. Which item and destination should I use?'
+                : text;
             updateMessage((message) => ({ ...message, text: finalAssistantText }));
           } else if (!event.truncated && toolsAllowed && !options?.readOnly) {
             const parsedEdits: WorkspaceEdit[] = [];
             for (const rawCmd of allRawCommands) {
-              const parsed = parseWorkspaceEdit(rawCmd, currentApp.current, Boolean(destination?.subjectId), command?.name === 'plan');
+              const parsed = taskDate
+                ? makeTaskDateEdit(taskDate, taskDateActive,
+                    hasTaskDateCollision(currentApp.current, taskDate), taskDate.workspaceEpoch)
+                : parseWorkspaceEdit(rawCmd, currentApp.current, Boolean(destination?.subjectId), command?.name === 'plan');
               if (parsed && allowedTools.includes(parsed.action)) parsedEdits.push(command ? { ...parsed, confirmation: true } : parsed);
             }
 
@@ -3373,7 +3494,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                   const hasDestructive = confirmRequired.some(
                     (item) => item.destructive || item.action.startsWith('delete_'),
                   );
-                  finalText = hasDestructive
+                  finalText = taskDate ? 'Review the exact task and due date before saving.' : hasDestructive
                     ? 'Please review and explicitly confirm any sensitive changes below.'
                     : 'Please review the proposed additions below, uncheck anything you do not want, and click Approve Selected.';
                 }
@@ -3455,7 +3576,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           appliedActions: finalReceipt.appliedActions,
           actionLinks: finalReceipt.actionLinks,
         }));
-        if (status === 'complete' && shouldAutoTitle && !isTauri()) {
+        if (status === 'complete' && !taskDate && shouldAutoTitle && !isTauri()) {
           void generateAiChatTitle(targetChatId, prompt, finalAssistantText || responseText, provider, model, key);
         }
       }
@@ -5421,9 +5542,29 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
         const pending = unsavedResults.current.get(id);
         if (!pending) return;
+        const closeUnverifiedTaskRetry = () => {
+          const text = 'Pip could not verify this task save. Check the task before sending a new request.';
+          unsavedResults.current.delete(id);
+          setNotice(text);
+          setConversations(items => items.map(chat => ({ ...chat, messages: chat.messages.map(message =>
+            message.id === id ? { ...message, text, savePending: false } : message) })));
+        };
+        if (pending.verify && !pending.verify()) {
+          closeUnverifiedTaskRetry();
+          return;
+        }
         setBusy(true);
         try {
           await currentApp.current.saveWorkspace();
+          const persisted = pending.verifyPersisted ? await pending.verifyPersisted() : true;
+          if (pending.verify && !pending.verify()) {
+            closeUnverifiedTaskRetry();
+            return;
+          }
+          if (!persisted) {
+            setNotice(TASK_DATE_SAVE_UNVERIFIED);
+            return;
+          }
           unsavedResults.current.delete(id);
           setNotice('');
           setConversations(items => items.map(chat => ({ ...chat, messages: chat.messages.map(message =>

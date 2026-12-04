@@ -1906,6 +1906,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                   type="button"
                                   className="pip-action-link"
                                   onClick={() => {
+                                    if (link.route === 'tasks' && link.itemId && link.subjectId) {
+                                      const task = app.tasks.find(item => item.id === link.itemId && item.subjectId === link.subjectId);
+                                      if (!task || !app.subjects.some(subject => subject.id === link.subjectId && !subject.archived)) {
+                                        app.pushToast('This task is no longer available in the original subject.');
+                                        return;
+                                      }
+                                      openCommandLink({ route: 'tasks', itemId: task.id, subjectId: task.subjectId, label: link.label });
+                                      return;
+                                    }
                                     if (link.route === 'planner' && link.itemId) {
                                       const event = app.sessions.find(item => item.id === link.itemId);
                                       if (!event) { app.pushToast('This event is no longer available.'); return; }
