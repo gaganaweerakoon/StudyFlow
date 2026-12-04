@@ -519,6 +519,12 @@ export const GoalsView: React.FC = () => {
     updateGoal(goal.id, { milestones: next });
   };
 
+  const appendMilestone = (goal: GoalItem, milestone: GoalMilestone) => {
+    const updated = applyMilestoneAdd(goal, milestone);
+    // updateGoal derives completion from the new progress, together with the append.
+    updateGoal(goal.id, { milestones: updated.milestones, current: updated.current });
+  };
+
   const handleAddStandaloneMilestone = (e: React.FormEvent, goal: GoalItem) => {
     e.preventDefault();
     const label = msLabel.trim();
@@ -529,9 +535,7 @@ export const GoalsView: React.FC = () => {
       done: false,
       date: formatShortDate(msDate),
     };
-    updateGoal(goal.id, {
-      milestones: [...goal.milestones, nextMilestone],
-    });
+    appendMilestone(goal, nextMilestone);
     setMsLabel('');
     pushToast(`Added milestone to "${goal.title}"`);
   };
@@ -548,11 +552,7 @@ export const GoalsView: React.FC = () => {
       date: task.dueLabel || formatShortDate(task.dueDate),
       taskId: task.id,
     };
-    const updated = applyMilestoneAdd(goal, nextMilestone);
-    updateGoal(goal.id, {
-      milestones: updated.milestones,
-      current: updated.current,
-    });
+    appendMilestone(goal, nextMilestone);
     pushToast(
       task.status === 'done'
         ? `Linked completed task "${task.title}" and updated progress`
@@ -583,9 +583,7 @@ export const GoalsView: React.FC = () => {
       date: dueLabel,
       taskId: createdTaskId,
     };
-    updateGoal(goal.id, {
-      milestones: [...goal.milestones, nextMilestone],
-    });
+    appendMilestone(goal, nextMilestone);
     setNewTaskTitle('');
     setComposerGoalId(null);
   };

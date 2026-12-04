@@ -136,6 +136,31 @@ describe('goalProgress', () => {
     assert.equal(afterRemove.milestones.length, 0);
   });
 
+  it('reopens proportional completion when adding an unfinished milestone, retaining fixed task credit', () => {
+    const completedAt = '2026-11-24T16:00:00Z';
+    const reopenedAt = '2026-11-24T16:10:00Z';
+    const done = [
+      { id: 'm1', label: 'First task', done: true, date: 'Nov 24', taskId: '1' },
+      { id: 'm2', label: 'Second task', done: true, date: 'Nov 24', taskId: '2' },
+    ];
+    const added = { id: 'm3', label: 'Extra step', done: false, date: 'Nov 25', taskId: '3' };
+    for (const [unit, target, remainingCredit] of [['%', 100, 67], ['hrs', 6, 4]] as const) {
+      const goal = makeGoal({ category: 'weekly', current: target, target, unit, milestones: done, completedAt });
+      const reopened = applyMilestoneAdd(goal, added);
+      assert.equal(reopened.current, remainingCredit);
+      assert.equal(reopened.completedAt, undefined);
+      const result = syncGoalsForTaskStatusChange([reopened], '3', true, reopenedAt)[0];
+      assert.equal(result.current, target);
+      assert.equal(result.completedAt, reopenedAt);
+    }
+    const fixed = makeGoal({ current: 2, target: 2, milestones: done, completedAt });
+    const extra = applyMilestoneAdd(fixed, added);
+    assert.equal(extra.current, fixed.current);
+    assert.equal(extra.target, fixed.target);
+    assert.equal(extra.completedAt, fixed.completedAt);
+    assert.equal(extra.milestones[2].done, false);
+  });
+
   it('computes initial goal progress when created with already-completed linked tasks', () => {
     const initial = computeInitialGoalProgress(3, 'tasks', 'tasks', [
       { id: 'm1', label: 'Done task', done: true, date: 'Nov 23', taskId: 'tsk-1' },
