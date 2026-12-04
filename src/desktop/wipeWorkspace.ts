@@ -1,6 +1,7 @@
 import type { WorkspaceSnapshot } from '../context/AppContext';
 import { removeTaskLinks } from '../utils/goalProgress';
 import { detachPlannerTasks } from '../utils/taskPlannerLink';
+import { localRecoveryHasEngagedFocus } from '../localRecovery';
 
 export const WIPE_OPTIONS = {
   study: { label: 'Study Data', detail: 'Focus history, notes, goals, exams, flashcards, practice results, and rewards.' },
@@ -10,6 +11,27 @@ export const WIPE_OPTIONS = {
 } as const;
 
 export type WipeSection = keyof typeof WIPE_OPTIONS;
+
+export class StudyResetFocusError extends Error {
+  constructor() {
+    super('Study Data was not reset. Finish or discard the current Focus session, including any pending rating, then try again.');
+    this.name = 'StudyResetFocusError';
+  }
+}
+
+export function assertWorkspaceResetKeepsFocus(current: WorkspaceSnapshot, sections: readonly WipeSection[]) {
+  if (!sections.includes('study')) return;
+  const timer = current.focusClock?.timer;
+  // Rating can leave an unstarted optional break in the timer after the study
+  // session is already logged. Incomplete shapes are not granted this exception.
+  const unstartedBreakAfterRating = timer?.phase === 'break' && timer.running === false &&
+    timer.completionModalOpen === false && timer.pausedFocus === undefined &&
+    timer.startedAtMs === undefined && timer.mobileRunId === undefined && timer.elapsedSeconds === 0 &&
+    Number.isSafeInteger(timer.cycleCount) && timer.cycleCount > 0 &&
+    Number.isSafeInteger(timer.totalSeconds) && timer.totalSeconds > 0 && timer.secondsLeft === timer.totalSeconds;
+  if (!unstartedBreakAfterRating && localRecoveryHasEngagedFocus(current)) throw new StudyResetFocusError();
+}
+
 
 function wipeSection(workspace: Omit<WorkspaceSnapshot, 'previousWorkspace'>, section: WipeSection): WorkspaceSnapshot {
   const archive = workspace.legacyArchive ? { ...workspace.legacyArchive } : undefined;

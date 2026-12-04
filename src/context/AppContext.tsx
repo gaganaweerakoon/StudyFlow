@@ -8,7 +8,9 @@ import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNo
 import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
 import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
-import { wipeWorkspace, WIPE_OPTIONS, type WipeSection } from '../desktop/wipeWorkspace';
+import {
+  assertWorkspaceResetKeepsFocus, StudyResetFocusError, wipeWorkspace, WIPE_OPTIONS, type WipeSection,
+} from '../desktop/wipeWorkspace';
 import {
   captureTaskPlacement, detachPlannerTasks, plannerBlockStart, resolveTaskPlacement, scheduledPlannerTaskIds,
   type TaskPlacement,
@@ -747,7 +749,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     localBackupAuto: true,
   });
 
-  const [focusTimer, setFocusTimer] = useState<FocusTimerState>(() => initial?.focusClock
+  const studyResetRequests = useRef(0);
+  const studyResetWriting = useRef(false);
+  const showStudyResetFocusBlock = useRef<() => void>(() => {});
+  const [focusTimer, setUnfencedFocusTimer] = useState<FocusTimerState>(() => initial?.focusClock
     ? advanceFocusTimer(initial.focusClock.timer, Math.floor((Date.now() - initial.focusClock.at) / 1000))
     : ({
     mode: 'Pomodoro',
@@ -763,6 +768,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     completionModalOpen: false,
     lastCompletedMinutes: 25,
   }));
+
+  const setFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
+    // A Study Data reset can already be on its way to native storage. Do not
+    // let a late Start/Resume replace the idle clock that reset just checked.
+    if (studyResetWriting.current) {
+      showStudyResetFocusBlock.current();
+      return;
+    }
+    const apply = () => setUnfencedFocusTimer(current => {
+      if (studyResetWriting.current) return current;
+      return typeof action === 'function' ? action(current) : action;
+    });
+    // While a reset waits for earlier I/O, publish new Focus commands before
+    // its asynchronous write admission can overtake React's default lane.
+    if (studyResetRequests.current > 0) flushSync(apply);
+    else apply();
+  }, []);
 
   const [removedOccurrences, setRemovedOccurrences] = useState(initial?.removedOccurrences ?? []);
   const [archive, setArchive] = useState(initial?.legacyArchive);
@@ -1363,6 +1385,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     toastTimerRef.current.set(id, timer);
   }, []);
 
+  useLayoutEffect(() => {
+    showStudyResetFocusBlock.current = () => pushToast('Study Data reset is finishing. Wait before starting Focus.', 'focus-reset-writing');
+  }, [pushToast]);
+
   useEffect(() => {
     return () => {
       toastTimerRef.current.forEach((timerId) => window.clearTimeout(timerId));
@@ -1497,6 +1523,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const switchToPendingSession = useCallback(() => {
+    if (studyResetWriting.current) {
+      showStudyResetFocusBlock.current();
+      return;
+    }
     if (!pendingSessionPrompt) return;
     const target = pendingSessionPrompt.session;
     const outgoingMinutes = computeSwitchElapsedMinutes(focusTimer);
@@ -1709,17 +1739,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [sessions]);
 
   const takeFocusBreak = useCallback((breakMinutes?: number) => {
+    if (studyResetWriting.current) {
+      showStudyResetFocusBlock.current();
+      return;
+    }
     const mins = clampBreakMinutes(breakMinutes ?? preferences.pomodoroBreakMin ?? 5);
     setFocusTimer((prev) => takeFocusBreakState(prev, mins));
     pushToast(`Break started (${mins} min) · session paused`);
   }, [preferences.pomodoroBreakMin, pushToast]);
 
   const endFocusBreak = useCallback(() => {
+    if (studyResetWriting.current) {
+      showStudyResetFocusBlock.current();
+      return;
+    }
     setFocusTimer((prev) => endFocusBreakState(prev, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60));
     pushToast('Returned to paused session — press Resume when ready');
   }, [preferences.pomodoroFocusMin, pushToast]);
 
   const applyPhoneFocusAction = useCallback((command: PhoneFocusAction) => {
+    // The phone keeps retrying an offline record until a real Focus receipt.
+    // During a confirmed Study Data reset, don't import/log an item or publish
+    // an optimistic receipt that could make the phone discard its only copy.
+    if (studyResetRequests.current > 0 || studyResetWriting.current) return;
     if (command.action === 'offline_sync') {
       const record = command.record;
       if (!validOfflineRecord(record)) return;
@@ -1879,6 +1921,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const submitFocusCompletion = useCallback(
     (rating: number) => {
+      if (studyResetWriting.current) {
+        showStudyResetFocusBlock.current();
+        return;
+      }
       const breaksEnabled = preferences.breaksEnabled !== false;
       const breakSec = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5) * 60;
       setFocusHistory((prev) => [
@@ -2733,10 +2779,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const wipeData = workspace && !restoreBrowserWorkspace && !reviewedFixture ? (async (sections: WipeSection[]) => {
     if (!sections.length) return;
+    const selected = [...sections];
+    const clearsStudy = selected.includes('study');
+    if (clearsStudy) studyResetRequests.current += 1;
+    let ownsFocusFence = false;
     try {
-      await replaceWholeWorkspace((current) => sections.reduce(wipeWorkspace, current));
+      await replaceWholeWorkspace((current) => {
+        if (!clearsStudy) return selected.reduce(wipeWorkspace, current);
+        // This runs inside the existing exclusive replacement lane, after the
+        // awaited ordinary flush, not when the Settings dialog opens or closes.
+        // Flush React before observing the live timer and acquiring the write fence.
+        flushSync(() => {});
+        const latest = latestSnapshotRef.current;
+        assertWorkspaceResetKeepsFocus(latest, selected);
+        const replacement = selected.reduce(wipeWorkspace, latest);
+        studyResetWriting.current = true;
+        ownsFocusFence = true;
+        return replacement;
+      });
     } catch (error) {
-      window.alert('Could not reset workspace data. '+String(error));
+      if (ownsFocusFence && !workspaceReplacementRef.current) studyResetWriting.current = false;
+      if (error instanceof StudyResetFocusError) window.alert(error.message);
+      else window.alert('Could not reset workspace data. '+String(error));
+    } finally {
+      if (clearsStudy) studyResetRequests.current -= 1;
     }
   }) : undefined;
 
