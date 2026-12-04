@@ -1,3 +1,7 @@
+import {
+  applyLinkedMilestoneTaskPatch, hasExactLinkedMilestone, planLinkedMilestoneEdit,
+  type LinkedMilestoneApply, type LinkedMilestoneTaskAnchor,
+} from '../utils/linkedMilestoneTaskEdit';
 import { patchSeriesSubjectRow, seriesSubjectBaselineMatches, type SeriesSubjectApproved, type SeriesSubjectCommit } from '../assistant/seriesSubjectProposal';
 import {
   fixtureReviewedNote, sameReviewedNoteBinding,
@@ -17,7 +21,7 @@ import {
   captureTaskPlacement, detachPlannerTasks, plannerBlockStart, resolveTaskPlacement, scheduledPlannerTaskIds,
   type TaskPlacement,
 } from '../utils/taskPlannerLink';
-import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { createContext, startTransition, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   AchievementBadge,
@@ -359,6 +363,7 @@ interface AppContextValue {
 
   tasks: TaskItem[];
   addTask: (t: Omit<TaskItem, 'id'>) => string;
+  updateLinkedMilestoneTask: (anchor:LinkedMilestoneTaskAnchor,draft:{title:string;date:string}) => Promise<LinkedMilestoneApply>;
   updateTask: (id: string, patch: Partial<TaskItem>) => void;
   deleteTasks: (ids: string[]) => void;
   toggleTaskStatus: (id: string) => void;
@@ -2293,8 +2298,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
+  type LinkedEditAttempt = {
+    anchor: LinkedMilestoneTaskAnchor;
+    draft: { title:string; date:string };
+    workspace: WorkspacePersistence | undefined;
+    resolve: (result: LinkedMilestoneApply) => void;
+    invalidated?: boolean;
+  };
+  const linkedMilestoneAttempt = useRef<LinkedEditAttempt | null>(null);
+  // Ordinary edits keep their existing behavior; only a currently submitted
+  // linked edit sharing this exact Task or relationship loses permission.
+  const invalidateLinkedTaskAttempt = useCallback((taskId:string) => {
+    const attempt=linkedMilestoneAttempt.current;
+    if (attempt?.anchor.task.id===taskId) attempt.invalidated=true;
+  },[]);
+  const invalidateLinkedGoalAttempt = useCallback((goalId:string, milestones?:GoalItem['milestones']) => {
+    const attempt=linkedMilestoneAttempt.current;
+    if (!attempt || attempt.anchor.goalId!==goalId) return;
+    const matches=milestones?.filter(milestone=>milestone.id===attempt.anchor.milestone.id);
+    if (matches?.length!==1 || matches[0]!==attempt.anchor.milestone) attempt.invalidated=true;
+  },[]);
+
   const deleteSubject = useCallback(
     (subjectId: string) => {
+      const linkedAttempt=linkedMilestoneAttempt.current;
+      if (linkedAttempt?.anchor.task.subjectId===subjectId) linkedAttempt.invalidated=true;
       setSubjects((prev) => prev.filter((sub) => sub.id !== subjectId));
       setTasks(prev => unassignSubject(prev, subjectId));
       setSessions(prev => unassignSubject(prev, subjectId));
@@ -2364,34 +2392,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   );
 
   const updateTask = useCallback((id: string, patch: Partial<TaskItem>) => {
+    invalidateLinkedTaskAttempt(id);
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
     if (patch.status !== undefined) {
       const nextDone = patch.status === 'done';
       setGoals((prev) => syncGoalsForTaskStatusChange(prev, id, nextDone));
     }
-  }, []);
+  }, [invalidateLinkedTaskAttempt]);
+
+  const [linkedMilestoneStage,setLinkedMilestoneStage] = useState<{
+    attempt: LinkedEditAttempt; next?:TaskItem;
+  } | null>(null);
+  const ownsLinkedWorkspace = useCallback((attempt:Pick<LinkedEditAttempt,'anchor'|'workspace'>) =>
+    mountedWorkspaceRef.current && liveFixtureWorkspace.current===attempt.workspace &&
+    !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current &&
+    taskWorkspaceEpochRef.current===attempt.anchor.workspaceEpoch,[]);
+  useLayoutEffect(() => () => {
+    linkedMilestoneAttempt.current?.resolve('stale');
+    linkedMilestoneAttempt.current=null;
+  },[]);
+  useLayoutEffect(() => {
+    if (!linkedMilestoneStage) return;
+    const {attempt,next}=linkedMilestoneStage;
+    if (linkedMilestoneAttempt.current!==attempt) return;
+    const finish = (result:LinkedMilestoneApply) => {
+      linkedMilestoneAttempt.current=null;
+      setLinkedMilestoneStage(null);
+      attempt.resolve(result);
+    };
+    if (!ownsLinkedWorkspace(attempt)) return finish('stale');
+    const snapshot=latestSnapshotRef.current;
+    if (next) {
+      // This only verifies the local transition, never the autosave.
+      return finish(hasExactLinkedMilestone(snapshot,attempt.anchor) &&
+        snapshot.tasks.includes(next) ? 'applied' : 'stale');
+    }
+    // This admission itself was queued at transition priority. Read both
+    // independent React slices after older batched Task/Goal work commits.
+    if (attempt.invalidated) return finish('stale');
+    const edit=planLinkedMilestoneEdit(snapshot,attempt.anchor,taskWorkspaceEpochRef.current,attempt.draft);
+    if (edit.kind!=='change') return finish(edit.kind);
+    const changed={...attempt.anchor.task,...edit.patch};
+    setTasks(current => !attempt.invalidated && ownsLinkedWorkspace(attempt) && hasExactLinkedMilestone(latestSnapshotRef.current,attempt.anchor)
+      ? applyLinkedMilestoneTaskPatch(current,attempt.anchor,changed) : current);
+    setLinkedMilestoneStage({attempt,next:changed});
+  },[linkedMilestoneStage,ownsLinkedWorkspace]);
+
+  const updateLinkedMilestoneTask = async (
+    anchor:LinkedMilestoneTaskAnchor, draft:{ title:string; date:string },
+  ):Promise<LinkedMilestoneApply> => {
+    if (!ownsLinkedWorkspace({anchor,workspace}) || linkedMilestoneAttempt.current) return 'stale';
+    const review=planLinkedMilestoneEdit(latestSnapshotRef.current,anchor,taskWorkspaceEpochRef.current,draft);
+    if (review.kind!=='change') return review.kind;
+    return new Promise(resolve=>{
+      const attempt:LinkedEditAttempt={anchor,draft:{...draft},workspace,resolve};
+      linkedMilestoneAttempt.current=attempt;
+      startTransition(()=>{setLinkedMilestoneStage({attempt});});
+    });
+  };
 
   const deleteTasks = useCallback(
     (ids: string[]) => {
+      for (const id of ids) invalidateLinkedTaskAttempt(id);
       setTasks((prev) => prev.filter((t) => !ids.includes(t.id)));
       setGoals(prev => removeTaskLinks(prev, ids));
       const removed = new Set(ids);
       setSessions(prev => detachPlannerTasks(prev, removed));
       pushToast(`Deleted ${ids.length} task${ids.length === 1 ? '' : 's'}`);
     },
-    [pushToast]
+    [pushToast,invalidateLinkedTaskAttempt]
   );
 
   const toggleTaskStatus = useCallback((id: string) => {
+    invalidateLinkedTaskAttempt(id);
     const existing = tasksRef.current.find((t) => t.id === id);
     const nextDone = existing ? existing.status !== 'done' : true;
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: nextDone ? 'done' : 'todo' } : t))
     );
     setGoals((prev) => syncGoalsForTaskStatusChange(prev, id, nextDone));
-  }, []);
+  }, [invalidateLinkedTaskAttempt]);
 
   const toggleSubtask = useCallback((taskId: string, subtaskId: string) => {
+    invalidateLinkedTaskAttempt(taskId);
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id !== taskId) return t;
@@ -2401,7 +2484,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         };
       })
     );
-  }, []);
+  }, [invalidateLinkedTaskAttempt]);
 
   // Study Session mutations
   const addSession = useCallback(
@@ -2577,6 +2660,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   );
 
   const updateGoal = useCallback((id: string, patch: Partial<GoalItem>) => {
+    if (patch.milestones !== undefined) invalidateLinkedGoalAttempt(id,patch.milestones);
     setGoals(previous => previous.map(goal => {
       if (goal.id !== id) return goal;
       const next = { ...goal, ...patch };
@@ -2587,9 +2671,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
       return next;
     }));
-  }, []);
+  }, [invalidateLinkedGoalAttempt]);
 
   const deleteGoal = useCallback((id: string) => {
+    invalidateLinkedGoalAttempt(id);
     setGoals(previous => previous.filter(goal => goal.id !== id));
     pushToast('Goal removed');
   }, [pushToast]);
@@ -3272,6 +3357,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
       if (!window.confirm('Load sample data into this empty workspace? Sample records will be saved locally.')) return;
     }
+    const pendingLinked=linkedMilestoneAttempt.current;
+    if (pendingLinked) pendingLinked.invalidated=true;
     setSubjects(INITIAL_SUBJECTS.map(normalizeSyllabus));
     setTasks(INITIAL_TASKS);
     setSessions(INITIAL_SESSIONS);
@@ -3378,6 +3465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         tasks,
         addTask,
         updateTask,
+        updateLinkedMilestoneTask,
         deleteTasks,
         toggleTaskStatus,
         toggleSubtask,

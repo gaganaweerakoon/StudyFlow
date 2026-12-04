@@ -28,6 +28,10 @@ import {
   ChevronsUpDown,
   RotateCcw,
 } from 'lucide-react';
+import {
+  linkedMilestoneDateInput, LINKED_MILESTONE_INVALID_DATE, LINKED_MILESTONE_STALE,
+  type LinkedMilestoneTaskAnchor,
+} from '../../utils/linkedMilestoneTaskEdit';
 import { useApp } from '../../context/AppContext';
 import { localDay } from '../../assistant/workspaceContext';
 import { plannedStudyHours } from '../../utils/workspaceMetrics';
@@ -123,7 +127,8 @@ export const GoalsView: React.FC = () => {
     subjects,
     tasks,
     addTask,
-    updateTask,
+    updateLinkedMilestoneTask,
+    getTaskWorkspaceEpoch,
     toggleTaskStatus,
     setRoute,
     focusHistory,
@@ -161,6 +166,9 @@ export const GoalsView: React.FC = () => {
     milestoneId: string;
     label: string;
     date: string;
+    linked?:LinkedMilestoneTaskAnchor;
+    error?:string;
+    pending?:boolean;
   } | null>(null);
 
   // Edit Goal modal state
@@ -462,19 +470,43 @@ export const GoalsView: React.FC = () => {
     resolvedLabel: string,
     resolvedDate: string,
   ) => {
+    if (editingMilestone?.pending) return;
+    const basic={goalId:goal.id,milestoneId:ms.id,label:resolvedLabel,date:resolvedDate};
+    if (!ms.taskId) {
+      setEditingMilestone(basic);
+      return;
+    }
+    const matches=tasks.filter(task=>task.id===ms.taskId);
+    const workspaceEpoch=getTaskWorkspaceEpoch();
+    if (matches.length!==1 || workspaceEpoch===undefined) {
+      pushToast(LINKED_MILESTONE_STALE);
+      return;
+    }
+    const task=matches[0];
     setEditingMilestone({
-      goalId: goal.id,
-      milestoneId: ms.id,
-      label: resolvedLabel,
-      date: resolvedDate,
+      ...basic,label:task.title,date:linkedMilestoneDateInput(task),
+      linked:{goalId:goal.id,milestone:ms,task,workspaceEpoch},
     });
   };
 
   const handleSaveMilestoneEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingMilestone) return;
+    if (!editingMilestone || editingMilestone.pending) return;
     const nextLabel = editingMilestone.label.trim();
     if (!nextLabel) return;
+    if (editingMilestone.linked) {
+      const anchor=editingMilestone.linked;
+      setEditingMilestone(previous=>previous?.linked===anchor ? {...previous,pending:true,error:undefined} : previous);
+      void updateLinkedMilestoneTask(anchor,{title:nextLabel,date:editingMilestone.date}).then(result=>{
+        setEditingMilestone(previous=>{
+          if (previous?.linked!==anchor || !previous.pending) return previous;
+          if (result==='invalid-date' || result==='stale') return {...previous,pending:false,error:
+            result==='invalid-date' ? LINKED_MILESTONE_INVALID_DATE : LINKED_MILESTONE_STALE};
+          return null;
+        });
+      });
+      return;
+    }
     const goal = goals.find((g) => g.id === editingMilestone.goalId);
     if (!goal) {
       setEditingMilestone(null);
@@ -487,19 +519,13 @@ export const GoalsView: React.FC = () => {
     }
 
     const rawDate = editingMilestone.date.trim();
-    const parsedIso = parseGoalDeadlineIso(rawDate, todayIso);
     const displayDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
       ? formatShortDate(rawDate)
       : rawDate || targetMs.date;
 
-    const linkedTask = targetMs.taskId ? taskById.get(targetMs.taskId) : undefined;
-    if (linkedTask) {
-      updateTask(linkedTask.id, {
-        title: nextLabel,
-        ...(parsedIso
-          ? { dueDate: parsedIso, dueLabel: formatShortDate(parsedIso) }
-          : { dueLabel: displayDate }),
-      });
+    if (targetMs.taskId) {
+      setEditingMilestone(previous=>previous && ({...previous,error:LINKED_MILESTONE_STALE}));
+      return;
     }
 
     updateGoal(goal.id, {
@@ -692,6 +718,7 @@ export const GoalsView: React.FC = () => {
               setEditingMilestone((prev) => (prev ? { ...prev, label: e.target.value } : prev))
             }
             aria-label="Edit milestone title"
+            disabled={editingMilestone.pending}
             autoFocus
             className="flex-1 min-w-[140px] px-2 py-1 rounded text-[12px]"
             style={inputStyle}
@@ -702,14 +729,16 @@ export const GoalsView: React.FC = () => {
             onChange={(e) =>
               setEditingMilestone((prev) => (prev ? { ...prev, date: e.target.value } : prev))
             }
-            placeholder="Due date"
+            placeholder={editingMilestone.linked ? 'YYYY-MM-DD' : 'Due date'}
             aria-label="Edit milestone date"
+            disabled={editingMilestone.pending}
+            aria-invalid={editingMilestone.error === LINKED_MILESTONE_INVALID_DATE || undefined}
             className="w-28 px-2 py-1 rounded text-[11.5px] font-mono-num"
             style={inputStyle}
           />
           <button
             type="submit"
-            disabled={!editingMilestone.label.trim()}
+            disabled={editingMilestone.pending || !editingMilestone.label.trim()}
             aria-label="Save milestone edit"
             title="Save changes"
             className="p-1 rounded text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40"
@@ -720,11 +749,15 @@ export const GoalsView: React.FC = () => {
             type="button"
             onClick={() => setEditingMilestone(null)}
             aria-label="Cancel milestone edit"
+            disabled={editingMilestone.pending}
             title="Cancel"
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
+          {editingMilestone.error && (
+            <p role="alert" className="w-full text-rose-700 dark:text-rose-300 text-[11px]">{editingMilestone.error}</p>
+          )}
         </form>
       );
     }
