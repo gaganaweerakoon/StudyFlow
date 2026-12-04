@@ -13,7 +13,7 @@ import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNo
 
 import { buildPipFocusStart, pipPomodoroMinutes, type PipFocusBinding, type PipFocusStart } from '../assistant/pipFocusStart';
 import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
-import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
+import { removeTaskLinks, reviewGoalTargetRebase, syncGoalsForTaskStatusChange, type GoalTargetRebaseIntent } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
 import {
   assertWorkspaceResetKeepsFocus, StudyResetFocusError, wipeWorkspace, WIPE_OPTIONS, type WipeSection,
@@ -392,7 +392,7 @@ interface AppContextValue {
 
   goals: GoalItem[];
   addGoal: (g: Omit<GoalItem, 'id'>) => void;
-  updateGoal: (id: string, patch: Partial<GoalItem>) => void;
+  updateGoal: (id: string, patch: Partial<GoalItem>, rebaseIntent?: GoalTargetRebaseIntent) => void;
   deleteGoal: (id: string) => void;
 
   createFolder: (name: string, subjectId?: string, unitId?: string) => string;
@@ -2888,11 +2888,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
-  const updateGoal = useCallback((id: string, patch: Partial<GoalItem>) => {
+  const updateGoal = useCallback((id: string, patch: Partial<GoalItem>, rebaseIntent?: GoalTargetRebaseIntent) => {
     if (patch.milestones !== undefined) invalidateLinkedGoalAttempt(id,patch.milestones);
-    setGoals(previous => previous.map(goal => {
+    const referenceDay = rebaseIntent ? localDay() : undefined;
+    const update = () => setGoals(previous => previous.map(goal => {
       if (goal.id !== id) return goal;
       const next = { ...goal, ...patch };
+      if (rebaseIntent && rebaseIntent.workspaceEpoch === taskWorkspaceEpochRef.current &&
+          !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current) {
+        const live = reviewGoalTargetRebase(goal, patch, referenceDay);
+        // If the approved preview stopped matching, save only the ordinary
+        // edit and keep the live recorded progress. Do not compute a new consent.
+        if (live && live.key === rebaseIntent.review.key) next.current = live.current;
+      }
       if (next.target > 0 && next.current >= next.target) {
         next.completedAt = goal.completedAt ?? new Date().toISOString();
       } else {
@@ -2900,6 +2908,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
       return next;
     }));
+    // Opt-in validation must not overtake an earlier queued Task/milestone
+    // update in this same Goals state lane.
+    if (rebaseIntent) startTransition(update);
+    else update();
   }, [invalidateLinkedGoalAttempt]);
 
   const deleteGoal = useCallback((id: string) => {

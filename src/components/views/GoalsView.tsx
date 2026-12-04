@@ -39,6 +39,7 @@ import {
   applyMilestoneAdd,
   applyMilestoneRemove,
   applyMilestoneToggle,
+  reviewGoalTargetRebase,
 } from '../../utils/goalProgress';
 import { sortMilestones, type MilestoneOrder } from '../../utils/milestoneSort';
 import {
@@ -179,6 +180,8 @@ export const GoalsView: React.FC = () => {
   const [editGoalTarget, setEditGoalTarget] = useState(1);
   const [editGoalUnit, setEditGoalUnit] = useState('milestones');
   const [editGoalDeadline, setEditGoalDeadline] = useState('');
+  const [editGoalWorkspaceEpoch, setEditGoalWorkspaceEpoch] = useState<number | undefined>();
+  const [editGoalRebaseKey, setEditGoalRebaseKey] = useState<string | null>(null);
 
   // Add Milestone / Task modal state
   const [composerGoalId, setComposerGoalId] = useState<string | null>(null);
@@ -366,7 +369,17 @@ export const GoalsView: React.FC = () => {
     setNewTaskMinutes(45);
   };
 
+  const editGoalTargetPatch = {
+    category:editGoalCategory, target:editGoalTarget,
+    unit:normalizeGoalUnitLabel(editGoalUnit) || 'milestones',
+  };
+  const editGoalRebase = editingGoal && editGoalWorkspaceEpoch !== undefined &&
+    getTaskWorkspaceEpoch() === editGoalWorkspaceEpoch
+      ? reviewGoalTargetRebase(editingGoal, editGoalTargetPatch, todayIso) : undefined;
+
   const openEditGoalModal = (goal: GoalItem) => {
+    setEditGoalWorkspaceEpoch(getTaskWorkspaceEpoch());
+    setEditGoalRebaseKey(null);
     setOpenMenuGoalId(null);
     setEditingGoalId(goal.id);
     setEditGoalTitle(goal.title);
@@ -386,16 +399,16 @@ export const GoalsView: React.FC = () => {
     const nextDeadline = editGoalDeadline
       ? formatFullDate(editGoalDeadline)
       : editingGoal.deadline;
-    const nextUnit = normalizeGoalUnitLabel(editGoalUnit) || 'milestones';
+    const intent = editGoalRebase && editGoalRebaseKey === editGoalRebase.key &&
+      editGoalWorkspaceEpoch !== undefined
+      ? { review:editGoalRebase, workspaceEpoch:editGoalWorkspaceEpoch } : undefined;
 
     updateGoal(editingGoal.id, {
+      ...editGoalTargetPatch,
       title: nextTitle,
-      category: editGoalCategory,
       subjectId: editGoalSubject || undefined,
-      target: editGoalTarget,
-      unit: nextUnit,
       deadline: nextDeadline,
-    });
+    }, intent);
     setEditingGoalId(null);
     pushToast('Goal updated');
   };
@@ -1846,7 +1859,7 @@ export const GoalsView: React.FC = () => {
                   </label>
                   <select
                     value={editGoalCategory}
-                    onChange={(e) => setEditGoalCategory(e.target.value as GoalItem['category'])}
+                    onChange={(e) => { setEditGoalRebaseKey(null); setEditGoalCategory(e.target.value as GoalItem['category']); }}
                     className="w-full px-2.5 py-2 rounded-lg text-[12.5px]"
                     style={inputStyle}
                   >
@@ -1888,7 +1901,7 @@ export const GoalsView: React.FC = () => {
                     min={1}
                     step="0.5"
                     value={editGoalTarget}
-                    onChange={(e) => setEditGoalTarget(Number(e.target.value))}
+                    onChange={(e) => { setEditGoalRebaseKey(null); setEditGoalTarget(Number(e.target.value)); }}
                     className="w-full px-2.5 py-2 rounded-lg text-[12.5px] font-mono-num"
                     style={inputStyle}
                   />
@@ -1900,7 +1913,7 @@ export const GoalsView: React.FC = () => {
                   <input
                     type="text"
                     value={editGoalUnit}
-                    onChange={(e) => setEditGoalUnit(e.target.value)}
+                    onChange={(e) => { setEditGoalRebaseKey(null); setEditGoalUnit(e.target.value); }}
                     className="w-full px-2.5 py-2 rounded-lg text-[12.5px]"
                     style={inputStyle}
                   />
@@ -1918,6 +1931,23 @@ export const GoalsView: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {editGoalRebase && (
+                <div className="space-y-1 rounded-lg border border-[var(--border-subtle)] p-2.5 text-[12px]">
+                  <label className="flex cursor-pointer items-start gap-2 font-medium text-[var(--text-primary)]">
+                    <input type="checkbox" className="mt-0.5 accent-[var(--accent)]"
+                      checked={editGoalRebaseKey === editGoalRebase.key}
+                      onChange={e => setEditGoalRebaseKey(e.target.checked ? editGoalRebase.key : null)}
+                    />
+                    <span>Scale recorded progress from {editingGoal.current} / {editingGoal.target} to{' '}
+                      {editGoalRebase.current} / {editGoalRebase.target} {editGoalTargetPatch.unit}</span>
+                  </label>
+                  <p className="text-[var(--text-muted)]">
+                    The new amount is based on completed milestones. Leave unchecked to keep your recorded progress,
+                    including manual progress. If the preview becomes stale, the edit saves without scaling.
+                  </p>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

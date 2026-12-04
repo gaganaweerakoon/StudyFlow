@@ -8,6 +8,8 @@ import {
   computeInitialGoalProgress,
   milestoneProgressStep,
   syncGoalsForTaskStatusChange,
+  rebaseGoalProgressForTargetIncrease,
+  reviewGoalTargetRebase,
 } from './goalProgress.ts';
 
 function makeGoal(overrides: Partial<GoalItem> = {}): GoalItem {
@@ -167,5 +169,58 @@ describe('goalProgress', () => {
       { id: 'm2', label: 'Open task', done: false, date: 'Nov 25', taskId: 'tsk-2' },
     ]);
     assert.equal(initial, 1);
+  });
+});
+
+
+
+describe('rebaseGoalProgressForTargetIncrease', () => {
+  const reference='2028-02-29';
+  const partial=makeGoal({
+    category:'weekly',target:4,current:2,unit:'hrs',deadline:'2028-03-26',milestones:[
+      {id:'a',label:'A',date:'2028-03-24',taskId:'task-A',done:true},
+      {id:'b',label:'B',date:'2028-03-25',taskId:'task-B',done:false},
+    ],
+  });
+  const rebase=(goal:GoalItem,patch:Partial<GoalItem>)=>rebaseGoalProgressForTargetIncrease(goal,patch,reference);
+  it('uses the same canonical credit with the larger target, leaving linked bits and original row unchanged',()=>{
+    assert.equal(rebase(partial,{title:'Updated goal',target:8,unit:' Hrs ',category:'weekly'}),4);
+    const thirds={...partial,current:1.3,milestones:[...partial.milestones,{id:'c',label:'C',date:'2028-03-26',done:false}]};
+    assert.equal(rebase(thirds,{target:8}),2.7);
+    assert.deepEqual(partial.milestones.map(m=>[m.taskId,m.done]),[['task-A',true],['task-B',false]]);
+    assert.equal(partial.current,2);
+  });
+  it('accepts only floating point noise, not independent or nearly matching progress',()=>{
+    assert.equal(rebase({...partial,current:2+1e-10},{target:8}),4);
+    assert.equal(rebase({...partial,current:2+1e-8},{target:8}),undefined);
+    assert.equal(rebase({...partial,current:3},{target:8}),undefined);
+    assert.equal(rebase({...partial,current:0},{target:8}),undefined);
+    assert.equal(rebase({...partial,current:4},{target:8}),undefined);
+    assert.equal(rebase({...partial,completedAt:'2028-02-20T00:00:00.000Z'},{target:8}),undefined);
+  });
+  it('preserves overdue, discrete, completed, cross-unit/category and target-down edits',()=>{
+    assert.equal(rebase({...partial,deadline:'2028-02-28'},{target:8,deadline:'2028-03-25'}),undefined);
+    assert.equal(rebase({...partial,current:1,unit:'tasks'},{target:8}),undefined);
+    assert.equal(rebase({...partial,unit:'cards'},{target:8,unit:'hrs'}),undefined);
+    assert.equal(rebase(partial,{target:8,category:'daily'}),undefined);
+    assert.equal(rebase(partial,{target:3}),undefined);
+    assert.equal(rebase(partial,{target:4}),undefined);
+    assert.equal(rebase(partial,{target:Number.POSITIVE_INFINITY}),undefined);
+  });
+  it('binds consent to the exact credit, target, and milestone identity',()=>{
+    const original=reviewGoalTargetRebase(partial,{target:8},reference)!;
+    assert.equal(original.current,4);
+    assert.deepEqual(reviewGoalTargetRebase(partial,{target:8},reference),original);
+    assert.notEqual(reviewGoalTargetRebase(partial,{target:10},reference)?.key,original.key);
+    const retarget={...partial,milestones:partial.milestones.map(row=>row.id==='a'?{...row,taskId:'replacement'}:row)};
+    assert.equal(reviewGoalTargetRebase(retarget,{target:8},reference)?.current,4);
+    assert.notEqual(reviewGoalTargetRebase(retarget,{target:8},reference)?.key,original.key);
+  });
+  it('defers to explicit progress and milestone edits rather than combining policies',()=>{
+    assert.equal(rebase(partial,{target:8,current:2}),undefined);
+    assert.equal(rebase(partial,{target:8,current:0}),undefined);
+    assert.equal(rebase(partial,{target:8,milestones:partial.milestones}),undefined);
+    assert.equal(rebase({...partial,milestones:[]},{target:8}),undefined);
+    assert.equal(rebase({...partial,milestones:partial.milestones.map(item=>({...item,done:true}))},{target:8}),undefined);
   });
 });

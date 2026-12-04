@@ -1,4 +1,5 @@
 import type { GoalItem, GoalMilestone } from '../types/studyflow';
+import { isGoalOverdue } from './goalFilters';
 
 type GoalScale = Pick<GoalItem, 'category' | 'target' | 'unit' | 'milestones'>;
 const DISCRETE_ONE_UNITS = new Set('task tasks topic topics chapter chapters milestone milestones session sessions set sets pset psets exam exams paper papers module modules lecture lectures lesson lessons assignment assignments goal goals'.split(' '));
@@ -33,6 +34,48 @@ function credit(goal: GoalScale): number {
   const share = target * done / goal.milestones.length;
   const value = DECIMAL_UNITS.has(unitOf(goal)) ? roundProgress(share) : Math.round(share);
   return done === goal.milestones.length ? target : clampGoalProgress(value, target);
+}
+
+/**
+ * A larger target changes the size of a proportional milestone share. Rebase
+ * only where the recorded partial value already matches that automatic share;
+ * there is no separately stored provenance for manual credit.
+ */
+export function rebaseGoalProgressForTargetIncrease(
+  goal: GoalItem, patch: Partial<GoalItem>, referenceDayIso?: string,
+): number | undefined {
+  const target = patch.target;
+  if (target === undefined || !Number.isFinite(target) || target <= goal.target ||
+      !Number.isFinite(goal.target) || goal.target <= 0 || !Number.isFinite(goal.current) ||
+      goal.current <= 0 || goal.current >= goal.target || goal.completedAt ||
+      Object.hasOwn(patch, 'current') || Object.hasOwn(patch, 'milestones') || discrete(goal)) return;
+  const next = { ...goal, ...patch, target };
+  if (next.category !== goal.category || unitOf(next) !== unitOf(goal) ||
+      isGoalOverdue(goal, referenceDayIso)) return;
+  const oldShare = credit(goal);
+  // Progress is stored in tenths or whole units; this allowance is only for
+  // floating-point noise, not nearly equal or capped manual progress.
+  if (oldShare <= 0 || oldShare >= goal.target || Math.abs(goal.current - oldShare) > 1e-9) return;
+  const newShare = credit(next);
+  if (newShare > 0 && newShare < target) return newShare;
+}
+
+export type GoalTargetRebaseReview = Readonly<{ key: string; current: number; target: number }>;
+export type GoalTargetRebaseIntent = Readonly<{ review: GoalTargetRebaseReview; workspaceEpoch: number }>;
+
+export function reviewGoalTargetRebase(goal: GoalItem, patch: Partial<GoalItem>, referenceDayIso?: string):
+    GoalTargetRebaseReview | undefined {
+  const current = rebaseGoalProgressForTargetIncrease(goal, patch, referenceDayIso);
+  if (current === undefined || patch.target === undefined) return;
+  return {
+    current,
+    target: patch.target,
+    key: JSON.stringify([
+      goal.id, goal.subjectId, goal.current, goal.target, goal.unit, goal.category, goal.deadline, goal.completedAt,
+      goal.milestones.map(row => [row.id, row.taskId, row.done]),
+      patch.target, patch.unit ?? goal.unit, patch.category ?? goal.category, current,
+    ]),
+  };
 }
 
 export function milestoneProgressStep(goal: GoalScale, milestoneCount = goal.milestones.length): number {
