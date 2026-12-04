@@ -1,4 +1,4 @@
-import type { CompanionCalendar } from '../companion/client';
+import { readCompanionStudyStatus, type CompanionCalendar } from '../companion/client';
 import type {
   AndroidPermissionsState,
   CompanionSubject,
@@ -62,8 +62,10 @@ export function projectCompanionCalendar(calendar: CompanionCalendar | undefined
     // Preserve the previously displayed prior/next days. Also admit any older
     // start that still overlaps this week, e.g. a block continuing from Saturday.
     if (dayIndex > 7 || (dayIndex < -1 && end <= 0)) return [];
+    const studyStatus = event.type === 'study' ? readCompanionStudyStatus(event.studyStatus) : undefined;
     return [{
       id: event.id, revision: calendar.revision, type: event.type, title: event.title,
+      ...(studyStatus ? { studyStatus } : {}),
       subjectId: event.type === 'study' ? event.subjectId || 'synced-study' : undefined,
       dayIndex, startMin, durationMin: event.durationMinutes, calendarStartMs: date.getTime(),
       advanceNoticeMin: (event.alarms?.advanceNoticeMin ?? 0) as ScheduleBlock['advanceNoticeMin'],
@@ -71,6 +73,10 @@ export function projectCompanionCalendar(calendar: CompanionCalendar | undefined
       remindAtBedtime: Boolean(event.alarms?.remindAtBedtime), wakeAtEnd: Boolean(event.alarms?.wakeAtEnd),
     }];
   });
+}
+
+export function isActionableCompanionStudy(block: ScheduleBlock): boolean {
+  return block.type === 'study' && block.studyStatus !== 'completed' && block.studyStatus !== 'missed';
 }
 
 export function toAbsMin(dayIndex: number, minuteOfDay: number): number {
@@ -359,14 +365,14 @@ export function resolveTodayStudyView(
 } {
   const { dayIndex } = fromAbsMin(nowAbsMin);
   const todayStudies = blocks
-    .filter((b) => b.type === 'study' && b.dayIndex === dayIndex)
+    .filter((b) => isActionableCompanionStudy(b) && b.dayIndex === dayIndex)
     .sort((a, b) => a.startMin - b.startMin);
 
   const active = (b: ScheduleBlock) => nowAbsMin >= getBlockStartAbs(b) && nowAbsMin < getBlockEndAbs(b);
   // Preserve the existing same-day choice when current blocks overlap. Carry
   // previous-day blocks in only when actually still in progress.
   const inProgress = todayStudies.find(active) ?? blocks
-    .filter(b => b.type === 'study' && b.dayIndex < dayIndex && active(b))
+    .filter(b => isActionableCompanionStudy(b) && b.dayIndex < dayIndex && active(b))
     .sort((a, b) => getBlockStartAbs(a) - getBlockStartAbs(b))[0];
 
   if (inProgress) {

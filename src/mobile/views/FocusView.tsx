@@ -308,7 +308,8 @@ export const FocusView: React.FC = () => {
                 startFocusForBlock(
                   activeHeroRemainder && heroSession ? heroSession.id : focus.sessionId,
                   'phone',
-                  focus.showFullScreen
+                  focus.showFullScreen,
+                  activeHeroRemainder && heroSession ? 'exact' : 'preferred'
                 )
               }
               disabled={pcMirrorReadOnly}

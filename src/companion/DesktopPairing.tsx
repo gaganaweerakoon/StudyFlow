@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { QrCode, Smartphone } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { StudySession } from '../types/studyflow';
-import type { CompanionEvent } from './client';
+import { readCompanionStudyStatus, type CompanionEvent } from './client';
 
 function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -15,7 +15,8 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
     const type = session.blockType ?? (session.countsTowardStudy === false ? 'free' : 'study');
     // Keep finished study rows and local settings, but the phone's next
     // successful calendar sync must no longer schedule their reminders.
-    const finishedStudy = type === 'study' && (session.status === 'completed' || session.status === 'missed');
+    const studyStatus = type === 'study' ? readCompanionStudyStatus(session.status) : undefined;
+    const finishedStudy = studyStatus === 'completed' || studyStatus === 'missed';
     return [{
       id: session.id,
       title: session.title,
@@ -23,6 +24,7 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
       startAt: start.toISOString(),
       durationMinutes,
       type,
+      ...(studyStatus ? { studyStatus } : {}),
       ...(finishedStudy ? {} : { alarms: session.alarms }),
     }];
   });

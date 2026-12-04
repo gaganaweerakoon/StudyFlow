@@ -11,13 +11,16 @@ import '../../src/index.css';
 
 const store='synthetic-companion-alarm-workspace';
 const day='2028-02-29';
+const lesson=new URLSearchParams(location.search).has('lesson');
 const studyAlarms={advanceNoticeMin:15,ringAtStart:true,remindAtBedtime:false,wakeAtEnd:false} as const;
-const base: StudySession={id:'recent-study',title:'Planned study with alerts',subjectId:'fixture-physics',date:day,
-  dayIndex:1,startHour:13.25,durationHours:.5,status:'upcoming',blockType:'study',alarms:studyAlarms};
+const base: StudySession={id:'recent-study',title:lesson?'Physics 10:00 lesson':'Planned study with alerts',subjectId:'fixture-physics',date:day,
+  dayIndex:1,startHour:lesson?10:13.25,durationHours:lesson?1:.5,status:'upcoming',blockType:'study',alarms:studyAlarms};
 const initial:WorkspaceSnapshot={
   theme:'light',accentColor:'#4f46e5',density:'comfortable',dashboardWidgets:[],
-  subjects:[{...INITIAL_SUBJECTS[0],id:'fixture-physics',name:'Fixture Physics',code:'PHY',units:[],chapters:[]}],
-  sessions:[base,
+  subjects:[{...INITIAL_SUBJECTS[0],id:'fixture-physics',name:'Fixture Physics',code:'PHY',units:[],chapters:[]},
+    ...(lesson?[{...INITIAL_SUBJECTS[0],id:'fixture-chemistry',name:'Fixture Chemistry',code:'CHEM',units:[],chapters:[]}]:[])],
+  sessions:lesson?[base,{...base,id:'other-study',title:'Chemistry 11:30 lesson',subjectId:'fixture-chemistry',startHour:11.5,
+    alarms:{advanceNoticeMin:0,ringAtStart:false,remindAtBedtime:false,wakeAtEnd:false}}]:[base,
     {...base,id:'other-study',title:'Other upcoming study',startHour:15},
     {...base,id:'sleep',title:'Synthetic sleep',subjectId:'',blockType:'sleep',status:'completed',startHour:22,durationHours:8,
       alarms:{advanceNoticeMin:0,ringAtStart:false,remindAtBedtime:true,wakeAtEnd:true}},

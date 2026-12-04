@@ -13,6 +13,7 @@ import {
   formatMinutes12h,
   fromAbsMin,
   getBlockStartAbs,
+  isActionableCompanionStudy,
   toAbsMin,
 } from './companionLogic';
 import {
@@ -56,6 +57,8 @@ export interface LiveCompanionData {
   pcName: string;
   profileName?: string;
   calendar?: CompanionCalendar;
+  /** Latest accepted same-pair calendar before React repaints; null means replaced owner. */
+  readCurrentCalendar?: () => CompanionCalendar | null | undefined;
   subjects?: CompanionSubject[];
   isPaired: boolean;
   connected?: boolean;
@@ -201,7 +204,10 @@ interface CompanionContextValue {
   pendingSessionPrompt: MobilePendingSessionPrompt | null;
   switchToPendingSession: () => void;
   dismissPendingSessionPrompt: () => void;
-  startFocusForBlock: (blockId?: string, origin?: 'phone' | 'pc' | 'alarm', openFullScreen?: boolean) => void;
+  startFocusForBlock: (
+    blockId?: string, origin?: 'phone' | 'pc' | 'alarm', openFullScreen?: boolean,
+    targetPolicy?: 'exact' | 'preferred',
+  ) => void;
   startCustomFocus: (subject: string, minutes: number) => void;
   pauseFocus: () => void;
   resumeFocus: () => void;
@@ -244,6 +250,15 @@ interface CompanionContextValue {
   // Toast feedback inside phone
   phoneToast: string | null;
   showPhoneToast: (msg: string) => void;
+}
+
+function calendarForFocusAction(
+  current: { live?: LiveCompanionData; blocks: ScheduleBlock[] }, weekStartMs?: number,
+): ScheduleBlock[] | undefined {
+  if (!current.live?.readCurrentCalendar || weekStartMs === undefined) return current.blocks;
+  const accepted = current.live.readCurrentCalendar();
+  if (accepted === null) return;
+  return accepted === current.live.calendar ? current.blocks : projectCompanionCalendar(accepted, weekStartMs);
 }
 
 const CompanionContext = createContext<CompanionContextValue | null>(null);
@@ -341,8 +356,8 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     } catch { /* Invalid local state is ignored. */ }
     return liveInitialFocus();
   });
-  const activeFocus = useRef({ focus, live });
-  useLayoutEffect(() => { activeFocus.current = { focus, live }; }, [focus, live]);
+  const activeFocus = useRef({ focus, live, blocks });
+  useLayoutEffect(() => { activeFocus.current = { focus, live, blocks }; }, [focus, live, blocks]);
   const finishedLocalRun = useRef<string | undefined>(undefined);
   const pcMirrorReadOnly = hasPcMirror(focus, live) && !canControlPc(live);
   const scheduledSwitchTarget = getScheduledSwitchTarget(focus, live);
@@ -881,8 +896,12 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, [activeAlarm, nowAbsMin, showPhoneToast]);
 
   const startFocusForBlock = useCallback(
-    (blockId?: string, origin: 'phone' | 'pc' | 'alarm' = 'phone', openFullScreen = false) => {
-      const { focus: currentFocus, live: latestLive } = activeFocus.current;
+    (
+      blockId?: string, origin: 'phone' | 'pc' | 'alarm' = 'phone', openFullScreen = false,
+      targetPolicy: 'exact' | 'preferred' = 'exact',
+    ) => {
+      const latest = activeFocus.current;
+      const { focus: currentFocus, live: latestLive } = latest;
       const clockTime = latestLive ? new Date() : undefined;
       const liveNow = clockTime ? companionCalendarClock(clockTime) : undefined;
       if (latestLive && (latestLive.focusOwner !== live?.focusOwner ||
@@ -891,16 +910,32 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
         showPhoneToast(PC_MIRROR_RECONNECT);
         return;
       }
+      const currentBlocks = calendarForFocusAction(latest, liveNow?.weekStartMs);
+      if (!currentBlocks) return;
       const currentMinute = liveNow?.absoluteMinute ?? nowAbsMin;
+      const requested = currentBlocks.find(block => block.id === blockId);
+      const finished = requested?.type === 'study' && !isActionableCompanionStudy(requested);
+      if (blockId && targetPolicy === 'exact') {
+        if (finished) {
+          showPhoneToast('This study session is completed or missed on your PC.');
+          return;
+        }
+        if (latestLive && !requested) {
+          showPhoneToast('This study session is no longer available. Check your calendar.');
+          return;
+        }
+      }
+      // Generic idle Start can prefer its remembered block, but never an ineligible lesson.
+      const exact = finished ? undefined : requested;
       const target: ScheduleBlock =
-        blocks.find(b => b.id === blockId) ??
-        blocks.find((b) => {
-          if (b.type !== 'study') return false;
+        exact ??
+        currentBlocks.find((b) => {
+          if (!isActionableCompanionStudy(b)) return false;
           const start = b.dayIndex * 1440 + b.startMin;
           return currentMinute >= start && currentMinute < start + b.durationMin;
         }) ??
-        blocks.find((b) => b.type === 'study' && b.dayIndex === fromAbsMin(currentMinute).dayIndex) ??
-        blocks.find((b) => b.type === 'study') ??
+        currentBlocks.find((b) => isActionableCompanionStudy(b) && b.dayIndex === fromAbsMin(currentMinute).dayIndex) ??
+        currentBlocks.find(isActionableCompanionStudy) ??
         { id: 'local-focus', revision: 0, type: 'study', title: 'Focus session',
           subjectId: 'synced-study', dayIndex: fromAbsMin(currentMinute).dayIndex,
           startMin: fromAbsMin(currentMinute).minuteOfDay, durationMin: 25, advanceNoticeMin: 0,
@@ -956,7 +991,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
         showPhoneToast(`Focus started · ${intervalMin} min`);
       }
     },
-    [activeAlarm, blocks, calendarWeekStartMs, connection.mode, connection.pcName, nowAbsMin, setActiveTab, settings.defaultBreakMinutes, showPhoneToast, live]
+    [activeAlarm, calendarWeekStartMs, connection.mode, connection.pcName, nowAbsMin, setActiveTab, settings.defaultBreakMinutes, showPhoneToast, live]
   );
 
   // Detect planned study blocks starting while a Pomodoro/Custom/other timer is running on mobile
@@ -982,7 +1017,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       setPendingSessionPrompt((existing) => {
         if (!existing) return null;
         if (focus.sessionId === existing.block.id) return null;
-        const block = live ? blocks.find(b => b.type === 'study' && liveOccurrenceKey(b) === existing.occurrenceKey) : existing.block;
+        const block = live ? blocks.find(b => isActionableCompanionStudy(b) && liveOccurrenceKey(b) === existing.occurrenceKey) : existing.block;
         if (!block) return null;
         const startAbs = getBlockStartAbs(block);
         if (activeMin < startAbs || activeMin >= startAbs + block.durationMin) return null;
@@ -991,7 +1026,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       });
 
       const detected = detectMobilePlannedSessionInterruption({
-        blocks,
+        blocks: blocks.filter(isActionableCompanionStudy),
         focus,
         nowAbsMin: activeMin,
         nowSecondOffset: secOffset,
@@ -1037,6 +1072,16 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     const latest = activeFocus.current;
     if (live?.focusOwner !== latest.live?.focusOwner || !sameActionTarget(focus, latest.focus)) return;
 
+    const liveNow = live ? companionCalendarClock() : undefined;
+    if (liveNow && liveNow.weekStartMs !== calendarWeekStartMs) return;
+    const currentBlocks = calendarForFocusAction(latest, liveNow?.weekStartMs);
+    const targetBlock = currentBlocks?.find(block => block.id === currentPrompt.block.id && block.type === 'study' &&
+      (live ? liveOccurrenceKey(block) === currentPrompt.occurrenceKey
+        : block.dayIndex === currentPrompt.block.dayIndex && block.startMin === currentPrompt.block.startMin));
+    if (targetBlock && !isActionableCompanionStudy(targetBlock)) {
+      showPhoneToast('This study session is completed or missed on your PC.');
+      return;
+    }
     // Ordinary Start cannot atomically save the old Windows run and start the
     // new one. Never queue an outgoing record or send Start for an engaged PC.
     const destination = getScheduledSwitchTarget(latest.focus, latest.live);
@@ -1045,12 +1090,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       return;
     }
 
-    const targetBlock = blocks.find(block => block.id === currentPrompt.block.id && block.type === 'study' &&
-      (live ? liveOccurrenceKey(block) === currentPrompt.occurrenceKey
-        : block.dayIndex === currentPrompt.block.dayIndex && block.startMin === currentPrompt.block.startMin));
     if (!targetBlock) return;
-    const liveNow = live ? companionCalendarClock() : undefined;
-    if (liveNow && liveNow.weekStartMs !== calendarWeekStartMs) return;
     const activeMin = liveNow?.absoluteMinute ?? nowAbsMin;
     const start = getBlockStartAbs(targetBlock);
     if (activeMin < start || activeMin >= start + targetBlock.durationMin) return;
@@ -1079,7 +1119,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     if (destination === 'local' && logged && loggedMinutes >= 1) {
       showPhoneToast(`Logged ${loggedMinutes}m & started ${targetBlock.title}`);
     }
-  }, [pendingSessionPrompt, focus, focusOwner, live, blocks, nowAbsMin, calendarWeekStartMs, startFocusForBlock, showPhoneToast]);
+  }, [pendingSessionPrompt, focus, focusOwner, live, nowAbsMin, calendarWeekStartMs, startFocusForBlock, showPhoneToast]);
 
   const startCustomFocus = useCallback((subject: string, minutes: number) => {
     const latest = activeFocus.current;

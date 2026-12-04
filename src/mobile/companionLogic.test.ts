@@ -10,6 +10,7 @@ import {
   findExactAlertAtTime,
   getTimelineSegmentsForDay,
   getWakeUpReadiness,
+  isActionableCompanionStudy,
   resolveTodayStudyView,
   toAbsMin,
 } from './companionLogic.ts';
@@ -203,4 +204,28 @@ test('received blocks longer than a day carry in without retaining expired rows 
   assert.equal(resolveTodayStudyView(blocks,20).heroSession?.id,'same-day');
   assert.equal(resolveTodayStudyView(blocks,30).heroSession?.id,'long');
   assert.equal(resolveTodayStudyView(blocks,90).heroSession,null);
+});
+
+test('known finished study remains in Calendar totals, but not in Today/Focus candidates, including overnight', () => {
+  const today=companionCalendarClock(new Date(2028,2,1,0,30));
+  const previous=calendarEvent('night',new Date(2028,1,29,23,30),90);
+  const future=calendarEvent('next',new Date(2028,2,1,8,0),60);
+  for(const studyStatus of ['completed','missed'] as const){
+    const blocks=projectCompanionCalendar(calendar({...previous,studyStatus},future),today.weekStartMs);
+    assert.equal(blocks[0].studyStatus,studyStatus);
+    assert.equal(isActionableCompanionStudy(blocks[0]),false);
+    assert.equal(calculateDailyStudyMinutes(blocks,2),120);
+    assert.equal(getTimelineSegmentsForDay(blocks,2)[0].block.id,'night');
+    assert.equal(resolveTodayStudyView(blocks,today.absoluteMinute).heroSession?.id,'next');
+  }
+  for(const studyStatus of [undefined,'missed!',2,{state:'completed'}] as const){
+    const blocks=projectCompanionCalendar(calendar(
+      {...previous,studyStatus:studyStatus as CompanionEvent['studyStatus']},future),today.weekStartMs);
+    assert.equal(Object.hasOwn(blocks[0],'studyStatus'),false);
+    assert.equal(isActionableCompanionStudy(blocks[0]),true);
+    assert.equal(resolveTodayStudyView(blocks,today.absoluteMinute).heroSession?.id,'night');
+  }
+  const [sleep]=projectCompanionCalendar(calendar({...previous,type:'sleep',studyStatus:'completed'}),today.weekStartMs);
+  assert.equal(Object.hasOwn(sleep,'studyStatus'),false);
+  assert.equal(isActionableCompanionStudy(sleep),false);
 });

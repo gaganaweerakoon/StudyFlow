@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { ADVANCE_NOTICE_CHOICES, useCompanion } from '../CompanionContext';
-import {
+import { isActionableCompanionStudy,
   formatDayLabel,
   formatDurationLabel,
   formatMinutes12h,
@@ -109,9 +109,11 @@ export const EventDetailSheet: React.FC = () => {
         <p className="text-[calc(13px*var(--sf-font-scale,1))] text-[var(--text-secondary)]">{formatDayLabel(block.dayIndex, calendarWeekStartMs)}</p>
         <p className="font-semibold text-[var(--text-primary)]">{formatMinutes12h(block.startMin)} – {formatMinutes12h(block.startMin + block.durationMin)}</p>
         <p className="text-sm text-[var(--text-secondary)]">{formatDurationLabel(block.durationMin)} · {block.type === 'study' ? 'Study session' : block.type === 'sleep' ? 'Sleep' : 'Free time'}</p>
+        {block.studyStatus === 'completed' && <p className="text-sm text-[var(--text-secondary)]">Completed on PC</p>}
+        {block.studyStatus === 'missed' && <p className="text-sm text-[var(--text-secondary)]">Missed on PC</p>}
       </div>
       <p className="text-xs text-[var(--text-muted)]">The calendar is synced from your PC. Edit sessions in the Windows app, then sync again here.</p>
-      {block.type === 'study' && <button type="button" onClick={() => { closeEventSheet(); startFocusForBlock(block.id); }} className="w-full min-h-[48px] rounded-xl font-semibold" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>Start focus timer</button>}
+      {isActionableCompanionStudy(block) && <button type="button" onClick={() => { closeEventSheet(); startFocusForBlock(block.id); }} className="w-full min-h-[48px] rounded-xl font-semibold" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>Start focus timer</button>}
     </BottomSheetFrame>
   );
 

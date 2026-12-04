@@ -495,6 +495,10 @@ ${diagnostic}`).then(
       pcName: pair?.userName || 'StudyFlow PC',
       profileName: pair?.userName,
       calendar: pair?.calendar,
+      readCurrentCalendar: () => {
+        const current = latestPair.current;
+        return current?.focusBinding === pair?.focusBinding ? current?.calendar : null;
+      },
       subjects: pair?.subjects,
       lastSync,
       busy,

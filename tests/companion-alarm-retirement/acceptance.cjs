@@ -4,15 +4,18 @@ const {installFakePc}=require('../companion-binding/fakePc.cjs');
 const desktopOrigin=process.env.ALARM_DESKTOP_ORIGIN||'http://127.0.0.1:4653';
 const phoneOrigin=process.env.ALARM_PHONE_ORIGIN||'http://127.0.0.1:4654';
 const baseline=process.env.ALARM_RETIREMENT_BASELINE==='1';
-const time=new Date('2028-02-29T12:30:00+05:30');
-const title='Planned study with alerts';
+const lesson=process.env.COMPANION_LESSON_STATUS==='1';
+const lessonBaseline=process.env.COMPANION_LESSON_BASELINE==='1';
+const time=new Date(lesson?'2028-02-29T09:45:00+05:30':'2028-02-29T12:30:00+05:30');
+const title=lesson?'Physics 10:00 lesson':'Planned study with alerts';
 const target='recent-study';
 const own=['heads-up:'+target,'start:'+target];
 const unaffected=['bedtime:sleep','heads-up:other-study','start:other-study','wake:sleep'];
 const oldMissed=['heads-up:legacy-missed','start:legacy-missed'];
 const btn=(host,name)=>host.getByRole('button',{name,exact:typeof name==='string'});
 const record=(events,id=target)=>events.find(row=>row.id===id);
-const noAlarms=({alarms:_alarms,...row})=>row;
+const noAlarms=({alarms:_alarms,studyStatus:_status,...row})=>row;
+const noStatus=({studyStatus:_status,...row})=>row;
 const begins=(values,expected)=>assert.deepEqual(values.slice().sort(),expected.slice().sort());
 const wire=p=>p.evaluate(()=>window.fixtureDesktopPublishes().at(-1));
 const pcDisk=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('synthetic-companion-alarm-workspace')).data);
@@ -57,7 +60,7 @@ async function mountDesktop(pc){
       throw Error('Nonfixture companion action');
     }};
   });
-  await p.goto(desktopOrigin+'/tests/companion-alarm-retirement/fixture.html');
+  await p.goto(desktopOrigin+'/tests/companion-alarm-retirement/fixture.html'+(lesson?'?lesson':''));
   await p.getByRole('button',{name:new RegExp('^'+title+',','u')}).waitFor({state:'attached'});
   return p;
 }
@@ -124,6 +127,149 @@ async function transfer(phone,events,expectFailure=false){
     assert.equal(await lastSync(phone),previous,'failed sync has no successful marker');
   }
 }
+const nav=p=>p.getByRole('navigation',{name:'Android bottom navigation'});
+const hero=p=>p.getByRole('region',{name:'Current or next study session',exact:true});
+const chemistry='Chemistry 11:30 lesson';
+const assertHero=(p,expect)=>hero(p).getByRole('heading',{name:expect,exact:true}).waitFor();
+async function lessonLifecycle(desktop,phone,first){
+ const android=await mountPhone(phone,first.events);
+ await assertHero(android,title);
+ await btn(desktop,new RegExp('^'+title+',','u')).click();
+ await btn(desktop,'Complete').click();
+ const done=await until(()=>wire(desktop),d=>d?.status==='completed','actual Planner Complete republished');
+ await transfer(android,done.events);
+ if(lessonBaseline){
+  await assertHero(android,title);
+  await android.clock.setFixedTime(new Date('2028-02-29T10:03:00+05:30'));
+  await android.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await hero(android).getByText(/In progress/u).waitFor();
+  await btn(nav(android),'Calendar').click();
+  await android.getByText(/2h study scheduled/u).waitFor();
+  await btn(android,new RegExp('^'+title+', study,','u')).click();
+  await btn(android.getByRole('dialog',{name:title,exact:true}),'Start focus timer').waitFor();
+  console.log('BASELINE actual Planner Complete removes pending alarms, but built Android still shows the finished Physics as Next, then In progress and allows explicit Start. Planned 120min stays correct.');
+  return;
+ }
+ assert.equal(record(first.events).studyStatus,'upcoming');
+ assert.equal(record(done.events).studyStatus,'completed');
+ await assertHero(android,chemistry);
+ assert.equal(await hero(android).getByText(title,{exact:true}).count(),0);
+ const widgetEvents=()=>android.evaluate(()=>window.fixturePc.widget().events);
+ assert.deepEqual((await widgetEvents()).map(event=>event.title),[chemistry],'no finished row in current/next widget feed');
+
+ const showDetails=async(label,canStart)=>{
+  await btn(nav(android),'Calendar').click();
+  await android.getByText(/2h study scheduled/u).waitFor();
+  await btn(android,new RegExp('^'+title+', study,','u')).click();
+  const details=android.getByRole('dialog',{name:title,exact:true});
+  await details.waitFor();
+  if(label)await details.getByText(label,{exact:true}).waitFor();
+  assert.equal(await btn(details,'Start focus timer').count(),canStart?1:0);
+  return details;
+ };
+ await showDetails('Completed on PC',false);
+ await android.keyboard.press('Escape');
+ const reopen=async()=>{
+  await btn(desktop,'Reopen').click();
+  const open=await until(()=>wire(desktop),d=>d?.status==='upcoming','actual Planner Reopen');
+  assert.equal(record(open.events).studyStatus,'upcoming');
+  await transfer(android,open.events);
+  return open;
+ };
+ await reopen();
+ await assertHero(android,title); // Future reopen is eligible again.
+ const controlsOrUploads=async()=>(await android.evaluate(()=>window.fixturePc.calls()))
+  .filter(c=>c.type==='control'||c.type==='upload');
+ const armPrepaintStart=async condition=>{
+  const staleDetail=await showDetails(undefined,true);
+  await btn(staleDetail,'Start focus timer').evaluate((el,{condition,target})=>{
+   const proto=Object.getPrototypeOf(localStorage);
+   const original=proto.setItem;
+   delete window.fixtureClickedPrepaint;
+   proto.setItem=function(key,value){
+    const result=original.call(this,key,value);
+    if(this===localStorage&&key==='studyflow.companion.phone'){
+     const row=JSON.parse(value).calendar.events.find(event=>event.id===target);
+     if(condition==='complete'?row?.studyStatus==='completed':!row){
+      proto.setItem=original;
+      queueMicrotask(()=>{
+       window.fixtureClickedPrepaint=el.isConnected&&!el.disabled;
+       if(window.fixtureClickedPrepaint)el.click();
+      });
+     }
+    }
+    return result;
+   };
+  },{condition,target});
+ };
+ const replaceDuringPrepaint=async(rows,label)=>{
+  await android.evaluate(events=>{
+   window.fixtureCalendarEvents=events;
+   window.fixtureCalendarRevision++;
+   window.dispatchEvent(new Event('focus'));
+  },rows);
+  await until(()=>android.evaluate(()=>window.fixtureClickedPrepaint),value=>value!==undefined,'pre-repaint old Calendar handler attempted');
+  assert.equal(await android.evaluate(()=>window.fixtureClickedPrepaint),true,'old start interaction remained attached pre-paint');
+  assert.deepEqual(await controlsOrUploads(),[],label);
+ };
+ await armPrepaintStart('complete');
+ await btn(desktop,'Complete').click();
+ const completeAgain=await until(()=>wire(desktop),d=>d?.status==='completed','actual second completion republished');
+ await replaceDuringPrepaint(completeAgain.events,'stale known-completed event cannot start itself or substitute another');
+ await btn(nav(android),'Today').click();
+ await assertHero(android,chemistry);
+
+ await android.clock.setFixedTime(new Date('2028-02-29T10:03:00+05:30'));
+ await android.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await android.evaluate(()=>{
+  window.fixturePc.timer('A',{mode:'Custom',phase:'focus',running:true,taskTitle:'Existing unrelated PC timer',
+   calendarSessionId:'unrelated-pc-run',elapsedSeconds:120,totalSeconds:1400,secondsLeft:1280,startedAtMs:Date.now()-120000});
+ });
+ await transfer(android,completeAgain.events);
+ const active=android.getByRole('region',{name:/^(?:Active focus session|Focus timer)$/u});
+ await active.getByText('Existing unrelated PC timer',{exact:true}).waitFor().catch(async error=>{
+  console.error('Active timer capture:',await android.evaluate(()=>window.fixturePc.widget()),await android.locator('main').innerText());
+  throw error;
+ });
+ const prompt=android.getByRole('alert').filter({hasText:'Planned session starting'});
+ assert.equal(await prompt.count(),0,'completed lesson does not prompt at its original start while another timer owns focus');
+ await reopen();
+ await prompt.getByText(title,{exact:true}).waitFor(); // Actual active reopen becomes actionable.
+ assert.equal(await prompt.count(),1);
+
+ await btn(desktop,'Fixture set existing study record missed').click();
+ const missed=await until(()=>wire(desktop),d=>d?.status==='missed','actual missed change republished');
+ assert.equal(record(missed.events).studyStatus,'missed');
+ await transfer(android,missed.events);
+ await prompt.waitFor({state:'hidden'});
+ await active.getByText('Existing unrelated PC timer',{exact:true}).waitFor();
+ await android.evaluate(()=>window.fixturePc.timer('A',null));
+ await transfer(android,missed.events);
+ await btn(nav(android),'Today').click();
+ await assertHero(android,chemistry);
+ await showDetails('Missed on PC',false);
+ await android.keyboard.press('Escape');
+
+ for(const malformed of [undefined,{tag:'completed'},'later']){
+  const olderProducer=missed.events.map(row=>row.id===target?{...noStatus(row),studyStatus:malformed}:row);
+  assert.equal(Object.hasOwn(record(olderProducer),'alarms'),false);
+  await transfer(android,olderProducer);
+  await assertHero(android,title);
+  await hero(android).getByText(/In progress/u).waitFor();
+  await showDetails(undefined,true);
+  await android.keyboard.press('Escape');
+ }
+ await armPrepaintStart('remove');
+ await replaceDuringPrepaint(missed.events.filter(row=>row.id!==target),'removed exact target cannot substitute a different lesson');
+ await btn(nav(android),'Today').click();
+ await assertHero(android,chemistry);
+ assert.deepEqual(await controlsOrUploads(),[],'calendar sync, rendering and stale actions never sent a control/upload');
+ await btn(nav(android),'Focus').click();
+ await btn(android,'Start').click();
+ const started=await until(controlsOrUploads,rows=>rows.length===1,'intentional ordinary idle Start still dispatches');
+ assert.deepEqual(started,[{type:'control',command:'start',sessionId:'other-study',pc:'A'}]);
+ console.log('PASS actual Complete/Reopen/Missed → built Android: Today/Widget/Calendar and passive prompts agree; finished/removed stale Start refused without control/upload; old/unknown eligible, 120m and details retained; deliberate generic Start works.');
+}
 async function main(){
   assert.match(desktopOrigin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
   assert.match(phoneOrigin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
@@ -135,6 +281,7 @@ async function main(){
     await protect(phone,phoneOrigin);
     const desktop=await mountDesktop(pc);
     const first=await until(()=>wire(desktop),data=>data?.status==='upcoming','mounted initial publisher');
+    if(lesson){await lessonLifecycle(desktop,phone,first);return;}
     const initialWorkspace=await pcDisk(desktop);
     assert.deepEqual(record(first.events).alarms,record(initialWorkspace.sessions).alarms);
     assert.equal(record(first.events,'free').type,'free');
@@ -161,6 +308,11 @@ async function main(){
       console.log('RED: actual Planner Complete durably changed status, but Android retained both pending target alarms after sync');
       return;
     }
+    assert.equal(record(first.events).studyStatus,'upcoming');
+    assert.equal(record(done.events).studyStatus,'completed');
+    assert.equal(record(done.events,'legacy-missed').studyStatus,'missed');
+    assert.equal(Object.hasOwn(record(done.events,'free'),'studyStatus'),false);
+    assert.equal(Object.hasOwn(record(done.events,'sleep'),'studyStatus'),false);
     assert.equal(Object.hasOwn(record(done.events),'alarms'),false);
     assert.equal(Object.hasOwn(record(done.events,'legacy-missed'),'alarms'),false);
     assert.deepEqual(record(done.events,'free').alarms,record(first.events,'free').alarms);
@@ -182,7 +334,8 @@ async function main(){
 
     await btn(desktop,'Fixture set existing study record missed').click();
     const missed=await until(()=>wire(desktop),data=>data?.status==='missed','persisted missed update reaches real publisher');
-    assert.deepEqual(missed.events,done.events,'missed preserves same row and suppresses same alarms');
+    assert.equal(record(missed.events).studyStatus,'missed');
+    assert.deepEqual(missed.events.map(noStatus),done.events.map(noStatus),'missed preserves same row and suppresses same alarms');
     await transfer(android,missed.events);
     begins(await until(()=>nativeArmed(android),ids=>ids.length===unaffected.length,'missed withdraws pending targets'),unaffected);
     begins((await replacements(android)).at(-1).withdrawn,own);

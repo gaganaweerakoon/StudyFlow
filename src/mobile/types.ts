@@ -1,4 +1,4 @@
-import type { AdvanceNoticeOption, ScheduleBlockType, ThemeId } from '../types/studyflow';
+import type { AdvanceNoticeOption, ScheduleBlockType, SessionStatus, ThemeId } from '../types/studyflow';
 
 export type MobileTabId = 'today' | 'calendar' | 'focus' | 'settings';
 
@@ -15,6 +15,7 @@ export interface ScheduleBlock {
   id: string;
   revision: number;
   type: ScheduleBlockType;
+  studyStatus?: SessionStatus;
   title: string;
   subjectId?: string;
   /** Source start for a live occurrence; never changes when the display week rebases. */

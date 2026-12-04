@@ -18,7 +18,7 @@ import { formatHoursMinutesCompact } from '../utils/focusTimerLogic';
 import { THEME_OPTIONS } from '../data/mockData';
 import { CompanionProvider, useCompanion } from './CompanionContext';
 import type { LiveCompanionData } from './CompanionContext';
-import { formatMinutes12h, fromAbsMin } from './companionLogic';
+import { formatMinutes12h, fromAbsMin, isActionableCompanionStudy } from './companionLogic';
 import {
   FullScreenAlarmOverlay,
   NotificationBanner,
@@ -133,7 +133,7 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
     if (!bridge) return;
     const now = new Date();
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
-    const events = blocks.filter(b => b.type === 'study').map(b => {
+    const events = blocks.filter(isActionableCompanionStudy).map(b => {
       const start = new Date(monday);
       start.setDate(start.getDate() + b.dayIndex);
       start.setMinutes(b.startMin);

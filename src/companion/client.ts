@@ -1,3 +1,8 @@
+import type { SessionStatus } from '../types/studyflow';
+
+export function readCompanionStudyStatus(value: unknown): SessionStatus | undefined {
+  if (value === 'upcoming' || value === 'completed' || value === 'missed') return value;
+}
 export interface CompanionEvent {
   id: string;
   title: string;
@@ -6,6 +11,7 @@ export interface CompanionEvent {
   durationMinutes: number;
   type: import('../types/studyflow').ScheduleBlockType;
   alarms?: import('../types/studyflow').CalendarAlarmSettings;
+  studyStatus?: SessionStatus;
 }
 
 export interface CompanionCalendar {
