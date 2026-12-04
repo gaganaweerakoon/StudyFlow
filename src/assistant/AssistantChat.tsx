@@ -5,6 +5,7 @@ import { commandResultLines, commands, isLocalCommand, parseCommand, resolveComm
 import {
   buildCanonicalCommandInput,
   buildComposerPopover,
+  composerAllowsChildScope,
   getWorkspaceChannelDef,
   normalizeChannelToken,
   removeMentionTokenFromText,
@@ -22,6 +23,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -516,6 +518,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const pickerListId = useId();
+  const pickerOptionId = (key: string) =>
+    pickerListId + '-' + Array.from(key, char => char.codePointAt(0)!.toString(16)).join('-');
   const follow = useRef(true);
   const fileRequest = useRef(0);
   const dragDepth = useRef(0);
@@ -1098,7 +1103,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       assistant.draftMentions.unDismissChannel(item.channelId);
     }
 
-    setNextScope(item.mode === 'subject' || item.mode === 'unit'
+    setNextScope((item.mode === 'subject' || item.mode === 'unit') && composerAllowsChildScope(nextDraft)
       ? { mode: item.mode === 'subject' ? 'unit' : 'chapter', caret: nextCaret, chatId: assistant.active.id }
       : undefined);
     setDismissedPopoverKey('');
@@ -2211,8 +2216,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   <div
                     ref={popoverRef}
                     className="pip-command-popover"
-                    role="listbox"
-                    aria-label={popover.title}
                   >
                     <div className="pip-popover-head">
                       <div className="min-w-0">
@@ -2247,52 +2250,54 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       </div>
                     </div>
 
-                    <div className="pip-popover-list">
-                      {popover.items.length > 0 ? (
-                        popover.items.map((option, index) => {
-                          const isActive = activeMenuIndex === index;
-                          return (
-                            <button
-                              key={option.key}
-                              type="button"
-                              role="option"
-                              aria-selected={isActive}
-                              className="pip-popover-option"
-                              title={option.path ?? option.label}
-                              data-active={isActive}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onMouseEnter={() => setMenuCursor({ key: popoverKey, index })}
-                              onClick={() => insertPopoverItem(option)}
-                            >
-                              <span className="pip-popover-option-main">
-                                {option.mode === 'subject' && (
-                                  <span
-                                    className="pip-popover-dot"
-                                    style={{ background: option.color || 'var(--accent)' }}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                {option.mode === 'channel' && (
-                                  <Hash size={13} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                                )}
-                                {(option.mode === 'chapter' || option.mode === 'unit') && (
-                                  <AtSign size={12} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                                )}
-                                <span className="pip-popover-option-label">{option.label}</span>
-                                {option.badge && (
-                                  <span className="pip-popover-badge">{option.badge}</span>
-                                )}
-                              </span>
-                              <span className="pip-popover-option-detail">{option.detail}</span>
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <div className="pip-popover-empty">
-                          No matching items in your workspace.
-                        </div>
-                      )}
+                    <div className="pip-popover-list" id={pickerListId} role="listbox" aria-label={popover.title}>
+                      {popover.items.map((option, index) => {
+                        const isActive = activeMenuIndex === index;
+                        const optionId = pickerOptionId(option.key);
+                        return (
+                          <button
+                            key={option.key}
+                            type="button"
+                            id={optionId}
+                            role="option"
+                            tabIndex={-1}
+                            aria-labelledby={optionId + '-label'}
+                            aria-describedby={optionId + '-detail'}
+                            aria-selected={isActive}
+                            className="pip-popover-option"
+                            title={option.path ?? option.label}
+                            data-active={isActive}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onMouseEnter={() => setMenuCursor({ key: popoverKey, index })}
+                            onClick={() => insertPopoverItem(option)}
+                          >
+                            <span className="pip-popover-option-main">
+                              {option.mode === 'subject' && (
+                                <span
+                                  className="pip-popover-dot"
+                                  style={{ background: option.color || 'var(--accent)' }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {option.mode === 'channel' && (
+                                <Hash size={13} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                              )}
+                              {(option.mode === 'chapter' || option.mode === 'unit') && (
+                                <AtSign size={12} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                              )}
+                              <span className="pip-popover-option-label" id={optionId + '-label'}>{option.label}</span>
+                              {option.badge && (
+                                <span className="pip-popover-badge">{option.badge}</span>
+                              )}
+                            </span>
+                            <span className="pip-popover-option-detail" id={optionId + '-detail'} title={option.detail}>{option.detail}</span>
+                          </button>
+                        );
+                      })}
                     </div>
+                    {!popover.items.length && (
+                      <div className="pip-popover-empty" role="status">No matching items in your workspace.</div>
+                    )}
 
                     <div className="pip-popover-footer">
                       <span>↑↓ navigate</span>
@@ -2305,6 +2310,12 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <textarea
                   ref={input}
                   aria-label="Message Pip"
+                  aria-autocomplete="list"
+                  aria-haspopup="listbox"
+                  aria-controls={showPopover ? pickerListId : undefined}
+                  aria-activedescendant={showPopover && popover && activeMenuIndex >= 0
+                    ? pickerOptionId(popover.items[activeMenuIndex].key)
+                    : undefined}
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
@@ -2318,7 +2329,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     if (!nextPicker || value.slice(0, nextPicker.caret) !== assistant.draft.slice(0, nextPicker.caret)) {
                       setNextScope(undefined);
                       const beforeCaret = value.slice(0, caret);
-                      if (beforeCaret.endsWith(' ') && beforeCaret.includes('@')) {
+                      if (beforeCaret.endsWith(' ') && beforeCaret.includes('@') && composerAllowsChildScope(value)) {
                         const resolved = resolveInlineMentions(beforeCaret, app.subjects, assistant.draftMentions.pinnedMentions);
                         const lastToken = resolved.unitToken ?? resolved.subjectToken;
                         if (lastToken && !resolved.chapter && beforeCaret.endsWith(lastToken + ' ')) {
@@ -2341,6 +2352,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   onKeyDown={(event) => {
                     if (showPopover && popover && !event.nativeEvent.isComposing) {
                       if (event.key === 'Escape' || event.key === 'Tab') {
+                        if (event.key === 'Escape') event.stopPropagation();
                         if (event.key === 'Escape' || (!event.shiftKey && (popover.mode === 'unit' || popover.mode === 'chapter'))) {
                           event.preventDefault();
                         }

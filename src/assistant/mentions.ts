@@ -1,6 +1,6 @@
 import type { ChapterItem, Subject, UnitItem } from '../types/studyflow';
 import { isChapterArchived } from '../utils/syllabusHierarchy';
-import { chapterOptions, commands, mentionToken, parseCommand, unitOptions, visibleSubjects, type CommandName } from './commands';
+import { chapterOptions, commands, mentionToken, parseCommand, subjectOnlyReadScopeNotice, unitOptions, visibleSubjects, type CommandName } from './commands';
 import { matchInlineSubjectAliasPrefix, resolveSubjectReference, subjectMatchesAliasQuery } from './subjectAliases';
 
 export type WorkspaceChannelId =
@@ -551,6 +551,11 @@ export interface ChannelCountsSummary {
   syllabus?: number;
 }
 
+/** The picker follows the same scope contract as local read execution. */
+export function composerAllowsChildScope(draft: string): boolean {
+  return !subjectOnlyReadScopeNotice(parseCommand(draft)?.name);
+}
+
 export function buildComposerPopover(params: {
   draft: string;
   cursorIndex: number;
@@ -561,7 +566,7 @@ export function buildComposerPopover(params: {
   nextScope?: 'unit' | 'chapter';
   nextScopeStart?: number;
 }): ComposerPopoverState | null {
-  const { draft, cursorIndex, subjects, resolved, channelCounts, forceSubjectPicker, nextScope, nextScopeStart } = params;
+  const { draft, cursorIndex, subjects, resolved, channelCounts, forceSubjectPicker, nextScopeStart } = params;
   const clampedCursor = Math.max(0, Math.min(cursorIndex, draft.length));
   const beforeCursor = draft.slice(0, clampedCursor);
 
@@ -630,10 +635,17 @@ export function buildComposerPopover(params: {
   }
 
   // An optional next step opens at the caret, without putting a dangling @ in the message.
+  const allowsChildScope = composerAllowsChildScope(draft);
+  const nextScope = allowsChildScope ? params.nextScope : undefined;
   const atMatch = nextScope ? null : beforeCursor.match(/(?:^|\s)@([^\n@]*)$/);
   if (atMatch || nextScope) {
     const atStart = atMatch
       ? clampedCursor - atMatch[1].length - 1 : nextScopeStart ?? clampedCursor;
+    if (!allowsChildScope && resolved.subject && !forceSubjectPicker) {
+      const pickedStart = resolved.subjectToken ? draft.indexOf(resolved.subjectToken) : -1;
+      // Let students edit their first @ mention, but do not offer a second scope.
+      if (pickedStart < 0 || atStart !== pickedStart) return null;
+    }
     const rawSearch = atMatch?.[1] ?? beforeCursor.slice(atStart);
     const term = normalize(rawSearch);
     const matches = (value: string) => !term || normalize(value).includes(term);
@@ -641,7 +653,7 @@ export function buildComposerPopover(params: {
     if (atMatch && completedTokens.some(token => token &&
       (normalize(token.slice(1)) === term || rawSearch.toLowerCase().startsWith(token.slice(1).toLowerCase() + ' ')))) return null;
 
-    const subject = forceSubjectPicker ? undefined : resolved.subject;
+    const subject = !allowsChildScope || forceSubjectPicker ? undefined : resolved.subject;
     if (subject) {
       const unit = resolved.unitToken ? resolved.unit : undefined;
       const mode = unit ? 'chapter' : 'unit';
@@ -696,7 +708,7 @@ export function buildComposerPopover(params: {
     return {
       mode: 'subject',
       title: 'Mention a subject',
-      subtitle: 'Choose a subject, then optionally a unit and chapter',
+      subtitle: allowsChildScope ? 'Choose a subject, then optionally a unit and chapter' : 'This command filters by subject only',
       query: rawSearch,
       replaceStart: atStart,
       replaceEnd: clampedCursor,

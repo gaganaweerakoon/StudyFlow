@@ -262,3 +262,30 @@ test('workspaceContext auto-detects channels language-neutrally and honors exclu
   assert.doesNotMatch(excluded.text, /^Tasks:/m);
   assert.doesNotMatch(excluded.text, /openTasksCount/);
 });
+
+
+test('subject-only read pickers never offer a child but still allow editing the first mention', () => {
+  for (const name of ['tasks', 'due', 'agenda']) {
+    const first = '/' + name + ' @';
+    const subjectsMenu = buildComposerPopover({
+      draft: first, cursorIndex: first.length, subjects, resolved: resolveInlineMentions(first, subjects),
+    });
+    assert.equal(subjectsMenu?.mode, 'subject');
+    assert.equal(subjectsMenu?.items[0]?.id, 'sub-bio');
+    assert.match(subjectsMenu?.subtitle ?? '', /subject only/);
+
+    const selected = '/' + name + ' @Biology ';
+    const resolved = resolveInlineMentions(selected, subjects);
+    assert.equal(buildComposerPopover({ draft: selected, cursorIndex: selected.length, subjects,
+      resolved, nextScope: 'unit', nextScopeStart: selected.length }), null);
+    const child = selected + '@Gen';
+    assert.equal(buildComposerPopover({ draft: child, cursorIndex: child.length, subjects,
+      resolved: resolveInlineMentions(child, subjects) }), null);
+
+    const firstMention = buildComposerPopover({
+      draft: selected, cursorIndex: ('/' + name + ' @Bio').length, subjects, resolved,
+    });
+    assert.equal(firstMention?.mode, 'subject');
+    assert.equal(firstMention?.items[0]?.id, 'sub-bio');
+  }
+});
