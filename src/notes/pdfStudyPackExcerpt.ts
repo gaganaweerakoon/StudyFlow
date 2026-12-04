@@ -87,7 +87,7 @@ export function buildReviewedPdfStudyExcerpt(
   }
   const partialPages = included.filter(page=>page.approvedBlocks).length;
   return {
-    included, excluded, questionLists, unreviewed, partialPages,
+    runId:catalog.runId,mode, included, excluded, questionLists, unreviewed, partialPages,
     partial: partialPages > 0 || included.length < catalog.total || Boolean(catalog.ledgerPartial),
     // Adopt the textarea's LF representation once, for both preview and copy.
     // Preserve raw extracted pages and their identity/ranges; PDF labels stay local.

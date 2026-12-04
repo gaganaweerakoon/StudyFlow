@@ -12,6 +12,9 @@ export interface ReviewedPdfNoteDraftSeed {
   readonly scope: PdfStudyNoteDestinationScope;
   readonly text: string;
   readonly mode: 'study' | 'transcription';
+  readonly outlineCoverage?: Readonly<{
+    approvedPieces:number; usedPieces:number; knownSelectedPages:number; unknownSelectedFiles:number;
+  }>;
   readonly includedPages: number;
   readonly inspectedSelectionPages: number;
   readonly unavailablePages: number;
@@ -137,13 +140,17 @@ export function prepareReviewedPdfNoteMarkdown(input: {
     (local?.coverage.notInspected ? `; ${local.coverage.notInspected} not inspected` : '') +
     (local?.unknownPageTotals ? `; viewer totals unknown for ${local.unknownPageTotals} PDF slots` : '') +
     (seed.excludedFiles ? `; ${seed.excludedFiles} PDF files excluded` : '') + '.';
-  const origin = seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
+  const origin = seed.outlineCoverage ? 'structured outline' : seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
   const text = [
     REVIEWED_PDF_EXCERPT_MARKER,
     '# ' + title,
     [
       '> Syllabus reference (not assigned in StudyFlow): ' + (destination || 'None selected') + '.',
       '> ' + countLine,
+      ...(seed.outlineCoverage ? [
+        `> Outline coverage: ${seed.outlineCoverage.usedPieces} of ${seed.outlineCoverage.approvedPieces} approved pieces used across ${seed.includedPages} of ${seed.outlineCoverage.knownSelectedPages} known selected viewer pages` +
+          (seed.outlineCoverage.unknownSelectedFiles ? `; selected viewer totals unknown for ${seed.outlineCoverage.unknownSelectedFiles} PDF ${seed.outlineCoverage.unknownSelectedFiles===1 ? 'slot' : 'slots'}` : '') + '.',
+      ] : []),
       '> Source: ' + (bodyEdited ? 'edited from a PDF ' + origin + '; not a faithful transcript.' : 'reviewed PDF ' + origin + '.') +
         (seed.partial ? ' Partial source.' : '') + ' This note does not verify full PDF coverage.',
     ].join('\n'),

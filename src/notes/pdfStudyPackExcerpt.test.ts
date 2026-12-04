@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
 import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey, REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
 import {beginPdfStudyBlockReview,listPdfStudyTextBlocks,updatePdfStudyBlockChoice,verifiedPdfStudyBlockReview,PDF_STUDY_BLOCK_MAX,PDF_STUDY_BLOCK_TEXT_LIMIT} from './pdfStudyTextBlocks';
+import {buildLocalPdfStudyOutline,type PdfStudyOutlineGroup} from './localPdfStudyOutline';
 import type { PdfStudyRunInput } from './pdfStudyNoteRun';
 
 const sources: PdfStudyRunInput['sources'] = [{
@@ -119,4 +120,46 @@ test('block review never silently truncates a line inside an oversized page', ()
   const limited = listPdfStudyTextBlocks(Array.from({length:PDF_STUDY_BLOCK_MAX+1},()=> 'Full block').join('\n'));
   assert.equal(limited.incomplete,true);
   assert.equal(limited.blocks.length,PDF_STUDY_BLOCK_MAX);
+});
+
+test('structured outline reuses all exact approved pieces once; student picks labels and the rest stay unsorted', () => {
+  const raw = '  රසායන විද්‍යාව 👩🏽‍🔬 THEORY  \r\nQ1: UNSOLVED\nFormula = 1 FORMULA\nA: WORKED \u200CEND';
+  const first = {...catalog.reviewable[0],text:raw,questionList:true};
+  const [concept,exercise,formula,worked] = listPdfStudyTextBlocks(raw).blocks;
+  const reviewable = [first,...catalog.reviewable.slice(1)];
+  const current = {...catalog,reviewable};
+  let review = beginPdfStudyBlockReview(current.runId,first.anchor);
+  for(const [block,choice] of [[worked,'include'],[exercise,'exclude'],[formula,'include'],[concept,'include']] as const) {
+    const next = updatePdfStudyBlockChoice(review,current.runId,first.anchor,raw,block,choice);
+    assert.ok(next);
+    review=next;
+  }
+  const decisions = new Map([[reviewable[2].key,'include']] as const);
+  const blocks = new Map([[first.key,review]]);
+  const excerpt = buildReviewedPdfStudyExcerpt(current,'study',decisions,blocks);
+  const original = buildLocalPdfStudyOutline(excerpt,current.runId,new Map());
+  assert.ok(original);
+  assert.match(original.text,/### Unsorted/u);
+  const labels = new Map<string,PdfStudyOutlineGroup>([
+    [original.items[0].key,'concept'],[original.items[1].key,'formula'],[original.items[2].key,'example'],
+    ['unapproved-exercise','concept'],
+  ]);
+  const outline = buildLocalPdfStudyOutline(excerpt,current.runId,labels);
+  assert.ok(outline);
+  assert.deepEqual([outline.approvedPieces,outline.usedPieces,outline.usedPages,excerpt.partial],[4,4,2,true]);
+  assert.deepEqual(outline.items.map(item=>item.text),[concept.text,formula.text,worked.text,reviewable[2].text]);
+  assert.deepEqual(outline.items.map(item=>item.group),['concept','formula','example','unsorted']);
+  assert.match(outline.text,/### Concepts[\s\S]*text block 1 \(partial page\)[\s\S]*### Formulas[\s\S]*text block 3[\s\S]*### Worked examples[\s\S]*text block 4[\s\S]*### Unsorted[\s\S]*PDF 2, viewer page 2/u);
+  assert.doesNotMatch(outline.text,/UNSOLVED|EXACT_ALPHA/u);
+  assert.equal(buildLocalPdfStudyOutline(excerpt,'foreign-run',labels),undefined);
+  assert.equal(buildLocalPdfStudyOutline(buildReviewedPdfStudyExcerpt(current,'transcription',decisions,blocks),current.runId,labels),undefined);
+  const rolled = {...current,runId:'fresh-after-retry'};
+  const fresh = buildLocalPdfStudyOutline(buildReviewedPdfStudyExcerpt(rolled,'study',decisions,blocks),rolled.runId,labels);
+  assert.deepEqual(fresh?.items.map(item=>item.group),['unsorted']);
+  assert.doesNotMatch(fresh?.text??'',/THEORY|FORMULA|WORKED/u);
+
+  const empty = {...excerpt,included:[{...excerpt.included[0],approvedBlocks:[]},excerpt.included[1]]};
+  assert.equal(buildLocalPdfStudyOutline(empty,current.runId,labels),undefined);
+  const duplicated = {...excerpt,included:[...excerpt.included,excerpt.included[0]]};
+  assert.equal(buildLocalPdfStudyOutline(duplicated,current.runId,labels),undefined);
 });

@@ -605,6 +605,98 @@ async function checkMixedBlocksAndExistingChapter(page) {
   await checkNoWrites(page);
 }
 
+async function checkStructuredStudyOutline(page,requests) {
+  await page.setViewportSize({width:375,height:700});
+  await page.getByTestId('active-scope').filter({hasText:/^private-chapter-one$/u}).waitFor();
+  await page.getByRole('combobox',{name:'Filter notes by chapter',exact:true}).selectOption('draft-active');
+  await page.getByTestId('active-scope').filter({hasText:/^draft-active$/u}).waitFor();
+  await open(page);
+  await page.evaluate(()=>{
+    window.__outlineClipboard=[];
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__outlineClipboard.push(value)}});
+  });
+  const first=makePdf(Array.from({length:69},(_,index)=>({text:index===68?'LATE_69_KEEP theory':'EARLY_NOT_APPROVED'})));
+  const second=makePdf([{text:'SECOND_EARLY_NOT_APPROVED'},{text:'SECOND_FINAL_KEEP'}]);
+  const mixed={name:fileName,mimeType:'application/pdf',buffer:mixedStudyPdf()};
+  const rejected={name:'missing.pdf',mimeType:'application/pdf',buffer:Buffer.from('invalid source')};
+  await pick(page,[first,second,mixed,rejected]);
+  await modal(page).getByText('PDF 4: This file could not be read as a valid PDF.',{exact:true}).waitFor();
+  assert.equal(await button(page,'Review structured outline').isDisabled(),true);
+  await approveDraftPage(page,'PDF 2, viewer page 2');
+  await approveDraftPage(page,'PDF 1, viewer page 69');
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label:'PDF 3, viewer page 1'});
+  await button(page,'Review teaching by text block').click();
+  for(const [number,label] of [[1,'Include teaching'],[2,'Include teaching'],[3,'Exclude exercise'],[4,'Include teaching'],[5,'Unclear']])
+    await modal(page).getByRole('group',{name:'Text block '+number,exact:true}).getByRole('button',{name:label,exact:true}).click();
+
+  await button(page,'Review structured outline').click();
+  const outline = modal(page).getByRole('region',{name:'Structured study outline',exact:true});
+  const output = modal(page).getByLabel('Exact outline text',{exact:true});
+  await outline.getByText('5 of 5 approved pieces used · 3 of 72 known selected viewer pages used.',{exact:true}).waitFor();
+  await outline.getByText(/Selected viewer totals unknown for 1 PDF slot/u).waitFor();
+  await modal(page).getByText('Partial source, not the entire PDF selection.',{exact:true}).waitFor();
+  const getCategory = ref => outline.getByRole('combobox',{name:ref,exact:true});
+  assert.equal(await getCategory('PDF 3, viewer page 1 · text block 1 (partial page)').inputValue(),'unsorted');
+  await getCategory('PDF 1, viewer page 69').selectOption('concept');
+  await getCategory('PDF 3, viewer page 1 · text block 1 (partial page)').selectOption('concept');
+  await getCategory('PDF 3, viewer page 1 · text block 2 (partial page)').selectOption('formula');
+  await getCategory('PDF 3, viewer page 1 · text block 4 (partial page)').selectOption('example');
+  const structured = await output.inputValue();
+  assert.match(structured,/### Concepts[\s\S]*PDF 1, viewer page 69[\s\S]*LATE_69_KEEP[\s\S]*තාපය THEORY_KEEP[\s\S]*### Formulas[\s\S]*FORMULA_KEEP[\s\S]*### Worked examples[\s\S]*ANSWER_KEEP[\s\S]*### Unsorted[\s\S]*PDF 2, viewer page 2[\s\S]*SECOND_FINAL_KEEP/u);
+  for(const canary of ['LATE_69_KEEP','THEORY_KEEP','FORMULA_KEEP','ANSWER_KEEP','SECOND_FINAL_KEEP'])
+    assert.equal(structured.split(canary).length,2);
+  assert.doesNotMatch(structured,/EXERCISE_OMIT|UNCLEAR_OMIT|EARLY_NOT_APPROVED|same-source-title|missing\.pdf/u);
+  assert.equal(await modal(page).evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth+1),true);
+  assert.deepEqual(await page.evaluate(()=>window.__outlineClipboard),[]);
+  assert.deepEqual(await getTrace(page),[]);
+  assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
+  await checkNoWrites(page);
+
+  await button(page,'Review exact excerpt').click();
+  const original=await modal(page).getByLabel('Exact text to copy').inputValue();
+  assert.match(original,/LATE_69_KEEP[\s\S]*SECOND_FINAL_KEEP[\s\S]*THEORY_KEEP/u);
+  assert.doesNotMatch(original,/### Concepts|EXERCISE_OMIT|UNCLEAR_OMIT/u);
+  await button(page,'Review structured outline').click();
+  assert.equal(await output.inputValue(),structured);
+  await button(page,'Copy reviewed outline').click();
+  await modal(page).getByText('Copied to the clipboard. Nothing was saved in StudyFlow.',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__outlineClipboard),[structured]);
+  await getCategory('PDF 2, viewer page 2').selectOption('formula');
+  assert.equal(await modal(page).getByText('Copied to the clipboard. Nothing was saved in StudyFlow.',{exact:true}).count(),0);
+  assert.notEqual(await output.inputValue(),structured);
+  await getCategory('PDF 2, viewer page 2').selectOption('unsorted');
+  assert.equal(await output.inputValue(),structured);
+  await button(page,'Open as note draft').click();
+  const editor = draftModal(page);
+  assert.equal(await editor.getByLabel('Draft body').inputValue(),structured);
+  await editor.getByLabel('Draft title').fill('Offline structured fixture');
+  assert.equal(await editor.getByLabel('Draft chapter').inputValue(),'');
+  await button(page,'Use current Notes chapter').click();
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await button(page,'Confirm draft destination').click();
+  await button(page,'Review edited Markdown').click();
+  const artifact = await editor.getByLabel('Exact portable Markdown').inputValue();
+  assert.match(artifact,/reviewed PDF structured outline[.] Partial source/u);
+  assert.match(artifact,/5 of 5 approved pieces used across 3 of 72 known selected viewer pages; selected viewer totals unknown for 1 PDF slot/u);
+  assert.match(artifact,/Syllabus reference \(not assigned in StudyFlow\): Test subject → Unit → Distinct verified chapter/u);
+  assert.doesNotMatch(artifact,/EXERCISE_OMIT|UNCLEAR_OMIT/u);
+  assert.deepEqual(await page.evaluate(()=>window.__outlineClipboard),[structured]);
+  await checkNoWrites(page);
+
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-one'));
+  await editor.waitFor({state:'hidden'});
+  await open(page);
+  await pick(page,[first]);
+  await approveDraftPage(page,'PDF 1, viewer page 69');
+  await button(page,'Review structured outline').click();
+  assert.equal(await getCategory('PDF 1, viewer page 69').inputValue(),'unsorted');
+  assert.doesNotMatch(await output.inputValue(),/### Concepts|SECOND_FINAL_KEEP|THEORY_KEEP/u);
+  await modal(page).getByLabel('Excerpt mode').selectOption('transcription');
+  assert.equal(await button(page,'Review structured outline').count(),0);
+  assert.equal(await output.count(),0);
+  await checkNoWrites(page);
+}
+
 async function checkKnownCappedCoverage(page) {
   await open(page);
   const oversized = {...makePdf(Array.from({length:301},()=>({text:'MUST_NOT_EXTRACT_ANY_CAPPED_PAGE'}))),
@@ -860,6 +952,8 @@ async function main(){
     console.log('PASS keyboard/375px viewer ranges, precise canaries, and unsaved draft evidence');
     await runPage(browser,enabled,'',checkMixedBlocksAndExistingChapter);
     console.log('PASS exact Sinhala teaching/answer blocks, stale retry, and separate current-chapter confirmation');
+    await runPage(browser,enabled,'',checkStructuredStudyOutline);
+    console.log('PASS offline structured outline includes all exact approved pieces, late pages, partial scope and unsaved draft');
     await runPage(browser,enabled,'',checkKnownCappedCoverage);
     console.log('PASS admitted + known capped source stays truthful through unsaved draft');
     await runPage(browser,enabled,'',checkStopKeepsCompletedFile);

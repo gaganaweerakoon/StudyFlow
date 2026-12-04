@@ -130,3 +130,22 @@ Notes scope revokes the draft; nothing is saved or assigned by these steps.
 The same source CI gate exercises exact Sinhala/formula/answer text,
 withheld exercise/unclear content, duplicate filenames, same-byte retries,
 375px keyboard review, and suggestion revocation on an ambiguous chapter.
+
+
+## Offline structured study outline
+
+“Review structured outline” is a separate option in the existing opt-in
+local study review. Place approved whole pages or exact partial-page
+blocks into Concepts, Formulas, or Worked examples, or leave them in
+Unsorted. StudyFlow never labels them automatically and never summarizes,
+translates, repeats or removes an approved piece. Each piece keeps its
+physical PDF/page/block citation and stays in source order within a group.
+Uninspected/unknown totals stay visible; “approved pieces used” is not a
+claim that the source was covered completely.
+
+Selecting new ranges, files, chapters, or approved content invalidates
+the outline; choosing a group only rearranges exact excerpts and invalidates
+any prior copy receipt. The existing literal study excerpt and full-page
+transcription remain available. The outline can be explicitly copied or
+opened in the same unsaved editor; the prior chapter suggestion/confirmation
+still applies. No provider, network, write or release path is activated.

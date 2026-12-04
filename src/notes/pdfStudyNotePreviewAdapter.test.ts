@@ -10,6 +10,7 @@ import { prepareLocalPdfReview, preparePdfStudyNotePreview, type PdfStudyPreview
 import { buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, formatViewerRanges, parseLocalViewerRanges, summarizeLocalPdfReview, viewerRanges }
   from './localPdfReviewLedger';
 import { beginPdfStudyBlockReview,listPdfStudyTextBlocks,updatePdfStudyBlockChoice } from './pdfStudyTextBlocks';
+import { buildLocalPdfStudyOutline } from './localPdfStudyOutline';
 import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog } from './pdfStudyPackExcerpt';
 
 // The production browser build is exercised with the shipped worker, in PDF.js' local fake-worker mode.
@@ -472,6 +473,28 @@ test('real worker resolves mixed Sinhala teaching, formula and answer without ap
   })}]);
   assert.doesNotMatch(JSON.stringify(evidence),/THEORY_KEEP|EXERCISE_OMIT/u);
   assert.equal(buildLocalPdfDraftEvidence(result.ledger,catalog.runId,[{...page.anchor,approvedBlocks:[{number:1,start:5,end:4}]}]),undefined);
+});
+
+test('real local outline evidence retains late input and same-name files with unknown trailing-source coverage', async () => {
+  const {mixedStudyPdf} = createRequire(import.meta.url)('../../tests/notes/pdfMixedStudyFixture.cjs');
+  const result = localReady(await prepareLocalPdfReview(base([{file:file(long)}, {file:file(second)},
+    {file:file(Uint8Array.from(mixedStudyPdf()))}, {file:file(new TextEncoder().encode('invalid trailing source'))}])));
+  const catalog=createPdfStudyPackCatalog(result.input.sources,result.plan,result.ledger);
+  const first=catalog.reviewable.find(page=>page.label==='PDF 1, viewer page 69');
+  const final=catalog.reviewable.find(page=>page.label==='PDF 2, viewer page 3');
+  const mixed=catalog.reviewable.find(page=>page.label==='PDF 3, viewer page 1');
+  assert.ok(first && final && mixed);
+  const blocks=listPdfStudyTextBlocks(mixed.text).blocks;
+  const review=updatePdfStudyBlockChoice(beginPdfStudyBlockReview(catalog.runId,mixed.anchor),catalog.runId,mixed.anchor,mixed.text,blocks[0],'include');
+  assert.ok(review);
+  const proof=buildReviewedPdfStudyExcerpt(catalog,'study',new Map([[first.key,'include'],[final.key,'include']]),new Map([[mixed.key,review]]));
+  const outline=buildLocalPdfStudyOutline(proof,catalog.runId,new Map());
+  assert.ok(outline);
+  assert.deepEqual(outline.items.map(item=>item.citation),['PDF 1, viewer page 69','PDF 2, viewer page 3','PDF 3, viewer page 1 · text block 1 (partial page)']);
+  assert.match(outline.text,/FIRST_69_CANARY[\s\S]*SECOND_FINAL_CANARY[\s\S]*තාපය THEORY_KEEP/u);
+  assert.doesNotMatch(outline.text,/EXERCISE_OMIT|FORMULA_KEEP|ANSWER_KEEP/u);
+  assert.equal(result.ledger.unknownPageTotals,1);
+  assert.equal(proof.partial,true);
 });
 
 test('viewer range input is bounded and rejects printed labels/overflow rather than clipping', () => {

@@ -14,6 +14,8 @@ import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
 import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
+import { LocalPdfStudyOutlineGroups } from './LocalPdfStudyOutlineGroups';
+import { buildLocalPdfStudyOutline, type PdfStudyOutlineGroup } from './localPdfStudyOutline';
 import { LocalPdfLedgerView } from './LocalPdfLedgerView';
 import {
   buildLocalPdfDraftEvidence, buildLocalPdfReviewLedger, summarizeLocalPdfReview,
@@ -111,7 +113,8 @@ export default function NotesPdfLocalPreviewModal({
   const [mode, setMode] = useState<PdfStudyPackMode>('study');
   const [decisions, setDecisions] = useState<ReadonlyMap<string, PdfStudyPackDisposition>>(new Map());
   const [blockReviews, setBlockReviews] = useState<ReadonlyMap<string,PdfStudyBlockReview>>(new Map());
-  const [showExcerpt, setShowExcerpt] = useState(false);
+  const [reviewFormat,setReviewFormat] = useState<'exact'|'outline'>();
+  const [outlineGroups,setOutlineGroups] = useState<ReadonlyMap<string,PdfStudyOutlineGroup>>(new Map());
   const [copyStatus, setCopyStatus] = useState('');
   const reviewVersion = useRef(0);
   const copyPending = useRef(false);
@@ -143,7 +146,8 @@ export default function NotesPdfLocalPreviewModal({
     setReviewPageKey('');
     setDecisions(new Map());
     setBlockReviews(new Map());
-    setShowExcerpt(false);
+    setReviewFormat(undefined);
+    setOutlineGroups(new Map());
     setCopyStatus('');
   }
 
@@ -290,6 +294,13 @@ export default function NotesPdfLocalPreviewModal({
   const reviewedPage = pagesByKey.get(reviewPageKey);
   const excerpt = useMemo(() => catalog ? buildReviewedPdfStudyExcerpt(catalog, mode, decisions, blockReviews) : undefined,
     [catalog, mode, decisions, blockReviews]);
+  const canOutline = !!ready?.ledger && !provider && !saveReviewedNoteFixture && mode==='study';
+  const outline = useMemo(() => canOutline && reviewFormat==='outline' && excerpt && ready
+    ? buildLocalPdfStudyOutline(excerpt,ready.input.scope.runId,outlineGroups) : undefined,
+  [canOutline,reviewFormat,excerpt,ready,outlineGroups]);
+  const reviewText = reviewFormat==='outline' ? outline?.text : reviewFormat==='exact' ? excerpt?.text : undefined;
+  const knownSelectedPages = ready?.ledger?.rows.reduce((count,row)=>count+(row.selectionPages??0),0) ?? 0;
+  const unknownSelectedFiles = (ready?.ledger?.rows.filter(row=>row.selectionPages===undefined).length ?? 0) + (ready?.ledger?.omittedSlots??0);
   const activeBlockReview = mode==='study' && reviewedPage ? blockReviews.get(reviewedPage.key) : undefined;
   const blocks = useMemo(() => activeBlockReview && reviewedPage ? listPdfStudyTextBlocks(reviewedPage.text) : undefined,
     [activeBlockReview,reviewedPage]);
@@ -302,7 +313,8 @@ export default function NotesPdfLocalPreviewModal({
     if (rangesDirty || !ready || !reviewedPage || !isCurrent(ready.request) ||
         (mode === 'study' && (reviewedPage.questionList || blockReviews.has(reviewedPage.key)))) return;
     reviewVersion.current++;
-    setShowExcerpt(false);
+    setReviewFormat(undefined);
+    setOutlineGroups(new Map());
     setCopyStatus('');
     setDecisions(previous => new Map(previous).set(reviewedPage.key, disposition));
   }
@@ -312,7 +324,8 @@ export default function NotesPdfLocalPreviewModal({
     const key = reviewedPage.key;
     const selection = beginPdfStudyBlockReview(ready.input.scope.runId,reviewedPage.anchor);
     reviewVersion.current++;
-    setShowExcerpt(false);
+    setReviewFormat(undefined);
+    setOutlineGroups(new Map());
     setCopyStatus('');
     // Entering or leaving a block review never revives whole-page approval.
     setDecisions(previous=>{const next=new Map(previous);next.delete(key);return next;});
@@ -329,7 +342,8 @@ export default function NotesPdfLocalPreviewModal({
     const {key,anchor,text} = reviewedPage;
     const runId = ready.input.scope.runId;
     reviewVersion.current++;
-    setShowExcerpt(false);
+    setReviewFormat(undefined);
+    setOutlineGroups(new Map());
     setCopyStatus('');
     setBlockReviews(previous=>{
       const existing=previous.get(key);
@@ -338,15 +352,32 @@ export default function NotesPdfLocalPreviewModal({
     });
   }
 
+  function chooseReviewFormat(format:'exact'|'outline') {
+    if (!ready || rangesDirty || !excerpt?.included.length || !isCurrent(ready.request) ||
+        (format==='outline' && !canOutline)) return;
+    if (reviewFormat!==format) {
+      reviewVersion.current++;
+      setCopyStatus('');
+      setReviewFormat(format);
+    }
+  }
+
+  function chooseOutlineGroup(key:string,group:PdfStudyOutlineGroup) {
+    if (!ready || rangesDirty || !outline || !isCurrent(ready.request) || !outline.items.some(item=>item.key===key)) return;
+    reviewVersion.current++;
+    setCopyStatus('');
+    setOutlineGroups(previous=>new Map(previous).set(key,group));
+  }
+
   async function copyReviewedExcerpt() {
-    if (rangesDirty || !ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || copyPending.current) return;
+    if (rangesDirty || !ready || !isCurrent(ready.request) || !reviewText || !excerpt?.included.length || copyPending.current) return;
     const {request} = ready;
     const revision = reviewVersion.current;
     copyPending.current = true;
     try {
       // An explicitly clicked OS clipboard write cannot be cancelled or undone
       // here. A later source/scope change only suppresses its stale receipt.
-      await navigator.clipboard.writeText(excerpt.text);
+      await navigator.clipboard.writeText(reviewText);
       if (isCurrent(request) && revision === reviewVersion.current) setCopyStatus('Copied to the clipboard. Nothing was saved in StudyFlow.');
     } catch {
       if (isCurrent(request) && revision === reviewVersion.current) setCopyStatus('Clipboard access failed. Select and copy the text in the preview manually.');
@@ -356,8 +387,8 @@ export default function NotesPdfLocalPreviewModal({
   }
 
   function openDraft() {
-    if (rangesDirty || !ready || !isCurrent(ready.request) || !showExcerpt || !excerpt?.included.length || !catalog ||
-        !canOpenReviewedPdfNoteDraft(excerpt.text) || openedDraft.current) return;
+    if (rangesDirty || !ready || !isCurrent(ready.request) || !reviewText || !excerpt?.included.length || !catalog ||
+        !canOpenReviewedPdfNoteDraft(reviewText) || openedDraft.current) return;
     const localEvidence = ready.ledger && buildLocalPdfDraftEvidence(ready.ledger,ready.input.scope.runId,
       excerpt.included.map(page=>({...page.anchor,approvedBlocks:page.approvedBlocks})));
     if (ready.ledger && !localEvidence) return;
@@ -365,7 +396,10 @@ export default function NotesPdfLocalPreviewModal({
     // Only verified review text and bounded coverage cross into the unsaved editor, never the source
     // File, extraction input, source list, provider, or workspace actions.
     setDraft(Object.freeze({
-      scope: ready.input.scope, text: excerpt.text, mode,
+      scope: ready.input.scope, text: reviewText, mode,
+      ...(outline && {outlineCoverage:Object.freeze({
+        approvedPieces:outline.approvedPieces,usedPieces:outline.usedPieces,knownSelectedPages,unknownSelectedFiles,
+      })}),
       includedPages: excerpt.included.length,
       inspectedSelectionPages: localEvidence?.coverage.inspected ?? catalog.total,
       unavailablePages: localEvidence?.coverage.unavailable ?? (catalog.unavailable + catalog.uninspected),
@@ -567,21 +601,30 @@ export default function NotesPdfLocalPreviewModal({
             </div>}
         </div>}
         <button type="button" disabled={!excerpt.included.length} className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm disabled:opacity-50"
-          onClick={() => setShowExcerpt(true)}>Review exact excerpt</button>
-        {showExcerpt && <div className="space-y-2">
-          {(excerpt.partial || skippedFiles > 0) && <p className="text-sm font-medium">Partial excerpt, not the entire PDF selection.</p>}
-          <label className="block text-sm">Exact text to copy
-            <textarea readOnly value={excerpt.text} className="mt-1 block h-40 w-full rounded bg-[var(--bg-surface)] p-2 font-mono text-xs" />
+          onClick={() => chooseReviewFormat('exact')}>Review exact excerpt</button>
+        {canOutline && <button type="button" disabled={!excerpt.included.length}
+          className="ml-2 rounded-lg border border-[var(--border-subtle)] p-2 text-sm disabled:opacity-50"
+          onClick={() => chooseReviewFormat('outline')}>Review structured outline</button>}
+        {outline && <section aria-label="Structured study outline" className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3">
+          <h4 className="text-sm font-semibold">Structured study outline</h4>
+          <p className="text-xs">{outline.usedPieces} of {outline.approvedPieces} approved pieces used · {outline.usedPages} of {knownSelectedPages} known selected viewer pages used.</p>
+          {unknownSelectedFiles>0 && <p className="text-xs">Selected viewer totals unknown for {unknownSelectedFiles} PDF {unknownSelectedFiles===1 ? 'slot' : 'slots'}.</p>}
+          <LocalPdfStudyOutlineGroups items={outline.items} onChoose={chooseOutlineGroup} />
+        </section>}
+        {reviewText && <div className="space-y-2">
+          {(excerpt.partial || skippedFiles > 0) && <p className="text-sm font-medium">{outline ? 'Partial source, not the entire PDF selection.' : 'Partial excerpt, not the entire PDF selection.'}</p>}
+          <label className="block text-sm">{outline ? 'Exact outline text' : 'Exact text to copy'}
+            <textarea readOnly dir="auto" value={reviewText} className="mt-1 block h-40 w-full rounded bg-[var(--bg-surface)] p-2 font-mono text-xs" />
           </label>
           <button type="button" className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm"
-            onClick={() => void copyReviewedExcerpt()}>Copy reviewed excerpt</button>
+            onClick={() => void copyReviewedExcerpt()}>{outline ? 'Copy reviewed outline' : 'Copy reviewed excerpt'}</button>
           <p className="text-sm text-[var(--text-secondary)]">Paste into a new or existing note when ready. In Practice Tests or Flashcards, select that note and confirm the excerpt you want to use. This step creates nothing and does not assign a syllabus destination.</p>
-          <button ref={openDraftButton} type="button" disabled={!canOpenReviewedPdfNoteDraft(excerpt.text)}
+          <button ref={openDraftButton} type="button" disabled={!canOpenReviewedPdfNoteDraft(reviewText)}
             onClick={openDraft} className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm disabled:opacity-50">
             Open as note draft
           </button>
-          {!canOpenReviewedPdfNoteDraft(excerpt.text) &&
-            <p className="text-sm">Draft editor limit: {REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT.toLocaleString('en-US')} characters. Select fewer pages, or copy this exact excerpt instead.</p>}
+          {!canOpenReviewedPdfNoteDraft(reviewText) &&
+            <p className="text-sm">Draft editor limit: {REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT.toLocaleString('en-US')} characters. Select fewer pages, or copy this exact {outline ? 'outline' : 'excerpt'} instead.</p>}
           {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
         </div>}
       </section>}

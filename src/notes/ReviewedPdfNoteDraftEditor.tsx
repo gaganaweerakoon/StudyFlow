@@ -160,7 +160,7 @@ export default function ReviewedPdfNoteDraft({
         : 'Unsaved draft. Edits are kept only while this editor is open; changing workspace, account or Notes context discards them. Saving and assigning this draft are not available here.'}
     </p>
     <p aria-label="Draft source coverage" className="text-sm">
-      {seed.mode === 'study' ? 'Study excerpt' : 'Extracted-text transcription'} · {seed.localEvidence
+      {seed.outlineCoverage ? 'Structured study outline' : seed.mode === 'study' ? 'Study excerpt' : 'Extracted-text transcription'} · {seed.localEvidence
         ? seed.includedPages + ' approved · Attempted ' + seed.localEvidence.coverage.inspected + ' of ' +
           seed.localEvidence.coverage.knownViewerPages + ' known viewer pages'
         : seed.includedPages + ' included of ' + seed.inspectedSelectionPages + ' viewer pages'}
@@ -171,6 +171,10 @@ export default function ReviewedPdfNoteDraft({
       {seed.excludedFiles ? ` · ${seed.excludedFiles} PDF files excluded` : ''}
       {seed.partial ? ' · Partial source' : ' · Extracted text only'}
     </p>
+    {seed.outlineCoverage && <p className="text-xs">
+      Original outline: {seed.outlineCoverage.usedPieces} of {seed.outlineCoverage.approvedPieces} approved pieces used across {seed.includedPages} of {seed.outlineCoverage.knownSelectedPages} known selected viewer pages.
+      {seed.outlineCoverage.unknownSelectedFiles>0 && <> Selected viewer totals unknown for {seed.outlineCoverage.unknownSelectedFiles} PDF {seed.outlineCoverage.unknownSelectedFiles===1 ? 'slot' : 'slots'}.</>}
+    </p>}
     {seed.localEvidence && <details aria-label="Reviewed PDF sources" className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs">
       <summary className="cursor-pointer font-medium">Reviewed PDF sources</summary>
       {seed.localEvidence.unknownPageTotals > 0 && <p>Viewer totals unknown for {seed.localEvidence.unknownPageTotals} PDF slots.</p>}
