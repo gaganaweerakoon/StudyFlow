@@ -57,6 +57,9 @@ export const DashboardView: React.FC = () => {
     notes,
     focusTimer,
     startCurrentSessionFocus,
+    startPlannerFocus,
+    isCompanionFocusTimerSettled,
+    pushToast,
     toggleFocusRunning,
     takeFocusBreak,
     endFocusBreak,
@@ -107,6 +110,24 @@ export const DashboardView: React.FC = () => {
     }
     return list;
   })();
+  const startScheduledFocus = (eventId: string) => {
+    // A previously requested timer action may still be waiting for React to
+    // commit. Do not let this row navigate on a transient competing start.
+    const result = isCompanionFocusTimerSettled()
+      ? startPlannerFocus(eventId)
+      : { ok: false, reason: 'busy' } as const;
+    if (!result.ok) {
+      const notice = result.reason === 'busy'
+        ? 'Finish, dismiss or reset the current focus session before starting another.'
+        : result.reason === 'not_in_progress'
+          ? 'Only in-progress study blocks can start a linked timer. Open Focus for a manual timer.'
+          : 'That study block is no longer available for focus.';
+      pushToast(notice, 'dashboard-scheduled-focus');
+      return;
+    }
+    setRoute('focus');
+  };
+
   const dailyStudyHours = studyChart('daily', sessions, focusHistory, chartOptions)[0].actual;
   const dailyStudyMinutes = Math.round(dailyStudyHours * 60);
   const dailyPlan = plannedStudyHours(sessions, 'daily', now);
@@ -371,6 +392,7 @@ export const DashboardView: React.FC = () => {
               {todaySessions.length === 0 && <p className="py-3 text-sm">No more study sessions today.</p>}
               {todaySessions.map(({session: ses, from}) => {
                 const sub = subjects.find((s) => s.id === ses.subjectId);
+                const isProtected = ses.blockType === 'sleep' || ses.blockType === 'free';
                 return (
                   <div key={ses.id} className="py-2.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -390,13 +412,10 @@ export const DashboardView: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                    {from <= hour ? (
+                    {from <= hour && !isProtected ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          startCurrentSessionFocus();
-                          setRoute('focus');
-                        }}
+                        onClick={() => startScheduledFocus(ses.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium shrink-0 transition-opacity hover:opacity-90"
                         style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent-border)' }}
                       >
@@ -411,7 +430,7 @@ export const DashboardView: React.FC = () => {
                             : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        Upcoming
+                        {isProtected ? 'Protected' : 'Upcoming'}
                       </span>
                     )}
                   </div>
