@@ -102,6 +102,7 @@ import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../u
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
 import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type SyllabusLinks, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
+import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srsIntelligence';
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
 import {
   advanceFocusTimerState,
@@ -379,6 +380,7 @@ interface AppContextValue {
   sessions: StudySession[];
   addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[]) => string | undefined;
   beginPlannerTaskPlacement: (task: TaskItem) => TaskPlacement | undefined;
+  approveFlashcardMicroReviews: (selected: readonly ReviewedMicroReview[], epoch: number) => Promise<boolean>;
   addPlannerTaskSession: (placement: TaskPlacement, fields: Pick<StudySession, 'date' | 'startHour' | 'durationHours'>
     & Partial<Pick<StudySession, 'title' | 'location' | 'alarms'>>) => string | undefined;
   openPlannerLinkedTask: (sessionId: string, expectedTaskId: string) => void;
@@ -2705,6 +2707,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const plannerPlacementAvailable = useCallback(() =>
     mountedWorkspaceRef.current && !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current, []);
 
+  type MicroReviewAttempt = {
+    selected: readonly ReviewedMicroReview[];
+    epoch: number;
+    workspace: WorkspacePersistence | undefined;
+    resolve: (ok: boolean) => void;
+  };
+  const microReviewAttempt = useRef<MicroReviewAttempt | null>(null);
+  const [microReviewStage, setMicroReviewStage] = useState<{
+    attempt: MicroReviewAttempt;
+    additions?: StudySession[];
+  } | null>(null);
+  const ownsMicroReview = useCallback((attempt: MicroReviewAttempt) =>
+    plannerPlacementAvailable() && liveFixtureWorkspace.current === attempt.workspace &&
+    taskWorkspaceEpochRef.current === attempt.epoch, [plannerPlacementAvailable]);
+  useLayoutEffect(() => () => {
+    microReviewAttempt.current?.resolve(false);
+    microReviewAttempt.current = null;
+  },[]);
+  useLayoutEffect(() => {
+    if (!microReviewStage || microReviewAttempt.current !== microReviewStage.attempt) return;
+    const {attempt,additions} = microReviewStage;
+    const finish = (ok: boolean) => {
+      microReviewAttempt.current = null;
+      setMicroReviewStage(null);
+      attempt.resolve(ok);
+    };
+    if (!ownsMicroReview(attempt)) return finish(false);
+    // This is only the local Planner receipt, not a persisted-write guarantee.
+    const current = latestSnapshotRef.current;
+    if (additions) return finish(additions.every(row => current.sessions.includes(row)));
+
+    // Admission shares the transition lane so older calendar/deck/subject
+    // updates (including a separately stored recurrence) become visible first.
+    const now = new Date();
+    const hidden = new Set([...current.sessions.map(row => row.id), ...(current.removedOccurrences ?? [])]);
+    const projected = current.legacyArchive
+      ? [...current.sessions, ...legacyOccurrences(current.legacyArchive, calendarProjectionDates(localDay(now)))
+          .filter(row => !hidden.has(row.id))]
+      : current.sessions;
+    const placements = validateMicroReviewBatch(attempt.selected, current.decks, current.subjects, projected, now);
+    if (!placements) return finish(false);
+    const rows = placements.map(row => ({ ...row, id: `ses-${crypto.randomUUID()}` }));
+    setSessions(previous => previous === current.sessions && microReviewAttempt.current === attempt &&
+      ownsMicroReview(attempt) && latestSnapshotRef.current === current ? [...previous, ...rows] : previous);
+    setMicroReviewStage({ attempt, additions: rows });
+  }, [microReviewStage,ownsMicroReview]);
+
+  const approveFlashcardMicroReviews: AppContextValue['approveFlashcardMicroReviews'] = async (selected, epoch) => {
+    if (microReviewAttempt.current || !plannerPlacementAvailable() || taskWorkspaceEpochRef.current !== epoch) return false;
+    return new Promise(resolve => {
+      const attempt = { selected:selected.map(row => ({...row})), epoch, workspace, resolve };
+      microReviewAttempt.current = attempt;
+      startTransition(() => setMicroReviewStage({ attempt }));
+    });
+  };
+
   const beginPlannerTaskPlacement = useCallback((task: TaskItem) => {
     if (!plannerPlacementAvailable()) return;
     const current = latestSnapshotRef.current;
@@ -3658,6 +3716,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         addSession,
         beginPlannerTaskPlacement,
         addPlannerTaskSession,
+        approveFlashcardMicroReviews,
         openPlannerLinkedTask,
         calendarEventToOpen,
         clearCalendarEventToOpen,

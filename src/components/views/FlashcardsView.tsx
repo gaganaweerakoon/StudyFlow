@@ -102,10 +102,9 @@ export const FlashcardsView: React.FC = () => {
     deleteFlashcard,
     addDeck,
     updateDeckLinks,
-    addSession,
+    approveFlashcardMicroReviews,
     importFlashcardsBulk,
     getTaskWorkspaceEpoch,
-    saveWorkspace,
   } = useApp();
   const { askPip } = useAssistant();
 
@@ -133,6 +132,7 @@ export const FlashcardsView: React.FC = () => {
 
   // Micro-review approval state
   const [pendingMicroReviews, setPendingMicroReviews] = useState<ProposedMicroReview[] | null>(null);
+  const activeMicroReview = useRef<{ rows: ProposedMicroReview[]; epoch: number } | null>(null);
   const [selectedMicroIds, setSelectedMicroIds] = useState<Record<string, boolean>>({});
 
   // Local flashcard text import: only the latest open instance and file may own the preview.
@@ -150,7 +150,7 @@ export const FlashcardsView: React.FC = () => {
   const destinationRef = useRef('__new__');
   const [filePending, setFilePending] = useState(false);
   const [fileError, setFileError] = useState('');
-  React.useEffect(() => () => { fileReadVersion.current++; }, []);
+  React.useEffect(() => () => { fileReadVersion.current++; activeMicroReview.current = null; }, []);
 
   const todayIso = localDay(new Date());
 
@@ -277,10 +277,17 @@ export const FlashcardsView: React.FC = () => {
   };
 
   const handlePlanMicroReviews = () => {
+    const epoch = getTaskWorkspaceEpoch();
+    if (epoch === undefined) {
+      pushToast('The workspace is changing. Try planning micro-reviews again.');
+      return;
+    }
     const nowDate = new Date();
     const currentHour = nowDate.getHours() + nowDate.getMinutes() / 60;
-    const proposals = planMicroReviewSessions(srsAnalysis.decks, sessions, todayIso, currentHour, 4);
+    const proposals = planMicroReviewSessions(srsAnalysis.decks, sessions, localDay(nowDate), currentHour, 4);
     if (proposals.length === 0) {
+      activeMicroReview.current = null;
+      setPendingMicroReviews(null);
       pushToast('No micro-review suggestions fit the current schedule and review needs.');
       return;
     }
@@ -288,34 +295,32 @@ export const FlashcardsView: React.FC = () => {
     proposals.forEach((p) => {
       selection[p.id] = true;
     });
+    activeMicroReview.current = { rows: proposals, epoch };
     setPendingMicroReviews(proposals);
     setSelectedMicroIds(selection);
   };
 
-  const handleApproveMicroReviews = () => {
-    if (!pendingMicroReviews) return;
-    const approved = pendingMicroReviews.filter((p) => selectedMicroIds[p.id]);
-    if (approved.length === 0) {
+  const cancelMicroReviews = () => {
+    activeMicroReview.current = null;
+    setPendingMicroReviews(null);
+  };
+
+  const handleApproveMicroReviews = async () => {
+    const review = activeMicroReview.current;
+    if (!review || review.rows !== pendingMicroReviews) return;
+    const approved = review.rows.filter(row => selectedMicroIds[row.id]);
+    if (!approved.length) {
       pushToast('Select at least one micro-review block to schedule');
       return;
     }
-    for (const block of approved) {
-      const dayIndex = (new Date(`${block.date}T00:00:00Z`).getUTCDay() + 6) % 7;
-      addSession({
-        title: block.title,
-        subjectId: block.subjectId,
-        date: block.date,
-        dayIndex,
-        startHour: block.startHour,
-        durationHours: block.durationHours,
-        status: 'upcoming',
-        blockType: 'study',
-        countsTowardStudy: true,
-      });
+    // Consume the exact visible review synchronously; a second activation
+    // cannot submit the batch again while React removes the panel.
+    cancelMicroReviews();
+    if (!await approveFlashcardMicroReviews(approved, review.epoch)) {
+      pushToast('Nothing added. A selected time, deck or subject is no longer available. Check the Planner and review new suggestions.');
+      return;
     }
-    void saveWorkspace();
-    setPendingMicroReviews(null);
-    pushToast(`Scheduled ${approved.length} micro-review block${approved.length === 1 ? '' : 's'} in your Study Planner`);
+    pushToast(`Added ${approved.length} micro-review block${approved.length === 1 ? '' : 's'} to your Study Planner.`);
   };
 
   const surfaceStyle: React.CSSProperties = {
@@ -713,7 +718,7 @@ export const FlashcardsView: React.FC = () => {
                     Review & Approve Micro-Review Blocks
                   </h2>
                   <p className="text-[12px] text-[var(--text-muted)]">
-                    Auto-matched to open calendar slots before upcoming exams. Uncheck any block you do not want added.
+                    Check each deck, subject and time. If any selected block is no longer available, nothing will be added.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-[12px]">
@@ -764,7 +769,9 @@ export const FlashcardsView: React.FC = () => {
                         </div>
                         <div className="text-[11.5px] text-[var(--text-secondary)]">
                           <span className="font-mono-num">{item.date}</span> ·{' '}
-                          <span className="font-mono-num">{formatHourCompact(item.startHour)}</span> ({mins}m) · {item.reason}
+                          <span className="font-mono-num">{formatHourCompact(item.startHour)} to {item.startHour + item.durationHours === 24
+                            ? 'midnight' : formatHourCompact(item.startHour + item.durationHours)}</span> ({mins}m) ·{' '}
+                          {item.subjectId ? subjects.find(subject => subject.id === item.subjectId)?.name ?? 'Subject unavailable' : 'No subject'} · {item.reason}
                         </div>
                       </div>
                     </label>
@@ -775,7 +782,7 @@ export const FlashcardsView: React.FC = () => {
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setPendingMicroReviews(null)}
+                  onClick={cancelMicroReviews}
                   className="px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
                   style={{ border: '1px solid var(--border-subtle)' }}
                 >

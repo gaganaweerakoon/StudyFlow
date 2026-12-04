@@ -1,6 +1,8 @@
 import { parseFlashcardText } from './flashcardText';
 import type { ExamItem, FlashcardDeck, FlashcardItem, StudySession, Subject } from '../types/studyflow';
 import { findOpenSlotsForDay } from '../assistant/workspaceDiagnostics';
+import { localDay } from '../assistant/workspaceContext';
+import { plannerBlockStart } from './taskPlannerLink';
 
 export type RetentionRiskLevel = 'safe' | 'watch' | 'at_risk';
 
@@ -55,6 +57,53 @@ export interface ProposedMicroReview {
   atRiskCards: number;
   predictedRetention: number;
   reason: string;
+}
+
+export type ReviewedMicroReview = Readonly<Pick<ProposedMicroReview,
+  'id' | 'deckId' | 'deckTitle' | 'subjectId' | 'title' | 'date' | 'startHour' | 'durationHours'>>;
+
+type ReviewPlacement = Omit<StudySession, 'id'>;
+
+/** Validate only the reviewed times: never call the solver or substitute a newer slot. */
+export function validateMicroReviewBatch(
+  reviewed: readonly ReviewedMicroReview[], decks: readonly FlashcardDeck[], subjects: readonly Subject[],
+  calendar: readonly StudySession[], now: Date,
+): ReviewPlacement[] | undefined {
+  if (reviewed.length < 1 || reviewed.length > 4 || !Number.isFinite(now.getTime())) return;
+  const today = localDay(now);
+  const currentHour = now.getHours() + now.getMinutes() / 60 +
+    now.getSeconds() / 3600 + now.getMilliseconds() / 3_600_000;
+  const seen = new Set<string>();
+  const placements: ReviewPlacement[] = [];
+  const busy = [...calendar];
+  for (const row of reviewed) {
+    const matches = decks.filter(deck => deck.id === row.deckId);
+    const deck = matches.length === 1 ? matches[0] : undefined;
+    const end = row.startHour + row.durationHours;
+    if (!row.id || seen.has(row.id) || !deck || deck.title !== row.deckTitle || deck.subjectId !== row.subjectId ||
+        row.title !== `Micro-Review: ${row.deckTitle}` ||
+        !Number.isFinite(plannerBlockStart(row.date, row.startHour)) ||
+        !Number.isFinite(row.durationHours) || row.durationHours <= 0 || end > 24 ||
+        row.date < today || (row.date === today && row.startHour < currentHour)) return;
+    if (row.subjectId) {
+      const matches = subjects.filter(subject => subject.id === row.subjectId);
+      if (matches.length !== 1 || matches[0].archived) return;
+    }
+    // The same day-layout/missed filtering used by planning handles prior-day
+    // overnight and non-counting sleep/free blocks. Half-open boundaries may touch.
+    const open = findOpenSlotsForDay(busy,row.date,row.startHour,end,end - row.startHour);
+    if (!open.some(slot => slot.startHour === row.startHour && slot.endHour === end)) return;
+    const placement: ReviewPlacement = {
+      date:row.date,
+      dayIndex:(new Date(row.date + 'T00:00:00Z').getUTCDay() + 6) % 7,
+      startHour:row.startHour,durationHours:row.durationHours,title:row.title,subjectId:row.subjectId,
+      status:'upcoming',blockType:'study',countsTowardStudy:true,
+    };
+    seen.add(row.id);
+    placements.push(placement);
+    busy.push({...placement,id:row.id});
+  }
+  return placements;
 }
 
 function parseIsoDay(day: string): number {

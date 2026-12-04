@@ -9,6 +9,8 @@ import {
   parseAnkiTsvCsv,
   planMicroReviewSessions,
   recallPercentAtElapsed,
+  validateMicroReviewBatch,
+  type ReviewedMicroReview,
 } from './srsIntelligence';
 import type { ExamItem, FlashcardDeck, FlashcardItem, StudySession, Subject } from '../types/studyflow';
 
@@ -185,4 +187,56 @@ test('parseAnkiTsvCsv and exportDeckToAnkiTsv round-trip cleanly with TSV and qu
   ]);
   assert.match(exported, /^#separator:tab/);
   assert.match(exported, /Eigenvalue equation\tA v = lambda v\tLinear algebra/);
+});
+
+
+const approvalDeck = {id:'approval-deck',title:'Approvals',subjectId:'approval-subject',description:'',
+  lastReviewed:'',retentionRate:0} satisfies FlashcardDeck;
+const approvalSubject: Subject = {
+  id:'approval-subject',name:'Physics',code:'PHY',color:'#4f46e5',weeklyTargetHours:0,icon:'brain',
+  totalHours:0,lastStudied:'',nextExamDate:'',nextExamTitle:'',instructor:'',currentGrade:'',targetGrade:'',chapters:[],
+};
+const approvalRow: ReviewedMicroReview = {id:'review-one',deckId:approvalDeck.id,deckTitle:approvalDeck.title,subjectId:approvalSubject.id,
+  title:'Micro-Review: Approvals',date:'2026-12-05',startHour:20.75,durationHours:.25};
+const approvalBlock: StudySession = {id:'protected',title:'Protected nonstudy',subjectId:'',date:approvalRow.date,
+  dayIndex:5,startHour:21,durationHours:.5,status:'upcoming',blockType:'sleep',countsTowardStudy:false};
+const checkBatch = (reviewed: ReviewedMicroReview[], calendar: StudySession[],
+  now:Date=new Date(2026,11,5,20,44), decks:FlashcardDeck[]=[approvalDeck], subjects:Subject[]=[approvalSubject]) =>
+  validateMicroReviewBatch(reviewed,decks,subjects,calendar,now);
+
+test('exact micro-review approval is all-or-none and allows half-open adjacency', () => {
+  const second = {...approvalRow,id:'review-two',startHour:21};
+  assert.deepEqual(checkBatch([approvalRow],[approvalBlock])?.map(row=>[row.startHour,row.durationHours,row.subjectId]),
+    [[20.75,.25,approvalSubject.id]]);
+  assert.equal(checkBatch([approvalRow,second],[approvalBlock]),undefined);
+  assert.equal(checkBatch([approvalRow,{...second,startHour:20.875}],[]),undefined);
+  assert.equal(checkBatch([approvalRow,approvalRow],[]),undefined);
+  assert.equal(checkBatch([second],[{...approvalBlock,status:'missed'}])?.[0].startHour,21);
+});
+
+test('exact micro-review approval denies elapsed, invalid and out-of-day proposals', () => {
+  assert.equal(checkBatch([approvalRow],[],new Date(2026,11,5,20,45,0,1)),undefined);
+  assert.equal(checkBatch([approvalRow],[],new Date(2026,11,6,0,0)),undefined);
+  assert.equal(checkBatch([{...approvalRow,date:'2026-02-30'}],[],new Date(2026,0,1)),undefined);
+  assert.equal(checkBatch([{...approvalRow,startHour:23.75,durationHours:.5}],[]),undefined);
+  assert.equal(checkBatch([{...approvalRow,durationHours:0}],[]),undefined);
+});
+
+test('exact micro-review approval refuses stale target and retains existing unassigned decks', () => {
+  const now=new Date(2026,11,5,20,44);
+  assert.equal(checkBatch([approvalRow],[],now,[]),undefined);
+  assert.equal(checkBatch([approvalRow],[],now,[approvalDeck,approvalDeck]),undefined);
+  assert.equal(checkBatch([approvalRow],[],now,[{...approvalDeck,title:'New deck name'}]),undefined);
+  assert.equal(checkBatch([approvalRow],[],now,[{...approvalDeck,subjectId:''}]),undefined);
+  assert.equal(checkBatch([approvalRow],[],now,[approvalDeck],[{...approvalSubject,archived:true}]),undefined);
+  assert.equal(checkBatch([{...approvalRow,title:'Unreviewed title'}],[]),undefined);
+  assert.equal(checkBatch([{...approvalRow,subjectId:''}],[],now,[{...approvalDeck,subjectId:''}],[])?.[0].subjectId,'');
+});
+
+test('projected recurring overnight blocks protect the new calendar day', () => {
+  const overnight = {...approvalBlock,date:'2026-12-04',dayIndex:4,startHour:23.5,durationHours:1,recurring:true};
+  const morning = {...approvalRow,startHour:.25};
+  const after = {...approvalRow,startHour:.5};
+  assert.equal(checkBatch([morning],[overnight],new Date(2026,11,5,0)),undefined);
+  assert.equal(checkBatch([after],[overnight],new Date(2026,11,5,0))?.[0].startHour,.5);
 });
