@@ -29,6 +29,8 @@ export const FocusView: React.FC = () => {
   const {
     focus,
     liveMode,
+    pcMirrorReadOnly,
+    setConnectionSheetOpen,
     blocks,
     nowAbsMin,
     subjects,
@@ -74,7 +76,7 @@ export const FocusView: React.FC = () => {
   const isIdle = focus.phase === 'idle' || focus.phase === 'completed';
   const { heroSession, heroStatus } = resolveTodayStudyView(blocks, nowAbsMin);
   const activeHeroRemainder =
-    isIdle && heroSession && heroStatus === 'in_progress'
+    isIdle && !pcMirrorReadOnly && heroSession && heroStatus === 'in_progress'
       ? getMobileBlockFocusSeconds(heroSession, nowAbsMin, liveMode ? new Date().getSeconds() : 0)
       : null;
 
@@ -216,11 +218,19 @@ export const FocusView: React.FC = () => {
               }}
             >
               <Monitor className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-              <span>Started on PC · Phone controls synced</span>
+              {pcMirrorReadOnly ? (
+                <div className="space-y-1">
+                  <p role="status">{connection.mode === 'offline'
+                    ? 'Windows timer · Read-only while disconnected'
+                    : 'Windows timer · Waiting for updated state from PC'}</p>
+                  <button type="button" onClick={() => setConnectionSheetOpen(true)}
+                    className="text-[var(--accent)] underline underline-offset-2">Reconnect to PC</button>
+                </div>
+              ) : <span>Started on PC · Phone controls synced</span>}
             </div>
           )}
 
-          {(connection.mode === 'offline' || focus.pendingSyncWhenOnline) && (
+          {!pcMirrorReadOnly && (connection.mode === 'offline' || focus.pendingSyncWhenOnline) && (
             <div
               className="rounded-lg px-3 py-2 flex items-center gap-2 text-[calc(12px*var(--sf-font-scale,1))]"
               style={{
@@ -301,7 +311,8 @@ export const FocusView: React.FC = () => {
                   focus.showFullScreen
                 )
               }
-              className="flex-1 min-h-[48px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(14px*var(--sf-font-scale,1))] font-semibold transition-opacity hover:opacity-90"
+              disabled={pcMirrorReadOnly}
+              className="flex-1 min-h-[48px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(14px*var(--sf-font-scale,1))] font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               <Play className="w-4 h-4" />
@@ -314,7 +325,8 @@ export const FocusView: React.FC = () => {
               <button
                 type="button"
                 onClick={isRunning ? pauseFocus : resumeFocus}
-                className="flex-1 min-h-[48px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(14px*var(--sf-font-scale,1))] font-semibold transition-opacity hover:opacity-90"
+                disabled={pcMirrorReadOnly}
+                className="flex-1 min-h-[48px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(14px*var(--sf-font-scale,1))] font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
                 style={{
                   backgroundColor: isBreakPhase ? '#10B981' : 'var(--accent)',
                   color: '#FFFFFF',
@@ -326,7 +338,8 @@ export const FocusView: React.FC = () => {
               <button
                 type="button"
                 onClick={finishFocus}
-                className="min-h-[48px] px-4 rounded-xl inline-flex items-center justify-center gap-1.5 text-[calc(13.5px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
+                disabled={pcMirrorReadOnly}
+                className="min-h-[48px] px-4 rounded-xl inline-flex items-center justify-center gap-1.5 text-[calc(13.5px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--bg-surface-subtle)',
                   border: '1px solid var(--border-subtle)',
@@ -345,7 +358,8 @@ export const FocusView: React.FC = () => {
           <button
             type="button"
             onClick={() => takeBreak(breakMin)}
-            className="w-full min-h-[44px] px-4 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(13px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
+            disabled={pcMirrorReadOnly}
+            className="w-full min-h-[44px] px-4 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(13px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
             style={{
               backgroundColor: 'var(--bg-surface-subtle)',
               border: '1px solid var(--border-subtle)',
@@ -361,7 +375,8 @@ export const FocusView: React.FC = () => {
           <button
             type="button"
             onClick={endBreak}
-            className="w-full min-h-[44px] px-4 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(13px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
+            disabled={pcMirrorReadOnly}
+            className="w-full min-h-[44px] px-4 rounded-xl inline-flex items-center justify-center gap-2 text-[calc(13px*var(--sf-font-scale,1))] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
             style={{
               backgroundColor: 'var(--bg-surface-subtle)',
               border: '1px solid var(--border-subtle)',
@@ -395,7 +410,7 @@ export const FocusView: React.FC = () => {
           Focus
         </h1>
         <span className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)]">
-          Synced with {connection.pcName}
+          {pcMirrorReadOnly ? 'PC disconnected' : `Synced with ${connection.pcName}`}
         </span>
       </header>
 
@@ -484,7 +499,7 @@ export const FocusView: React.FC = () => {
       )}
 
       {/* When NO scheduled session is currently active and timer is idle: show ONLY Pomodoro or Custom (hours & minutes) */}
-      {isIdle && (
+      {isIdle && !pcMirrorReadOnly && (
         <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="flex items-center justify-between gap-2">
             <div>

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeId } from '../types/studyflow';
 import type { CompanionCalendar, CompanionFocusCommand, CompanionFocusUpdate } from '../companion/client';
 import {
@@ -58,7 +58,9 @@ export interface LiveCompanionData {
   lastSync?: number;
   busy: boolean;
   pcFocus?: CompanionFocusUpdate;
-  onFocusCommand?: (action: CompanionFocusCommand, sessionId?: string) => void;
+  /** Runtime checks the current link, even before React shows the disconnected state. */
+  canControlFocus?: () => boolean;
+  onFocusCommand?: (action: CompanionFocusCommand, sessionId?: string) => boolean;
   autoSync?: boolean;
   syncIntervalSeconds?: number;
   setAutoSync?: (enabled: boolean) => void;
@@ -68,6 +70,22 @@ export interface LiveCompanionData {
   onForget: () => void;
   onPair: () => void;
   alarmStatus?: { exact: boolean; notifications: boolean } | null;
+}
+
+const PC_MIRROR_RECONNECT = 'Reconnect to your PC to control this Windows timer.';
+
+function hasPcMirror(focus: CompanionFocusState, live: LiveCompanionData | undefined) {
+  return Boolean(live && focus.origin === 'pc' && focus.phase !== 'idle');
+}
+
+function canControlPc(live: LiveCompanionData | undefined) {
+  return live?.canControlFocus?.() === true;
+}
+
+function sameActionTarget(expected: CompanionFocusState, current: CompanionFocusState) {
+  return expected.origin === current.origin && expected.sessionId === current.sessionId &&
+    expected.localRunId === current.localRunId && expected.startedAtMs === current.startedAtMs &&
+    expected.phase === current.phase;
 }
 
 interface UsageResult {
@@ -124,6 +142,7 @@ interface SnoozedWakeUp {
 interface CompanionContextValue {
   // Navigation & overlays
   liveMode: boolean;
+  pcMirrorReadOnly: boolean;
   profileName?: string;
   syncOptions?: { autoSync: boolean; intervalSeconds: number; setAutoSync: (enabled: boolean) => void; setIntervalSeconds: (seconds: number) => void };
   activeTab: MobileTabId;
@@ -303,6 +322,10 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     } catch { /* Invalid local state is ignored. */ }
     return liveInitialFocus();
   });
+  const activeFocus = useRef({ focus, live });
+  useLayoutEffect(() => { activeFocus.current = { focus, live }; }, [focus, live]);
+  const finishedLocalRun = useRef<string | undefined>(undefined);
+  const pcMirrorReadOnly = hasPcMirror(focus, live) && !canControlPc(live);
   useEffect(() => {
     if (!live) return;
     if (focus.origin === 'phone' && focus.pendingSyncWhenOnline) {
@@ -478,6 +501,10 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     const remote = live?.pcFocus;
     if (!live?.connected || !remote?.focus?.timer) return;
     const timer = remote.focus.timer;
+    // Windows records the run's start even if it was paused before the first tick.
+    // Mirroring that identity here does not make it an offline phone record.
+    const pcStartedAt = typeof timer.startedAtMs === 'number' && Number.isSafeInteger(timer.startedAtMs) &&
+      timer.startedAtMs > 0 ? timer.startedAtMs : undefined;
     const pcElapsed = timer.running
       ? Math.max(0, Math.floor((remote.serverNowMs - remote.focus.at) / 1000))
       : 0;
@@ -491,7 +518,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       ? timer.phase === 'break' ? 'break' : 'focus'
       : timer.phase === 'break'
       ? 'break_paused'
-      : timer.elapsedSeconds > 0
+      : timer.elapsedSeconds > 0 || pcStartedAt !== undefined || Boolean(timer.pausedFocus)
       ? 'paused'
       : 'idle';
     const mappedPausedFocus = timer.pausedFocus
@@ -513,7 +540,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       ...prev,
       sessionId: timer.calendarSessionId ?? 'pc-timer',
       subjectId: timer.subjectId || 'synced-study',
-      localRunId: undefined, startedAtMs: undefined, customSubject: undefined,
+      localRunId: undefined, startedAtMs: pcStartedAt, customSubject: undefined,
       sessionTitle: timer.taskTitle || 'PC Focus Timer',
       phase,
       origin: 'pc',
@@ -533,7 +560,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       if (timer.phase === 'focus') showPhoneToast('Focus started on your PC · timer synchronized');
       if (!sessionStartEpoch) setSessionStartEpoch(Date.now() - elapsed * 1000);
     }
-    if (!timer.running && timer.elapsedSeconds === 0 && !timer.pausedFocus) setSessionStartEpoch(0);
+    if (phase === 'idle') setSessionStartEpoch(0);
     pcWasRunning.current = timer.running;
   }, [live?.pcFocus, live?.connected]);
 
@@ -575,6 +602,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
           return { ...prev, secondsLeft: Math.max(0, prev.secondsLeft - step), elapsedActiveSeconds: prev.elapsedActiveSeconds + step };
         }
         if (prev.secondsLeft <= step) {
+          // Project the clock, not the phase. A cached PC break must never become
+          // a phone-owned idle slot while waiting for Windows to publish its next state.
+          if (hasPcMirror(prev, activeFocus.current.live)) {
+            return prev.secondsLeft > 0 ? { ...prev, secondsLeft: 0 } : prev;
+          }
           // Break finished: if mid-session break, restore paused focus WITHOUT auto-starting!
           if (prev.pausedFocus) {
             return {
@@ -692,6 +724,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const jumpToAbsMin = useCallback(
     (targetAbsMin: number) => {
+      if (activeFocus.current.live) return;
       const clamped = Math.max(0, Math.min(6 * 1440 + 1439, Math.round(targetAbsMin)));
       const { dayIndex } = fromAbsMin(clamped);
       setNowAbsMin(clamped);
@@ -774,7 +807,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
       // Sync focus title if linked to the edited block
       if (patch.title && focus.sessionId === blockId) {
-        setFocus((prev) => ({ ...prev, sessionTitle: patch.title! }));
+        setFocus((prev) => hasPcMirror(prev, activeFocus.current.live) ? prev : { ...prev, sessionTitle: patch.title! });
       }
     },
     [dismissedAlertIds, focus.sessionId, nowAbsMin, permissions, snoozedWakeUp]
@@ -813,6 +846,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const startFocusForBlock = useCallback(
     (blockId?: string, origin: 'phone' | 'pc' | 'alarm' = 'phone', openFullScreen = false) => {
+      const { focus: currentFocus, live: latestLive } = activeFocus.current;
+      if (hasPcMirror(currentFocus, latestLive) && !canControlPc(latestLive)) {
+        showPhoneToast(PC_MIRROR_RECONNECT);
+        return;
+      }
       const target: ScheduleBlock =
         blocks.find((b) => b.id === blockId) ??
         blocks.find((b) => {
@@ -827,10 +865,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
           startMin: fromAbsMin(nowAbsMin).minuteOfDay, durationMin: 25, advanceNoticeMin: 0,
           ringAtStart: false, focusIntervalMin: 25, remindAtBedtime: false, wakeAtEnd: false };
 
-      if (live?.connected && live.onFocusCommand) {
-        live.onFocusCommand('start', target.id === 'local-focus' ? '' : target.id);
-        setActiveTab('focus');
-        showPhoneToast('Start request sent to PC');
+      if (live?.connected || canControlPc(latestLive)) {
+        if (live?.onFocusCommand?.('start', target.id === 'local-focus' ? '' : target.id)) {
+          setActiveTab('focus');
+          showPhoneToast('Start request sent to PC');
+        } else showPhoneToast(PC_MIRROR_RECONNECT);
         return;
       }
 
@@ -944,6 +983,12 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const switchToPendingSession = useCallback(() => {
     if (!pendingSessionPrompt) return;
+    const latest = activeFocus.current;
+    if (!sameActionTarget(focus, latest.focus)) return;
+    if (hasPcMirror(latest.focus, latest.live) && !canControlPc(latest.live)) {
+      showPhoneToast(PC_MIRROR_RECONNECT);
+      return;
+    }
     const targetBlock = pendingSessionPrompt.block;
     const effectiveElapsed = focus.pausedFocus
       ? focus.pausedFocus.elapsedActiveSeconds
@@ -967,10 +1012,15 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, [pendingSessionPrompt, focus, focusOwner, live, startFocusForBlock, showPhoneToast]);
 
   const startCustomFocus = useCallback((subject: string, minutes: number) => {
+    const latest = activeFocus.current;
+    if (hasPcMirror(latest.focus, latest.live) && !canControlPc(latest.live)) {
+      showPhoneToast(PC_MIRROR_RECONNECT);
+      return;
+    }
+    if (latest.focus.phase !== 'idle' && latest.focus.phase !== 'completed') return;
     const chosen = live?.subjects?.find(s => s.id === subject || s.name.toLowerCase() === subject.trim().toLowerCase());
     const title = chosen?.name ?? subject.trim();
     if (!title || !Number.isFinite(minutes) || minutes < 1 || minutes > MAX_FOCUS_MINUTES) return;
-    if (focus.phase !== 'idle' && focus.phase !== 'completed') return;
     const clampedMinutes = clampFocusMinutes(minutes);
     const breakMin = clampBreakMinutes(settings.defaultBreakMinutes ?? 5);
     setSessionStartEpoch(Date.now());
@@ -997,34 +1047,41 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     showPhoneToast('Custom timer started on this phone');
   }, [connection.mode, focus.phase, live, setActiveTab, settings.defaultBreakMinutes, showPhoneToast]);
 
+  // A command offered by an old render may not act on either a different run
+  // or a link that has already failed. A live PC mirror never enters local controls.
+  const handlePcAction = useCallback((
+    visible: CompanionFocusState, renderedLive: LiveCompanionData | undefined,
+    command: CompanionFocusCommand, confirmation: string, sessionId?: string,
+  ) => {
+    const current = activeFocus.current;
+    if (!current.live) return false;
+    if (renderedLive?.focusOwner !== current.live.focusOwner || !sameActionTarget(visible, current.focus)) return true;
+    if (current.focus.origin !== 'pc') return false;
+    if (renderedLive?.onFocusCommand?.(command, sessionId)) showPhoneToast(confirmation);
+    else showPhoneToast(PC_MIRROR_RECONNECT);
+    return true;
+  }, [showPhoneToast]);
+
   const pauseFocus = useCallback(() => {
-    if (live?.connected && live.onFocusCommand && focus.origin === 'pc') {
-      live.onFocusCommand('pause'); showPhoneToast('Pause request sent to PC'); return;
-    }
+    if (handlePcAction(focus, live, 'pause', 'Pause request sent to PC')) return;
     setFocus((prev) => ({
       ...prev,
       phase: prev.phase === 'break' ? 'break_paused' : 'paused',
       pendingSyncWhenOnline: connection.mode === 'offline' ? true : prev.pendingSyncWhenOnline,
     }));
-  }, [connection.mode, live, showPhoneToast, focus.origin]);
+  }, [connection.mode, focus, live, handlePcAction]);
 
   const resumeFocus = useCallback(() => {
-    if (live?.connected && live.onFocusCommand && focus.origin === 'pc') {
-      live.onFocusCommand('resume'); showPhoneToast('Resume request sent to PC'); return;
-    }
+    if (handlePcAction(focus, live, 'resume', 'Resume request sent to PC')) return;
     setFocus((prev) => ({
       ...prev,
       phase: prev.phase === 'break_paused' ? 'break' : 'focus',
       pendingSyncWhenOnline: connection.mode === 'offline' ? true : prev.pendingSyncWhenOnline,
     }));
-  }, [connection.mode, live, showPhoneToast, focus.origin]);
+  }, [connection.mode, focus, live, handlePcAction]);
 
   const takeBreak = useCallback((customBreakMinutes?: number) => {
-    if (live?.connected && live.onFocusCommand && focus.origin === 'pc') {
-      live.onFocusCommand('take_break', focus.sessionId);
-      showPhoneToast('Break request sent to PC');
-      return;
-    }
+    if (handlePcAction(focus, live, 'take_break', 'Break request sent to PC', focus.sessionId)) return;
     const breakMin = clampBreakMinutes(customBreakMinutes ?? settings.defaultBreakMinutes ?? 5);
     setActiveBanner(null);
     setFocus((prev) => {
@@ -1046,14 +1103,10 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       };
     });
     showPhoneToast(`Break started (${breakMin}m) · session paused`);
-  }, [focus.origin, focus.sessionId, live, settings.defaultBreakMinutes, showPhoneToast]);
+  }, [focus, live, handlePcAction, settings.defaultBreakMinutes, showPhoneToast]);
 
   const endBreak = useCallback(() => {
-    if (live?.connected && live.onFocusCommand && focus.origin === 'pc') {
-      live.onFocusCommand('end_break', focus.sessionId);
-      showPhoneToast('Returning to paused session on PC');
-      return;
-    }
+    if (handlePcAction(focus, live, 'end_break', 'Returning to paused session on PC', focus.sessionId)) return;
     setFocus((prev) => {
       if (prev.phase !== 'break' && prev.phase !== 'break_paused') return prev;
       if (prev.pausedFocus) {
@@ -1076,18 +1129,21 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       };
     });
     showPhoneToast('Session paused — tap Resume when ready');
-  }, [focus.origin, focus.sessionId, live, showPhoneToast]);
+  }, [focus, live, handlePcAction, showPhoneToast]);
 
   const finishFocus = useCallback(() => {
-    if (live?.connected && live.onFocusCommand && focus.origin === 'pc') {
-      live.onFocusCommand('complete'); showPhoneToast('Finish request sent to PC; rate it on Windows'); return;
-    }
-    const effectiveElapsed = focus.pausedFocus ? focus.pausedFocus.elapsedActiveSeconds : focus.elapsedActiveSeconds;
-    if (live && focus.origin === 'phone' && effectiveElapsed > 0) {
+    if (handlePcAction(focus, live, 'complete', 'Finish request sent to PC; rate it on Windows')) return;
+    const current = activeFocus.current.focus;
+    const effectiveElapsed = current.pausedFocus ? current.pausedFocus.elapsedActiveSeconds : current.elapsedActiveSeconds;
+    let savedOnPhone = false;
+    if (live && current.origin === 'phone' && current.localRunId && finishedLocalRun.current === current.localRunId) return;
+    if (live && current.origin === 'phone' && effectiveElapsed > 0) {
       try {
-        const record = phoneRecord(focus, 'completed', Date.now());
+        const record = phoneRecord(current, 'completed', Date.now());
         if (!record) throw new Error('Missing session identity');
         queueOfflineRecord(focusOwner, record);
+        finishedLocalRun.current = record.id;
+        savedOnPhone = true;
       } catch { showPhoneToast('Could not save the local session'); return; }
     }
     setFocus((prev) => ({
@@ -1102,14 +1158,21 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       pendingSyncWhenOnline: false,
     }));
     showPhoneToast(live
-      ? live.isPaired ? 'Focus session saved on phone · pending Windows sync' : 'Focus session saved on this phone only'
+      ? savedOnPhone
+        ? live.isPaired ? 'Focus session saved on phone · pending Windows sync' : 'Focus session saved on this phone only'
+        : 'Timer ended · no time to save'
       : connection.mode === 'offline'
         ? 'Session saved locally · will sync when connected'
         : 'Focus session completed & synced'
     );
-  }, [connection.mode, showPhoneToast, live, focus, focusOwner]);
+  }, [connection.mode, showPhoneToast, live, focus, focusOwner, handlePcAction]);
 
   const startBreakInterval = useCallback(() => {
+    const latest = activeFocus.current;
+    if (hasPcMirror(latest.focus, latest.live)) {
+      if (!canControlPc(latest.live)) showPhoneToast(PC_MIRROR_RECONNECT);
+      return;
+    }
     const breakMin = clampBreakMinutes(settings.defaultBreakMinutes ?? focus.breakMinutes ?? 5);
     setActiveBanner(null);
     setFocus((prev) => ({
@@ -1125,6 +1188,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, [focus.breakMinutes, setActiveTab, settings.defaultBreakMinutes, showPhoneToast]);
 
   const skipBreakInterval = useCallback(() => {
+    const latest = activeFocus.current;
+    if (hasPcMirror(latest.focus, latest.live)) {
+      if (!canControlPc(latest.live)) showPhoneToast(PC_MIRROR_RECONNECT);
+      return;
+    }
     setActiveBanner(null);
     setFocus((prev) => ({
       ...prev,
@@ -1143,6 +1211,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, []);
 
   const simulateFocusIntervalEnd = useCallback(() => {
+    if (activeFocus.current.live) return;
     const endTime =
       focus.startedAtAbsMin !== null
         ? focus.startedAtAbsMin + focus.intervalMinutes
@@ -1295,6 +1364,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const setConnectionMode = useCallback(
     (mode: ConnectionMode) => {
+      if (activeFocus.current.live) return;
       setConnection((prev) => ({
         ...prev,
         mode,
@@ -1443,6 +1513,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, [activeAlarm, activeTab, connectionSheetOpen, dismissActiveAlarm, focus.showBreakSheet, focus.showFullScreen, pairingOpen, selectedBlockId, tabHistory]);
 
   const resetDemoState = useCallback(() => {
+    if (activeFocus.current.live) return;
     setBlocks(INITIAL_SCHEDULE_BLOCKS);
     setSnoozedWakeUp(null);
     setDismissedAlertIds(new Set());
@@ -1475,6 +1546,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const value: CompanionContextValue = {
     liveMode: Boolean(live),
+    pcMirrorReadOnly,
     profileName: live?.profileName,
     syncOptions: live?.setAutoSync && live.setSyncIntervalSeconds ? {
       autoSync: live.autoSync !== false,
