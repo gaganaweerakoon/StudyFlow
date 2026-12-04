@@ -175,8 +175,8 @@ export const PracticeTestsView: React.FC = () => {
                   type="button"
                   onClick={() =>
                     askPip(
-                      `I just scored ${score}% on "${activeQuiz.title}" with weak topics: ${result.weakTopics.join(', ')}. Give me targeted advice and schedule a 45-minute review session or make flashcards for these weak topics.`,
-                      { openFloating: true },
+                      'Review the selected practice test’s weak topics and suggest a targeted study plan.',
+                      { openFloating:true, practiceQuizId:activeQuiz.id },
                     )
                   }
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap"

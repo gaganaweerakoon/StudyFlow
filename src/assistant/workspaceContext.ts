@@ -1,3 +1,4 @@
+import { practiceQuizWireMetadata, projectPracticeQuizzes } from './practiceDiagnostics';
 import { enabledMemory, relevantPreferences } from './studyPreferences';
 import { isChapterArchived, chapterNumber, groupedChapters, matchesSyllabusScope, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
 import type { useApp } from '../context/AppContext';
@@ -13,6 +14,8 @@ export interface WorkspaceContextOptions {
   subjectId?: string;
   chapterId?: string;
   unitId?: string;
+  /** A separate verified Practice scope; false explicitly removes practice data. */
+  practiceScope?: false | { subjectId?: string; unitId?: string; chapterId?: string; quizId?: string };
   /** Ordinary no-tool Gemini turns only; rows and counts are projected before ranking. */
   taskCalendarProjection?: {
     subjectId: string;
@@ -222,12 +225,17 @@ export function workspaceContext(
     /\b(flashcards?|decks?|cards?|spaced repetition|recall|due)\b/i.test(lower) ||
     matchesAnyRecordTitle(lower, app.decks.map((d) => d.title));
 
+  const practiceScope = options.practiceScope ?? {
+    subjectId:options.subjectId,unitId:options.unitId,chapterId:options.chapterId,
+  };
+  const visiblePractice = practiceScope === false ? [] :
+    projectPracticeQuizzes(app.quizzes,app.subjects,practiceScope,6);
   const detectedPractice =
-    (asksAnalysisOrAdvice && app.quizzes.length > 0) ||
+    (asksAnalysisOrAdvice && visiblePractice.length > 0) ||
     asksDestructive ||
     page === 'practice' ||
     /\b(practice|quiz|quizzes|mock|practice tests?|weak topics?|score)\b/i.test(lower) ||
-    matchesAnyRecordTitle(lower, app.quizzes.map((q) => q.title));
+    matchesAnyRecordTitle(lower, visiblePractice.map(q=>q.title));
 
   const detectedFocus =
     (asksAnalysisOrAdvice && (app.focusTimer.running || app.focusHistory.length > 0)) ||
@@ -295,7 +303,7 @@ export function workspaceContext(
       notes: app.notes,
       decks: app.decks,
       flashcards: app.flashcards,
-      quizzes: app.quizzes,
+      quizzes: asksPractice ? visiblePractice : [],
       focusHistory: app.focusHistory,
       dailyGoalHours: app.preferences?.dailyGoalHours,
       weeklyGoalHours: app.preferences?.weeklyGoalHours,
@@ -543,20 +551,13 @@ export function workspaceContext(
     );
   }
 
-  if (asksPractice && app.quizzes.length > 0) {
-    const orderedQuizzes = [...app.quizzes].sort(
-      (a, b) => Number(matchesSubject(b)) - Number(matchesSubject(a)),
-    );
+  if (asksPractice && practiceScope !== false && visiblePractice.length > 0) {
     add(
       'Practice Tests',
-      orderedQuizzes.slice(0, 6).map((q) => ({
-        id: q.id,
-        title: clip(q.title),
-        subjectId: q.subjectId,
-        syllabusLinks: q.syllabusLinks,
-        questionCount: q.questions.length,
-        lastScore: q.lastScore,
-        topics: [...new Set(q.questions.map((item) => item.topic))].slice(0, 4),
+      visiblePractice.map(q => ({
+        ...practiceQuizWireMetadata(q,app.subjects,practiceScope),
+        topics: [...new Set(q.questions.flatMap(item => typeof item?.topic==='string' && item.topic.trim()
+          ? [clip(item.topic)] : []))].slice(0, 4),
       })),
     );
   }

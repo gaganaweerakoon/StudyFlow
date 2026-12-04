@@ -1,3 +1,4 @@
+import { practiceQuizWireMetadata, projectPracticeQuizzes, readOwnedWeakTopics } from './practiceDiagnostics';
 import { isChapterArchived } from '../utils/syllabusHierarchy';
 import { plannedStudyHours, studyChart } from '../utils/workspaceMetrics';
 import { layoutCalendarDay } from '../utils/calendarLayout';
@@ -202,24 +203,19 @@ export function computeWorkspaceDiagnostics(
     };
   });
 
-  const recentQuizzes = input.quizzes.slice(0, 8).map((q) => ({
-    id: q.id,
-    title: q.title,
-    lastScore: q.lastScore,
-    questionCount: q.questions.length,
-    subjectCode: subjectById.get(q.subjectId)?.code,
-  }));
-
-  const weakTopicSet = new Set<string>();
-  for (const quiz of input.quizzes) {
-    const latest = [...(quiz.attempts ?? [])].sort((a, b) => b.at.localeCompare(a.at))[0];
-    if (latest?.review) {
-      for (const q of latest.review.questions) {
-        if (latest.review.marks[q.id]?.correct === false && q.topic?.trim()) weakTopicSet.add(q.topic.trim());
-      }
-    }
-  }
-  const weakQuizTopics = Array.from(weakTopicSet).slice(0, 5);
+  const visiblePractice = projectPracticeQuizzes(input.quizzes,input.subjects,{},8);
+  const recentQuizzes = visiblePractice.map(q => {
+    const { id, title, lastScore, questionCount, subjectId } = practiceQuizWireMetadata(q,input.subjects,{});
+    const code = subjectId && subjectById.get(subjectId)?.code;
+    return {
+      id,
+      title,
+      lastScore,
+      questionCount,
+      subjectCode: typeof code === 'string' ? code.slice(0,32) : undefined,
+    };
+  });
+  const weakQuizTopics = [...new Set(visiblePractice.flatMap(readOwnedWeakTopics))].slice(0,5);
 
   const focusMinutesLogged = input.focusHistory.reduce((acc, f) => acc + (f.durationMinutes || 0), 0);
   const ratedFocus = input.focusHistory.filter((f) => typeof f.qualityRating === 'number' && f.qualityRating > 0);

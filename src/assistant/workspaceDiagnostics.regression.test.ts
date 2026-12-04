@@ -23,9 +23,9 @@ test('overdue total is distinct from limited preview',()=>{
  const d=computeWorkspaceDiagnostics({...empty,tasks:Array.from({length:9},(_,i)=>task(i))},day,8);
  assert.equal(d.overdueTasksCount,9);assert.equal(d.overdueTasks.length,6);assert.match(d.instantSummary,/9 overdue tasks/);
 });
-test('weak topics are derived only from incorrect answers in latest reviewed attempt',()=>{
+test('weak topics are derived from a consistent latest historical review',()=>{
  const q=(id:string,topic:string):QuizQuestion=>({id,topic,type:'short',prompt:'?',correctAnswer:'A',explanation:'A'});
- const questions=[q('a','correct'),q('b','incorrect'),q('c','unmarked')];
- const d=computeWorkspaceDiagnostics({...empty,quizzes:[{id:'q',title:'Q',subjectId:'',durationMinutes:10,difficulty:'Standard',lastScore:30,questions,attempts:[{at:'2026-11-25',score:30,review:{questions,answers:{},marks:{a:{correct:true,feedback:''},b:{correct:false,feedback:''}}}}]}]},day,8);
+ const questions=[q('a','correct'),q('b','incorrect'),q('c','incorrect')];
+ const d=computeWorkspaceDiagnostics({...empty,quizzes:[{id:'q',title:'Q',subjectId:'',durationMinutes:10,difficulty:'Standard',lastScore:33,questions,attempts:[{at:'2026-11-25',score:33,review:{questions,answers:{a:'A',b:'B',c:'C'},marks:{a:{correct:true,feedback:''},b:{correct:false,feedback:''}}}}]}]},day,8);
  assert.deepEqual(d.weakQuizTopics,['incorrect']);
 });

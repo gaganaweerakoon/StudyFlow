@@ -1,3 +1,4 @@
+import { projectPracticeQuizzes } from './practiceDiagnostics';
 import {
   captureCompletedTaskReview, COMPLETED_TASK_SCOPE, COMPLETED_TASK_UNAVAILABLE, COMPLETED_TASK_UNVERIFIED,
   isExactCompletedTaskClear, looksLikeCompletedTaskClear, makeCompletedTaskReview,
@@ -213,6 +214,8 @@ interface TurnContextSelection {
   scopeSkipped?: boolean;
   includeWorkspace: boolean;
   boundTask?: BoundTaskSnapshot;
+  /** Selected by the first-party Practice Tests coaching button, not inferred from prompt text. */
+  practiceQuizId?: string;
 }
 
 export interface ChatMessage extends ChatTurn {
@@ -596,7 +599,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, []);
   const requestSeqRef = useRef(0);
   const scopeEpochRef = useRef(0);
-  const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string } | null>(null);
+  const pendingAskPrompt = useRef<{ prompt: string; sourceNoteId?: string; practiceQuizId?: string } | null>(null);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const activeIdRef = useRef(activeId);
@@ -1612,6 +1615,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? skipScopeForTurn
         : false;
     const isHistoricalSnapshot = Boolean(options?.regenerating || options?.baseMessages);
+    const practiceWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
     const outboundScopeIdentity = {
       epoch: scopeEpochRef.current,
       chatId: active.id,
@@ -1717,7 +1721,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const explicitChannelsForTurn = [...new Set([
       ...canonical.resolved.explicitChannels, ...(options?.turnContext?.explicitChannels ?? []),
     ])].filter(id => !activeExcluded.includes(id));
+    const practiceQuizId = options?.turnContext?.practiceQuizId;
     const turnContext: TurnContextSelection = {
+      ...(practiceQuizId !== undefined ? { practiceQuizId } : {}),
       excludedChannels: activeExcluded,
       explicitChannels: explicitChannelsForTurn,
       pinnedMentions: activePinned,
@@ -3013,6 +3019,25 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ),
         }
       : undefined;
+    const livePracticeScope = verifiedOutboundScope ?? resolveConversationTurnScope({
+      ...turnScopeInput,
+      subjects: workspace.subjects,
+      excludedChannels:activeExcluded.filter(channel=>channel!=='syllabus'),
+      rejectStaleScope:true,
+    });
+    const practiceScope = !includeWorkspace || !includeContextRef.current || outboundScopeChanged ||
+      practiceWorkspaceEpoch === undefined || workspace.getTaskWorkspaceEpoch() !== practiceWorkspaceEpoch ||
+      activeExcluded.includes('practice') || dismissedChannelsRef.current.includes('practice') ||
+      hasUnresolvedScopeMention(typed,inline) || livePracticeScope.status==='ambiguous'
+      ? false as const
+      : { ...livePracticeScope.scope, ...(practiceQuizId === undefined ? {} : { quizId:practiceQuizId }) };
+    if (practiceQuizId !== undefined && (practiceScope === false ||
+        !projectPracticeQuizzes(workspace.quizzes,workspace.subjects,practiceScope,1).length)) {
+      if (activeRequest.current === control) activeRequest.current = null;
+      setBusy(false);
+      setNotice('That Practice Test is no longer available in your selected workspace scope. Open the test and try again.');
+      return;
+    }
     const sendContextResult = generateImage || taskDate || boundTaskPayload || isolatedA04Destination
       ? null
       : !explicitOnly
@@ -3028,6 +3053,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               unitId: selectedScope?.unit?.id,
               chapterId: scopedChapter?.id,
               taskCalendarProjection,
+              practiceScope,
             },
           )
         : explicitChannelsForTurn.length > 0
@@ -3043,6 +3069,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 unitId: selectedScope?.unit?.id,
                 chapterId: scopedChapter?.id,
                 taskCalendarProjection,
+                practiceScope,
               },
             )
           : null;
@@ -3069,6 +3096,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             ...(!activeExcluded.includes('tasks') ? (['tasks'] as WorkspaceChannelId[]) : []),
           ])]
         : sendContextResult?.channels ?? [];
+
+    const sendsPracticeContext = !seriesSubject && practiceScope !== false &&
+      Boolean(sendContextResult?.channels.includes('practice'));
+    const practiceDispatch = sendsPracticeContext ? {
+      beforeDispatch() {
+        const live = currentApp.current;
+        if (activeRequest.current !== control || control.signal.aborted ||
+            !includeContextRef.current || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
+            activeIdRef.current !== outboundScopeIdentity.chatId ||
+            accountScopeRef.current !== outboundScopeIdentity.account ||
+            workspaceScopeRef.current !== outboundScopeIdentity.workspace ||
+            live.getTaskWorkspaceEpoch() !== practiceWorkspaceEpoch ||
+            live.quizzes !== workspace.quizzes || live.subjects !== workspace.subjects ||
+            dismissedChannelsRef.current.includes('practice')) {
+          throw new Error('Your Practice Test context changed. Review your scope and send again.');
+        }
+      },
+    } : undefined;
 
     const requestContext = taskDate
       ? JSON.stringify({ task: { id: taskDate.taskId, title: taskDate.title, subject: taskDate.subjectName,
@@ -3344,7 +3389,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         },
       };
       const events = replyNote && destination?.subjectId ? noteFromReply() :
-        sendChat(request, key, control.signal, seriesDispatch);
+        sendChat(request, key, control.signal, seriesDispatch || practiceDispatch);
       for await (const event of events) {
         if (event.type === 'text') {
           responseText += event.text;
@@ -3432,7 +3477,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           const allRawCommands = actionCalls;
           if (!allowedTools.length && !generateImage && inspectInteractiveReply(text).invalid) {
             text = interactiveFallback;
-            if (!event.truncated) {
+            if (!event.truncated && !sendsPracticeContext) {
               setNotice('Rebuilding interactive diagram…');
               const repaired = await repairInteractiveReply(request, repair => sendChat(repair, key, control.signal));
               if (control.signal.aborted) {
@@ -3910,7 +3955,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           appliedActions: finalReceipt.appliedActions,
           actionLinks: finalReceipt.actionLinks,
         }));
-        if (status === 'complete' && !taskDate && shouldAutoTitle && !isTauri()) {
+        if (status === 'complete' && !taskDate && !sendsPracticeContext && shouldAutoTitle && !isTauri()) {
           void generateAiChatTitle(targetChatId, prompt, finalAssistantText || responseText, provider, model, key);
         }
       }
@@ -3963,6 +4008,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function editFailedAttempt(id: string) {
     const target = failedAttempts.find((item) => item.id === id);
     if (!target) return;
+    if (target.turnContext?.practiceQuizId !== undefined) {
+      setNotice('Retry this selected-test request as-is, or reopen the Practice Test.');
+      return;
+    }
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
     setDraft(target.prompt);
     setDismissedChannels(target.turnContext?.excludedChannels ?? []);
@@ -4937,11 +4986,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!pendingAskPrompt.current || busy) return;
     const request = pendingAskPrompt.current;
     pendingAskPrompt.current = null;
-    void send(false, request.prompt, { sourceNoteId: request.sourceNoteId });
+    void send(false, request.prompt, request.practiceQuizId === undefined ? { sourceNoteId: request.sourceNoteId } : {
+      readOnly:true,
+      turnContext:{
+        practiceQuizId:request.practiceQuizId,
+        includeWorkspace:includeContextRef.current,
+        explicitChannels:['practice'],
+        excludedChannels:['tasks','goals','calendar','exams','notes','flashcards','focus','syllabus'],
+      },
+    });
   });
 
   const askPip = useCallback(
-    (prompt: string, options?: { openFullPage?: boolean; openFloating?: boolean; draftOnly?: boolean; excerptOnly?: boolean; sourceNoteId?: string }) => {
+    (prompt: string, options?: { openFullPage?: boolean; openFloating?: boolean; draftOnly?: boolean; excerptOnly?: boolean; sourceNoteId?: string; practiceQuizId?: string }) => {
       const clean = prompt.trim();
       if (!clean) return;
       if (options?.openFullPage) {
@@ -4957,10 +5014,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return;
       }
       if (busy || activeRequest.current) {
+        if (options?.practiceQuizId !== undefined) {
+          setNotice('Wait for the current Pip reply, then reopen coaching from the Practice Test.');
+          return;
+        }
         setDraft(clean);
         return;
       }
-      pendingAskPrompt.current = { prompt: clean, sourceNoteId: options?.sourceNoteId };
+      pendingAskPrompt.current = {
+        prompt:clean, sourceNoteId:options?.sourceNoteId, practiceQuizId:options?.practiceQuizId,
+      };
       setDraft('');
     },
     [busy],
