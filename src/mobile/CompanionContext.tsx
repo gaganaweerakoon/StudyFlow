@@ -545,8 +545,9 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       : 0;
     const secondsLeft = timer.mode === 'Stopwatch' && timer.phase === 'focus'
       ? 0 : Math.max(0, timer.secondsLeft - pcElapsed);
+    // Pomodoro and Countdown keep accumulating PC focus after reaching zero.
     const elapsed = Math.max(0, timer.elapsedSeconds + (timer.phase === 'focus' ?
-      timer.mode === 'Pomodoro' ? Math.min(pcElapsed, timer.secondsLeft) : timer.mode === 'Stopwatch' ? Math.min(pcElapsed, Math.max(0, 36000 - timer.elapsedSeconds)) : pcElapsed : 0));
+      timer.mode === 'Stopwatch' ? Math.min(pcElapsed, Math.max(0, 36000 - timer.elapsedSeconds)) : pcElapsed : 0));
     const phase: CompanionFocusState['phase'] = timer.completionModalOpen
       ? 'completed'
       : timer.running
