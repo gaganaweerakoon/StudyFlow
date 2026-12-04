@@ -17,7 +17,9 @@ export interface ScheduleBlock {
   type: ScheduleBlockType;
   title: string;
   subjectId?: string;
-  /** Day index relative to week start (0 = Mon Nov 23, 1 = Tue Nov 24, ...) */
+  /** Source start for a live occurrence; never changes when the display week rebases. */
+  calendarStartMs?: number;
+  /** Signed local day index relative to week start (0 = Monday). */
   dayIndex: number;
   /** Minutes from 00:00 on dayIndex (0..1439) */
   startMin: number;

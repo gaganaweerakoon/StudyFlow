@@ -4,6 +4,7 @@ import { useCompanion } from '../CompanionContext';
 import { computeAdaptiveHourHeight } from '../../utils/calendarLayout';
 import {
   WEEK_DAYS,
+  companionWeekDays,
   calculateDailyStudyMinutes,
   formatDurationLabel,
   formatMinutes12h,
@@ -26,6 +27,7 @@ export const CalendarView: React.FC = () => {
   const {
     nowAbsMin,
     liveMode,
+    calendarWeekStartMs,
     selectedDayIndex,
     setSelectedDayIndex,
     blocks,
@@ -43,7 +45,9 @@ export const CalendarView: React.FC = () => {
     [blocks, selectedDayIndex],
   );
   const studyTotalMin = calculateDailyStudyMinutes(blocks, selectedDayIndex);
-  const selectedDay = WEEK_DAYS[selectedDayIndex] ?? WEEK_DAYS[0];
+  const weekDays = useMemo(() => calendarWeekStartMs === undefined ? WEEK_DAYS : companionWeekDays(calendarWeekStartMs),
+    [calendarWeekStartMs]);
+  const selectedDay = weekDays[selectedDayIndex] ?? weekDays[0];
 
   const adaptive = useMemo(
     () =>
@@ -172,7 +176,7 @@ export const CalendarView: React.FC = () => {
 
         {/* 7-day Week Strip */}
         <div className="grid grid-cols-7 gap-1" role="tablist" aria-label="Week days">
-          {WEEK_DAYS.map((day) => {
+          {weekDays.map((day) => {
             const isSelected = day.dayIndex === selectedDayIndex;
             const isToday = day.dayIndex === todayIndex;
             const dayStudyMin = calculateDailyStudyMinutes(blocks, day.dayIndex);

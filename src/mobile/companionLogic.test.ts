@@ -3,12 +3,17 @@ import test from 'node:test';
 import {
   buildAlertSchedule,
   calculateDailyStudyMinutes,
+  companionCalendarClock,
+  companionWeekDays,
+  formatDayLabel,
+  projectCompanionCalendar,
   findExactAlertAtTime,
   getTimelineSegmentsForDay,
   getWakeUpReadiness,
   resolveTodayStudyView,
   toAbsMin,
 } from './companionLogic.ts';
+import type { CompanionEvent } from '../companion/client';
 import { COMPANION_SUBJECTS, INITIAL_SCHEDULE_BLOCKS } from './sampleData.ts';
 
 test('rescheduling Chemistry from 7:30 AM to 8:00 AM cancels old alerts and moves them to 7:45 AM and 8:00 AM', () => {
@@ -137,4 +142,65 @@ test('wake-up readiness flags exact alarm blocker when permission is disabled', 
   );
   assert.equal(blocked.ready, false);
   assert.ok(blocked.blockerReason);
+});
+
+const calendarEvent = (id: string, start: Date, durationMinutes: number, type: CompanionEvent['type'] = 'study'): CompanionEvent => ({
+  id, title:id, startAt:start.toISOString(), durationMinutes, type,
+});
+const calendar = (...events: CompanionEvent[]) => ({ events, revision:7, paired:true });
+
+test('same-week overnight study uses exact daily overlap, with half-open Today boundaries and nonstudy visible', () => {
+  const clock = companionCalendarClock(new Date(2028,1,29,23,45));
+  const blocks = projectCompanionCalendar(calendar(
+    calendarEvent('night',new Date(2028,1,29,23,30),90),
+    calendarEvent('sleep',new Date(2028,1,29,23,0),480,'sleep'),
+    calendarEvent('free',new Date(2028,2,1,0,0),45,'free'),
+    calendarEvent('next',new Date(2028,2,1,9,0),60),
+    calendarEvent('zero',new Date(2028,2,1,0,30),0),
+  ),clock.weekStartMs);
+  assert.deepEqual([1,2].map(day=>calculateDailyStudyMinutes(blocks,day)),[30,120]);
+  assert.deepEqual(getTimelineSegmentsForDay(blocks,2).filter(row=>row.segmentStartMin===0)
+    .map(row=>[row.block.id,row.segmentEndMin]),[['night',60],['sleep',420],['free',45]]);
+  assert.equal(blocks.some(block=>block.id==='zero'),false);
+  const now = resolveTodayStudyView(blocks,toAbsMin(2,30));
+  assert.equal(now.heroSession?.id,'night');
+  assert.equal(now.heroStatusText,'In progress · ends at 1:00 AM');
+  assert.deepEqual(now.remainingSessions.map(row=>row.id),['next']);
+  assert.equal(resolveTodayStudyView(blocks,toAbsMin(2,60)).heroSession?.id,'next');
+  assert.equal(resolveTodayStudyView(blocks,toAbsMin(2,60)).heroStatus,'upcoming');
+});
+
+test('same cache rebases stable dates and split minutes over the local Sunday/Monday boundary', () => {
+  const input = calendar(calendarEvent('previous-night',new Date(2028,2,5,23,30),90));
+  const sunday = companionCalendarClock(new Date(2028,2,5,23,45));
+  const monday = companionCalendarClock(new Date(2028,2,6,0,30));
+  const [old] = projectCompanionCalendar(input,sunday.weekStartMs);
+  const [next] = projectCompanionCalendar(input,monday.weekStartMs);
+  assert.equal(sunday.absoluteMinute,toAbsMin(6,23*60+45));
+  assert.equal(monday.absoluteMinute,30);
+  assert.equal(companionWeekDays(monday.weekStartMs)[0].dateIso,'2028-03-06');
+  assert.equal(formatDayLabel(-1,monday.weekStartMs),formatDayLabel(6,sunday.weekStartMs));
+  assert.equal(old.id,next.id);
+  assert.equal(old.calendarStartMs,next.calendarStartMs);
+  assert.equal(old.revision,next.revision);
+  assert.equal(old.dayIndex,6);
+  assert.equal(next.dayIndex,-1);
+  assert.deepEqual([calculateDailyStudyMinutes([old],6),calculateDailyStudyMinutes([next],0)],[30,60]);
+  assert.equal(resolveTodayStudyView([next],monday.absoluteMinute).heroSession?.id,'previous-night');
+});
+
+test('received blocks longer than a day carry in without retaining expired rows or hiding same-day active study', () => {
+  const input = calendar(
+    calendarEvent('long',new Date(2028,2,4,23,30),1560),
+    calendarEvent('expired',new Date(2028,2,4,23,30),1470),
+    calendarEvent('same-day',new Date(2028,2,6,0,15),15),
+  );
+  const week = companionCalendarClock(new Date(2028,2,6,0,0));
+  const blocks = projectCompanionCalendar(input,week.weekStartMs);
+  assert.deepEqual(blocks.map(row=>row.id),['long','same-day']);
+  const long = blocks.filter(row=>row.id==='long');
+  assert.deepEqual([-2,-1,0,1].map(day=>calculateDailyStudyMinutes(long,day)),[30,1440,90,0]);
+  assert.equal(resolveTodayStudyView(blocks,20).heroSession?.id,'same-day');
+  assert.equal(resolveTodayStudyView(blocks,30).heroSession?.id,'long');
+  assert.equal(resolveTodayStudyView(blocks,90).heroSession,null);
 });

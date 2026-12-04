@@ -88,6 +88,7 @@ export const EventDetailSheet: React.FC = () => {
     startFocusForBlock,
     showPhoneToast,
     liveMode,
+    calendarWeekStartMs,
   } = useCompanion();
 
   const block = blocks.find((b) => b.id === selectedBlockId) ?? null;
@@ -105,7 +106,7 @@ export const EventDetailSheet: React.FC = () => {
   if (liveMode) return (
     <BottomSheetFrame title={block.title} onClose={closeEventSheet}>
       <div className="rounded-xl p-4 space-y-2" style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-        <p className="text-[calc(13px*var(--sf-font-scale,1))] text-[var(--text-secondary)]">{formatDayLabel(block.dayIndex)}</p>
+        <p className="text-[calc(13px*var(--sf-font-scale,1))] text-[var(--text-secondary)]">{formatDayLabel(block.dayIndex, calendarWeekStartMs)}</p>
         <p className="font-semibold text-[var(--text-primary)]">{formatMinutes12h(block.startMin)} – {formatMinutes12h(block.startMin + block.durationMin)}</p>
         <p className="text-sm text-[var(--text-secondary)]">{formatDurationLabel(block.durationMin)} · {block.type === 'study' ? 'Study session' : block.type === 'sleep' ? 'Sleep' : 'Free time'}</p>
       </div>

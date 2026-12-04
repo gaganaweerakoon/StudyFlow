@@ -1,3 +1,4 @@
+import type { CompanionCalendar } from '../companion/client';
 import type {
   AndroidPermissionsState,
   CompanionSubject,
@@ -8,12 +9,17 @@ import type {
 
 export const MINUTES_PER_DAY = 1440;
 
-const currentMonday = (() => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-})();
-export const WEEK_DAYS = Array.from({ length: 7 }, (_, dayIndex) => {
-  const date = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() + dayIndex);
+export function companionCalendarClock(now = new Date()) {
+  const dayIndex = (now.getDay() + 6) % 7;
+  return {
+    weekStartMs: new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayIndex).getTime(),
+    absoluteMinute: toAbsMin(dayIndex, now.getHours() * 60 + now.getMinutes()),
+  };
+}
+
+function companionDay(dayIndex: number, weekStartMs: number) {
+  const monday = new Date(weekStartMs);
+  const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + dayIndex);
   return {
     dayIndex,
     short: date.toLocaleDateString(undefined, { weekday: 'short' }),
@@ -26,7 +32,46 @@ export const WEEK_DAYS = Array.from({ length: 7 }, (_, dayIndex) => {
       String(date.getDate()).padStart(2, '0'),
     ].join('-'),
   };
-});
+}
+
+export function companionWeekDays(weekStartMs: number) {
+  return Array.from({ length: 7 }, (_, day) => companionDay(day, weekStartMs));
+}
+
+export const WEEK_DAYS = companionWeekDays(companionCalendarClock().weekStartMs);
+
+// Use civil date arithmetic for the week offset; local midnight instants are
+// not guaranteed to be exactly 24 hours apart. Keep the existing wall-clock
+// schedule duration convention and original event IDs.
+function civilDay(date: Date) {
+  const localDateInUtc = new Date(0);
+  localDateInUtc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return localDateInUtc.getTime() / 86_400_000;
+}
+
+export function projectCompanionCalendar(calendar: CompanionCalendar | undefined, weekStartMs: number): ScheduleBlock[] {
+  if (!calendar) return [];
+  const firstDay = civilDay(new Date(weekStartMs));
+  return calendar.events.flatMap(event => {
+    const date = new Date(event.startAt);
+    if (!Number.isFinite(date.getTime()) || !Number.isFinite(event.durationMinutes) || event.durationMinutes <= 0)
+      return [];
+    const dayIndex = civilDay(date) - firstDay;
+    const startMin = date.getHours() * 60 + date.getMinutes();
+    const end = toAbsMin(dayIndex, startMin) + event.durationMinutes;
+    // Preserve the previously displayed prior/next days. Also admit any older
+    // start that still overlaps this week, e.g. a block continuing from Saturday.
+    if (dayIndex > 7 || (dayIndex < -1 && end <= 0)) return [];
+    return [{
+      id: event.id, revision: calendar.revision, type: event.type, title: event.title,
+      subjectId: event.type === 'study' ? event.subjectId || 'synced-study' : undefined,
+      dayIndex, startMin, durationMin: event.durationMinutes, calendarStartMs: date.getTime(),
+      advanceNoticeMin: (event.alarms?.advanceNoticeMin ?? 0) as ScheduleBlock['advanceNoticeMin'],
+      ringAtStart: Boolean(event.alarms?.ringAtStart), focusIntervalMin: 25,
+      remindAtBedtime: Boolean(event.alarms?.remindAtBedtime), wakeAtEnd: Boolean(event.alarms?.wakeAtEnd),
+    }];
+  });
+}
 
 export function toAbsMin(dayIndex: number, minuteOfDay: number): number {
   return dayIndex * MINUTES_PER_DAY + minuteOfDay;
@@ -64,15 +109,15 @@ export function parse24hInput(value: string): number | null {
   return h * 60 + m;
 }
 
-export function formatDayLabel(dayIndex: number): string {
-  const day = WEEK_DAYS[dayIndex] ?? WEEK_DAYS[0];
+export function formatDayLabel(dayIndex: number, weekStartMs?: number): string {
+  const day = weekStartMs === undefined ? WEEK_DAYS[dayIndex] ?? WEEK_DAYS[0] : companionDay(dayIndex, weekStartMs);
   return `${day.full}, ${day.monthShort} ${day.num}`;
 }
 
-export function formatRelativeDayName(targetDayIndex: number, currentDayIndex: number): string {
+export function formatRelativeDayName(targetDayIndex: number, currentDayIndex: number, weekStartMs?: number): string {
   if (targetDayIndex === currentDayIndex) return 'today';
   if (targetDayIndex === currentDayIndex + 1) return 'tomorrow';
-  const day = WEEK_DAYS[targetDayIndex];
+  const day = weekStartMs === undefined ? WEEK_DAYS[targetDayIndex] : companionDay(targetDayIndex, weekStartMs);
   return day ? `${day.short}, ${day.monthShort} ${day.num}` : `Day ${targetDayIndex + 1}`;
 }
 
@@ -125,7 +170,8 @@ export function getTimelineSegmentsForDay(
   for (const block of blocks) {
     const startAbs = getBlockStartAbs(block);
     const endAbs = getBlockEndAbs(block);
-    if (endAbs <= dayStart || startAbs >= dayEnd) continue;
+    if (!Number.isFinite(startAbs) || !Number.isFinite(endAbs) || endAbs <= startAbs ||
+        endAbs <= dayStart || startAbs >= dayEnd) continue;
 
     const clampedStart = Math.max(startAbs, dayStart) - dayStart;
     const clampedEnd = Math.min(endAbs, dayEnd) - dayStart;
@@ -147,9 +193,9 @@ export function getTimelineSegmentsForDay(
  * Strictly counts ONLY `study` blocks (excludes Sleep and Free time).
  */
 export function calculateDailyStudyMinutes(blocks: ScheduleBlock[], dayIndex: number): number {
-  return blocks
-    .filter((b) => b.type === 'study' && b.dayIndex === dayIndex)
-    .reduce((sum, b) => sum + b.durationMin, 0);
+  return getTimelineSegmentsForDay(blocks, dayIndex)
+    .reduce((sum, segment) => sum + (segment.block.type === 'study'
+      ? segment.segmentEndMin - segment.segmentStartMin : 0), 0);
 }
 
 /**
@@ -316,11 +362,12 @@ export function resolveTodayStudyView(
     .filter((b) => b.type === 'study' && b.dayIndex === dayIndex)
     .sort((a, b) => a.startMin - b.startMin);
 
-  const inProgress = todayStudies.find((b) => {
-    const start = getBlockStartAbs(b);
-    const end = getBlockEndAbs(b);
-    return nowAbsMin >= start && nowAbsMin < end;
-  });
+  const active = (b: ScheduleBlock) => nowAbsMin >= getBlockStartAbs(b) && nowAbsMin < getBlockEndAbs(b);
+  // Preserve the existing same-day choice when current blocks overlap. Carry
+  // previous-day blocks in only when actually still in progress.
+  const inProgress = todayStudies.find(active) ?? blocks
+    .filter(b => b.type === 'study' && b.dayIndex < dayIndex && active(b))
+    .sort((a, b) => getBlockStartAbs(a) - getBlockStartAbs(b))[0];
 
   if (inProgress) {
     const endLabel = formatMinutes12h(inProgress.startMin + inProgress.durationMin);
@@ -368,7 +415,8 @@ export function resolveTodayStudyView(
 export function resolveNextSleepSummary(
   blocks: ScheduleBlock[],
   nowAbsMin: number,
-  snoozedWakeUp: { sourceAlertId: string; blockId: string; triggerAbsMin: number } | null
+  snoozedWakeUp: { sourceAlertId: string; blockId: string; triggerAbsMin: number } | null,
+  weekStartMs?: number,
 ): {
   sleepBlock: ScheduleBlock | null;
   bedtimeLabel: string;
@@ -403,8 +451,8 @@ export function resolveNextSleepSummary(
       : getBlockEndAbs(activeOrNext);
   const wakeParts = fromAbsMin(wakeAbs);
   const wakeUpLabel = formatMinutes12h(wakeParts.minuteOfDay);
-  const wakeUpDateText = formatDayLabel(wakeParts.dayIndex);
-  const relDay = formatRelativeDayName(wakeParts.dayIndex, currentDayIndex);
+  const wakeUpDateText = formatDayLabel(wakeParts.dayIndex, weekStartMs);
+  const relDay = formatRelativeDayName(wakeParts.dayIndex, currentDayIndex, weekStartMs);
 
   return {
     sleepBlock: activeOrNext,

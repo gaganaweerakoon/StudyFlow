@@ -32,6 +32,7 @@ export const TodayView: React.FC = () => {
   const {
     nowAbsMin,
     liveMode,
+    calendarWeekStartMs,
     profileName,
     blocks,
     subjects,
@@ -53,7 +54,7 @@ export const TodayView: React.FC = () => {
     blocks,
     nowAbsMin
   );
-  const sleepSummary = resolveNextSleepSummary(blocks, nowAbsMin, snoozedWakeUp);
+  const sleepSummary = resolveNextSleepSummary(blocks, nowAbsMin, snoozedWakeUp, calendarWeekStartMs);
   const readiness = getWakeUpReadiness(blocks, nowAbsMin, permissions, snoozedWakeUp);
 
   const greeting =
@@ -102,7 +103,7 @@ export const TodayView: React.FC = () => {
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)] truncate">
-            {formatDayLabel(dayIndex)}
+            {formatDayLabel(dayIndex, calendarWeekStartMs)}
           </p>
           <h1 className="font-display text-[calc(20px*var(--sf-font-scale,1))] font-semibold tracking-tight text-[var(--text-primary)] leading-snug">
             {liveMode ? `${greeting}${profileName ? ', ' + profileName.split(/\s+/)[0] : ''}` : `${greeting}, Maya`}
