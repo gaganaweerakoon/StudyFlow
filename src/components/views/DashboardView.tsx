@@ -50,7 +50,6 @@ type RangeKey = 'daily' | 'weekly' | 'monthly';
 export const DashboardView: React.FC = () => {
   const {
     preferences,
-    legacyCalendar,
     focusHistory,
     subjects,
     tasks,
@@ -105,12 +104,6 @@ export const DashboardView: React.FC = () => {
         seen.add(block.session.id);
         list.push({ session: block.session, date: iso, startHour: block.from, daysAway: offset });
       }
-    }
-    if (!legacyCalendar && list.length === 0) {
-      return sessions
-        .filter(isStudyUpcoming)
-        .sort((a, b) => a.date.localeCompare(b.date) || a.startHour - b.startHour)
-        .map(session => ({ session, date: session.date, startHour: session.startHour, daysAway: 0 }));
     }
     return list;
   })();
@@ -625,7 +618,7 @@ export const DashboardView: React.FC = () => {
             <div className="divide-y divide-[var(--border-subtle)]">
               {upcomingSessions.length === 0 && (
                 <p className="py-3 text-[12.5px] text-[var(--text-muted)]">
-                  No upcoming study sessions scheduled.
+                  No upcoming study sessions today or in the next 13 days.
                 </p>
               )}
               {upcomingSessions.slice(0, 4).map(({ session: ses, date, startHour, daysAway }) => {
