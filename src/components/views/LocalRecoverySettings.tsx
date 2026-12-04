@@ -80,14 +80,14 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
     }} />}
     <section aria-label="Same-browser recovery" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4">
       <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Same-browser recovery</h3>
-      <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-        Keep one checkpoint for this StudyFlow account in this browser. Nothing is uploaded.
-        Clearing the browser’s site data removes it, so don’t rely on it as an off-device backup.
-      </p>
       {!controls ? (
         <p className="mt-2 text-[12.5px] text-[var(--text-secondary)]">Available in the standard signed-in browser workspace only.</p>
       ) : (
-        <div className="mt-3 space-y-3">
+        <div className="mt-1 space-y-3">
+          <p className="text-[12.5px] text-[var(--text-muted)]">
+            Save one checkpoint for this StudyFlow account in this browser. Nothing is uploaded.
+            Clearing the browser’s site data removes it. For a copy you can keep outside this browser, use a file download.
+          </p>
           {view ? checkpoint ? (
             <div>
               <p className="text-[13px] font-medium text-[var(--text-primary)]">

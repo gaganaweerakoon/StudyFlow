@@ -723,24 +723,23 @@ export const SettingsView: React.FC = () => {
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Export a copy of your workspace or manage available backup options.
+                  Choose what to download or restore. Automatic daily backups aren’t available.
                 </p>
               </div>
 
-              {/* Independent Local Workspace Backup */}
               <section
-                aria-label="Local Workspace Backup"
+                aria-label="Workspace data export"
                 className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4 space-y-3"
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                      Local Workspace Export
+                      Workspace data export
                     </h3>
                     <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      {portableBackup
-                        ? 'Raw JSON archive of this workspace. This export may include local settings and cannot be restored from a file. Use Portable study backup below for a restorable study-only file.'
-                        : 'Download a portable JSON archive of your subjects, notes, tasks, schedule, and flashcards.'}
+                      Download a raw JSON copy of this workspace. It may include local settings and saved Pip memory.
+                      StudyFlow cannot restore an exported workspace JSON file.
+                      {portableBackup && ' For a restorable study-only file, use Portable study backup below.'}
                     </p>
                   </div>
                   <button
@@ -754,40 +753,39 @@ export const SettingsView: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="border-t border-[var(--border-subtle)] pt-1">
-                  <ToggleRow
-                    label="Automatic daily JSON snapshot"
-                    description="Prepare an offline-ready archive of notes, tasks, and flashcard intervals."
-                    checked={preferences.localBackupAuto}
-                    onChange={(v) => updatePreferences({ localBackupAuto: v })}
-                  />
-                </div>
-
-                {(demo || legacyCalendar || importLegacyBackup) && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-                    {(demo || legacyCalendar) && (
-                      <button
-                        type="button"
-                        onClick={loadDemoData}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Load Demo Data
-                      </button>
-                    )}
-                    {importLegacyBackup && (
-                      <button
-                        type="button"
-                        onClick={() => void importLegacyBackup()}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                      >
-                        <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        Import
-                      </button>
-                    )}
+                {(demo || legacyCalendar) && (
+                  <div className="border-t border-[var(--border-subtle)] pt-3">
+                    <button
+                      type="button"
+                      onClick={loadDemoData}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Load Demo Data
+                    </button>
                   </div>
                 )}
               </section>
+
+              {importLegacyBackup && (
+                <section
+                  aria-label="Legacy SQLite import"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4"
+                >
+                  <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Legacy SQLite import</h3>
+                  <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                    Import a compatible SQLite database from an older StudyFlow app. This does not accept JSON.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void importLegacyBackup()}
+                    className="mt-3 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  >
+                    <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Import legacy SQLite backup
+                  </button>
+                </section>
+              )}
 
               <LocalRecoverySettings controls={localRecovery} portable={portableBackup} />
 
