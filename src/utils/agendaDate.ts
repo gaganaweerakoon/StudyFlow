@@ -34,3 +34,19 @@ export function agendaSessionsOnDate(source: AgendaDateSource, date: string): St
   return [...saved.values(), ...generated.values()].filter((row): row is StudySession =>
     Boolean(row && row.date === date && !removed.has(row.id)));
 }
+
+export type PlanCalendarOccupancy = Pick<StudySession, 'date' | 'startHour' | 'durationHours'>;
+
+/** Busy times follow Planner precedence, even when a row has no unique agenda link. */
+export function planCalendarOccupancyOnDate(source: AgendaDateSource, date: string): PlanCalendarOccupancy[] {
+  if (!isAgendaDate(date)) return [];
+  // Persisted rows are directly visible in Planner. Do not drop a busy interval
+  // merely because its ID is also used by another row (even on a different day).
+  const busy = source.sessions.filter(row => row.date === date);
+  if (source.legacyArchive) {
+    const overridden = new Set([...source.sessions.map(row => row.id), ...(source.removedOccurrences ?? [])]);
+    busy.push(...legacyOccurrences(source.legacyArchive, [date])
+      .filter(row => row.date === date && !overridden.has(row.id)));
+  }
+  return busy.map(({ date: startDate, startHour, durationHours }) => ({ date: startDate, startHour, durationHours }));
+}

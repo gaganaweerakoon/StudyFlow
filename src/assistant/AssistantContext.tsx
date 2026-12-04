@@ -592,6 +592,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const activeRequest = useRef<AbortController | null>(null);
   const sendEntryLockRef = useRef(false);
   const retrySaveLockRef = useRef(false);
+  const planApprovalLockRef = useRef(false);
   const a04MountedRef = useRef(true);
   useLayoutEffect(() => {
     a04MountedRef.current = true;
@@ -1312,7 +1313,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     messageId: string,
     selection?: Record<number, string[] | boolean>,
     persistSteps = false,
+    exactPlan = false,
   ) {
+    if (exactPlan) {
+      const selected = edits.filter((edit, index) => !selection || selectedReviewAction(edit, selection[index]));
+      // This loop persists per-envelope receipts. Never partially apply a plan
+      // that pipes multiple selected calendar batches through it.
+      if (selected.length > 1 || selected.some(edit => edit.action !== 'create_events')) return {
+        temporary: false, saved: false, appliedSummaries: [], links: [],
+        failedSummaries: ['Nothing added. Approve one calendar batch at a time.'],
+      };
+    }
     if (edits.some(edit => edit.commitCompletedTaskReview)) {
       const edit = edits.length === 1 ? edits[0] : undefined;
       const empty = { temporary:false, saved:false, appliedSummaries:[], failedSummaries:[], links:[] };
@@ -1366,7 +1377,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
         const countLabel = Array.isArray(chosen) && edit.reviewItems && chosen.length < edit.reviewItems.length
           ? ` (${chosen.length} of ${edit.reviewItems.length} selected)` : '';
-        const summary = `${edit.success ?? `Done. ${edit.title}.`}${countLabel}`;
+        const summary = exactPlan && Array.isArray(chosen)
+          ? `Scheduled ${chosen.length} calendar ${chosen.length === 1 ? 'session' : 'sessions'}.`
+          : `${edit.success ?? `Done. ${edit.title}.`}${countLabel}`;
         let ok = false;
         let link: AppliedActionLink | undefined;
         flushSync(() => {
@@ -6080,7 +6093,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {
       const edits = readCommandReview(message);
-      if (!edits.length || busy || activeRequest.current) return;
+      const exactPlan = message.commandReview?.scope?.name === 'plan';
+      if (!edits.length || busy || activeRequest.current || (exactPlan && planApprovalLockRef.current)) return;
+      const approvalEpoch = exactPlan ? currentApp.current.getTaskWorkspaceEpoch() : undefined;
+      const approvalChat = activeIdRef.current;
+      const approvalAccount = accountScopeRef.current;
+      const approvalWorkspace = workspaceScopeRef.current;
+      const ownsPlanApproval = () => approvalEpoch !== undefined && a04MountedRef.current &&
+        currentApp.current.getTaskWorkspaceEpoch() === approvalEpoch &&
+        activeIdRef.current === approvalChat && accountScopeRef.current === approvalAccount &&
+        workspaceScopeRef.current === approvalWorkspace;
+      if (exactPlan && !ownsPlanApproval()) {
+        setNotice('Nothing added. The workspace is changing. Reopen the plan and try again.');
+        return;
+      }
+      if (exactPlan) planApprovalLockRef.current = true;
       setBusy(true);
       setNotice('');
       try {
@@ -6092,7 +6119,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             return;
           }
         }
-        const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview));
+        if (exactPlan && !ownsPlanApproval()) return;
+        const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview), exactPlan);
+        if (exactPlan && !ownsPlanApproval()) return;
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);
@@ -6131,6 +6160,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           })),
         );
       } finally {
+        if (exactPlan) planApprovalLockRef.current = false;
         setBusy(false);
       }
     },

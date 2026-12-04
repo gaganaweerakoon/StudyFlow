@@ -1,6 +1,7 @@
 import type { CompletedTaskResult } from './completedTaskReview';
 import type { SeriesSubjectCommit } from './seriesSubjectProposal';
 import { resourceTitle } from '../utils/syllabusResources';
+import { isAgendaDate, type PlanCalendarOccupancy } from '../utils/agendaDate';
 import { parseSyllabusLinks, syllabusLinkLabels } from '../utils/syllabusHierarchy';
 import { readGeneratedCards, readGeneratedQuestions } from '../notes/generatedStudyItems';
 import type { useApp } from '../context/AppContext';
@@ -312,7 +313,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           typeof item.durationHours === 'number' && Number.isFinite(item.durationHours) && item.durationHours > 0 && item.durationHours <= 12
             ? item.durationHours
             : 1;
-        if (!evTitle || !evDate || (checkPlanAvailability && (start === undefined || evStart + evDur > 24))) {
+        if (!evTitle || !evDate || (checkPlanAvailability && (!isAgendaDate(evDate) || start === undefined || evStart + evDur > 24))) {
           if (checkPlanAvailability) return;
           continue;
         }
@@ -345,7 +346,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       let firstSessionId: string | undefined;
       const minutes = (event: Pick<StudySession, 'date' | 'startHour'>) =>
         Date.parse(event.date + 'T00:00:00Z') / 60_000 + Math.round(event.startHour * 60);
-      const overlaps = (left: Omit<StudySession, 'id'>, right: Omit<StudySession, 'id'>) =>
+      const overlaps = (left: PlanCalendarOccupancy, right: PlanCalendarOccupancy) =>
         minutes(left) < minutes(right) + Math.round(right.durationHours * 60) &&
         minutes(right) < minutes(left) + Math.round(left.durationHours * 60);
       const applySubset = (current: Workspace, selectedSet?: Set<string>) => {
@@ -353,9 +354,24 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           ? parsedItems.filter((item) => selectedSet.has(item.id))
           : parsedItems;
         if (!chosen.length) return false;
-        if (checkPlanAvailability && chosen.some(({ event }, index) =>
-          current.sessions.some(existing => overlaps(event, existing)) ||
-          chosen.slice(0, index).some(other => overlaps(event, other.event)))) return false;
+        if (checkPlanAvailability) {
+          // Plan previews do not own the Planner's projected month. Resolve only the
+          // approved civil dates and their carry-in overnight rows against current data.
+          const rowsByDate = new Map<string, PlanCalendarOccupancy[]>();
+          const startingOn = (day: string) => {
+            const memo = rowsByDate.get(day);
+            if (memo) return memo;
+            const rows = current.readPlanCalendarOccupancy(day);
+            rowsByDate.set(day, rows);
+            return rows;
+          };
+          if (chosen.some(({ event }, index) => {
+            const previousDay = new Date(Date.parse(event.date + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+            return startingOn(event.date).some(existing => overlaps(event, existing)) ||
+              startingOn(previousDay).some(existing => overlaps(event, existing)) ||
+              chosen.slice(0, index).some(other => overlaps(event, other.event));
+          })) return false;
+        }
         for (const item of chosen) {
           const id = current.addSession(item.event, []);
           if (!firstSessionId) firstSessionId = id;
@@ -370,6 +386,9 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         title: `Schedule ${parsedItems.length} calendar ${parsedItems.length === 1 ? 'session' : 'sessions'}`,
         reviewItems: parsedItems.map(({ id: itemId, label, meta }) => ({ id: itemId, label, meta })),
         success: `Scheduled ${parsedItems.length} calendar ${parsedItems.length === 1 ? 'session' : 'sessions'}.`,
+        ...(checkPlanAvailability ? {
+          failureMessage: 'Nothing added. One or more selected times are no longer available. Change the selection or ask Pip for a revised plan.',
+        } : {}),
         route: 'planner',
         routeLabel: 'Open Planner',
         apply: (current) => applySubset(current),
