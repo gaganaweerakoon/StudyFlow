@@ -241,7 +241,7 @@ export const TodayView: React.FC = () => {
               </div>
               <p className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)] mt-1.5">
                 {focus.pendingSyncWhenOnline
-                  ? 'Offline · will sync when connected'
+                  ? connection.isPaired ? 'Offline · syncs only with this paired PC' : 'Offline · stays on this phone'
                   : focus.phase === 'break' || focus.phase === 'break_paused'
                   ? focus.pausedFocus
                     ? 'Session stays paused after break'

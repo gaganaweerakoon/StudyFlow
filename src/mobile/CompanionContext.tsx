@@ -1,7 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeId } from '../types/studyflow';
 import type { CompanionCalendar, CompanionFocusCommand, CompanionFocusUpdate } from '../companion/client';
-import { ACTIVE_KEY, phoneRecord, queueOfflineRecord } from '../companion/offlineFocus';
+import {
+  ownOfflineReceipt, phoneRecord, queueOfflineRecord, readStoredLocalFocus, STANDALONE_FOCUS_OWNER,
+  writeStoredLocalFocus, type OfflineFocusOwner,
+} from '../companion/offlineFocus';
 import {
   buildAlertSchedule,
   findExactAlertAtTime,
@@ -45,6 +48,7 @@ import type {
 } from './types';
 
 export interface LiveCompanionData {
+  focusOwner: OfflineFocusOwner;
   pcName: string;
   profileName?: string;
   calendar?: CompanionCalendar;
@@ -197,6 +201,7 @@ interface CompanionContextValue {
 
   // Connection, pairing & sync
   connection: CompanionConnectionState;
+  forgetPairedPc?: () => void;
   completePairing: (pcName?: string) => void;
   skipPairing: () => void;
   setConnectionMode: (mode: ConnectionMode) => void;
@@ -262,10 +267,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   const [pendingSessionPrompt, setPendingSessionPrompt] = useState<MobilePendingSessionPrompt | null>(null);
   const alertedMobileKeysRef = useRef<Set<string>>(new Set());
 
+  const focusOwner = live?.focusOwner ?? STANDALONE_FOCUS_OWNER;
   const [focus, setFocus] = useState<CompanionFocusState>(() => {
     if (!live) return makeInitialFocus();
     try {
-      const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
+      const saved = readStoredLocalFocus(focusOwner);
       if (saved?.focus?.origin === 'phone' && saved.focus.pendingSyncWhenOnline) {
         const f = saved.focus as CompanionFocusState;
         const passed = f.phase === 'focus' || f.phase === 'break'
@@ -302,11 +308,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     if (focus.origin === 'phone' && focus.pendingSyncWhenOnline) {
       if (focus.phase === 'completed') {
         const record = phoneRecord(focus, 'completed', Date.now());
-        if (record && record.elapsedSeconds > 0) queueOfflineRecord(record);
-        localStorage.removeItem(ACTIVE_KEY);
-      } else localStorage.setItem(ACTIVE_KEY, JSON.stringify({ at: Date.now(), focus }));
-    } else localStorage.removeItem(ACTIVE_KEY);
-  }, [Boolean(live), focus]);
+        if (record && record.elapsedSeconds > 0) queueOfflineRecord(focusOwner, record);
+        writeStoredLocalFocus(focusOwner, undefined);
+      } else writeStoredLocalFocus(focusOwner, { at: Date.now(), focus });
+    } else writeStoredLocalFocus(focusOwner, undefined);
+  }, [Boolean(live), focus, focusOwner]);
   const pcWasRunning = useRef(false);
   const [sessionStartEpoch, setSessionStartEpoch] = useState(0);
   const [measuredSessionUsage, setMeasuredSessionUsage] = useState<AppUsageEntry[]>([]);
@@ -500,7 +506,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     setFocus(prev => {
       // Preserve a locally running timer if Windows reports no active session.
       if (prev.origin === 'phone' && prev.pendingSyncWhenOnline && prev.localRunId && prev.phase !== 'completed') {
-        const receipt = remote.focus?.offlineReceipts?.[prev.localRunId];
+        const receipt = ownOfflineReceipt(remote.focus?.offlineReceipts, prev.localRunId);
         if (!receipt && timer.mobileRunId !== prev.localRunId) return prev;
       }
       return ({
@@ -947,7 +953,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     if (live && focus.origin === 'phone' && loggedMinutes >= 1) {
       try {
         const record = phoneRecord(focus, 'completed', Date.now());
-        if (record) queueOfflineRecord(record);
+        if (record) queueOfflineRecord(focusOwner, record);
       } catch {
         // Proceed with starting the newly scheduled session even if offline log queue fails.
       }
@@ -958,7 +964,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     if (loggedMinutes >= 1) {
       showPhoneToast(`Logged ${loggedMinutes}m & started ${targetBlock.title}`);
     }
-  }, [pendingSessionPrompt, focus, live, startFocusForBlock, showPhoneToast]);
+  }, [pendingSessionPrompt, focus, focusOwner, live, startFocusForBlock, showPhoneToast]);
 
   const startCustomFocus = useCallback((subject: string, minutes: number) => {
     const chosen = live?.subjects?.find(s => s.id === subject || s.name.toLowerCase() === subject.trim().toLowerCase());
@@ -1081,7 +1087,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       try {
         const record = phoneRecord(focus, 'completed', Date.now());
         if (!record) throw new Error('Missing session identity');
-        queueOfflineRecord(record);
+        queueOfflineRecord(focusOwner, record);
       } catch { showPhoneToast('Could not save the local session'); return; }
     }
     setFocus((prev) => ({
@@ -1096,12 +1102,12 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
       pendingSyncWhenOnline: false,
     }));
     showPhoneToast(live
-      ? 'Focus session saved on phone · pending Windows sync'
+      ? live.isPaired ? 'Focus session saved on phone · pending Windows sync' : 'Focus session saved on this phone only'
       : connection.mode === 'offline'
         ? 'Session saved locally · will sync when connected'
         : 'Focus session completed & synced'
     );
-  }, [connection.mode, showPhoneToast, live, focus]);
+  }, [connection.mode, showPhoneToast, live, focus, focusOwner]);
 
   const startBreakInterval = useCallback(() => {
     const breakMin = clampBreakMinutes(settings.defaultBreakMinutes ?? focus.breakMinutes ?? 5);
@@ -1526,6 +1532,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     sessionScreenTimeApps: live ? measuredSessionUsage : SESSION_SCREEN_TIME_APPS,
     todayScreenTimeApps: live ? measuredTodayUsage : TODAY_SCREEN_TIME_APPS,
     connection,
+    forgetPairedPc: live?.isPaired ? live.onForget : undefined,
     completePairing,
     skipPairing,
     setConnectionMode,

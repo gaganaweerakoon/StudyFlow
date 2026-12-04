@@ -509,8 +509,13 @@ export const ConnectionSheet: React.FC = () => {
     triggerSyncNow,
     stagePcCalendarEdit,
     setPairingOpen,
+    forgetPairedPc,
   } = useCompanion();
 
+  const [confirmForget, setConfirmForget] = useState(false);
+  useEffect(() => {
+    if (!connectionSheetOpen) setConfirmForget(false);
+  }, [connectionSheetOpen]);
   if (!connectionSheetOpen) return null;
 
   if (liveMode) return (
@@ -520,8 +525,24 @@ export const ConnectionSheet: React.FC = () => {
         <p className="text-xs text-[var(--text-secondary)]">{connection.isPaired ? 'Paired over the local Wi-Fi / hotspot connection' : 'Pair your Windows PC to sync the calendar'}</p>
         <p className="text-xs text-[var(--text-muted)]">Last sync: {connection.lastSyncedLabel}</p>
       </div>
-      <button type="button" onClick={() => triggerSyncNow('internet')} disabled={connection.mode === 'syncing'} className="w-full min-h-[48px] rounded-xl font-semibold disabled:opacity-60" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>{connection.mode === 'syncing' ? 'Syncing…' : 'Sync calendar now'}</button>
-      <button type="button" onClick={() => { setConnectionSheetOpen(false); setPairingOpen(true); }} className="w-full min-h-[48px] rounded-xl border border-[var(--border-subtle)] text-sm font-semibold">Scan pairing QR code</button>
+      <button type="button" onClick={() => triggerSyncNow('internet')} disabled={!connection.isPaired || connection.mode === 'syncing'} className="w-full min-h-[48px] rounded-xl font-semibold disabled:opacity-60" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>{connection.mode === 'syncing' ? 'Syncing…' : 'Sync calendar now'}</button>
+      <button type="button" onClick={() => { setConnectionSheetOpen(false); setPairingOpen(true); }} className="w-full min-h-[48px] rounded-xl border border-[var(--border-subtle)] text-sm font-semibold">{connection.isPaired ? 'Reconnect this PC' : 'Scan pairing QR code'}</button>
+      {forgetPairedPc && (confirmForget ? (
+        <section aria-label="Forget PC confirmation" className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">Forget this pairing?</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Offline focus records stay on this phone. They are not sent to a new pairing, even if you pair the same PC again.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setConfirmForget(false)} className="min-h-[44px] px-3 text-sm">Cancel</button>
+            <button type="button" onClick={forgetPairedPc} className="min-h-[44px] rounded-lg border border-[var(--border-subtle)] px-3 text-sm font-semibold">Forget pairing</button>
+          </div>
+        </section>
+      ) : (
+        <button type="button" onClick={() => setConfirmForget(true)} className="w-full min-h-[44px] rounded-xl border border-[var(--border-subtle)] text-sm">
+          Forget this PC
+        </button>
+      ))}
       <p className="text-xs text-[var(--text-muted)]">Bluetooth and PC calendar editing are not available in this Android build.</p>
     </BottomSheetFrame>
   );

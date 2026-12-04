@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand } from '../../src/companion/client';
 import { MobileCompanionApp } from '../../src/mobile/MobileCompanionApp';
 import { deviceAlerts } from '../../src/companion/alarms';
-import { readOfflineQueue, readActiveOfflineRecord, removeAcknowledgedOfflineRecords, type OfflineFocusRecord } from '../../src/companion/offlineFocus';
+import {
+  isPairingFocusBinding, newPairingFocusBinding, ownOfflineReceipt, readOfflineQueue, readActiveOfflineRecord,
+  removeAcknowledgedOfflineRecords, STANDALONE_FOCUS_OWNER, type OfflineFocusRecord, type PairingFocusBinding,
+} from '../../src/companion/offlineFocus';
 import { QrCode } from 'lucide-react';
 import logo from './studyflow-icon.svg';
 import './index.css';
@@ -30,7 +33,7 @@ declare global {
 
 const storageKey = 'studyflow.companion.phone';
 const pendingKey = 'studyflow.companion.pending';
-type PhonePair = { token: string; calendar?: CompanionCalendar; subjects?: CompanionFocusSnapshot['subjects'] } & (
+type PhonePair = { readonly focusBinding: PairingFocusBinding; token: string; calendar?: CompanionCalendar; subjects?: CompanionFocusSnapshot['subjects'] } & (
   { origin: string; endpoint?: never; pc?: never; userName?: string } | { origin?: never; endpoint: string; pc: string; userName?: string }
 );
 interface LocalReply {
@@ -67,11 +70,24 @@ function localRequest(endpoint: string, token: string | null, command?: Companio
 }
 
 
+function loadPairing(): PhonePair | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    if (!saved || typeof saved.token !== 'string' || !saved.token) return null;
+    if (isPairingFocusBinding(saved.focusBinding)) return saved;
+    // Continue an existing saved pairing with a new empty namespace. Its global
+    // pre-upgrade focus records are unowned and never migrated into this binding.
+    const next = { ...saved, focusBinding: newPairingFocusBinding() };
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    return next;
+  } catch { return null; }
+}
+
+const pairSyncKey = (binding: PairingFocusBinding) => 'studyflow.phone.lastSync:v2:pair:' + binding;
+
 function AndroidCompanion() {
   const [offline, setOffline] = useState(false);
-  const [pair, setPair] = useState<PhonePair | null>(() => {
-    try { return JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { return null; }
-  });
+  const [pair, setPair] = useState<PhonePair | null>(loadPairing);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [status, setStatus] = useState('');
@@ -80,13 +96,9 @@ function AndroidCompanion() {
   const [lastScannedCode, setLastScannedCode] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [lastSync, setLastSync] = useState<number | undefined>(() => {
-    const value = Number(localStorage.getItem('studyflow.phone.lastSync'));
+    const value = pair ? Number(localStorage.getItem(pairSyncKey(pair.focusBinding))) : 0;
     return Number.isFinite(value) && value > 0 ? value : 0;
   });
-  useEffect(() => {
-    if (lastSync) localStorage.setItem('studyflow.phone.lastSync', String(lastSync));
-    else localStorage.removeItem('studyflow.phone.lastSync');
-  }, [lastSync]);
   const [pcFocus, setPcFocus] = useState<CompanionFocusUpdate | undefined>();
   const [autoSync, setAutoSync] = useState(() => localStorage.getItem('studyflow.phone.autosync') !== 'false');
   const [syncIntervalSeconds, setSyncIntervalSeconds] = useState(() => {
@@ -95,7 +107,23 @@ function AndroidCompanion() {
   });
   const latestPair = useRef(pair);
 
-  const syncing = useRef(false);
+  const pairingEpoch = useRef(0);
+  const syncing = useRef<symbol | null>(null);
+  useEffect(() => () => {
+    pairingEpoch.current += 1;
+    syncing.current = null;
+  }, []);
+
+  function stillPaired(binding: PairingFocusBinding, epoch: number) {
+    return pairingEpoch.current === epoch && latestPair.current?.focusBinding === binding;
+  }
+
+  function markSynced(binding: PairingFocusBinding, epoch: number) {
+    if (!stillPaired(binding, epoch)) return;
+    const now = Date.now();
+    localStorage.setItem(pairSyncKey(binding), String(now));
+    setLastSync(now);
+  }
 
   const [alarmStatus, setAlarmStatus] = useState<AlarmStatus | null>(null);
   const [armed, setArmed] = useState<number | null>(null);
@@ -120,8 +148,9 @@ function AndroidCompanion() {
     setArmed(bridge.replace(JSON.stringify(alerts)));
   }, [pair, alarmStatus?.exact]);
 
-  function captureFocus(reply: LocalReply) {
-    if (reply.focus?.offlineReceipts) removeAcknowledgedOfflineRecords(reply.focus.offlineReceipts);
+  function captureFocus(reply: LocalReply, binding: PairingFocusBinding, epoch: number) {
+    if (!stillPaired(binding, epoch)) return;
+    if (reply.focus?.offlineReceipts) removeAcknowledgedOfflineRecords(binding, reply.focus.offlineReceipts);
     if (reply.serverNowMs && Object.prototype.hasOwnProperty.call(reply, 'focus')) {
       setPcFocus({
         focus: reply.focus ?? null, serverNowMs: reply.serverNowMs, receivedAtMs: Date.now(),
@@ -145,14 +174,18 @@ function AndroidCompanion() {
       setStatus('Connect your Windows PC before controlling its focus timer.');
       return;
     }
+    const binding = credentials.focusBinding;
+    const epoch = pairingEpoch.current;
     try {
       const result = await localRequest(credentials.endpoint, credentials.token, command, sessionId);
+      if (!stillPaired(binding, epoch)) return;
       if (!result.accepted) throw new Error('PC did not accept the focus command.');
-      captureFocus(result);
+      captureFocus(result, binding, epoch);
       setStatus('Focus command sent. Waiting for Windows to confirm…');
-      // PC processes the command on its next 1-second check.
-      window.setTimeout(() => void pull(true), 1200);
+      // A late command for the old PC must not schedule a pull for the new one.
+      window.setTimeout(() => { if (stillPaired(binding, epoch)) void pull(true); }, 1200);
     } catch (error) {
+      if (!stillPaired(binding, epoch)) return;
       setConnected(false);
       setStatus(error instanceof Error ? error.message : String(error));
     }
@@ -168,43 +201,49 @@ function AndroidCompanion() {
   async function pull(silent = false) {
     const credentials = latestPair.current;
     if (!credentials || syncing.current) return;
-    syncing.current = true;
+    const binding = credentials.focusBinding;
+    const epoch = pairingEpoch.current;
+    const ticket = Symbol();
+    syncing.current = ticket;
     if (!silent) setBusy(true);
     try {
       const result = credentials.endpoint ? await localRequest(credentials.endpoint, credentials.token) : undefined;
       const calendar = result?.calendar ?? (credentials.origin
         ? await relayRequest<CompanionCalendar>(credentials.origin, '/v1/calendar', 'GET', credentials.token)
         : undefined);
+      if (!stillPaired(binding, epoch)) return;
       if (!calendar) throw new Error('The PC did not return a calendar.');
-      if (latestPair.current?.token !== credentials.token) return;
       if (JSON.stringify(calendar.events) !== JSON.stringify(credentials.calendar?.events) ||
           (result?.userName && result.userName !== credentials.userName) ||
           (result?.focus?.subjects && JSON.stringify(result.focus.subjects) !== JSON.stringify(credentials.subjects))) {
         save({ ...credentials, calendar, userName: result?.userName || credentials.userName, subjects: result?.focus?.subjects ?? credentials.subjects });
       }
-      if (result) captureFocus(result);
+      if (result) captureFocus(result, binding, epoch);
       if (credentials.endpoint && result?.focus?.offlineSyncVersion === 1) {
-        const receipts = result.focus.offlineReceipts ?? {};
-        const active = readActiveOfflineRecord();
-        const record = active && !receipts[active.id] ? active : readOfflineQueue()[0];
+        const receipts = result.focus.offlineReceipts;
+        const active = readActiveOfflineRecord(binding);
+        const record = active && !ownOfflineReceipt(receipts, active.id) ? active : readOfflineQueue(binding)[0];
         if (record) {
           try { await localRequest(credentials.endpoint, credentials.token, undefined, '', record); }
-          catch { /* Keep the record locally until Windows acknowledges it. */ }
+          catch { /* Keep the record locally until this paired Windows PC acknowledges it. */ }
+          if (!stillPaired(binding, epoch)) return;
         }
       }
       setDiagnostic(result?.diagnostic ?? '');
       setConnected(true);
-      setLastSync(Date.now());
+      markSynced(binding, epoch);
       if (!silent) setStatus('Calendar and focus synced.');
     } catch (error) {
-      if (latestPair.current?.token === credentials.token) {
+      if (stillPaired(binding, epoch)) {
         setConnected(false);
         if (!silent) setStatus(error instanceof Error ? error.message : String(error));
         setDiagnostic((error as { diagnostic?: string })?.diagnostic ?? '');
       }
     } finally {
-      syncing.current = false;
-      if (!silent) setBusy(false);
+      if (syncing.current === ticket) {
+        syncing.current = null;
+        if (!silent && stillPaired(binding, epoch)) setBusy(false);
+      }
     }
   }
 
@@ -215,7 +254,9 @@ function AndroidCompanion() {
         if (error) setStatus(error);
         return;
       }
-      syncing.current = true;
+      const epoch = pairingEpoch.current;
+      const ticket = Symbol();
+      syncing.current = ticket;
       setBusy(true);
       setStatus('Connecting to your PC…');
       void (async () => {
@@ -231,10 +272,12 @@ function AndroidCompanion() {
           const endpoint = JSON.stringify({ v: payload.v, hosts: payload.hosts, port: payload.port, pin: payload.pin });
           const existing = latestPair.current;
           let result: LocalReply;
+          let next: PhonePair;
           if (existing?.endpoint && JSON.parse(existing.endpoint).pin === payload.pin) {
             result = await localRequest(endpoint, existing.token);
+            if (!stillPaired(existing.focusBinding, epoch)) return;
             if (!result.calendar) throw new Error('The PC did not return a calendar.');
-            save({ ...existing, endpoint, pc: payload.pc, calendar: result.calendar, userName: result.userName || existing.userName });
+            next = { ...existing, endpoint, pc: payload.pc, calendar: result.calendar, userName: result.userName || existing.userName };
           } else {
             if (existing) throw new Error('Disconnect the current pairing before connecting to a different PC.');
             if (payload.code === null) throw new Error('This code is for the paired phone. Disconnect it on the PC to pair a new phone.');
@@ -244,21 +287,30 @@ function AndroidCompanion() {
               : Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
             localStorage.setItem(pendingKey, JSON.stringify({ code: payload.code, pin: payload.pin, token }));
             result = await localRequest(JSON.stringify({ ...payload, token }), null);
+            if (pairingEpoch.current !== epoch || latestPair.current) return;
             if (!result.token || !result.calendar) throw new Error('The PC did not complete pairing.');
-            save({ endpoint, pc: payload.pc, token: result.token, calendar: result.calendar, userName: result.userName });
-            localStorage.removeItem(pendingKey);
+            next = {
+              endpoint, pc: payload.pc, token: result.token, calendar: result.calendar, userName: result.userName,
+              focusBinding: newPairingFocusBinding(),
+            };
           }
-          captureFocus(result);
+          save(next);
+          if (!existing) localStorage.removeItem(pendingKey);
+          captureFocus(result, next.focusBinding, epoch);
           setDiagnostic(result.diagnostic ?? '');
           setConnected(true);
-      setLastSync(Date.now());
+          markSynced(next.focusBinding, epoch);
           setStatus('Calendar and focus synced.');
         } catch (failure) {
-          setStatus(failure instanceof Error ? failure.message : String(failure));
-          setDiagnostic((failure as { diagnostic?: string })?.diagnostic ?? '');
+          if (pairingEpoch.current === epoch) {
+            setStatus(failure instanceof Error ? failure.message : String(failure));
+            setDiagnostic((failure as { diagnostic?: string })?.diagnostic ?? '');
+          }
         } finally {
-          syncing.current = false;
-          setBusy(false);
+          if (syncing.current === ticket) {
+            syncing.current = null;
+            if (pairingEpoch.current === epoch) setBusy(false);
+          }
         }
       })();
     };
@@ -282,7 +334,7 @@ function AndroidCompanion() {
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [pair?.token, autoSync, syncIntervalSeconds]);
+  }, [pair?.focusBinding, pair?.token, autoSync, syncIntervalSeconds]);
 
   function retryWithPcIp() {
     const input = manualAddress.trim();
@@ -357,7 +409,8 @@ ${diagnostic}`).then(
   }
 
   return (
-    <MobileCompanionApp installed live={{
+    <MobileCompanionApp key={pair?.focusBinding ?? STANDALONE_FOCUS_OWNER} installed live={{
+      focusOwner: pair?.focusBinding ?? STANDALONE_FOCUS_OWNER,
       isPaired: Boolean(pair),
       connected,
       pcName: pair?.userName || 'StudyFlow PC',
@@ -376,13 +429,29 @@ ${diagnostic}`).then(
       onReconnect: () => window.StudyFlowPairing?.scan(),
       onPair: () => setOffline(false),
       onForget: () => {
+        // Forget removes credentials, not records. All old requests and scheduled
+        // callbacks lose authority before another PC can be bound.
         save(null);
+        pairingEpoch.current += 1;
+        syncing.current = null;
+        setBusy(false);
         setConnected(false);
         setLastSync(0);
         setPcFocus(undefined);
         setDiagnostic('');
         setStatus('');
+        setAttemptedPc('');
+        setLastScannedCode('');
+        setManualAddress('');
         setOffline(false);
+        // The installed widget may retain the last published snapshot after the
+        // paired UI unmounts. Publish only an empty standby view, not old details.
+        try {
+          window.StudyFlowWidget?.update(JSON.stringify({
+            updatedAt: Date.now(), syncLabel: '', profileName: '', events: [],
+            focus: { title: '', phase: 'idle', running: false, seconds: 1500, total: 1500 },
+          }));
+        } catch { /* The browser UI pairing is already forgotten. */ }
       },
       alarmStatus,
     }} />

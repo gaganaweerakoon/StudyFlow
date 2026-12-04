@@ -230,7 +230,8 @@ export const FocusView: React.FC = () => {
               }}
             >
               <CloudOff className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
-              <span>{focus.origin === 'phone' ? 'Local timer · will sync when connected' : 'Offline · reconnect to sync'}</span>
+              <span>{!connection.isPaired ? 'Local timer · stays on this phone' : focus.origin === 'phone'
+                ? 'Local timer · syncs only with this paired PC' : 'Offline · reconnect to sync'}</span>
             </div>
           )}
         </div>

@@ -54,20 +54,64 @@ export function resolveOfflineFocus(record: OfflineFocusRecord, timer: FocusTime
   return record.state === 'completed' ? 'imported' : 'adopted';
 }
 
-export const QUEUE_KEY = 'studyflow.phone.unsyncedFocus';
-export const ACTIVE_KEY = 'studyflow.phone.localFocus';
-export function readOfflineQueue(): OfflineFocusRecord[] {
-  try { const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); return Array.isArray(q) ? q.filter(validOfflineRecord) : []; }
-  catch { return []; }
+// The old unowned keys are deliberately never read, migrated, sent or cleared.
+const QUEUE_KEY = 'studyflow.phone.unsyncedFocus';
+const ACTIVE_KEY = 'studyflow.phone.localFocus';
+declare const pairingBinding: unique symbol;
+export type PairingFocusBinding = string & { readonly [pairingBinding]: true };
+export const STANDALONE_FOCUS_OWNER = 'standalone';
+export type OfflineFocusOwner = PairingFocusBinding | typeof STANDALONE_FOCUS_OWNER;
+
+export function isPairingFocusBinding(value: unknown): value is PairingFocusBinding {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 }
-export function queueOfflineRecord(record: OfflineFocusRecord) {
-  const q = readOfflineQueue().filter(r => r.id !== record.id);
-  localStorage.setItem(QUEUE_KEY, JSON.stringify([...q, record]));
+export function newPairingFocusBinding(): PairingFocusBinding {
+  return crypto.randomUUID() as PairingFocusBinding;
 }
-export function removeAcknowledgedOfflineRecords(receipts: OfflineReceipts) {
-  const q = readOfflineQueue();
-  const remaining = q.filter(r => receipts[r.id] !== 'imported' && receipts[r.id] !== 'pc-wins');
-  if (remaining.length !== q.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+
+function ownerKey(key: string, owner: OfflineFocusOwner): string {
+  if (owner === STANDALONE_FOCUS_OWNER) return key + ':v2:standalone';
+  if (!isPairingFocusBinding(owner)) throw new Error('Offline focus has no valid owner.');
+  return key + ':v2:pair:' + owner;
+}
+
+export interface SavedOfflineFocus { at: number; focus: CompanionFocusState }
+
+export function readStoredLocalFocus(owner: OfflineFocusOwner): SavedOfflineFocus | undefined {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ownerKey(ACTIVE_KEY, owner)) || 'null');
+    if (Number.isSafeInteger(saved?.at) && saved.at > 0 &&
+        saved.focus?.origin === 'phone' && saved.focus.pendingSyncWhenOnline) return saved;
+  } catch { /* Invalid local state is ignored without associating it with another owner. */ }
+}
+export function writeStoredLocalFocus(owner: OfflineFocusOwner, saved: SavedOfflineFocus | undefined) {
+  const key = ownerKey(ACTIVE_KEY, owner);
+  if (saved) localStorage.setItem(key, JSON.stringify(saved));
+  else localStorage.removeItem(key);
+}
+
+export function readOfflineQueue(owner: OfflineFocusOwner): OfflineFocusRecord[] {
+  try {
+    const q = JSON.parse(localStorage.getItem(ownerKey(QUEUE_KEY, owner)) || '[]');
+    return Array.isArray(q) ? q.filter(validOfflineRecord) : [];
+  } catch { return []; }
+}
+export function queueOfflineRecord(owner: OfflineFocusOwner, record: OfflineFocusRecord) {
+  const q = readOfflineQueue(owner).filter(r => r.id !== record.id);
+  localStorage.setItem(ownerKey(QUEUE_KEY, owner), JSON.stringify([...q, record]));
+}
+export function ownOfflineReceipt(receipts: OfflineReceipts | undefined, recordId: string): OfflineReceipt | undefined {
+  const value = receipts && Object.hasOwn(receipts, recordId) ? receipts[recordId] : undefined;
+  return value === 'imported' || value === 'pc-wins' || value === 'adopted' ? value : undefined;
+}
+export function removeAcknowledgedOfflineRecords(owner: PairingFocusBinding, receipts: OfflineReceipts) {
+  if (!isPairingFocusBinding(owner)) return;
+  const q = readOfflineQueue(owner);
+  const remaining = q.filter(r => {
+    const outcome = ownOfflineReceipt(receipts, r.id);
+    return outcome !== 'imported' && outcome !== 'pc-wins';
+  });
+  if (remaining.length !== q.length) localStorage.setItem(ownerKey(QUEUE_KEY, owner), JSON.stringify(remaining));
 }
 export function phoneRecord(f: CompanionFocusState, state: OfflineFocusRecord['state'], at: number, now = Date.now()): OfflineFocusRecord | undefined {
   if (!f.localRunId || !f.startedAtMs || f.origin !== 'phone') return;
@@ -89,11 +133,12 @@ export function phoneRecord(f: CompanionFocusState, state: OfflineFocusRecord['s
   };
   return validOfflineRecord(record) ? record : undefined;
 }
-export function readActiveOfflineRecord(): OfflineFocusRecord | undefined {
+export function readActiveOfflineRecord(owner: PairingFocusBinding): OfflineFocusRecord | undefined {
+  if (!isPairingFocusBinding(owner)) return;
   try {
-    const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
-    if (!saved?.focus?.pendingSyncWhenOnline) return;
-    const f = saved.focus as CompanionFocusState;
+    const saved = readStoredLocalFocus(owner);
+    if (!saved) return;
+    const f = saved.focus;
     if ((f.phase === 'break' || f.phase === 'break_paused') && f.pausedFocus) {
       return phoneRecord(f, 'paused', saved.at);
     }
