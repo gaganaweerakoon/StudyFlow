@@ -41,6 +41,7 @@ import { localDay } from '../../assistant/workspaceContext';
 import type { ReviewRating } from '../../utils/studyLogic';
 import { exportStudyFlowFlashcardsTsv, MAX_FLASHCARD_TEXT_BYTES, parseFlashcardText } from '../../utils/flashcardText';
 import {
+  analyzeSrsExamReadiness,
   analyzeSrsRetention,
   buildForgettingCurveSeries,
   planMicroReviewSessions,
@@ -155,7 +156,7 @@ export const FlashcardsView: React.FC = () => {
   const todayIso = localDay(new Date());
 
   const srsAnalysis = useMemo(
-    () => analyzeSrsRetention(decks, flashcards, exams, subjects, todayIso),
+    () => analyzeSrsExamReadiness(decks, flashcards, exams, subjects, todayIso),
     [decks, flashcards, exams, subjects, todayIso],
   );
 
@@ -284,7 +285,9 @@ export const FlashcardsView: React.FC = () => {
     }
     const nowDate = new Date();
     const currentHour = nowDate.getHours() + nowDate.getMinutes() / 60;
-    const proposals = planMicroReviewSessions(srsAnalysis.decks, sessions, localDay(nowDate), currentHour, 4);
+    // Exam-readiness display does not change the existing placement policy.
+    const plannerAnalysis = analyzeSrsRetention(decks, flashcards, exams, subjects, todayIso);
+    const proposals = planMicroReviewSessions(plannerAnalysis.decks, sessions, localDay(nowDate), currentHour, 4);
     if (proposals.length === 0) {
       activeMicroReview.current = null;
       setPendingMicroReviews(null);
@@ -588,7 +591,7 @@ export const FlashcardsView: React.FC = () => {
           <p className="text-[12.5px] text-[var(--text-muted)]">
             {dueTotal} cards due today across {decks.length} decks ·{' '}
             <span className="font-mono-num">{srsAnalysis.overallRetentionToday}%</span> predicted recall today
-            {srsAnalysis.atRiskTotal > 0 ? ` · ${srsAnalysis.atRiskTotal} at-risk` : ''}
+            {srsAnalysis.atRisk7Day > 0 ? ` · ${srsAnalysis.atRisk7Day} at risk in 7 days` : ''}
           </p>
         </div>
 
@@ -674,21 +677,21 @@ export const FlashcardsView: React.FC = () => {
             <div className="rounded-xl p-4" style={surfaceStyle}>
               <div className="text-[12px] text-[var(--text-muted)]">Exam-Day Recall Forecast</div>
               <div className="mt-1 font-mono-num text-[24px] font-semibold text-[var(--text-primary)]">
-                {srsAnalysis.overallRetentionAtExam}%
+                {srsAnalysis.overallRetentionAtExam === null ? 'No forecast' : `${srsAnalysis.overallRetentionAtExam}%`}
               </div>
               <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                Without additional review before exams
+                {srsAnalysis.examCoverage.eligibleCards} of {srsAnalysis.examCoverage.totalCards} cards covered · assumes no further review
               </div>
             </div>
 
             <div className="rounded-xl p-4 flex items-center justify-between gap-3" style={surfaceStyle}>
               <div>
-                <div className="text-[12px] text-[var(--text-muted)]">At-Risk Concepts</div>
+                <div className="text-[12px] text-[var(--text-muted)]">7-Day Review Risk</div>
                 <div className="mt-1 font-mono-num text-[24px] font-semibold text-rose-600 dark:text-rose-400">
-                  {srsAnalysis.atRiskTotal}
+                  {srsAnalysis.atRisk7Day}
                 </div>
                 <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                  Below 65% projected recall
+                  Below 65% projected recall in 7 days
                 </div>
               </div>
               <button
@@ -870,7 +873,7 @@ export const FlashcardsView: React.FC = () => {
                   Deck Readiness & Exam-Day Forecast
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  Sorted by lowest projected recall so high-risk decks stay at the top
+                  Ranked by 7-day review risk. Exam-day forecasts use only the deck’s own upcoming exam.
                 </p>
               </div>
             </div>
@@ -882,7 +885,7 @@ export const FlashcardsView: React.FC = () => {
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Next Exam</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">Today</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">At Exam</th>
-                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">At-Risk</th>
+                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">7-Day Risk</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Status</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">Action</th>
                   </tr>
@@ -897,28 +900,28 @@ export const FlashcardsView: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-2.5 px-4 text-[var(--text-secondary)]">
-                        {row.nextExamTitle ? (
+                        {row.nextExam ? (
                           <div>
-                            <div className="text-[var(--text-primary)]">{row.nextExamTitle}</div>
+                            <div className="text-[var(--text-primary)]">{row.nextExam.title}</div>
                             <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                              {row.nextExamDate} ({row.daysUntilExam}d)
+                              {row.nextExam.date} ({row.nextExam.daysUntilExam}d)
                             </div>
                           </div>
                         ) : (
-                          <span className="text-[var(--text-muted)]">7-day horizon</span>
+                          <span className="text-[var(--text-muted)]">{row.activeSubject ? 'No upcoming exam' : 'No active subject'}</span>
                         )}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono-num text-[var(--text-primary)]">
                         {row.avgRetentionToday}%
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono-num font-semibold text-[var(--text-primary)]">
-                        {row.avgRetentionAtExam}%
+                        {row.avgRetentionAtExam === null ? '—' : `${row.avgRetentionAtExam}%`}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono-num text-[var(--text-secondary)]">
-                        {row.atRiskCount}
+                        {row.atRisk7Day}
                       </td>
                       <td className="py-2.5 px-4">
-                        <RiskLabel risk={row.risk} />
+                        <RiskLabel risk={row.risk7Day} />
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         <button
@@ -944,14 +947,14 @@ export const FlashcardsView: React.FC = () => {
           </div>
 
           {/* Most At-Risk Cards List */}
-          {srsAnalysis.cards.filter((c) => c.risk !== 'safe').length > 0 && (
+          {srsAnalysis.cards.filter((c) => c.risk7Day !== 'safe').length > 0 && (
             <div className="rounded-xl p-4 space-y-2.5" style={surfaceStyle}>
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                 Concepts Most Likely to Be Forgotten Soon
               </h2>
               <div className="divide-y divide-[var(--border-subtle)]">
                 {srsAnalysis.cards
-                  .filter((c) => c.risk !== 'safe')
+                  .filter((c) => c.risk7Day !== 'safe')
                   .slice(0, 6)
                   .map((item) => (
                     <div key={item.card.id} className="py-2.5 flex items-center justify-between gap-3">
@@ -966,9 +969,9 @@ export const FlashcardsView: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="font-mono-num text-[12px] text-[var(--text-secondary)]">
-                          {item.retentionAtExam}% at exam
+                          {item.retentionAfter7Days}% in 7 days
                         </span>
-                        <RiskLabel risk={item.risk} />
+                        <RiskLabel risk={item.risk7Day} />
                       </div>
                     </div>
                   ))}
@@ -1111,9 +1114,9 @@ export const FlashcardsView: React.FC = () => {
                       due ·{' '}
                       <span className="font-mono-num tabular-nums">{cards.length}</span>{' '}
                       {cards.length === 1 ? 'card' : 'cards'}
-                      {deckSrs && deckSrs.atRiskCount > 0 ? (
+                      {deckSrs && deckSrs.atRisk7Day > 0 ? (
                         <span className="ml-1.5 text-rose-600 dark:text-rose-400">
-                          · <span className="font-mono-num tabular-nums">{deckSrs.atRiskCount}</span>{' '}
+                          · <span className="font-mono-num tabular-nums">{deckSrs.atRisk7Day}</span>{' '}
                           at-risk
                         </span>
                       ) : null}

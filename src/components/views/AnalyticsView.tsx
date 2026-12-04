@@ -19,7 +19,7 @@ import { Search, ArrowUpRight, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 import { studyChart } from '../../utils/workspaceMetrics';
-import { analyzeSrsRetention, buildForgettingCurveSeries } from '../../utils/srsIntelligence';
+import { analyzeSrsExamReadiness, buildForgettingCurveSeries } from '../../utils/srsIntelligence';
 import { localDay } from '../../assistant/workspaceContext';
 
 const timeSlots = Array.from({ length: 8 }, (_, index) => index * 3);
@@ -47,8 +47,8 @@ export const AnalyticsView: React.FC = () => {
     [flashcards, filteredDeckIds],
   );
   const srsSummary = useMemo(
-    () => analyzeSrsRetention(filteredDecks, filteredCards, exams, subjects, todayIso),
-    [filteredDecks, filteredCards, exams, subjects, todayIso],
+    () => analyzeSrsExamReadiness(filteredDecks, filteredCards, exams, subjects, todayIso, decks),
+    [filteredDecks, filteredCards, exams, subjects, todayIso, decks],
   );
   const srsCurveData = useMemo(
     () => buildForgettingCurveSeries(filteredCards, exams, todayIso, 14),
@@ -496,8 +496,11 @@ export const AnalyticsView: React.FC = () => {
                 {filteredCards.length > 0 ? (
                   <>
                     <span className="font-mono-num">{srsSummary.overallRetentionToday}%</span> recall today ·{' '}
-                    <span className="font-mono-num">{srsSummary.overallRetentionAtExam}%</span> at exam ·{' '}
-                    <span className="font-mono-num">{srsSummary.atRiskTotal}</span> at-risk
+                    {srsSummary.overallRetentionAtExam === null ? 'No exam forecast' : (
+                      <><span className="font-mono-num">{srsSummary.overallRetentionAtExam}%</span> at matched exams</>
+                    )} ·{' '}
+                    {srsSummary.examCoverage.eligibleCards} of {srsSummary.examCoverage.totalCards} cards covered ·{' '}
+                    <span className="font-mono-num">{srsSummary.atRisk7Day}</span> at risk in 7 days
                   </>
                 ) : (
                   'Your active recall retention vs standard forgetting curve'

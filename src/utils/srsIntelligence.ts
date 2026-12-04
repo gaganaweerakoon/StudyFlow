@@ -155,11 +155,16 @@ export function estimateDaysSinceReview(card: FlashcardItem, todayStr: string): 
   return card.mastery === 'new' ? 1.5 : Math.max(0.5, (card.intervalDays || 1) * 0.45);
 }
 
-export function recallPercentAtElapsed(stabilityDays: number, elapsedDays: number): number {
+function roundedRecallPercentAtElapsed(stabilityDays: number, elapsedDays: number): number {
   const safeElapsed = Math.max(0, elapsedDays);
   const safeStability = Math.max(0.5, stabilityDays);
   const r = Math.exp(-safeElapsed / safeStability);
-  return Math.max(1, Math.min(100, Math.round(r * 100)));
+  return Math.max(0, Math.min(100, Math.round(r * 100)));
+}
+
+export function recallPercentAtElapsed(stabilityDays: number, elapsedDays: number): number {
+  // Keep the existing today/near-term plot and scheduling inputs unchanged.
+  return Math.max(1, roundedRecallPercentAtElapsed(stabilityDays, elapsedDays));
 }
 
 export function classifyRetentionRisk(retentionPercent: number): RetentionRiskLevel {
@@ -271,6 +276,103 @@ export function analyzeSrsRetention(
     overallRetentionToday,
     overallRetentionAtExam,
     atRiskTotal,
+  };
+}
+
+type ReadinessExam = { title:string; date:string; daysUntilExam:number };
+
+function exactCivilDay(value:string): number | undefined {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/u.test(value)) return;
+  const parsed = new Date(value+'T00:00:00Z');
+  const time = parsed.getTime();
+  if (Number.isFinite(time) && parsed.toISOString().slice(0,10) === value) return time / 86_400_000;
+}
+
+function uniqueRowsById<T extends {id:string}>(rows:readonly T[]): Map<string,T|null> {
+  const map = new Map<string,T|null>();
+  for (const row of rows) if (row.id) map.set(row.id,map.has(row.id) ? null : row);
+  return map;
+}
+
+/** Read-only forecast UI data. Do not feed this into the existing micro-review
+ * proposal policy: that policy retains its current risk/horizon/slot inputs. */
+export function analyzeSrsExamReadiness(
+  decks:readonly FlashcardDeck[], flashcards:readonly FlashcardItem[],
+  exams:readonly ExamItem[], subjects:readonly Subject[], todayStr:string,
+  allDecks:readonly FlashcardDeck[] = decks,
+) {
+  // Scope decides what rows the UI shows, never what deck ID is unique.
+  // Resolve from the same global deck rows even after filtering by subject.
+  const uniqueDeck = uniqueRowsById(allDecks);
+  const scopedDeckRows = new Set(decks);
+  const uniqueSubject = uniqueRowsById(subjects);
+  const isActiveSubject = (id:string) => {
+    const subject = uniqueSubject.get(id);
+    return Boolean(subject && !subject.archived);
+  };
+  const today = exactCivilDay(todayStr);
+  const futureExams = new Map<string,ReadinessExam>();
+  if (today !== undefined) for (const exam of exams) {
+    const day = exactCivilDay(exam.date);
+    if (!exam.title.trim() || !isActiveSubject(exam.subjectId) || day === undefined || day < today) continue;
+    const prior = futureExams.get(exam.subjectId);
+    // Equivalent same-day exams share one horizon, with stable source order.
+    if (!prior || exam.date < prior.date) futureExams.set(exam.subjectId,{
+      title:exam.title,date:exam.date,daysUntilExam:day-today,
+    });
+  }
+
+  const grouped = new Map<string,{ today:number; exam:number; seven:number; count:number; due:number; atRisk:number }>();
+  let todaySum = 0, examSum = 0, eligibleCards = 0, atRisk7Day = 0;
+  const cards = flashcards.map(card => {
+    const owner = uniqueDeck.get(card.deckId);
+    const deck = owner && scopedDeckRows.has(owner) ? owner : undefined;
+    const nextExam = deck ? futureExams.get(deck.subjectId) : undefined;
+    const stabilityDays = computeCardStabilityDays(card);
+    const elapsedToday = estimateDaysSinceReview(card,todayStr);
+    const retentionToday = recallPercentAtElapsed(stabilityDays,elapsedToday);
+    const retentionAfter7Days = recallPercentAtElapsed(stabilityDays,elapsedToday+7);
+    const retentionAtExam = nextExam
+      ? roundedRecallPercentAtElapsed(stabilityDays,elapsedToday+nextExam.daysUntilExam) : null;
+    const risk7Day = classifyRetentionRisk(retentionAfter7Days);
+    const atRisk = risk7Day === 'at_risk' ? 1 : 0;
+    const bucket = grouped.get(card.deckId) ?? { today:0,exam:0,seven:0,count:0,due:0,atRisk:0 };
+    bucket.today += retentionToday;
+    bucket.seven += retentionAfter7Days;
+    bucket.exam += retentionAtExam ?? 0;
+    bucket.count++;
+    bucket.due += card.dueToday ? 1 : 0;
+    bucket.atRisk += atRisk;
+    grouped.set(card.deckId,bucket);
+    todaySum += retentionToday;
+    if (retentionAtExam !== null) { examSum += retentionAtExam; eligibleCards++; }
+    atRisk7Day += atRisk;
+    return {
+      card,deckTitle:deck?.title ?? 'General Review',
+      subjectCode:deck ? uniqueSubject.get(deck.subjectId)?.code ?? 'GEN' : 'GEN',
+      stabilityDays,retentionToday,retentionAfter7Days,retentionAtExam,risk7Day,
+    };
+  }).sort((a,b) => a.retentionAfter7Days-b.retentionAfter7Days || a.retentionToday-b.retentionToday);
+
+  const deckRows = decks.map(deck => {
+    const group = grouped.get(deck.id);
+    const activeSubject = isActiveSubject(deck.subjectId);
+    const nextExam = uniqueDeck.get(deck.id) === deck ? futureExams.get(deck.subjectId) : undefined;
+    const avg7Day = group ? Math.round(group.seven/group.count) : 100;
+    return {
+      deckId:deck.id,deckTitle:deck.title,subjectCode:uniqueSubject.get(deck.subjectId)?.code ?? 'GEN',
+      activeSubject,nextExam,totalCards:group?.count ?? 0,dueTodayCount:group?.due ?? 0,atRisk7Day:group?.atRisk ?? 0,
+      avg7Day, risk7Day:classifyRetentionRisk(avg7Day),
+      avgRetentionToday:group ? Math.round(group.today/group.count) : 100,
+      avgRetentionAtExam:group && nextExam ? Math.round(group.exam/group.count) : null,
+    };
+  }).sort((a,b) => a.avg7Day-b.avg7Day || b.atRisk7Day-a.atRisk7Day);
+
+  return {
+    cards,decks:deckRows,atRisk7Day,
+    overallRetentionToday:cards.length ? Math.round(todaySum/cards.length) : 100,
+    overallRetentionAtExam:eligibleCards ? Math.round(examSum/eligibleCards) : null,
+    examCoverage:{eligibleCards,totalCards:cards.length},
   };
 }
 
