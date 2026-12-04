@@ -1,3 +1,4 @@
+import { parseFlashcardText } from './flashcardText';
 import type { ExamItem, FlashcardDeck, FlashcardItem, StudySession, Subject } from '../types/studyflow';
 import { findOpenSlotsForDay } from '../assistant/workspaceDiagnostics';
 
@@ -331,55 +332,9 @@ export function planMicroReviewSessions(
   return proposals;
 }
 
-/**
- * Parses Anki-compatible TSV (tab-separated) or CSV text into front/back/hint flashcards.
- */
-export function parseAnkiTsvCsv(raw: string): Array<{ front: string; back: string; hint?: string }> {
-  const lines = raw
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('#'));
-
-  const cards: Array<{ front: string; back: string; hint?: string }> = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    let parts: string[];
-    if (line.includes('\t')) {
-      parts = line.split('\t').map((p) => p.trim());
-    } else {
-      // RFC-4180 style simple CSV split
-      parts = [];
-      let current = '';
-      let inQuotes = false;
-      for (let c = 0; c < line.length; c++) {
-        const ch = line[c];
-        if (ch === '"') {
-          if (inQuotes && line[c + 1] === '"') {
-            current += '"';
-            c++;
-          } else {
-            inQuotes = !inQuotes;
-          }
-        } else if (ch === ',' && !inQuotes) {
-          parts.push(current.trim());
-          current = '';
-        } else {
-          current += ch;
-        }
-      }
-      parts.push(current.trim());
-    }
-    const front = (parts[0] ?? '').replace(/^"|"$/g, '').trim();
-    const back = (parts[1] ?? '').replace(/^"|"$/g, '').trim();
-    const hint = (parts[2] ?? '').replace(/^"|"$/g, '').trim();
-    // Skip obvious header row
-    if (i === 0 && /^front$/i.test(front) && /^back$/i.test(back)) continue;
-    if (front && back) {
-      cards.push({ front, back, ...(hint ? { hint } : {}) });
-    }
-  }
-  return cards;
+/** Compatibility facade for callers expecting the legacy array shape. */
+export function parseAnkiTsvCsv(raw: string) {
+  return parseFlashcardText(raw).cards;
 }
 
 export function exportDeckToAnkiTsv(cards: FlashcardItem[]): string {

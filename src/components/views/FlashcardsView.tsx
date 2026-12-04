@@ -39,11 +39,11 @@ import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../../assistant/AssistantContext';
 import { localDay } from '../../assistant/workspaceContext';
 import type { ReviewRating } from '../../utils/studyLogic';
+import { exportStudyFlowFlashcardsTsv, MAX_FLASHCARD_TEXT_BYTES, parseFlashcardText } from '../../utils/flashcardText';
 import {
   analyzeSrsRetention,
   buildForgettingCurveSeries,
   planMicroReviewSessions,
-  parseAnkiTsvCsv,
   exportDeckToAnkiTsv,
   type ProposedMicroReview,
   type RetentionRiskLevel,
@@ -104,6 +104,7 @@ export const FlashcardsView: React.FC = () => {
     updateDeckLinks,
     addSession,
     importFlashcardsBulk,
+    getTaskWorkspaceEpoch,
     saveWorkspace,
   } = useApp();
   const { askPip } = useAssistant();
@@ -134,14 +135,22 @@ export const FlashcardsView: React.FC = () => {
   const [pendingMicroReviews, setPendingMicroReviews] = useState<ProposedMicroReview[] | null>(null);
   const [selectedMicroIds, setSelectedMicroIds] = useState<Record<string, boolean>>({});
 
-  // Anki TSV/CSV import modal state
+  // Local flashcard text import: only the latest open instance and file may own the preview.
   const [ankiOpen, setAnkiOpen] = useState(false);
-  const [ankiRaw, setAnkiRaw] = useState('');
+  const [previewSource, setPreviewSource] = useState({ raw:'', version:0 });
+  const ankiRaw = previewSource.raw;
   const [ankiTargetDeckId, setAnkiTargetDeckId] = useState<string>('__new__');
   const [ankiNewDeckTitle, setAnkiNewDeckTitle] = useState('Imported Anki Deck');
   const [ankiNewDeckSubjectId, setAnkiNewDeckSubjectId] = useState<string>(subjects[0]?.id ?? '');
   const [ankiChecked, setAnkiChecked] = useState<Record<number, boolean>>({});
   const ankiFileRef = useRef<HTMLInputElement>(null);
+  const fileReadVersion = useRef(0);
+  const importWorkspaceEpoch = useRef<number | undefined>(undefined);
+  const importApproved = useRef(false);
+  const destinationRef = useRef('__new__');
+  const [filePending, setFilePending] = useState(false);
+  const [fileError, setFileError] = useState('');
+  React.useEffect(() => () => { fileReadVersion.current++; }, []);
 
   const todayIso = localDay(new Date());
 
@@ -155,72 +164,116 @@ export const FlashcardsView: React.FC = () => {
     [flashcards, exams, todayIso],
   );
 
-  const parsedAnkiCards = useMemo(() => parseAnkiTsvCsv(ankiRaw), [ankiRaw]);
+  const textReview = useMemo(() => parseFlashcardText(ankiRaw), [ankiRaw]);
+  const parsedAnkiCards = textReview.cards;
 
   const handleOpenAnkiModal = () => {
-    setAnkiRaw('');
-    setAnkiTargetDeckId(decks[0]?.id ?? '__new__');
-    setAnkiNewDeckTitle('Imported Anki Deck');
+    const version = ++fileReadVersion.current;
+    importApproved.current = false;
+    importWorkspaceEpoch.current = getTaskWorkspaceEpoch();
+    setFilePending(false);
+    setFileError('');
+    setPreviewSource({raw:'', version});
+    destinationRef.current = '__new__';
+    setAnkiTargetDeckId('__new__');
+    setAnkiNewDeckTitle('Imported Flashcards');
     setAnkiNewDeckSubjectId(subjects[0]?.id ?? '');
     setAnkiChecked({});
     setAnkiOpen(true);
   };
 
+  const closeAnkiModal = () => {
+    fileReadVersion.current++;
+    setAnkiOpen(false);
+  };
+
   const handleAnkiTextChange = (nextText: string) => {
-    setAnkiRaw(nextText);
-    const parsed = parseAnkiTsvCsv(nextText);
-    const nextMap: Record<number, boolean> = {};
-    parsed.forEach((_, idx) => {
-      nextMap[idx] = true;
-    });
-    setAnkiChecked(nextMap);
+    const version = ++fileReadVersion.current;
+    setFilePending(false);
+    setFileError('');
+    setPreviewSource({raw:nextText, version});
+    setAnkiChecked({});
   };
 
   const handleAnkiFileUpload = async (file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
-    const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-    if (baseName) setAnkiNewDeckTitle(baseName);
-    handleAnkiTextChange(text);
+    const request = ++fileReadVersion.current;
+    setPreviewSource({raw:'', version:request});
+    setAnkiChecked({});
+    setFileError('');
+    setFilePending(true);
+    try {
+      if (!/\.(tsv|csv|txt)$/i.test(file.name)) throw new Error('Choose a UTF-8 .tsv, .csv or .txt file. Anki .apkg packages are not supported.');
+      if (file.size > MAX_FLASHCARD_TEXT_BYTES) throw new Error('This file exceeds the 2 MiB flashcard import limit.');
+      let text: string;
+      try {
+        const bytes = await file.arrayBuffer();
+        text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      } catch {
+        throw new Error('Could not read this file as UTF-8 plain text.');
+      }
+      if (request !== fileReadVersion.current) return;
+      const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      if (baseName) setAnkiNewDeckTitle(baseName);
+      setPreviewSource({raw:text, version:request});
+    } catch (error) {
+      if (request === fileReadVersion.current) setFileError((error as Error).message);
+    } finally {
+      if (request === fileReadVersion.current) setFilePending(false);
+    }
   };
 
   const handleApproveAnkiImport = () => {
-    const approved = parsedAnkiCards.filter((_, idx) => ankiChecked[idx] !== false);
-    if (approved.length === 0) {
-      pushToast('Select at least one flashcard to import');
+    if (filePending || fileError || textReview.error || importApproved.current ||
+        previewSource.version !== fileReadVersion.current || destinationRef.current !== ankiTargetDeckId) return;
+    if (importWorkspaceEpoch.current === undefined || importWorkspaceEpoch.current !== getTaskWorkspaceEpoch()) {
+      setFileError('The workspace changed. Close this preview and open it again before importing.');
       return;
     }
+    const approved = parsedAnkiCards.filter((_, idx) => ankiChecked[idx] !== false);
+    if (!approved.length) return;
     let deckId = ankiTargetDeckId;
-    if (deckId === '__new__' || !decks.some((d) => d.id === deckId)) {
+    if (deckId !== '__new__' && !decks.some(d => d.id === deckId)) {
+      setFileError('The selected deck no longer exists. Close this preview and choose a current deck.');
+      return;
+    }
+    importApproved.current = true;
+    if (deckId === '__new__') {
       deckId = addDeck({
-        title: ankiNewDeckTitle.trim() || 'Imported Anki Deck',
-        subjectId: ankiNewDeckSubjectId || subjects[0]?.id || '',
-        description: 'Imported from Anki TSV/CSV',
+        title: ankiNewDeckTitle.trim() || 'Imported Flashcards',
+        subjectId: subjects.some(subject => subject.id === ankiNewDeckSubjectId) ? ankiNewDeckSubjectId : '',
+        description: textReview.format === 'studyflow' ? 'Imported from StudyFlow TSV' : 'Imported from text',
       });
     }
-    const added = importFlashcardsBulk(deckId, approved);
-    void saveWorkspace();
-    setAnkiOpen(false);
-    pushToast(`Imported ${added} flashcard${added === 1 ? '' : 's'} into deck`);
+    importFlashcardsBulk(deckId, approved);
+    closeAnkiModal();
   };
 
-  const handleExportAnkiDeck = (deckId: string, deckTitle: string) => {
-    const cards = flashcards.filter((c) => c.deckId === deckId);
-    if (cards.length === 0) {
+  const exportTextDeck = (deckId: string, deckTitle: string, format: 'studyflow' | 'anki') => {
+    const cards = flashcards.filter(c => c.deckId === deckId);
+    if (!cards.length) {
       pushToast('This deck has no cards to export');
       return;
     }
-    const tsv = exportDeckToAnkiTsv(cards);
+    let tsv: string;
+    try {
+      tsv = format === 'studyflow' ? exportStudyFlowFlashcardsTsv(cards) : exportDeckToAnkiTsv(cards);
+    } catch (error) {
+      pushToast((error as Error).message);
+      return;
+    }
     const blob = new Blob([tsv], { type: 'text/tab-separated-values;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${deckTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'studyflow-deck'}-anki.tsv`;
+    a.download = `${deckTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'studyflow-deck'}-${format}.tsv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    pushToast(`Exported ${cards.length} cards for Anki (.tsv)`);
+    pushToast(format === 'studyflow'
+      ? `Exported ${cards.length} cards as StudyFlow TSV (card text only)`
+      : `Exported ${cards.length} cards as Anki text (line breaks and tabs flattened)`);
   };
 
   const handlePlanMicroReviews = () => {
@@ -571,7 +624,7 @@ export const FlashcardsView: React.FC = () => {
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             style={surfaceStyle}
           >
-            <Upload className="w-3.5 h-3.5" /> Import Anki
+            <Upload className="w-3.5 h-3.5" /> Import flashcards
           </button>
 
           <button
@@ -1058,11 +1111,20 @@ export const FlashcardsView: React.FC = () => {
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => handleExportAnkiDeck(deck.id, deck.title)}
-                        title="Export deck as Anki-compatible TSV"
+                        onClick={() => exportTextDeck(deck.id, deck.title, 'studyflow')}
+                        title="Export exact front, back and hint for StudyFlow. Review history is not included."
+                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        style={{ border: '1px solid var(--border-subtle)' }}
+                      >
+                        <Download className="w-3.5 h-3.5" /> StudyFlow TSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportTextDeck(deck.id, deck.title, 'anki')}
+                        title="Export Anki-compatible text. Line breaks and tabs are flattened."
                         className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                         style={{ border: '1px solid var(--border-subtle)' }}
                       >
@@ -1162,10 +1224,10 @@ export const FlashcardsView: React.FC = () => {
         </>
       )}
 
-      {/* Anki TSV/CSV Import Review & Approve Modal */}
+      {/* Flashcard text import preview */}
       {ankiOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Import Anki Flashcards">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" onClick={() => setAnkiOpen(false)} />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Import Flashcards">
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" onClick={closeAnkiModal} />
           <div
             className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl overflow-hidden"
             style={{
@@ -1177,16 +1239,16 @@ export const FlashcardsView: React.FC = () => {
             <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
               <div>
                 <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)]">
-                  Import Anki Deck (TSV / CSV)
+                  Import Flashcards (TSV / CSV)
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  Upload an Anki text export or paste tab/comma-separated cards, then review and approve before adding.
+                  Upload StudyFlow TSV, Anki text, or CSV. Review the cards and choose a destination. Review history is not imported.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setAnkiOpen(false)}
-                aria-label="Close Anki importer"
+                onClick={closeAnkiModal}
+                aria-label="Close flashcard importer"
                 className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
               >
                 <X className="w-4 h-4" />
@@ -1199,7 +1261,7 @@ export const FlashcardsView: React.FC = () => {
                   <span className="text-[var(--text-secondary)] font-medium">Destination Deck</span>
                   <select
                     value={ankiTargetDeckId}
-                    onChange={(e) => setAnkiTargetDeckId(e.target.value)}
+                    onChange={(e) => { destinationRef.current = e.target.value; setAnkiTargetDeckId(e.target.value); }}
                     className="w-full h-9 px-2.5 rounded-lg text-[12.5px]"
                     style={{
                       backgroundColor: 'var(--bg-surface)',
@@ -1267,7 +1329,7 @@ export const FlashcardsView: React.FC = () => {
                     type="file"
                     accept=".tsv,.csv,.txt"
                     className="hidden"
-                    onChange={(e) => void handleAnkiFileUpload(e.target.files?.[0])}
+                    onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; void handleAnkiFileUpload(file); }}
                   />
                   <button
                     type="button"
@@ -1280,6 +1342,7 @@ export const FlashcardsView: React.FC = () => {
                 </div>
                 <textarea
                   rows={4}
+                  aria-label="Flashcard TSV or CSV text"
                   value={ankiRaw}
                   onChange={(e) => handleAnkiTextChange(e.target.value)}
                   placeholder={'Front\\tBack\\tOptional Hint\nTime complexity of Merge Sort\\tO(n log n)\\tDivide and conquer'}
@@ -1292,6 +1355,14 @@ export const FlashcardsView: React.FC = () => {
                 />
               </div>
 
+              {filePending && <p role="status">Reading file…</p>}
+              {(fileError || textReview.error) && <div role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+                <p>{fileError || textReview.error}</p>
+              </div>}
+              {ankiRaw && !filePending && !fileError && !textReview.error && <p className="text-[12px] text-[var(--text-secondary)]">
+                {textReview.format === 'studyflow' ? 'StudyFlow TSV · card text only' : 'Anki / legacy text · card text only'}
+              </p>}
+              {textReview.notices.map(notice => <p key={notice} className="text-[12px] text-[var(--text-secondary)]">{notice}</p>)}
               {parsedAnkiCards.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[12px]">
@@ -1343,7 +1414,7 @@ export const FlashcardsView: React.FC = () => {
                             }
                             className="mt-0.5 accent-[var(--accent)]"
                           />
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">
                             <div className="font-medium text-[var(--text-primary)]">{card.front}</div>
                             <div className="text-[var(--text-secondary)]">{card.back}</div>
                             {card.hint && <div className="text-[11px] text-[var(--text-muted)]">Hint: {card.hint}</div>}
@@ -1359,14 +1430,14 @@ export const FlashcardsView: React.FC = () => {
             <div className="px-5 py-3 flex items-center justify-end gap-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
               <button
                 type="button"
-                onClick={() => setAnkiOpen(false)}
+                onClick={closeAnkiModal}
                 className="px-3.5 py-1.5 rounded-lg text-[12.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={ankiSelectedCount === 0}
+                disabled={ankiSelectedCount === 0 || filePending || Boolean(fileError || textReview.error)}
                 onClick={handleApproveAnkiImport}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[12.5px] font-medium disabled:opacity-40 whitespace-nowrap"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}

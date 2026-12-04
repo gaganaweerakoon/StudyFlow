@@ -2782,7 +2782,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         deckId,
         front: card.front,
         back: card.back,
-        ...(card.hint ? { hint: card.hint } : {}),
+        ...(card.hint !== undefined ? { hint: card.hint } : {}),
         intervalDays: 1,
         easeFactor: 2.5,
         dueToday: true,
