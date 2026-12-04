@@ -1,5 +1,5 @@
 import { localDay } from '../../assistant/workspaceContext';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Plus,
@@ -13,10 +13,20 @@ import {
   CheckSquare,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { Priority, TaskItem, TaskStatus } from '../../types/studyflow';
+import type { GoalItem, Priority, StudySession, TaskItem, TaskStatus } from '../../types/studyflow';
 import { filterAndSortTasks, OPEN_DUE_SCOPES, type OpenDueScope, type TaskScope } from '../../utils/studyLogic';
 
 type TasksLayout = 'list' | 'kanban' | 'calendar';
+
+type TaskDeletionReview = {
+  source: 'bulk' | 'drawer';
+  epoch: number;
+  ids: string[];
+  rows: { task: TaskItem; subject: string; hidden: boolean }[];
+  milestones: { goalId: string; goalTitle: string; step: GoalItem['milestones'][number] }[];
+  blocks: StudySession[];
+};
+const staleDeletion = 'Nothing deleted. The selection or its links changed. Open a new review.';
 
 const COLUMNS: { id: TaskStatus; label: string }[] = [
   { id: 'todo', label: 'To Do' },
@@ -37,6 +47,9 @@ export const TasksView: React.FC = () => {
     taskDueView,
     setTaskDueView,
     subjects,
+    goals,
+    savedSessions,
+    getTaskWorkspaceEpoch,
     legacyCalendar,
     toggleTaskStatus,
     toggleSubtask,
@@ -56,6 +69,26 @@ export const TasksView: React.FC = () => {
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [newSubtaskText, setNewSubtaskText] = useState('');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [deletion, setDeletion] = useState<TaskDeletionReview | null>(null);
+  const [queuedDeletion, setQueuedDeletion] = useState<TaskDeletionReview | null>(null);
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deletionNotice, setDeletionNotice] = useState('');
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const cancelDeleteButton = useRef<HTMLButtonElement>(null);
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const approval = useRef<TaskDeletionReview | null>(null);
+  const approvalTimer = useRef<number | undefined>(undefined);
+  const deletionHeading = useId(), deletionDescription = useId();
+
+  useLayoutEffect(() => {
+    if (!deletion || !deleteDialog.current || deleteDialog.current.open) return;
+    deleteDialog.current.showModal();
+    cancelDeleteButton.current?.focus();
+  }, [deletion]);
+  useLayoutEffect(() => () => {
+    window.clearTimeout(approvalTimer.current);
+    approval.current = null;
+  }, []);
 
   useEffect(() => {
     if (!taskDueView) return;
@@ -99,10 +132,77 @@ export const TasksView: React.FC = () => {
     setSelectedIds([]);
   };
 
-  const handleBulkDelete = () => {
-    deleteTasks(selectedIds);
-    setSelectedIds([]);
-  };
+  function captureDeletion(source: TaskDeletionReview['source']): TaskDeletionReview | undefined {
+    const epoch = getTaskWorkspaceEpoch();
+    const ids = source === 'bulk' ? [...selectedIds] : drawerTaskId ? [drawerTaskId] : [];
+    const selected = new Set(ids);
+    if (epoch === undefined || !ids.length || selected.size !== ids.length) return;
+    const visible = new Set(visibleTasks.map(task => task.id));
+    const rows: TaskDeletionReview['rows'] = [];
+    for (const id of ids) {
+      const targets = tasks.filter(task => task.id === id);
+      if (targets.length !== 1) return;
+      const task = targets[0];
+      const owners = task.subjectId ? subjects.filter(subject => subject.id === task.subjectId) : [];
+      if (owners.length > 1) return;
+      rows.push({ task, subject: owners[0]?.name ?? (task.subjectId ? 'Subject unavailable' : 'No subject'),
+        hidden: !visible.has(id) });
+    }
+    return { source, epoch, ids, rows,
+      milestones: goals.flatMap(goal => goal.milestones
+        .filter(step => step.taskId && selected.has(step.taskId))
+        .map(step => ({ goalId: goal.id, goalTitle: goal.title, step }))),
+      blocks: savedSessions.filter(block => block.linkedTaskId && selected.has(block.linkedTaskId)),
+    };
+  }
+
+  function openDeletion(source: TaskDeletionReview['source'], trigger: HTMLButtonElement) {
+    if (deletion || approval.current) return;
+    const review = captureDeletion(source);
+    setDeletionNotice(review ? '' : staleDeletion);
+    if (!review) return;
+    deleteTrigger.current = trigger;
+    setDeletion(review);
+  }
+
+  function closeDeletion(refocus = true) {
+    window.clearTimeout(approvalTimer.current);
+    approval.current = null;
+    setQueuedDeletion(null);
+    setConfirmingDeletion(false);
+    deleteDialog.current?.close();
+    setDeletion(null);
+    if (refocus) deleteTrigger.current?.focus();
+    deleteTrigger.current = null;
+  }
+
+  function confirmDeletion() {
+    if (!deletion || approval.current) return;
+    approval.current = deletion;
+    setConfirmingDeletion(true);
+    // Admit on a committed view, after earlier Task/Goal/Planner intents
+    // queued by the same browser event and its microtasks.
+    approvalTimer.current = window.setTimeout(() => {
+      if (approval.current === deletion) startTransition(() => setQueuedDeletion(deletion));
+    }, 0);
+  }
+
+  useLayoutEffect(() => {
+    if (!queuedDeletion || approval.current !== queuedDeletion) return;
+    const current = captureDeletion(queuedDeletion.source);
+    if (!current || JSON.stringify(queuedDeletion) !== JSON.stringify(current)) {
+      closeDeletion();
+      setDeletionNotice(staleDeletion);
+      return;
+    }
+    closeDeletion(false);
+    deleteTasks(current.ids);
+    if (current.source === 'bulk') setSelectedIds([]);
+    else {
+      setDrawerTaskId(null);
+      setSelectedIds(previous => previous.filter(id => !current.ids.includes(id)));
+    }
+  }, [queuedDeletion, tasks, subjects, goals, savedSessions, visibleTasks, selectedIds, drawerTaskId, getTaskWorkspaceEpoch, deleteTasks]);
 
   const handleAddSubtask = (task: TaskItem) => {
     if (!newSubtaskText.trim()) return;
@@ -119,6 +219,9 @@ export const TasksView: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-6 relative">
+      {deletionNotice && <p role="status" className="rounded-lg px-3 py-2 text-[12.5px] text-[var(--text-primary)] bg-[var(--bg-surface-subtle)]">
+        {deletionNotice}
+      </p>}
       {/* Header & View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -298,7 +401,7 @@ export const TasksView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handleBulkDelete}
+              onClick={event => openDeletion('bulk', event.currentTarget)}
               className="px-2.5 py-1 rounded-md font-medium text-[12px] text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1"
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -701,10 +804,7 @@ export const TasksView: React.FC = () => {
             <div className="p-4 flex justify-between" style={{ borderTop: '1px solid var(--border-subtle)' }}>
               <button
                 type="button"
-                onClick={() => {
-                  deleteTasks([drawerTask.id]);
-                  setDrawerTaskId(null);
-                }}
+                onClick={event => openDeletion('drawer', event.currentTarget)}
                 className="inline-flex items-center gap-1.5 text-[12.5px] text-rose-600 dark:text-rose-400 hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Delete Task
@@ -720,6 +820,59 @@ export const TasksView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {deletion && (
+        <dialog
+          ref={deleteDialog}
+          aria-labelledby={deletionHeading}
+          aria-describedby={deletionDescription}
+          aria-modal="true"
+          onCancel={event => { event.preventDefault(); closeDeletion(); }}
+          className="w-11/12 max-w-lg max-h-[85dvh] overflow-hidden rounded-xl p-5 m-auto text-[var(--text-primary)] backdrop:bg-black/45"
+          style={surfaceStyle}
+        >
+          <h2 id={deletionHeading} className="font-display text-[16px] font-semibold">Review task deletion</h2>
+          <p id={deletionDescription} className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+            {deletion.rows.length} {deletion.rows.length === 1 ? 'task' : 'tasks'} to delete
+            {' · '}{deletion.rows.filter(row => row.hidden).length} outside the current filters. Review every task below.
+          </p>
+          <div className="max-h-[55dvh] overflow-y-auto pr-1">
+            <ul aria-label="Tasks to delete" className="my-3 divide-y divide-[var(--border-subtle)]">
+              {deletion.rows.map(({ task, subject, hidden }) => (
+                <li key={task.id} className="py-2 text-[13px] break-words">
+                  <strong>{task.title}</strong>
+                  <div className="text-[12px] text-[var(--text-muted)]">
+                    {subject} · {task.dueDate || 'No due date'}{hidden ? ' · Hidden by current filters' : ''}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-2 text-[12px]">
+              <div>
+                <p className="font-medium">Goal milestones removed: {deletion.milestones.length}</p>
+                <ul aria-label="Goal milestones to remove" className="text-[var(--text-muted)]">
+                  {deletion.milestones.map(({ goalId, goalTitle, step }, index) => (
+                    <li key={goalId + '/' + step.id + '/' + index}>{goalTitle} · {step.label}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className="font-medium">Planner blocks kept and unlinked: {deletion.blocks.length}</p>
+                <ul aria-label="Planner blocks to keep" className="text-[var(--text-muted)]">
+                  {deletion.blocks.map((block, index) => <li key={block.id + '/' + index}>{block.title} · {block.date}</li>)}
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 flex justify-end gap-2 text-[12px]">
+            <button ref={cancelDeleteButton} type="button" onClick={() => closeDeletion()}
+              className="px-3 py-2 rounded-lg hover:bg-[var(--bg-surface-hover)]">Cancel</button>
+            <button type="button" disabled={confirmingDeletion} onClick={confirmDeletion}
+              className="px-3 py-2 rounded-lg font-semibold text-white bg-rose-700 disabled:opacity-60">
+              Confirm deletion
+            </button>
+          </div>
+        </dialog>
       )}
     </div>
   );

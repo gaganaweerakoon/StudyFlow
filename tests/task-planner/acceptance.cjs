@@ -130,6 +130,7 @@ async function main(){
   await button(inspect(page),'Open task').click();
   await taskDrawer(page).getByText('Maths provenance canary',{exact:true}).waitFor();
   await button(taskDrawer(page),'Delete Task').click();
+  await button(page.getByRole('dialog',{name:'Review task deletion',exact:true}),'Confirm deletion').click();
   const persisted=await until(()=>disk(page),d=>!d.data.tasks.some(t=>t.id==='maths-a')&&d.data.sessions.length===3,'task deletion persisted');
   assert.ok(persisted.data.sessions.some(s=>s.id===linkedMath.id&&!Object.hasOwn(s,'linkedTaskId')));
   assert.equal(persisted.data.sessions.find(s=>s.id===linkedPhysics.id).linkedTaskId,'physics-b');
