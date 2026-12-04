@@ -1,3 +1,4 @@
+import { protectsHistoryFromRewrite } from './historyEdit';
 import { projectPracticeQuizzes } from './practiceDiagnostics';
 import {
   captureCompletedTaskReview, COMPLETED_TASK_SCOPE, COMPLETED_TASK_UNAVAILABLE, COMPLETED_TASK_UNVERIFIED,
@@ -4077,12 +4078,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function editAndResendMessage(messageId: string, nextPrompt: string) {
     const clean = nextPrompt.trim();
     if (!clean || busy || activeRequest.current) return;
-    const currentChat = conversationsRef.current.find((c) => c.id === active.id);
+    const currentChat = conversationsRef.current.find((c) => c.id === activeIdRef.current && c.id === active.id);
     if (!currentChat) return;
     const idx = currentChat.messages.findIndex((m) => m.id === messageId && m.role === 'user');
     if (idx < 0) return;
-    const baseMessages = currentChat.messages.slice(0, idx);
-    const affectedIds = new Set(currentChat.messages.slice(idx).map((message) => message.id));
+    const discarded = currentChat.messages.slice(idx);
+    if (discarded.some(message => protectsHistoryFromRewrite(message) || unsavedResults.current.has(message.id))) {
+      // Keep this local to the inline editor; it must not change the main draft,
+      // the saved chat, or run even a deterministic slash command.
+      return 'This edit would remove a saved action or pending review. Your correction is still here. Copy it into a new message.';
+    }
+    const affectedIds = new Set(discarded.map(message => message.id));
     if (
       desktopHistory?.pdfNoteContinuations?.some((item) => item.chatId === currentChat.id &&
         (affectedIds.has(item.originTurnId) || affectedIds.has(item.questionMessageId))) ||
@@ -4103,11 +4109,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       );
       return;
     }
-    const completed = Boolean(original.writeLocked || currentChat.messages[idx + 1]?.savePending || currentChat.messages[idx + 1]?.appliedActions?.length);
     const editTurnContext = original.turnContext
       ? { ...original.turnContext, boundTask: undefined }
       : undefined;
-    void send(false, clean, { baseMessages, overrideAttachments: files, turnContext: editTurnContext, readOnly: completed });
+    void send(false, clean, {
+      baseMessages: currentChat.messages.slice(0, idx),
+      overrideAttachments: files,
+      turnContext: editTurnContext,
+    });
   }
 
   function filesFor(turn: ChatMessage) {

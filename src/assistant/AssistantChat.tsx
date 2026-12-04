@@ -505,6 +505,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageDraft, setEditingMessageDraft] = useState('');
+  const [editingMessageReason, setEditingMessageReason] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [autoOpenVisualWindow, setAutoOpenVisualWindow] = useState<boolean>(() =>
     readVisualWindowAutoOpen(),
@@ -1146,6 +1147,18 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     });
   }
 
+  function submitHistoricalEdit(messageId: string) {
+    const next = editingMessageDraft.trim();
+    if (!next) return;
+    const blocked = assistant.editAndResendMessage(messageId, next);
+    if (blocked) {
+      setEditingMessageReason(blocked);
+      return;
+    }
+    follow.current = true;
+    setEditingMessageId(null);
+  }
+
   function openCommandLink(link: CommandLink) {
     if (link.route === 'tasks') {
       app.setTaskDueView({ scope: link.taskScope ?? 'all', subjectId: link.subjectId, taskId: link.itemId });
@@ -1739,11 +1752,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               className="pip-edit-form"
                               onSubmit={(e) => {
                                 e.preventDefault();
-                                const next = editingMessageDraft.trim();
-                                if (!next) return;
-                                setEditingMessageId(null);
-                                follow.current = true;
-                                assistant.editAndResendMessage(message.id, next);
+                                submitHistoricalEdit(message.id);
                               }}
                             >
                               <textarea
@@ -1757,14 +1766,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                     setEditingMessageId(null);
                                   } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                                     e.preventDefault();
-                                    const next = editingMessageDraft.trim();
-                                    if (!next) return;
-                                    setEditingMessageId(null);
-                                    follow.current = true;
-                                    assistant.editAndResendMessage(message.id, next);
+                                    submitHistoricalEdit(message.id);
                                   }
                                 }}
                               />
+                              {editingMessageReason && <p className="pip-notice" role="status">{editingMessageReason}</p>}
                               <div className="pip-edit-actions">
                                 <button
                                   type="button"
@@ -1800,6 +1806,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               onClick={() => {
                                 setEditingMessageId(message.id);
                                 setEditingMessageDraft(message.text);
+                                setEditingMessageReason('');
                               }}
                             >
                               <Pencil size={11} />
