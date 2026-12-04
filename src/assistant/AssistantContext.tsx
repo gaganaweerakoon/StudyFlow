@@ -18,7 +18,8 @@ import { interpretTurn } from './turnMeaning';
 import { enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
 import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
-import { isIdleForPipFocus, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
+import { isIdleForPipFocus, matchesPipFocusStart, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
+import { resolveCompanionFocus } from './companionFocus';
 import { validToolArguments } from './toolArguments';
 import {
   couldBeTaskDateRequest, hasTaskDateCollision, hasTaskDateField, hintsTaskDateChange, makeTaskDateEdit, matchesTaskDateAction,
@@ -65,7 +66,7 @@ import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { startTransition, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   buildActivityDigest,
   buildGenericStarters,
@@ -599,6 +600,23 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     a04MountedRef.current = true;
     return () => { a04MountedRef.current = false; };
   }, []);
+  const companionFocusAdmissionRef = useRef<{ run: () => void } | null>(null);
+  const [companionFocusAdmission, setCompanionFocusAdmission] = useState<{ run: () => void } | null>(null);
+  useEffect(() => {
+    if (!companionFocusAdmission) return;
+    let cancelled = false;
+    // The staged commit lets earlier inbox/task transitions settle. Invoke
+    // the existing flush-and-verify path outside React's commit lifecycle.
+    queueMicrotask(() => {
+      if (cancelled || !a04MountedRef.current || companionFocusAdmissionRef.current !== companionFocusAdmission) return;
+      try { companionFocusAdmission.run(); }
+      finally {
+        companionFocusAdmissionRef.current = null;
+        setCompanionFocusAdmission(null);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [companionFocusAdmission]);
   const requestSeqRef = useRef(0);
   const scopeEpochRef = useRef(0);
   // Saved chat cards are only a transcript. Write authority must come from
@@ -4618,18 +4636,86 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const state = currentApp.current;
     const targetKind = actionOverride ?? suggestion.kind;
     if (targetKind === 'note' && suggestion.noteId) {
+      const isFocusPreview = suggestion.kind === 'focus';
+      if (isFocusPreview) {
+        const live = companionThreadRef.current.messages.find(m => m.id === message.id);
+        if (live?.suggestion !== suggestion || suggestion.accepted || suggestion.dismissed ||
+            state.notes.filter(note => note.id === suggestion.noteId).length !== 1) {
+          setCompanionNotice('The linked note is no longer available.');
+          return;
+        }
+        state.setNotesSyllabusScope({ subjectId: '' });
+      }
       state.setSelectedNoteId(suggestion.noteId);
       state.setRoute('notes');
       setPetOpen(false);
+      // Previewing a source is not accepting (or starting) the Focus suggestion.
+      if (isFocusPreview) return;
     } else if (targetKind === 'focus') {
-      const minutes = Math.max(5, Math.min(90, suggestion.minutes ?? 10));
-      state.setFocusContext(suggestion.subjectId ?? state.subjects[0]?.id ?? '', suggestion.taskTitle ?? suggestion.label);
-      state.setFocusDuration(0, minutes, 'Custom');
-      if (!state.focusTimer.running) {
-        state.toggleFocusRunning();
+      if (companionFocusAdmissionRef.current) return;
+      const latestProposal = () => resolveCompanionFocus(
+        companionThreadRef.current.messages, currentApp.current, message.id, suggestion);
+      const proposed = latestProposal();
+      if (!proposed) {
+        setCompanionNotice('This Focus suggestion is no longer available. Review the task before starting.');
+        return;
       }
-      state.setRoute('focus');
-      setPetOpen(false);
+      const workspaceEpoch = state.getTaskWorkspaceEpoch();
+      const timerEpoch = state.getPipFocusTimerEpoch();
+      const owner = memoryScopeRef.current;
+      const route = state.route;
+      const baseline = state.focusTimer;
+      if (workspaceEpoch === undefined || !isIdleForPipFocus(baseline) || !state.isCompanionFocusTimerSettled()) {
+        setCompanionNotice(PIP_FOCUS_BUSY);
+        return;
+      }
+      const stillAuthorized = () => {
+        if (!a04MountedRef.current || memoryScopeRef.current !== owner ||
+            getCompanionSaveGate() !== 'current' || currentApp.current.route !== route ||
+            currentApp.current.getTaskWorkspaceEpoch() !== workspaceEpoch) return false;
+        const live = latestProposal();
+        return live?.taskTitle === proposed.taskTitle && live.subjectId === proposed.subjectId &&
+          live.minutes === proposed.minutes;
+      };
+      const binding: PipFocusBinding = {
+        intent: { mode: proposed.mode, minutes: proposed.minutes, titleText: proposed.taskTitle },
+        baseline, workspaceEpoch, timerEpoch,
+        pomodoroMinutes: pipPomodoroMinutes(state.preferences.pomodoroFocusMin),
+        stillAuthorized,
+      };
+      const admission = { run: () => {
+        if (!stillAuthorized()) {
+          setCompanionNotice('This Focus suggestion is no longer available. Review the task before starting.');
+          return;
+        }
+        let startedAt: number | undefined;
+        flushSync(() => {
+          const current = currentApp.current;
+          if (stillAuthorized() && current.isCompanionFocusTimerSettled()) {
+            startedAt = current.startPipFocusTimer(proposed, binding);
+          }
+        });
+        if (startedAt === undefined || !stillAuthorized() ||
+            !matchesPipFocusStart(currentApp.current.focusTimer, proposed, startedAt)) {
+          setCompanionNotice(PIP_FOCUS_BUSY);
+          return;
+        }
+        // Only the verified local transition earns Started. Do not revive an
+        // accepted/dismissed or replaced card if a stale control is invoked.
+        setCompanionThread(prev => ({
+          ...prev,
+          messages: prev.messages.map(m =>
+            m.id === message.id && m.suggestion === suggestion && !suggestion.accepted && !suggestion.dismissed
+              ? { ...m, suggestion: { ...suggestion, accepted: true } }
+              : m),
+        }));
+        currentApp.current.setRoute('focus');
+        setCompanionNotice('');
+        setPetOpen(false);
+      } };
+      companionFocusAdmissionRef.current = admission;
+      startTransition(() => setCompanionFocusAdmission(admission));
+      return;
     } else if (targetKind === 'practice') {
       state.setRoute('practice');
       setPetOpen(false);

@@ -446,6 +446,7 @@ interface AppContextValue {
   useCurrentSessionRemainder: () => void;
   startPlannerFocus: (eventId: string) => PlannerFocusStartResult;
   getPipFocusTimerEpoch: () => number;
+  isCompanionFocusTimerSettled: () => boolean;
   startPipFocusTimer: (start: PipFocusStart, binding: PipFocusBinding) => number | undefined;
   startCurrentSessionFocus: () => void;
   toggleFocusRunning: () => void;
@@ -3894,6 +3895,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         useCurrentSessionRemainder,
         startPlannerFocus,
         getPipFocusTimerEpoch: () => pipFocusTimerEpoch.current,
+        isCompanionFocusTimerSettled: () => timerOrder.through === issuedFocusTimerDispatch.current,
         startPipFocusTimer,
         startCurrentSessionFocus,
         toggleFocusRunning,
