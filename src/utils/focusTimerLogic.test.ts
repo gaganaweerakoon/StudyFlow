@@ -189,6 +189,28 @@ test('takeFocusBreakState pauses active session without ending it, and break end
   assert.equal(returnedEarly.pausedFocus, undefined);
 });
 
+test('standalone Pomodoro expiry matches Skip without spending surplus time or changing other modes', () => {
+  const ratedBreak:FocusTimerState={
+    ...BASE_TIMER,mode:'Pomodoro',phase:'break',secondsLeft:180,totalSeconds:180,elapsedSeconds:0,
+    startedAtMs:undefined,calendarSessionId:undefined,breakDurationMin:3,
+  };
+  for(const focusSeconds of [undefined,1500,2400,Number.NaN,0,650*60]) {
+    assert.deepEqual(advanceFocusTimerState(ratedBreak,180,focusSeconds),endFocusBreakState(ratedBreak,focusSeconds));
+    assert.deepEqual(advanceFocusTimerState(ratedBreak,275,focusSeconds),endFocusBreakState(ratedBreak,focusSeconds));
+  }
+  assert.equal(advanceFocusTimerState(ratedBreak,179,2400).secondsLeft,1);
+  const standby={...ratedBreak,running:false};
+  assert.equal(advanceFocusTimerState(standby,275,2400),standby);
+  for(const mode of ['Custom','Countdown','Stopwatch'] as const) {
+    const other={...ratedBreak,mode};
+    assert.deepEqual(advanceFocusTimerState(other,180,2400),{
+      ...other,phase:'focus',running:false,secondsLeft:mode==='Stopwatch'?0:180,
+    });
+  }
+  const suspended=takeFocusBreakState({...BASE_TIMER,mode:'Pomodoro'},3);
+  assert.deepEqual(advanceFocusTimerState(suspended,275,2400),endFocusBreakState(suspended,2400));
+});
+
 test('formatCountdownMMSS and formatHoursMinutesCompact format multi-hour durations cleanly', () => {
   assert.equal(formatCountdownMMSS(25 * 60), '25:00');
   assert.equal(formatCountdownMMSS(3600), '1:00:00');

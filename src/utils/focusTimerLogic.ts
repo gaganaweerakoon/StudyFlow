@@ -281,7 +281,9 @@ export function getMobileBlockFocusSeconds(
  * - During focus: timed sessions continue into overtime until explicitly finished.
  *   Stopwatch keeps its existing 10-hour limit.
  */
-export function advanceFocusTimerState(timer: FocusTimerState, seconds: number): FocusTimerState {
+export function advanceFocusTimerState(
+  timer: FocusTimerState, seconds: number, configuredPomodoroFocusSeconds?: number,
+): FocusTimerState {
   if (!timer.running || seconds <= 0) return timer;
 
   if (timer.phase === 'break') {
@@ -299,6 +301,9 @@ export function advanceFocusTimerState(timer: FocusTimerState, seconds: number):
           completionModalOpen: false,
         };
       }
+      // A rated Pomodoro stores the break duration in totalSeconds. Restore
+      // idle Focus exactly as Skip does, without beginning a new cycle.
+      if (timer.mode === 'Pomodoro') return endFocusBreakState(timer, configuredPomodoroFocusSeconds);
       return {
         ...timer,
         phase: 'focus',

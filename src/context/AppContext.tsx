@@ -645,10 +645,6 @@ function snapshotsMatchCommittedA04Note(
   return Object.is(currentReceipts[operationId], nextReceipts[operationId]);
 }
 
-function advanceFocusTimer(timer: FocusTimerState, seconds: number): FocusTimerState {
-  return advanceFocusTimerState(timer, seconds);
-}
-
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
@@ -798,7 +794,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
     xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
     timer: initial?.focusClock
-      ? advanceFocusTimer(restoreFocusCompletion(initial.focusClock.timer), Math.floor((Date.now() - initial.focusClock.at) / 1000))
+      ? advanceFocusTimerState(
+          restoreFocusCompletion(initial.focusClock.timer),
+          Math.floor((Date.now() - initial.focusClock.at) / 1000),
+          clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60,
+        )
       : {
           mode: 'Pomodoro',
           phase: 'focus',
@@ -1688,7 +1688,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const seconds = Math.floor((Date.now() - lastTick) / 1000);
       if (seconds <= 0) return;
       lastTick += seconds * 1000;
-      setFocusTimer(current => advanceFocusTimer(current, seconds));
+      setFocusTimer(current => advanceFocusTimerState(
+        current, seconds, clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60,
+      ));
     }, 250);
     return () => window.clearInterval(interval);
   }, [focusTimer.running]);
