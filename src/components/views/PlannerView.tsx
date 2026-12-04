@@ -31,6 +31,7 @@ import type { StudySession, TaskItem } from '../../types/studyflow';
 import { computeAdaptiveHourHeight, layoutCalendarDay } from '../../utils/calendarLayout';
 import { plannedBlocksForDay } from '../../utils/workspaceMetrics';
 import { formatHourLabel } from '../../utils/studyLogic';
+import { scheduledPlannerTaskIds, type TaskPlacement } from '../../utils/taskPlannerLink';
 import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays } from '../shell/CalendarBlockFields';
 import { readSessionTimeFields, SessionTimeFields } from '../shell/SessionTimeFields';
 
@@ -38,7 +39,7 @@ type PlannerMode = 'day' | 'week' | 'month' | 'agenda';
 type AgendaStatusFilter = 'all' | 'upcoming' | 'completed' | 'missed';
 type DragPayload =
   | { kind: 'session'; id: string }
-  | { kind: 'task'; task: TaskItem };
+  | { kind: 'task'; placement: TaskPlacement; durationHours: number };
 
 const WEEKDAY_SHORT = Array.from({ length: 7 }, (_, day) =>
   new Date(2024, 0, day + 1).toLocaleDateString(undefined, { weekday: 'short' }),
@@ -122,6 +123,9 @@ export const PlannerView: React.FC = () => {
     subjects,
     tasks,
     addSession,
+    beginPlannerTaskPlacement,
+    addPlannerTaskSession,
+    openPlannerLinkedTask,
     calendarEventToOpen,
     clearCalendarEventToOpen,
     updateSession,
@@ -176,6 +180,7 @@ export const PlannerView: React.FC = () => {
     durationHours: number;
     title?: string;
     subjectId?: string;
+    taskPlacement?: TaskPlacement;
   } | null>(null);
   const [quickRepeat, setQuickRepeat] = useState<'once' | 'daily' | 'weekly'>('once');
 
@@ -497,49 +502,40 @@ export const PlannerView: React.FC = () => {
 
   // Unscheduled open tasks queue (for drag-to-schedule & 1-click auto-slot)
   const unscheduledTasks = useMemo(() => {
-    const scheduledTitles = new Set(
-      sessions.filter((s) => s.status !== 'missed').map((s) => s.title.trim().toLowerCase()),
-    );
+    const scheduledTaskIds = scheduledPlannerTaskIds(sessions, now);
     const priorityRank = { high: 0, medium: 1, low: 2 };
     return tasks
-      .filter((t) => t.status !== 'done' && !scheduledTitles.has(t.title.trim().toLowerCase()))
+      .filter((t) => t.status !== 'done' && !scheduledTaskIds.has(t.id))
       .filter((t) => subjectFilter === 'all' || t.subjectId === subjectFilter)
       .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] || a.dueDate.localeCompare(b.dueDate))
       .slice(0, 5);
-  }, [tasks, sessions, subjectFilter]);
+  }, [tasks, sessions, subjectFilter, now]);
 
-  const scheduleTaskAt = (task: TaskItem, dateIso: string, startHour: number) => {
-    const durationHours = Math.max(
-      0.5,
-      Math.min(4, Math.round((task.estimatedMinutes / 60) * 2) / 2 || 1),
-    );
-    addSession({
-      title: task.title,
-      subjectId: task.subjectId,
-      date: dateIso,
-      dayIndex: getWeekdayIndex(dateIso),
-      startHour,
-      durationHours,
-      status: 'upcoming',
-      blockType: 'study',
-      countsTowardStudy: true,
-      location: 'Study Workspace',
-      notes: task.description,
-    });
-    setAnchorDate(dateIso);
+  const taskBlockDuration = (task: TaskItem) => Math.max(
+    0.5, Math.min(4, Math.round((task.estimatedMinutes / 60) * 2) / 2 || 1),
+  );
+
+  const scheduleTaskAt = (placement: TaskPlacement, date: string, startHour: number, durationHours: number) => {
+    const id = addPlannerTaskSession(placement, { date, startHour, durationHours });
+    if (id) {
+      setAnchorDate(date);
+      setSelectedSessionId(id);
+    }
   };
 
   const handleAutoSlotTask = (task: TaskItem) => {
-    const durationHours = Math.max(
-      0.5,
-      Math.min(4, Math.round((task.estimatedMinutes / 60) * 2) / 2 || 1),
-    );
-    const slot = findOpenSlot(durationHours, anchorDate >= todayIso ? anchorDate : todayIso, 7);
-    if (!slot) {
-      openQuickCreate(anchorDate, 14, durationHours, task.title, task.subjectId);
+    const placement = beginPlannerTaskPlacement(task);
+    if (!placement) {
+      pushToast('This task changed or is already scheduled. Choose it again in Unscheduled Tasks.');
       return;
     }
-    scheduleTaskAt(task, slot.date, slot.startHour);
+    const durationHours = taskBlockDuration(task);
+    const slot = findOpenSlot(durationHours, anchorDate >= todayIso ? anchorDate : todayIso, 7);
+    if (!slot) {
+      openQuickCreate(anchorDate, 14, durationHours, task.title, task.subjectId, placement);
+      return;
+    }
+    scheduleTaskAt(placement, slot.date, slot.startHour, durationHours);
   };
 
   // Navigation handlers
@@ -566,9 +562,10 @@ export const PlannerView: React.FC = () => {
     durationHours = 1,
     title = '',
     subjectId?: string,
+    taskPlacement?: TaskPlacement,
   ) => {
     setQuickRepeat('once');
-    setQuickCreateDraft({ date, startHour, durationHours, title, subjectId });
+    setQuickCreateDraft({ date, startHour, durationHours, title, subjectId, taskPlacement });
   };
 
   const handleDropOnCell = (dateIso: string, dayIndex: number, hour: number) => {
@@ -583,7 +580,7 @@ export const PlannerView: React.FC = () => {
       });
       pushToast(`Moved block to ${WEEKDAY_SHORT[dayIndex]} ${formatHourLabel(hour)}`);
     } else {
-      scheduleTaskAt(dragPayload.task, dateIso, hour);
+      scheduleTaskAt(dragPayload.placement, dateIso, hour, dragPayload.durationHours);
     }
     setDragPayload(null);
   };
@@ -1157,6 +1154,7 @@ export const PlannerView: React.FC = () => {
                           return (
                             <div
                               key={h}
+                              data-planner-cell={`${d.date}/${h}`}
                               onClick={() => openQuickCreate(d.date, h, 1)}
                               onDragOver={(e) => {
                                 e.preventDefault();
@@ -1613,6 +1611,7 @@ export const PlannerView: React.FC = () => {
             >
               {(() => {
                 const sub = subjects.find((s) => s.id === selectedSession.subjectId);
+                const linkedTaskId = selectedSession.linkedTaskId;
                 const study = isStudyBlock(selectedSession);
                 const endHour = (selectedSession.startHour + selectedSession.durationHours) % 24;
                 const alarmSummary = [
@@ -1688,6 +1687,16 @@ export const PlannerView: React.FC = () => {
                         </div>
                       )}
                     </div>
+
+                    {linkedTaskId && tasks.some(task => task.id === linkedTaskId) && (
+                      <button
+                        type="button"
+                        onClick={() => openPlannerLinkedTask(selectedSession.id, linkedTaskId)}
+                        className="text-[12px] text-[var(--accent)] hover:underline"
+                      >
+                        Open task
+                      </button>
+                    )}
 
                     {selectedSession.notes && (
                       <p
@@ -1964,9 +1973,14 @@ export const PlannerView: React.FC = () => {
                       key={task.id}
                       draggable
                       onDragStart={(e) => {
+                        const placement = beginPlannerTaskPlacement(task);
+                        if (!placement) {
+                          e.preventDefault();
+                          return;
+                        }
                         e.dataTransfer.setData('text/plain', task.id);
                         e.dataTransfer.effectAllowed = 'copy';
-                        setDragPayload({ kind: 'task', task });
+                        setDragPayload({ kind: 'task', placement, durationHours: taskBlockDuration(task) });
                       }}
                       onDragEnd={() => {
                         setDragPayload(null);
@@ -1990,7 +2004,7 @@ export const PlannerView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleAutoSlotTask(task)}
-                        aria-label={`Auto-schedule ${task.title}`}
+                        aria-label={`Auto-schedule ${task.title}${sub ? ' · ' + sub.name : ''}`}
                         title="Find next open slot and schedule"
                         className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] shrink-0 transition-colors"
                       >
@@ -2253,6 +2267,19 @@ export const PlannerView: React.FC = () => {
                 const title = String(data.get('title') ?? '').trim();
                 if (!title) return;
                 const date = String(data.get('date'));
+                if (quickCreateDraft.taskPlacement) {
+                  const id = addPlannerTaskSession(quickCreateDraft.taskPlacement, {
+                    title, date, ...readSessionTimeFields(data),
+                    location: String(data.get('location') ?? '').trim(),
+                    alarms: readCalendarBlockFields(data).alarms,
+                  });
+                  if (id) {
+                    setAnchorDate(date);
+                    setSelectedSessionId(id);
+                    setQuickCreateDraft(null);
+                  }
+                  return;
+                }
                 const dayIndex = getWeekdayIndex(date);
                 const weekdays =
                   quickRepeat === 'daily'
@@ -2321,9 +2348,12 @@ export const PlannerView: React.FC = () => {
                     : undefined
                 }
                 subjects={subjects}
+                lockedTaskStudy={Boolean(quickCreateDraft.taskPlacement)}
               />
 
-              <label className="grid gap-1">
+              {quickCreateDraft.taskPlacement ? (
+                <p className="text-[var(--text-secondary)]">This task is scheduled as one study block. It does not repeat.</p>
+              ) : <label className="grid gap-1">
                 <span className="font-medium text-[var(--text-secondary)]">Repeat</span>
                 <select
                   value={quickRepeat}
@@ -2334,9 +2364,9 @@ export const PlannerView: React.FC = () => {
                   <option value="daily">Every day</option>
                   <option value="weekly">Selected weekdays</option>
                 </select>
-              </label>
+              </label>}
 
-              {quickRepeat === 'weekly' && (
+              {!quickCreateDraft.taskPlacement && quickRepeat === 'weekly' && (
                 <RepeatWeekdays selected={[getWeekdayIndex(quickCreateDraft.date)]} />
               )}
 

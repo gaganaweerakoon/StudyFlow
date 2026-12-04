@@ -22,12 +22,13 @@ export function readCalendarBlockFields(data: FormData): BlockFields {
 const selectClass =
   'w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-1.5 text-[12.5px] text-[var(--text-primary)]';
 
-export function CalendarBlockFields({ session, subjects }: {
+export function CalendarBlockFields({ session, subjects, lockedTaskStudy = false }: {
   session?: StudySession;
   subjects: { id: string; name: string }[];
+  lockedTaskStudy?: boolean;
 }) {
   const [type, setType] = useState<ScheduleBlockType>(
-    session?.blockType ?? (session?.countsTowardStudy === false ? 'free' : 'study'),
+    lockedTaskStudy ? 'study' : (session?.blockType ?? (session?.countsTowardStudy === false ? 'free' : 'study')),
   );
 
   return (
@@ -38,6 +39,7 @@ export function CalendarBlockFields({ session, subjects }: {
           <select
             name="blockType"
             value={type}
+            disabled={lockedTaskStudy}
             onChange={event => setType(event.target.value as ScheduleBlockType)}
             className={selectClass}
           >
@@ -49,7 +51,7 @@ export function CalendarBlockFields({ session, subjects }: {
         {type === 'study' && (
           <label className="grid gap-1">
             <span className="font-medium text-[var(--text-secondary)]">Subject</span>
-            <select name="subject" defaultValue={session?.subjectId ?? ''} className={selectClass}>
+            <select name="subject" disabled={lockedTaskStudy} defaultValue={session?.subjectId ?? ''} className={selectClass}>
               <option value="">Unassigned</option>
               {subjects.map(subject => (
                 <option key={subject.id} value={subject.id}>

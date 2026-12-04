@@ -96,6 +96,8 @@ export interface CalendarAlarmSettings {
 
 export interface StudySession {
   id: string;
+  /** Exact originating task for a one-off Planner block; never inferred from its title. */
+  readonly linkedTaskId?: string;
   title: string;
   subjectId: string;
   dayIndex: number; // 0 = Mon ... 6 = Sun

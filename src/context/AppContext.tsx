@@ -9,6 +9,10 @@ import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewar
 import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
 import { wipeWorkspace, WIPE_OPTIONS, type WipeSection } from '../desktop/wipeWorkspace';
+import {
+  captureTaskPlacement, detachPlannerTasks, plannerBlockStart, resolveTaskPlacement, scheduledPlannerTaskIds,
+  type TaskPlacement,
+} from '../utils/taskPlannerLink';
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import type {
@@ -351,11 +355,15 @@ interface AppContextValue {
   toggleSubtask: (taskId: string, subtaskId: string) => void;
 
   sessions: StudySession[];
-  addSession: (s: Omit<StudySession, 'id'>, weekdays?: number[]) => string | undefined;
+  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[]) => string | undefined;
+  beginPlannerTaskPlacement: (task: TaskItem) => TaskPlacement | undefined;
+  addPlannerTaskSession: (placement: TaskPlacement, fields: Pick<StudySession, 'date' | 'startHour' | 'durationHours'>
+    & Partial<Pick<StudySession, 'title' | 'location' | 'alarms'>>) => string | undefined;
+  openPlannerLinkedTask: (sessionId: string, expectedTaskId: string) => void;
   calendarEventToOpen: { id: string; date: string } | null;
   openCalendarEvent: (id: string, date: string) => void;
   clearCalendarEventToOpen: () => void;
-  updateSession: (id: string, patch: Partial<StudySession>) => void;
+  updateSession: (id: string, patch: Partial<Omit<StudySession, 'linkedTaskId'>>) => void;
   deleteSession: (id: string) => void;
 
   goals: GoalItem[];
@@ -2229,6 +2237,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     (ids: string[]) => {
       setTasks((prev) => prev.filter((t) => !ids.includes(t.id)));
       setGoals(prev => removeTaskLinks(prev, ids));
+      const removed = new Set(ids);
+      setSessions(prev => detachPlannerTasks(prev, removed));
       pushToast(`Deleted ${ids.length} task${ids.length === 1 ? '' : 's'}`);
     },
     [pushToast]
@@ -2300,11 +2310,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast, sessions],
   );
 
-  const updateSession = useCallback((id: string, patch: Partial<StudySession>) => {
+  const plannerPlacementAvailable = useCallback(() =>
+    mountedWorkspaceRef.current && !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current, []);
+
+  const beginPlannerTaskPlacement = useCallback((task: TaskItem) => {
+    if (!plannerPlacementAvailable()) return;
+    const current = latestSnapshotRef.current;
+    const epoch = taskWorkspaceEpochRef.current;
+    const placement = captureTaskPlacement(task, epoch);
+    if (!resolveTaskPlacement(current.tasks, placement, epoch) ||
+        scheduledPlannerTaskIds(current.sessions, new Date()).has(placement.taskId)) return;
+    return placement;
+  }, [plannerPlacementAvailable]);
+
+  const addPlannerTaskSession = useCallback<AppContextValue['addPlannerTaskSession']>((placement, fields) => {
+    const current = latestSnapshotRef.current;
+    const task = plannerPlacementAvailable()
+      ? resolveTaskPlacement(current.tasks, placement, taskWorkspaceEpochRef.current) : undefined;
+    if (!task || scheduledPlannerTaskIds(current.sessions, new Date()).has(task.id)) {
+      pushToast('This task changed or is already scheduled. Choose it again in Unscheduled Tasks.');
+      return;
+    }
+    if (!Number.isFinite(plannerBlockStart(fields.date, fields.startHour)) ||
+        !Number.isFinite(fields.durationHours) || fields.durationHours <= 0 || fields.durationHours > 24) {
+      pushToast('Choose a valid date and time for this task.');
+      return;
+    }
+    let id: string | undefined;
+    // Publish the new exact link before a second click/drop can admit the same task.
+    flushSync(() => {
+      const dayIndex = (new Date(fields.date + 'T12:00:00').getDay() + 6) % 7;
+      id = addSession({
+        title: fields.title?.trim() || task.title,
+        subjectId: task.subjectId,
+        linkedTaskId: task.id,
+        date: fields.date, dayIndex, startHour: fields.startHour, durationHours: fields.durationHours,
+        status: 'upcoming', blockType: 'study', countsTowardStudy: true,
+        ...(fields.alarms ? { alarms: fields.alarms } : {}),
+        location: fields.location || 'Study Workspace', notes: task.description,
+      });
+    });
+    return id;
+  }, [addSession, plannerPlacementAvailable, pushToast]);
+
+  const openPlannerLinkedTask = useCallback((sessionId: string, expectedTaskId: string) => {
+    const current = latestSnapshotRef.current;
+    const blocks = current.sessions.filter(session => session.id === sessionId && !session.recurring);
+    const taskId = blocks.length === 1 ? blocks[0].linkedTaskId : undefined;
+    const matches = taskId ? current.tasks.filter(task => task.id === taskId) : [];
+    if (!plannerPlacementAvailable() || taskId !== expectedTaskId || matches.length !== 1) {
+      pushToast('The linked task is no longer available.');
+      return;
+    }
+    setTaskDueView({ scope: 'all', taskId: matches[0].id, subjectId: matches[0].subjectId || undefined });
+    setRoute('tasks');
+  }, [plannerPlacementAvailable, pushToast, setRoute]);
+
+  const updateSession = useCallback((id: string, input: Partial<StudySession>) => {
+    // Links are immutable through ordinary calendar edits; task removal detaches them separately.
+    const { linkedTaskId: _ignored, ...patch } = input;
     const projected = sessions.find(item => item.id === id);
     setSessions(prev => {
       if (prev.some(item => item.id === id)) return prev.map(item => item.id === id ? { ...item, ...patch } : item);
-      return projected ? [...prev, { ...projected, ...patch }] : prev;
+      // A missing linked block was deleted, not a legacy occurrence awaiting an override.
+      return projected && !projected.linkedTaskId ? [...prev, { ...projected, ...patch }] : prev;
     });
 
     if (
@@ -3081,6 +3150,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         toggleSubtask,
         sessions,
         addSession,
+        beginPlannerTaskPlacement,
+        addPlannerTaskSession,
+        openPlannerLinkedTask,
         calendarEventToOpen,
         clearCalendarEventToOpen,
         openCalendarEvent: (id, date) => { setCalendarEventToOpen({ id, date }); setRoute('planner'); },
