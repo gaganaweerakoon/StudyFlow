@@ -707,6 +707,93 @@ async function checkStructuredStudyOutline(page,requests) {
   await checkNoWrites(page);
 }
 
+async function checkSyntheticStructuredStudy(page,requests) {
+  await page.getByTestId('active-scope').filter({hasText:/^private-chapter-one$/u}).waitFor();
+  await page.getByRole('combobox',{name:'Filter notes by chapter',exact:true}).selectOption('draft-active');
+  await page.getByTestId('active-scope').filter({hasText:/^draft-active$/u}).waitFor();
+  await open(page);
+  await page.evaluate(()=>{
+    window.__syntheticClipboard=0;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.__syntheticClipboard++;}}});
+  });
+  const work='Given 2 W over 80 s. STRUCTURED_WORK_SETUP\nMultiply power by time. STRUCTURED_WORK_STEP\nEnergy is 160 J. STRUCTURED_WORK_CONCLUSION';
+  const first=makePdf(Array.from({length:69},(_,index)=>({text:index===68?'SYNTH_LATE_69':index===67?work:'SYNTH_EARLY_UNAPPROVED'})));
+  const second=makePdf([{text:'SYNTH_SECOND_UNAPPROVED'},{text:'Alternate 160 J WRONG_OTHER_CONCLUSION'}]);
+  await pick(page,[first,second,{name:fileName,mimeType:'application/pdf',buffer:mixedStudyPdf()},
+    {name:'invalid-synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('invalid')}]);
+  await modal(page).getByText('PDF 4: This file could not be read as a valid PDF.',{exact:true}).waitFor();
+  assert.deepEqual(await getTrace(page),[]);
+  await approveDraftPage(page,'PDF 1, viewer page 68');
+  await approveDraftPage(page,'PDF 1, viewer page 69');
+  await approveDraftPage(page,'PDF 2, viewer page 2');
+  await modal(page).getByLabel('Choose a readable viewer page to review').selectOption({label:'PDF 3, viewer page 1'});
+  await button(page,'Review teaching by text block').click();
+  await modal(page).getByRole('group',{name:'Text block 1',exact:true}).getByRole('button',{name:'Include teaching',exact:true}).click();
+  await button(page,'Review structured outline').click();
+  await modal(page).getByRole('region',{name:'Outline categories',exact:true})
+    .getByRole('combobox',{name:'PDF 1, viewer page 68',exact:true}).selectOption('example');
+  const synthetic = modal(page).getByRole('region',{name:'Synthetic structured study fixture',exact:true});
+  assert.deepEqual(await getTrace(page),[]);
+  await button(page,'Run synthetic structured preview').click();
+  await synthetic.getByText('Synthetic coverage: 3 of 4 approved pieces verified.',{exact:true}).waitFor();
+  await synthetic.getByText('Source review: 4 accepted viewer pages of 72 known selected (some PDF totals unknown).',{exact:true}).waitFor();
+  await synthetic.getByText('PDF 1, viewer page 69',{exact:true}).waitFor();
+  await synthetic.getByText('PDF 2, viewer page 2',{exact:true}).waitFor();
+  await synthetic.getByText('PDF 3, viewer page 1 · text block 1 (partial page)',{exact:true}).waitFor();
+  assert.doesNotMatch(await synthetic.innerText(),/STRUCTURED_WORK_CONCLUSION|Conclusion:|Hidden injected heading/u);
+  assert.equal(await button(page,'Open synthetic note draft').isDisabled(),true);
+  const trace=await getTrace(page);
+  assert.equal(trace.length,4);
+  for(const call of trace) {
+    assert.deepEqual(Object.keys(call).sort(),['batchId','chunks','outputLanguage']);
+    assert.match(call.batchId,/^[a-f0-9-]{36}$/u);
+    assert.deepEqual(Object.keys(call.chunks[0]).sort(),['chunkId','text']);
+    assert.match(call.chunks[0].chunkId,/^[a-f0-9-]{36}$/u);
+  }
+  assert.doesNotMatch(JSON.stringify(trace),/SYNTH_EARLY_UNAPPROVED|SYNTH_SECOND_UNAPPROVED|EXERCISE_OMIT|UNCLEAR_OMIT|same-source-title|draft-active|invalid-synthetic/u);
+  await button(page,'Acknowledge partial synthetic result').click();
+  assert.equal(await button(page,'Open synthetic note draft').isDisabled(),false);
+  await button(page,'Retry unverified pieces').click();
+  await synthetic.getByText('Synthetic coverage: 4 of 4 approved pieces verified.',{exact:true}).waitFor();
+  assert.equal(await button(page,'Open synthetic note draft').isDisabled(),true);
+  await synthetic.getByText('Conclusion: Energy is 160 J. STRUCTURED_WORK_CONCLUSION',{exact:true}).waitFor();
+  const retried=await getTrace(page);
+  assert.equal(retried.length,5);
+  assert.deepEqual(retried[4],trace[0]);
+  await button(page,'Acknowledge partial synthetic result').click();
+  await button(page,'Open synthetic note draft').click();
+  const editor=draftModal(page);
+  const body=await editor.getByLabel('Draft body').inputValue();
+  assert.match(body,/STRUCTURED_WORK_SETUP[\s\S]*STRUCTURED_WORK_STEP[\s\S]*STRUCTURED_WORK_CONCLUSION[\s\S]*SYNTH_LATE_69[\s\S]*WRONG_OTHER_CONCLUSION[\s\S]*තාපය THEORY_KEEP/u);
+  assert.doesNotMatch(body,/EXERCISE_OMIT|UNCLEAR_OMIT|Hidden injected heading/u);
+  await editor.getByLabel('Draft title').fill('Synthetic verified test');
+  assert.equal(await editor.getByLabel('Draft chapter').inputValue(),'');
+  await button(page,'Use current Notes chapter').click();
+  assert.equal(await button(page,'Review edited Markdown').isDisabled(),true);
+  await button(page,'Confirm draft destination').click();
+  await button(page,'Review edited Markdown').click();
+  const artifact=await editor.getByLabel('Exact portable Markdown').inputValue();
+  assert.match(artifact,/Synthetic test coverage: 4 of 4 approved pieces verified[.] No live model was used/u);
+  assert.match(artifact,/Test subject → Unit → Distinct verified chapter/u);
+
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.setChapter('private-chapter-one'));
+  await editor.waitFor({state:'hidden'});
+  await open(page);
+  await pick(page,[pdf('SYNTH_STALE_HOLD')]);
+  await approveDraftPage(page,'PDF 1, viewer page 1');
+  await button(page,'Run synthetic structured preview').click();
+  await page.waitForFunction(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.trace().length===6);
+  await pick(page,[freshFile]);
+  await page.waitForFunction(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.aborted().includes(6));
+  await page.evaluate(()=>window.__PDF_NOTES_ROUTE_FIXTURE__.release(6));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await button(page,'Open synthetic note draft').count(),0);
+  assert.equal(await synthetic.getByText(/SYNTH_STALE_HOLD/u).count(),0);
+  assert.equal(await page.evaluate(()=>window.__syntheticClipboard),0);
+  assert.ok(!requests.some(url=>/\/api\/|Google|Gemini/u.test(url)));
+  await checkNoWrites(page);
+}
+
 async function checkKnownCappedCoverage(page) {
   await open(page);
   const oversized = {...makePdf(Array.from({length:301},()=>({text:'MUST_NOT_EXTRACT_ANY_CAPPED_PAGE'}))),
@@ -964,6 +1051,8 @@ async function main(){
     console.log('PASS exact Sinhala teaching/answer blocks, stale retry, and separate current-chapter confirmation');
     await runPage(browser,enabled,'',checkStructuredStudyOutline);
     console.log('PASS offline structured outline includes all exact approved pieces, late pages, partial scope and unsaved draft');
+    await runPage(browser,enabled,'',checkSyntheticStructuredStudy,'pdfNotesStructuredFixture.html');
+    console.log('PASS synthetic structured fixture keeps only exact approved source evidence, rejects cross-example answer, retries and revokes stale results');
     await runPage(browser,enabled,'',checkKnownCappedCoverage);
     console.log('PASS admitted + known capped source stays truthful through unsaved draft');
     await runPage(browser,enabled,'',checkStopKeepsCompletedFile);

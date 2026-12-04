@@ -7,6 +7,7 @@ import { NotesView } from '../../src/components/views/NotesView';
 import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { INITIAL_SUBJECTS } from '../../src/data/mockData';
 import { computeWorkspaceBackupFingerprint, sanitizeWorkspaceForBackup } from '../../src/integrations/googleDrive/serializer';
+import type { StructuredPdfStudyFixturePort } from '../../src/notes/localPdfStructuredFixture';
 import type { PdfStudyRunProvider } from '../../src/notes/pdfStudyNoteRun';
 import { SyntheticPreviewAuth } from './pdfNotesRouteTestPorts';
 import { consentTestSelection, useSyntheticConsent } from './pdfNotesConsentFixture';
@@ -48,7 +49,7 @@ declare global {
   }
 }
 
-function RouteFixture() {
+function RouteFixture({structuredFixture=false}: {readonly structuredFixture?:boolean}) {
   const app = useApp();
   const consent = useSyntheticConsent();
   const [session, setSession] = useState<{authReady: boolean; user: {uid: string} | null}>({
@@ -58,6 +59,23 @@ function RouteFixture() {
   const trace = useRef<unknown[]>([]);
   const aborted = useRef<number[]>([]);
   const held = useRef(new Map<number, () => void>());
+  const workedCalls=useRef(0);
+  const syntheticPort=useMemo<StructuredPdfStudyFixturePort>(()=>({
+    generate(request,signal) {
+      const number=trace.current.push(request);
+      signal.addEventListener('abort',()=>aborted.current.push(number),{once:true});
+      const {chunkId,text}=request.chunks[0];
+      const ready=text.includes('STRUCTURED_WORK_SETUP') ? {
+        kind:'worked_example',heading:'Hidden injected heading',chunkIds:[chunkId],
+        setup:'Given 2 W over 80 s. STRUCTURED_WORK_SETUP',
+        steps:['Multiply power by time. STRUCTURED_WORK_STEP'],
+        conclusion:++workedCalls.current===1 ? 'Alternate 160 J WRONG_OTHER_CONCLUSION' : 'Energy is 160 J. STRUCTURED_WORK_CONCLUSION',
+      } : {kind:'concept',heading:'Hidden injected heading',chunkIds:[chunkId],paragraphs:[text]};
+      const result={finishReason:'STOP',response:{batchId:request.batchId,chunks:[{chunkId,disposition:'noted'}],sections:[ready]}};
+      if (!text.includes('SYNTH_STALE_HOLD')) return Promise.resolve(result);
+      return new Promise(resolve=>held.current.set(number,()=>{held.current.delete(number);resolve(result);}));
+    },
+  }),[]);
   const provider = useMemo<PdfStudyRunProvider>(() => (request, signal) => {
     const number = trace.current.push(request);
     signal.addEventListener('abort', () => aborted.current.push(number), {once: true});
@@ -74,9 +92,9 @@ function RouteFixture() {
     }));
   }, [providerGeneration]);
   const mode = new URLSearchParams(location.search).get('provider');
-  const ports = useMemo(() => mode === 'test' ? {provider} : mode === 'consent'
+  const ports = useMemo(() => structuredFixture ? {structuredFixture:syntheticPort} : mode === 'test' ? {provider} : mode === 'consent'
     ? {provider: consent.provider, selectedViewerPages: consentTestSelection} : undefined,
-  [mode, provider, consent.provider]);
+  [mode, provider, consent.provider,structuredFixture,syntheticPort]);
 
   useEffect(() => {app.setRoute('notes');}, []);
   useEffect(() => {
@@ -131,12 +149,14 @@ function RouteFixture() {
   </SyntheticPreviewAuth>;
 }
 
-const root = createRoot(document.getElementById('root')!);
+const target=document.getElementById('root')!;
+const structuredFixture=target.hasAttribute('data-structured-fixture');
+const root = createRoot(target);
 if (browserRestore) {
   const uid = 'fixture-auth-account-a';
   void openBrowserWorkspace(uid).then(opened => {
-    root.render(<AppProvider workspace={opened} browserUserId={uid}><RouteFixture /></AppProvider>);
+    root.render(<AppProvider workspace={opened} browserUserId={uid}><RouteFixture structuredFixture={structuredFixture} /></AppProvider>);
   });
 } else {
-  root.render(<AppProvider workspace={workspace}><RouteFixture /></AppProvider>);
+  root.render(<AppProvider workspace={workspace}><RouteFixture structuredFixture={structuredFixture} /></AppProvider>);
 }

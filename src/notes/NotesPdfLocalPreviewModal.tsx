@@ -14,6 +14,8 @@ import { canOpenReviewedPdfNoteDraft, REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT,
   type ReviewedPdfNoteDraftSeed } from './reviewedPdfNoteDraft';
 import type { ReviewedNoteFixtureOutcome, ReviewedNoteFixtureRequest } from './reviewedNoteFixtureSave';
 import type { PdfStudyRunInput, PdfStudyRunPreview, PdfStudyRunProvider } from './pdfStudyNoteRun';
+import { LocalPdfStructuredFixtureView, type StructuredPdfFixtureDraft } from './LocalPdfStructuredFixtureView';
+import type { StructuredPdfStudyFixturePort } from './localPdfStructuredFixture';
 import { LocalPdfStudyOutlineGroups } from './LocalPdfStudyOutlineGroups';
 import { buildLocalPdfStudyOutline, type PdfStudyOutlineGroup } from './localPdfStudyOutline';
 import { LocalPdfLedgerView } from './LocalPdfLedgerView';
@@ -73,7 +75,7 @@ function formatIssue(problem: PdfStudyPreviewIssue): string {
 }
 
 export default function NotesPdfLocalPreviewModal({
-  workspaceId, subjectId, subjects, notesChapter, onClose, provider, selectedViewerPages, saveReviewedNoteFixture,
+  workspaceId, subjectId, subjects, notesChapter, onClose, provider, structuredFixture, selectedViewerPages, saveReviewedNoteFixture,
 }: {
   readonly workspaceId: string;
   readonly subjectId?: string;
@@ -82,6 +84,7 @@ export default function NotesPdfLocalPreviewModal({
   readonly onClose: () => void;
   /** Explicit test-only injection, never read from app settings, globals, or a model registry. */
   readonly provider?: PdfStudyRunProvider;
+  readonly structuredFixture?: StructuredPdfStudyFixturePort;
   readonly selectedViewerPages?: readonly (readonly number[] | undefined)[];
   readonly saveReviewedNoteFixture?: (request: ReviewedNoteFixtureRequest) => Promise<ReviewedNoteFixtureOutcome>;
 }) {
@@ -416,6 +419,25 @@ export default function NotesPdfLocalPreviewModal({
     setCopyStatus('');
   }
 
+  function openSyntheticDraft(result:StructuredPdfFixtureDraft) {
+    if (!structuredFixture || !canOutline || !ready?.ledger || rangesDirty || !isCurrent(ready.request) ||
+        !canOpenReviewedPdfNoteDraft(result.markdown) || openedDraft.current) return;
+    const evidence=buildLocalPdfDraftEvidence(ready.ledger,ready.input.scope.runId,result.anchors);
+    if (!evidence) return;
+    openedDraft.current=true;
+    setDraft(Object.freeze({
+      scope:ready.input.scope,text:result.markdown,mode:'study',
+      includedPages:result.anchors.length,inspectedSelectionPages:evidence.coverage.inspected,
+      unavailablePages:evidence.coverage.unavailable,
+      excludedFiles:ready.ledger.rows.filter(row=>!row.source).length+ready.ledger.omittedSlots,
+      partial:result.partial,localEvidence:evidence,
+      syntheticCoverage:Object.freeze({used:result.used,approved:result.approved}),
+      ...(notesChapter && {suggestedNotesChapter:notesChapter}),
+    }));
+    reviewVersion.current++;
+    setCopyStatus('');
+  }
+
   function discardDraft() {
     if (discardRequested === 'notes') {onClose(); return;}
     setDraft(undefined);
@@ -431,6 +453,8 @@ export default function NotesPdfLocalPreviewModal({
     else setDiscardRequested('review');
   }
 
+  const fixtureRevision=reviewVersion.current;
+  const isFixtureReviewCurrent=() => !!ready && isCurrent(ready.request) && reviewVersion.current===fixtureRevision;
   return <dialog
     ref={dialog}
     aria-labelledby={titleId}
@@ -630,6 +654,11 @@ export default function NotesPdfLocalPreviewModal({
             <p className="text-sm">Draft editor limit: {REVIEWED_PDF_NOTE_DRAFT_BODY_LIMIT.toLocaleString('en-US')} characters. Select fewer pages, or copy this exact {outline ? 'outline' : 'excerpt'} instead.</p>}
           {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
         </div>}
+        {structuredFixture && canOutline && <LocalPdfStructuredFixtureView
+          key={ready.input.scope.runId+':'+fixtureRevision} review={excerpt} runId={ready.input.scope.runId}
+          groups={outlineGroups} port={structuredFixture} knownSelectedPages={knownSelectedPages}
+          unknownSelectedFiles={unknownSelectedFiles} isReviewCurrent={isFixtureReviewCurrent}
+          onOpen={result=>{if (isFixtureReviewCurrent()) openSyntheticDraft(result);}} />}
       </section>}
       {provider && ready && <button type="button" disabled={analyzing || startedAnalysis.current === ready.request} onClick={() => void inspectWithTestProvider()}
         className="rounded-lg border border-[var(--border-subtle)] p-2 text-sm">Run injected analysis</button>}

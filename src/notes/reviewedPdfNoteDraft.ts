@@ -12,6 +12,7 @@ export interface ReviewedPdfNoteDraftSeed {
   readonly scope: PdfStudyNoteDestinationScope;
   readonly text: string;
   readonly mode: 'study' | 'transcription';
+  readonly syntheticCoverage?: Readonly<{used:number;approved:number}>;
   readonly outlineCoverage?: Readonly<{
     approvedPieces:number; usedPieces:number; knownSelectedPages:number; unknownSelectedFiles:number;
   }>;
@@ -140,13 +141,14 @@ export function prepareReviewedPdfNoteMarkdown(input: {
     (local?.coverage.notInspected ? `; ${local.coverage.notInspected} not inspected` : '') +
     (local?.unknownPageTotals ? `; viewer totals unknown for ${local.unknownPageTotals} PDF slots` : '') +
     (seed.excludedFiles ? `; ${seed.excludedFiles} PDF files excluded` : '') + '.';
-  const origin = seed.outlineCoverage ? 'structured outline' : seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
+  const origin = seed.syntheticCoverage ? 'synthetic fixture preview' : seed.outlineCoverage ? 'structured outline' : seed.mode === 'study' ? 'study excerpt' : 'extracted-text transcription';
   const text = [
     REVIEWED_PDF_EXCERPT_MARKER,
     '# ' + title,
     [
       '> Syllabus reference (not assigned in StudyFlow): ' + (destination || 'None selected') + '.',
       '> ' + countLine,
+      ...(seed.syntheticCoverage ? [`> Synthetic test coverage: ${seed.syntheticCoverage.used} of ${seed.syntheticCoverage.approved} approved pieces verified. No live model was used.`] : []),
       ...(seed.outlineCoverage ? [
         `> Outline coverage: ${seed.outlineCoverage.usedPieces} of ${seed.outlineCoverage.approvedPieces} approved pieces used across ${seed.includedPages} of ${seed.outlineCoverage.knownSelectedPages} known selected viewer pages` +
           (seed.outlineCoverage.unknownSelectedFiles ? `; selected viewer totals unknown for ${seed.outlineCoverage.unknownSelectedFiles} PDF ${seed.outlineCoverage.unknownSelectedFiles===1 ? 'slot' : 'slots'}` : '') + '.',

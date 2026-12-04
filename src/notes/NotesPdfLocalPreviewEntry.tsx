@@ -3,6 +3,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
 import type { PdfStudyNoteDestinationPath } from './pdfStudyNoteDestination';
+import type { StructuredPdfStudyFixturePort } from './localPdfStructuredFixture';
 import type { PdfStudyRunProvider } from './pdfStudyNoteRun';
 
 const LocalPreviewModal = lazy(() => import('./NotesPdfLocalPreviewModal'));
@@ -19,6 +20,7 @@ type OpenScope = {
 // The actual app supplies no provider. Only isolated test mounts should inject one.
 export type NotesPdfPreviewTestPorts = {
   readonly provider?: PdfStudyRunProvider;
+  readonly structuredFixture?: StructuredPdfStudyFixturePort;
   /** Also requires an explicit disposable AppProvider transport. */
   readonly reviewedNoteSave?: true;
   /** Test fixture page choices indexed by selected file. Never used without the injected provider. */
@@ -82,6 +84,7 @@ export function NotesPdfLocalPreviewEntry({ testPorts }: { readonly testPorts?: 
         notesChapter={active.notesChapter}
         onClose={close}
         provider={active.testPorts?.provider}
+        structuredFixture={active.testPorts?.structuredFixture}
         saveReviewedNoteFixture={active.testPorts?.reviewedNoteSave === true ? saveReviewedNoteFixture : undefined}
         selectedViewerPages={active.testPorts?.selectedViewerPages}
       />

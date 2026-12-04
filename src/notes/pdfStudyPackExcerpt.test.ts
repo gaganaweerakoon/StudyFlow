@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { createPdfStudyNotePlan } from './pdfStudyNoteCoverage';
 import { buildReviewedPdfStudyExcerpt, createPdfStudyPackCatalog, pdfStudyPackPageKey, REVIEWED_PDF_EXCERPT_MARKER } from './pdfStudyPackExcerpt';
 import {beginPdfStudyBlockReview,listPdfStudyTextBlocks,updatePdfStudyBlockChoice,verifiedPdfStudyBlockReview,PDF_STUDY_BLOCK_MAX,PDF_STUDY_BLOCK_TEXT_LIMIT} from './pdfStudyTextBlocks';
+import {createStructuredPdfStudyFixture} from './localPdfStructuredFixture';
+import type { PdfStudyRunProviderRequest } from './pdfStudyNoteRun';
 import {buildLocalPdfStudyOutline,type PdfStudyOutlineGroup} from './localPdfStudyOutline';
 import type { PdfStudyRunInput } from './pdfStudyNoteRun';
 
@@ -162,4 +164,113 @@ test('structured outline reuses all exact approved pieces once; student picks la
   assert.equal(buildLocalPdfStudyOutline(empty,current.runId,labels),undefined);
   const duplicated = {...excerpt,included:[...excerpt.included,excerpt.included[0]]};
   assert.equal(buildLocalPdfStudyOutline(duplicated,current.runId,labels),undefined);
+});
+
+test('synthetic Notes fixture yields only request-safe exact evidence, retaining earlier batches across rejected example and retry', async () => {
+  const setup='Given 2 W over 80 s.';
+  const step='Multiply power by time to get energy.';
+  const conclusion='So the energy is 160 J VERIFIED.';
+  const work=[setup,step,conclusion].join('\n\n');
+  const misleading='The reported energy is 160 J from a DIFFERENT example.';
+  const workPage={...catalog.reviewable[0],text:work,questionList:false};
+  const otherPage={...catalog.reviewable[2],text:misleading,questionList:false};
+  const current={...catalog,reviewable:[workPage,otherPage]};
+  const decisions=new Map([[workPage.key,'include'],[otherPage.key,'include']] as const);
+  const review=buildReviewedPdfStudyExcerpt(current,'study',decisions);
+  const overview=buildLocalPdfStudyOutline(review,current.runId,new Map());
+  assert.ok(overview);
+  const labels=new Map([[overview.items[0].key,'example']] as const);
+  const requests:PdfStudyRunProviderRequest[]=[];
+  let workedAttempts=0, live=true;
+  const abort=new AbortController();
+  const run=createStructuredPdfStudyFixture(review,current.runId,labels,{
+    async generate(request) {
+      requests.push(request);
+      const {chunkId,text}=request.chunks[0];
+      return {finishReason:'STOP',response:{batchId:request.batchId,chunks:[{chunkId,disposition:'noted'}],
+        sections:[text===work ? {kind:'worked_example',heading:'Unsupported claims do not render',chunkIds:[chunkId],
+          setup,steps:[step],conclusion:++workedAttempts===1 ? misleading : conclusion} :
+          {kind:'concept',heading:'Another unsupported title',chunkIds:[chunkId],paragraphs:[text]}],
+      }};
+    },
+  },abort.signal,()=>live);
+  assert.ok(run);
+  assert.deepEqual(requests,[]);
+  const before=await run.controller.runPending();
+  assert.equal(before.status,'active');
+  assert.deepEqual(requests.map(request=>request.chunks[0].text),[work,misleading]);
+  const raw=JSON.stringify(requests);
+  assert.doesNotMatch(raw,/sourceVersion|pageNumber|fileName|overlap\.pdf|workspaceId|UNSOLVED|Unsupported claims/u);
+  assert.equal(requests.every(request=>/^[a-f0-9-]{36}$/u.test(request.batchId) && /^[a-f0-9-]{36}$/u.test(request.chunks[0].chunkId)),true);
+  const passed=run.inspect(before.draft);
+  assert.equal(passed.used,1);
+  assert.equal(passed.partial,true);
+  assert.doesNotMatch(passed.markdown,/VERIFIED|Unsupported/u);
+  assert.match(passed.markdown,/PDF 2, viewer page 2[\s\S]*DIFFERENT/u);
+  assert.equal(run.controller.acknowledgePartial(before),true);
+  const after=await run.controller.runPending();
+  assert.equal(after.status,'active');
+  assert.deepEqual(requests.map(request=>request.chunks[0].text),[work,misleading,work]);
+  assert.equal(run.controller.acknowledgePartial(before),false);
+  const complete=run.inspect(after.draft);
+  assert.equal(complete.used,2);
+  assert.deepEqual(complete.items[0].worked,{setup,steps:[step],conclusion});
+  assert.doesNotMatch(complete.markdown,/Unsupported claims|Another unsupported/u);
+  live=false;
+  assert.equal(run.controller.preview().status,'stale');
+});
+
+test('synthetic fixture rejects reordered or fragmentary worked evidence and never starts from transcription', async () => {
+  const page={...catalog.reviewable[0],text:'Given units.\nMultiply values.\nThe result is 160 J.',questionList:false};
+  const thisCatalog={...catalog,reviewable:[page]};
+  const exact=new Map([[page.key,'include']] as const);
+  const review=buildReviewedPdfStudyExcerpt(thisCatalog,'study',exact);
+  const outline=buildLocalPdfStudyOutline(review,catalog.runId,new Map());
+  assert.ok(outline);
+  const options=new Map([[outline.items[0].key,'example']] as const);
+  const signal=new AbortController().signal;
+  const port={async generate(request:PdfStudyRunProviderRequest) {
+    const {chunkId}=request.chunks[0];
+    return {finishReason:'STOP',response:{batchId:request.batchId,chunks:[{chunkId,disposition:'noted'}],
+      sections:[{kind:'worked_example',heading:'Misordered evidence',chunkIds:[chunkId],setup:'Given units.',
+        steps:['The result is 160 J.'],conclusion:'Multiply values.'}]}};
+  }};
+  assert.equal(createStructuredPdfStudyFixture(buildReviewedPdfStudyExcerpt(thisCatalog,'transcription',exact),
+    catalog.runId,options,port,signal,()=>true),undefined);
+  const run=createStructuredPdfStudyFixture(review,catalog.runId,options,port,signal,()=>true);
+  assert.ok(run);
+  const projected=await run.controller.runPending();
+  assert.equal(projected.status,'active');
+  assert.equal(run.inspect(projected.draft).used,0);
+  assert.equal(run.controller.acknowledgePartial(projected),false);
+});
+
+test('a held synthetic result cannot publish after live review revision changes before unmount', async () => {
+  const page={...catalog.reviewable[0],text:'Exact approved synthetic evidence',questionList:false};
+  const current={...catalog,reviewable:[page]};
+  const review=buildReviewedPdfStudyExcerpt(current,'study',new Map([[page.key,'include']]));
+  let revision=1,release:()=>void=()=>{throw Error('Fixture has not started');};
+  let markEntered:()=>void=()=>{};
+  const entered=new Promise<void>(resolve=>{markEntered=resolve;});
+  const abort=new AbortController();
+  const run=createStructuredPdfStudyFixture(review,catalog.runId,new Map(),{
+    async generate(request) {
+      const {chunkId,text}=request.chunks[0];
+      return new Promise(resolve=>{
+        release=()=>resolve({finishReason:'STOP',response:{
+          batchId:request.batchId,chunks:[{chunkId,disposition:'noted'}],
+          sections:[{kind:'concept',heading:'Synthetic test',chunkIds:[chunkId],paragraphs:[text]}],
+        }});
+        markEntered();
+      });
+    },
+  },abort.signal,()=>revision===1);
+  assert.ok(run);
+  const pending=run.controller.runPending();
+  await entered;
+  revision++;
+  assert.equal(abort.signal.aborted,false); // React cleanup has not happened yet.
+  release();
+  assert.deepEqual(await pending,{status:'stale'});
+  assert.deepEqual(run.controller.preview(),{status:'stale'});
 });

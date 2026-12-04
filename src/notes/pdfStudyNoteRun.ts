@@ -1,6 +1,6 @@
 import {
   assemblePdfStudyNoteDraft, createPdfStudyNotePlan, recordPdfStudyBatchAttempt, startPdfStudyNoteRun,
-  type PdfStudyBatchLimits, type PdfStudyDraft, type PdfStudyPlan, type PdfStudyProviderResponse, type PdfStudySourceInput,
+  type PdfStudyBatch, type PdfStudyBatchLimits, type PdfStudyDraft, type PdfStudyPlan, type PdfStudyProviderResponse, type PdfStudySourceInput,
 } from './pdfStudyNoteCoverage';
 import {
   revalidatePdfStudyNoteDestination, type PdfStudyNoteDestinationPath, type PdfStudyNoteDestinationResult,
@@ -49,6 +49,8 @@ export type PdfStudyRunProvider = (input: PdfStudyRunProviderRequest, signal: Ab
 
 export interface PdfStudyRunDeps {
   readonly provider: PdfStudyRunProvider;
+  /** Optional local admission, never passed to the adapter or included in request bytes. */
+  readonly admitReturnedBatch?: (batch: PdfStudyBatch, envelope: PdfStudyProviderResponse) => PdfStudyProviderResponse;
   /** The route must abort this when it is disposed or its live scope changes, even if no preview is polling. */
   readonly signal?: AbortSignal;
   /** Read active workspace/run, local source manifests, selection and language, never stale component props. */
@@ -325,7 +327,8 @@ export function createPdfStudyRunController(input: PdfStudyRunInput, deps: PdfSt
     // The microtask queues provider invocation only after working is set, including reentrant calls.
     working = Promise.resolve().then(async () => {
       try {
-        for (const { batchId } of pending) {
+        for (const batch of pending) {
+          const {batchId} = batch;
           if (!fresh()) break;
           if (capFor(batchId)) continue;
           const { request, bytes } = requests.get(batchId)!;
@@ -337,8 +340,11 @@ export function createPdfStudyRunController(input: PdfStudyRunInput, deps: PdfSt
           if (!fresh() || result.kind === 'cancelled') break;
           if (result.kind === 'timeout') timedOutCalls++;
           try {
+            const envelope = result.kind === 'returned'
+              ? (deps.admitReturnedBatch ? deps.admitReturnedBatch(batch,result.envelope) : result.envelope)
+              : undefined;
             run = recordPdfStudyBatchAttempt(run, result.kind === 'returned'
-              ? { batchId, kind: 'returned', finishReason: result.envelope?.finishReason, response: result.envelope?.response }
+              ? { batchId, kind: 'returned', finishReason: envelope?.finishReason, response: envelope?.response }
               : { batchId, kind: 'failed' });
           } catch {
             run = recordPdfStudyBatchAttempt(run, { batchId, kind: 'failed' });

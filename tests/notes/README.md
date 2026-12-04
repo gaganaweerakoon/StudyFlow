@@ -149,3 +149,24 @@ any prior copy receipt. The existing literal study excerpt and full-page
 transcription remain available. The outline can be explicitly copied or
 opened in the same unsaved editor; the prior chapter suggestion/confirmation
 still applies. No provider, network, write or release path is activated.
+
+## Synthetic structured generation acceptance
+
+Only the static `pdfNotesStructuredFixture.html` test mount explicitly
+injects the synthetic typed port. Ordinary Notes, user settings and URL
+parameters do not connect it. The opt-in review must explicitly start the
+fixture after approving teaching. Up to 24 short approved pieces are
+captured; opaque batch/chunk IDs, output language sentinel, and approved
+text are the only request fields. Original source identifiers, filenames,
+workspace/course/chapter context, and unapproved text remain local.
+
+An example must be one complete approved piece categorized as Worked
+examples. Setup, steps in order, and the conclusion must partition that
+exact text. A similar number in another approved item cannot support the
+example. Other kinds also reconcile to a whole approved piece; synthetic
+headings do not become study content. This only demonstrates evidence
+admission, not scientific correctness, quality of generic model prose or
+readiness to connect a real provider. Tests cover withheld misleading
+answers, independent earlier batch retention, narrow retry, late results
+after cancellation, source-vs-result coverage and explicit review before
+the same unsaved editor. Nothing is saved or assigned.
