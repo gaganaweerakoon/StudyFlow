@@ -7,6 +7,7 @@ import { interpretTurn } from './turnMeaning';
 import { enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
 import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
+import { isIdleForPipFocus, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
 import { validToolArguments } from './toolArguments';
 import {
   couldBeTaskDateRequest, hasTaskDateCollision, hasTaskDateField, hintsTaskDateChange, makeTaskDateEdit, matchesTaskDateAction,
@@ -1596,6 +1597,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const selectedScope = turnScope.selection ?? (command ? { scope: { subjectId: '' } } : undefined);
+    const focusInput = parsePipFocusSubjectTail(
+      stripRecognizedChannels(typed), inline.subject ? inline.subjectToken : undefined,
+    );
+    // Pin before status/classifier/model awaits, including an idle clock which
+    // a user can independently start and reset while the proposal is in flight.
+    const focusIntent = !command && !generateImage && !options?.readOnly && !isHistoricalSnapshot
+      ? readPipFocusIntent(focusInput.text) : undefined;
+    const focusBaseline = localWorkspace.focusTimer;
+    const focusEpoch = localWorkspace.getTaskWorkspaceEpoch();
+    const focusTimerEpoch = localWorkspace.getPipFocusTimerEpoch();
+    const focusPomodoro = pipPomodoroMinutes(localWorkspace.preferences.pomodoroFocusMin);
+    const focusAuthority = () => a04MountedRef.current && focusEpoch !== undefined &&
+      currentApp.current.getTaskWorkspaceEpoch() === focusEpoch && includeContextRef.current &&
+      !dismissedChannelsRef.current.includes('focus') &&
+      activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
+      accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace;
     const taskDateInput = !command && !generateImage && !options?.readOnly ? stripRecognizedChannels(typed) : '';
     const taskDateWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
     if (taskDateWorkspaceEpoch === undefined && couldBeTaskDateRequest(taskDateInput)) {
@@ -2551,7 +2568,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setBusy(false);
       return;
     }
-    const allowedTools = resolvedBoundTask
+    const candidateTools = resolvedBoundTask
       ? []
       : resolveTurnAllowedTools({
           readOnly: options?.readOnly,
@@ -2561,6 +2578,37 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           candidateTools: allowedTurnTools(meaning.tool, meaning.explicitWrite),
           hasSourceNote: Boolean(sourceNote),
         });
+    const proposedFocusTurn = candidateTools.includes('start_focus_session');
+    let focusBinding: PipFocusBinding | undefined;
+    if (focusIntent || proposedFocusTurn) {
+      const focusStillAuthorized = () => !control.signal.aborted && activeRequest.current === control && focusAuthority();
+      const inputsAllowed = focusIntent && proposedFocusTurn && !active.temporary &&
+        !currentAttachments.length && !requestedSourceId && !inline.ambiguousSubjects &&
+        !inline.unitToken && !inline.chapter && !activeExcluded.includes('focus');
+      const validDuration = focusIntent?.mode !== 'Pomodoro' ||
+        focusIntent.minutes === undefined || focusIntent.minutes === focusPomodoro;
+      if (!inputsAllowed || !validDuration) {
+        // Do not expose an unauthorized action or relay an unverified success
+        // claim as ordinary assistant prose.
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        finishCommand({localCommand:true,text:PIP_FOCUS_GUIDANCE});
+        return;
+      }
+      if (focusEpoch === undefined || !focusStillAuthorized() || workspace.focusTimer !== focusBaseline ||
+          workspace.getPipFocusTimerEpoch() !== focusTimerEpoch || !isIdleForPipFocus(focusBaseline)) {
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+        finishCommand({localCommand:true,text:PIP_FOCUS_BUSY});
+        return;
+      }
+      focusBinding = {
+        intent:focusIntent, baseline:focusBaseline, workspaceEpoch:focusEpoch, timerEpoch:focusTimerEpoch,
+        pomodoroMinutes:focusPomodoro, explicitSubjectId:focusInput.subjectDeclared ? inline.subject?.id : undefined,
+        stillAuthorized:focusStillAuthorized,
+      };
+    }
+    const allowedTools = candidateTools;
     if (!taskDate && allowedTools.includes('update_task') &&
         (hintsTaskDateChange(typed) || hintsTaskDateChange(meaning.routingText))) {
       setNotice(TASK_DATE_GUIDANCE);
@@ -2994,6 +3042,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             ? `Explicitly tagged workspace channels: ${explicitChannelsForTurn.map((id) => '#' + id).join(', ')}.`
             : '',
           command ? tutorInstructions[command.name] ?? '' : '',
+          focusBinding ? 'For the explicit Focus Start, use exactly one start_focus_session call. Use mode ' +
+            focusBinding.intent.mode + (focusBinding.intent.minutes === undefined ? '; omit minutes.' :
+              '; copy minutes ' + focusBinding.intent.minutes + '.') +
+            ' Copy the stated focus title when named; do not report success yourself.' : '',
           Object.keys(commandMemory).length ? 'Optional preferences explicitly saved by the user: ' + JSON.stringify(commandMemory) : '',
           'Never claim to have changed saved memory in ordinary reply text. The app handles memory changes through a confirmation or explicit memory commands.',
         ].filter(Boolean);
@@ -3128,6 +3180,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let invalidAction = false;
     let rejectedUnboundTaskDate = false;
     let strictTaskDateActionCount = 0;
+    let strictFocusActionCount = 0;
     const seenActions = new Set<string>();
     let proposedEdits: WorkspaceEdit[] | undefined;
     let commandReview: ChatMessage['commandReview'];
@@ -3149,6 +3202,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (event.type === 'text') {
           responseText += event.text;
           if (!allowedTools.length) updateMessage((message) => ({ ...message, text: splitWorkspaceResponse(responseText).text }));
+        }
+        if (event.type === 'action' && focusBinding) {
+          strictFocusActionCount++;
+          if (!request.workspaceActions || event.action !== 'start_focus_session' || strictFocusActionCount !== 1 ||
+              !validToolArguments(event.action, event.arguments)) invalidAction = true;
+          else actionCalls.push(JSON.stringify({ ...event.arguments, action: event.action }));
+          continue;
         }
         if (event.type === 'action' && taskDate) {
           strictTaskDateActionCount++;
@@ -3521,6 +3581,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 ),
               );
             }
+          } else if (focusBinding) {
+            const binding = focusBinding;
+            const stillIdle = () => binding.stillAuthorized() && currentApp.current.focusTimer === binding.baseline &&
+              currentApp.current.getPipFocusTimerEpoch() === binding.timerEpoch;
+            const edit = !event.truncated && !invalidAction && allRawCommands.length === 1 && stillIdle()
+              ? parseWorkspaceEdit(allRawCommands[0], currentApp.current, false, false, binding) : undefined;
+            let accepted = false;
+            if (edit && stillIdle()) {
+              flushSync(() => { accepted = edit.apply(currentApp.current); });
+            }
+            if (accepted && edit?.verifyApplied?.(currentApp.current) && edit.success) {
+              // The live timer, not saveWorkspace's fulfilled promise, is our
+              // proof. No durable receipt or save retry for a current timer.
+              finalAssistantText = edit.success;
+              appliedActions = [edit.success];
+              actionLinks = [{ route:'focus', label:'Open Focus Timer' }];
+              updateChat(chat => ({ ...chat, messages: chat.messages.map(item =>
+                item.id === userTurnId ? { ...item, writeLocked:true } : item) }));
+            } else {
+              finalAssistantText = edit || !stillIdle() ? PIP_FOCUS_BUSY : PIP_FOCUS_GUIDANCE;
+            }
+            updateMessage(message => ({ ...message, text:finalAssistantText, appliedActions, actionLinks }));
           } else if (taskDate && (event.truncated || invalidAction || allRawCommands.length !== 1 ||
               !taskDateActive() || !taskDateMatches(currentApp.current, taskDate, taskDate.previousDate))) {
             finalAssistantText = TASK_DATE_REJECTED;

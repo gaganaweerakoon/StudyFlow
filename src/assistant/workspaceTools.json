@@ -1013,7 +1013,7 @@
   },
   {
     "name": "start_focus_session",
-    "description": "Configure and start a StudyFlow Focus Timer session and optionally switch to the Focus view.",
+    "description": "Start the timer only on an explicit Start request for this turn. Copy the requested mode and duration; never convert to another mode.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1036,15 +1036,16 @@
         },
         "minutes": {
           "type": "integer",
-          "description": "Optional duration in minutes (used when mode is Custom)."
+          "description": "Copy the whole-minute duration explicitly requested, otherwise omit. Stopwatch never accepts a duration; Pomodoro always uses the saved preference."
         },
         "autoStart": {
           "type": "boolean",
-          "description": "Start ticking immediately (default true)."
+          "description": "Omit or use true for an explicit Start. This action does not configure a stopped timer."
         }
       },
       "required": [
-        "taskTitle"
+        "taskTitle",
+        "mode"
       ]
     }
   },

@@ -5,6 +5,7 @@ import {
 } from '../notes/reviewedNoteFixtureSave';
 import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNoteDraft';
 
+import { buildPipFocusStart, pipPomodoroMinutes, type PipFocusBinding, type PipFocusStart } from '../assistant/pipFocusStart';
 import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
 import { removeTaskLinks, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
@@ -423,6 +424,8 @@ interface AppContextValue {
   setFocusDuration: (hours: number, minutes: number, mode?: 'Countdown' | 'Custom') => void;
   useCurrentSessionRemainder: () => void;
   startPlannerFocus: (eventId: string) => PlannerFocusStartResult;
+  getPipFocusTimerEpoch: () => number;
+  startPipFocusTimer: (start: PipFocusStart, binding: PipFocusBinding) => number | undefined;
   startCurrentSessionFocus: () => void;
   toggleFocusRunning: () => void;
   takeFocusBreak: (breakMinutes?: number) => void;
@@ -776,6 +779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     lastCompletedMinutes: 25,
   }));
 
+  const pipFocusTimerEpoch = useRef(0);
   const setFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
     // A Study Data reset can already be on its way to native storage. Do not
     // let a late Start/Resume replace the idle clock that reset just checked.
@@ -783,6 +787,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       showStudyResetFocusBlock.current();
       return;
     }
+    // A lower-priority React update may not have reached current state yet.
+    // Pip's stale check must observe the dispatch, not just the rendered clock.
+    pipFocusTimerEpoch.current++;
     const apply = () => setUnfencedFocusTimer(current => {
       if (studyResetWriting.current || portableFileWriting.current) return current;
       return typeof action === 'function' ? action(current) : action;
@@ -1668,6 +1675,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
     return latestPlannerFocusTimer.current === selected.timer ? selected : { ok: false, reason: 'busy' };
   }, []);
+
+  const startPipFocusTimer = useCallback((start: PipFocusStart, binding: PipFocusBinding) => {
+    const authorized = () => mountedWorkspaceRef.current && !workspaceReplacementRef.current &&
+      !taskWorkspaceReplacingRef.current && !studyResetRequests.current && !studyResetWriting.current &&
+      !portableFileRequests.current && !portableFileWriting.current &&
+      taskWorkspaceEpochRef.current === binding.workspaceEpoch && binding.stillAuthorized() &&
+      (!start.subjectId || subjects.filter(subject => subject.id === start.subjectId && !subject.archived).length === 1);
+    const pomodoroMinutes = pipPomodoroMinutes(preferences.pomodoroFocusMin);
+    if (!authorized() || pipFocusTimerEpoch.current !== binding.timerEpoch ||
+        latestPlannerFocusTimer.current !== binding.baseline ||
+        (start.mode === 'Pomodoro' && pomodoroMinutes !== binding.pomodoroMinutes)) return;
+    const now = Date.now();
+    const next = buildPipFocusStart(binding.baseline, start, pomodoroMinutes, now);
+    if (!next) return;
+    // Pip flushes and verifies this one guarded local transition. It is not a
+    // phone command, calendar start, or acknowledgement from durable storage.
+    setFocusTimer(current => current === binding.baseline && authorized() ? next : current);
+    return now;
+  }, [subjects, preferences.pomodoroFocusMin, setFocusTimer]);
 
   const startCurrentSessionFocus = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
@@ -3356,6 +3382,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setFocusDuration,
         useCurrentSessionRemainder,
         startPlannerFocus,
+        getPipFocusTimerEpoch: () => pipFocusTimerEpoch.current,
+        startPipFocusTimer,
         startCurrentSessionFocus,
         toggleFocusRunning,
         takeFocusBreak,

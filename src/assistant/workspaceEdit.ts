@@ -4,6 +4,7 @@ import { readGeneratedCards, readGeneratedQuestions } from '../notes/generatedSt
 import type { useApp } from '../context/AppContext';
 import type { ExamItem, GoalItem, GoalMilestone, NavRoute, StudySession, TaskItem } from '../types/studyflow';
 import { applyMilestoneAdd, applyMilestoneRemove, computeInitialGoalProgress } from '../utils/goalProgress';
+import { matchesPipFocusStart, PIP_FOCUS_BUSY, validatePipFocusAction, type PipFocusBinding } from './pipFocusStart';
 import { sanitizeSvgDiagram } from './svgDiagram';
 import { analyzeSrsRetention, planMicroReviewSessions } from '../utils/srsIntelligence';
 
@@ -216,7 +217,7 @@ function addTaskLinks(goal: GoalItem, tasks: TaskItem[]): GoalItem {
   return next;
 }
 
-export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDestination = false, checkPlanAvailability = false): WorkspaceEdit | undefined {
+export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDestination = false, checkPlanAvailability = false, pipFocus?: PipFocusBinding): WorkspaceEdit | undefined {
   try {
     const edit = JSON.parse(raw) as Record<string, unknown>;
     if (!edit || typeof edit !== 'object' || Array.isArray(edit) || typeof edit.action !== 'string') return;
@@ -658,35 +659,26 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       };
     }
 
-    // 2. Start Focus Session
+    // 2. Start Focus Session. A model proposal alone has no start authority.
     if (action === 'start_focus_session') {
-      if (app.focusTimer.running || app.focusTimer.elapsedSeconds > 0) return;
-      const taskTitle =
-        typeof edit.taskTitle === 'string' && edit.taskTitle.trim()
-          ? edit.taskTitle.trim().slice(0, 160)
-          : title ?? 'Focused Study Session';
-      const subjectId = resolveSubjectId(edit.subjectId, app);
-      const rawMode = typeof edit.mode === 'string' ? edit.mode : 'Pomodoro';
-      const mode: 'Pomodoro' | 'Countdown' | 'Stopwatch' | 'Custom' =
-        rawMode === 'Countdown' || rawMode === 'Stopwatch' || rawMode === 'Custom' ? rawMode : 'Pomodoro';
-      const minutes =
-        typeof edit.minutes === 'number' && Number.isFinite(edit.minutes) && edit.minutes >= 1 && edit.minutes <= 180
-          ? Math.round(edit.minutes)
-          : undefined;
-      const autoStart = edit.autoStart !== false;
+      if (!pipFocus?.stillAuthorized() || app.focusTimer !== pipFocus.baseline ||
+          app.getPipFocusTimerEpoch() !== pipFocus.timerEpoch) return;
+      const start = validatePipFocusAction(edit, pipFocus, app.subjects);
+      if (!start) return;
+      let startedAt: number | undefined;
+      const duration = start.minutes === undefined ? '' : ` (${start.minutes} min)`;
       return {
         action,
-        title: `Start ${mode}${minutes ? ` (${minutes}m)` : ''} focus session for “${taskTitle}”`,
-        success: `Configured ${mode}${minutes ? ` (${minutes} min)` : ''} focus timer for “${taskTitle}”${autoStart ? ' and started the timer' : ''}.`,
+        title: `Start ${start.mode}${duration} for “${start.taskTitle}”`,
+        success: `Started ${start.mode}${duration} for “${start.taskTitle}”.`,
         route: 'focus',
         routeLabel: 'Open Focus Timer',
-        apply: (current) => {
-          if (current.focusTimer.running || current.focusTimer.elapsedSeconds > 0) return false;
-          current.setFocusMode(minutes && mode !== 'Custom' ? 'Custom' : mode, minutes);
-          current.setFocusContext(subjectId, taskTitle);
-          if (autoStart) current.applyPhoneFocusAction({ action: 'start' });
-          return true;
-        },
+        failureMessage: PIP_FOCUS_BUSY,
+        apply: current => pipFocus.stillAuthorized() &&
+          (startedAt = current.startPipFocusTimer(start, pipFocus)) !== undefined,
+        verifyApplied: current => startedAt !== undefined && pipFocus.stillAuthorized() &&
+          current.getPipFocusTimerEpoch() === pipFocus.timerEpoch + 1 &&
+          matchesPipFocusStart(current.focusTimer, start, startedAt),
       };
     }
 

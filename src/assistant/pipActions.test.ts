@@ -1,4 +1,5 @@
 import type { Subject, NoteItem, FlashcardDeck, PracticeQuiz } from '../types/studyflow';
+import { buildPipFocusStart, type PipFocusBinding, type PipFocusStart } from './pipFocusStart';
 import { mergeImportedChapters, type IncomingChapter } from '../utils/syllabusHierarchy';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -388,6 +389,16 @@ function createMockWorkspace(): Workspace {
       const idx = notes.findIndex((x) => x.id === id);
       if (idx >= 0) notes.splice(idx, 1);
     },
+    pipFocusTimerEpoch: 0,
+    getPipFocusTimerEpoch() { return state.pipFocusTimerEpoch; },
+    startPipFocusTimer(start: PipFocusStart, binding: PipFocusBinding) {
+      if (!binding.stillAuthorized() || state.focusTimer !== binding.baseline) return;
+      const now = 123456789;
+      const updated = buildPipFocusStart(state.focusTimer, start, binding.pomodoroMinutes, now);
+      if (!updated) return;
+      Object.assign(state, { focusTimer:updated, pipFocusTimerEpoch:state.pipFocusTimerEpoch+1 });
+      return now;
+    },
     setFocusMode(mode: Workspace['focusTimer']['mode'], customMinutes?: number) {
       state.focusTimer.mode = mode;
       if (customMinutes) state.focusTimer.totalSeconds = customMinutes * 60;
@@ -552,12 +563,17 @@ test('parseWorkspaceEdit handles create_practice_test, create_goal, add_goal_mil
   assert.equal(msEdit.apply(ws), true);
   assert.equal(ws.goals[0].milestones?.length, 1);
 
-  const focusEdit = parseWorkspaceEdit(
-    JSON.stringify({ action: 'start_focus_session', taskTitle: 'Redox review', mode: 'Custom', minutes: 30, subjectId: 'CHEM 210' }),
-    ws,
-  );
+  const binding: PipFocusBinding = {
+    intent:{mode:'Custom',minutes:30,titleText:'Redox review'}, baseline:ws.focusTimer,
+    workspaceEpoch:0,timerEpoch:0,pomodoroMinutes:25,explicitSubjectId:'chem210',stillAuthorized:()=>true,
+  };
+  const action = JSON.stringify({ action: 'start_focus_session', taskTitle: 'Redox review', mode: 'Custom', minutes: 30, subjectId: 'CHEM 210' });
+  assert.equal(parseWorkspaceEdit(action, ws), undefined);
+  const focusEdit = parseWorkspaceEdit(action, ws, false, false, binding);
   assert.ok(focusEdit);
   assert.equal(focusEdit.apply(ws), true);
+  assert.equal(focusEdit.verifyApplied?.(ws), true);
+  assert.equal(focusEdit.apply(ws), false);
   assert.equal(ws.focusTimer.running, true);
   assert.equal(ws.focusTimer.totalSeconds, 1800);
 });
@@ -1038,11 +1054,14 @@ test('a locally resolved unit accepts a single direct note and supplies its exac
 
 test('Pip cannot replace an active focus timer', () => {
   const ws = createMockWorkspace();
-  const call = JSON.stringify({action:'start_focus_session',taskTitle:'Redox',minutes:10});
-  const proposed = parseWorkspaceEdit(call, ws);
+  const binding: PipFocusBinding = {
+    intent:{mode:'Countdown',minutes:10,titleText:'Redox'}, baseline:ws.focusTimer,
+    workspaceEpoch:0,timerEpoch:0,pomodoroMinutes:25,stillAuthorized:()=>true,
+  };
+  const call = JSON.stringify({action:'start_focus_session',taskTitle:'Redox',mode:'Countdown',minutes:10});
+  const proposed = parseWorkspaceEdit(call, ws, false, false, binding);
   assert.ok(proposed);
   ws.focusTimer.running = true;
-  assert.equal(parseWorkspaceEdit(call, ws), undefined);
   assert.equal(proposed.apply(ws), false);
 });
 
