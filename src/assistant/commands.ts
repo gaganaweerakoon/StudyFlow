@@ -3,6 +3,7 @@ import { filterAndSortTasks, OPEN_DUE_SCOPES, type TaskScope } from '../utils/st
 import { formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, matchesSyllabusScope, type SyllabusScope } from '../utils/syllabusHierarchy';
 import type { SyllabusResource } from '../utils/syllabusResources';
 import { resolveSubjectReference } from './subjectAliases';
+import { isAgendaDate } from '../utils/agendaDate';
 
 export const commands = {
   due: { kind: 'read', description: 'List open deadlines by subject. Today, overdue, tomorrow, or this week.', scope: true },
@@ -114,7 +115,7 @@ export function scopeReferences(scope: SyllabusScope): string[] {
     .map(id => mentionToken(id).slice(1));
 }
 
-export type CommandLink = { route: NavRoute; itemId?: string; label: string; taskScope?: TaskScope; subjectId?: string };
+export type CommandLink = { route: NavRoute; itemId?: string; label: string; taskScope?: TaskScope; subjectId?: string; calendarDate?: string };
 export type CommandReply = { text: string; links?: CommandLink[] } | { error: string };
 
 const resultPrefixes: Partial<Record<NavRoute, RegExp>> = {
@@ -182,15 +183,10 @@ export function subjectOnlyReadScopeNotice(name: CommandName | undefined): strin
     : undefined;
 }
 
-function isAgendaDate(value: string): boolean {
-  // UTC round-trip rejects automatic calendar rollover and locale/decoy input.
-  // Civil Gregorian years here are YYYY 0001–9999.
-  if (!/^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(value)) return false;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
-}
-
-export function executeReadCommand(part: CommandPart, selected: CommandScope, app: CommandWorkspace, today: string): CommandReply {
+export function executeReadCommand(
+  part: CommandPart, selected: CommandScope, app: CommandWorkspace, today: string,
+  readLiteralAgendaDate?: (date: string) => StudySession[],
+): CommandReply {
   const { name } = part;
   const { scope, subject, chapter, chapterPath } = selected;
   const scopeNotice = subjectOnlyReadScopeNotice(name);
@@ -260,7 +256,11 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
         date = tomorrow.toISOString().slice(0,10);
       }
       if (!isAgendaDate(date)) return { error: 'Use a real date in YYYY-MM-DD format, today, or tomorrow.' };
-      const sessions = app.sessions.filter(item => item.date === date && (!subjectId || item.subjectId === subjectId))
+      // A slash caller may supply an exact-date reader. Relative dates and
+      // natural-language reads retain their original calendar projection.
+      const datedSessions = query === date ? readLiteralAgendaDate?.(date) : undefined;
+      const sessions = (datedSessions ?? app.sessions)
+        .filter(item => item.date === date && (!subjectId || item.subjectId === subjectId))
         .sort((a, b) => a.startHour - b.startHour);
       const tasks = filterAndSortTasks(app.tasks, { subjectId, scope: 'due-today', todayIso: date });
       return { text: ['Agenda · ' + date + (subject ? ' · ' + subject.name : ''), 'Scheduled sessions · ' + sessions.length,
@@ -269,7 +269,8 @@ export function executeReadCommand(part: CommandPart, selected: CommandScope, ap
           return '• ' + String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0') + ' · ' + item.title;
         }), 'Open deadlines · ' + tasks.length, ...tasks.map(item => '• ' + item.title)].join('\n'),
         links: [
-          ...sessions.map(item => ({ route: 'planner' as const, itemId: item.id, label: item.title })),
+          ...sessions.map(item => ({ route: 'planner' as const, itemId: item.id, label: item.title,
+            ...(datedSessions !== undefined ? {calendarDate:date} : {}) })),
           ...tasks.map(item => ({ route: 'tasks' as const, itemId: item.id, label: item.title, subjectId, taskScope: date === today ? 'due-today' as const : 'all' as const })),
         ] };
     }

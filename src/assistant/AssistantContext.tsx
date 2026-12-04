@@ -1815,7 +1815,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           chat.title + ' · ' + author + '\n' + passage).join('\n\n') : 'No matching passages in your saved chats.',
           localCommand: true, recallLinks: results.map(({ chat }) => ({ id: chat.id, title: chat.title })) });
       } else if (entry.kind === 'read') {
-        const result = executeReadCommand(command, selection, localWorkspace, requestClock(settings.timezone).date);
+        const result = executeReadCommand(command, selection, localWorkspace, requestClock(settings.timezone).date,
+          command.name === 'agenda' ? localWorkspace.readAgendaDateSessions : undefined);
         if ('error' in result) { setNotice(result.error); return; }
         finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
           readScope: { ...command, refs: scopeReferences(selection.scope) } });

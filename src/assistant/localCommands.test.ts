@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Subject, TaskItem } from '../types/studyflow';
+import type { StudySession, Subject, TaskItem } from '../types/studyflow';
 import { filterAndSortTasks } from '../utils/studyLogic';
 import { commandResultLines, executeReadCommand, isLocalCommand, mentionToken, parseCommand, resolveCommandScope } from './commands';
 import { commandComposer } from './commandComposer';
@@ -139,4 +139,30 @@ test('agenda, due and tasks reject explicit child scopes without opening subject
     }
     assert.match(text(run('/'+name+' '+subjectRef,retained)),/SUBJECT_ONLY_SYNTHETIC_TASK/u);
   }
+});
+
+
+test('only an explicitly dated agenda call with the local reader can expose date-bound links', () => {
+  const target='2028-06-05', today='2028-02-29';
+  const row: StudySession={id:'far',title:'Far scoped recurring row',date:target,dayIndex:0,subjectId:subject.id,
+    startHour:9,durationHours:1,status:'upcoming'};
+  const scoped={subjects:[subject],sessions:[],notes:[],decks:[],quizzes:[],tasks:[]};
+  const ref=mentionToken(subject.id), dates:string[]=[];
+  const reader=(date:string)=>{dates.push(date);return [row,{...row,id:'other',subjectId:'outside',title:'Outside subject'}];};
+  const get=(input:string,allow:boolean)=>{
+    const command=parseCommand('/agenda '+ref+' '+input)!;
+    const resolved=resolveCommandScope(command,scoped.subjects);
+    assert.equal(resolved.error,undefined);
+    return executeReadCommand(command,resolved,scoped,today,allow?reader:undefined);
+  };
+  for(const input of ['today','tomorrow','','2028-02-30']){
+    get(input,true);
+    assert.deepEqual(dates,[]);
+  }
+  const relative=get(target,false);
+  assert.deepEqual('links' in relative&&relative.links,[]);
+  assert.deepEqual(dates,[],'classified path has no date reader');
+  const literal=get(target,true);
+  assert.deepEqual(dates,[target]);
+  assert.deepEqual('links' in literal&&literal.links,[{route:'planner',itemId:'far',label:row.title,calendarDate:target}]);
 });

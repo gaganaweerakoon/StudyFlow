@@ -1154,9 +1154,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       app.setNotesSyllabusScope({ subjectId: note.subjectId });
       app.setSelectedNoteId(note.id);
     } else if (link.route === 'planner' && link.itemId) {
-      const session = app.sessions.find(item => item.id === link.itemId);
-      if (!session) { app.pushToast('This session is no longer available.'); return; }
-      app.openCalendarEvent(session.id, session.date);
+      if (link.calendarDate !== undefined) {
+        const matches = app.readAgendaDateSessions(link.calendarDate).filter(item => item.id === link.itemId);
+        if (matches.length !== 1) { app.pushToast('This session is no longer available on that date.'); return; }
+        app.openCalendarEvent(matches[0].id, link.calendarDate);
+      } else {
+        const session = app.sessions.find(item => item.id === link.itemId);
+        if (!session) { app.pushToast('This session is no longer available.'); return; }
+        app.openCalendarEvent(session.id, session.date);
+      }
     } else if (link.itemId && (link.route === 'flashcards' || link.route === 'practice')) {
       app.setStudyResourceToOpen({ route: link.route, id: link.itemId });
     }
@@ -1167,6 +1173,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   function commandLink(link: CommandLink, key?: number) {
     const target = new URLSearchParams();
     if (link.itemId) target.set('item', link.itemId);
+    if (link.calendarDate) target.set('date', link.calendarDate);
     if (link.subjectId) target.set('subject', link.subjectId);
     if (link.taskScope) target.set('scope', link.taskScope);
     const suffix = target.size ? '?' + target.toString() : '';

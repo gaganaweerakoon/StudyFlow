@@ -102,6 +102,7 @@ import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../u
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
 import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type SyllabusLinks, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
+import { agendaSessionsOnDate } from '../utils/agendaDate';
 import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srsIntelligence';
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
 import {
@@ -297,6 +298,7 @@ interface AppContextValue {
   removedOccurrences: string[];
   recurringSeries: LegacyArchive[string];
   setCalendarProjectionAnchor?: (date: string | null) => void;
+  readAgendaDateSessions: (date: string) => StudySession[];
   updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => void;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
@@ -899,6 +901,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     latestSnapshotRef.current = snapshot;
     localWorkspaceRevisionRef.current += 1;
   }
+  const readAgendaDateSessions = useCallback((date: string) => agendaSessionsOnDate(latestSnapshotRef.current, date), []);
   const focusTimerRunningRef = useRef(focusTimer.running);
   focusTimerRunningRef.current = focusTimer.running;
   const savedSnapshot = useRef(initial?.focusClock?.timer.running && !focusTimer.running ? undefined : snapshot);
@@ -3656,6 +3659,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         removedOccurrences,
         recurringSeries: archive?.recurring_events ?? [],
         setCalendarProjectionAnchor,
+        readAgendaDateSessions,
         updateRecurringSeries,
         importLegacyBackup,
         localRecovery,
