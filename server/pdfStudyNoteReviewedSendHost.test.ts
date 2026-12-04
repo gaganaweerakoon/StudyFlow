@@ -31,8 +31,10 @@ test('reviewed send fixture admits only exact parsed approval from its session, 
       method:'POST',headers:{origin,cookie,'Content-Type':'application/json','Authorization':'PdfFixture '+approval.ticket,
         'X-Pdf-Fixture-Csrf':approval.csrf,...headers},body:JSON.stringify(body),
     });
-    for (const headers of [{cookie:''},{cookie:host.cookieFor(other)},{origin:'http://127.0.0.1:1'},
-      {'X-Pdf-Fixture-Csrf':''},{Authorization:''}]) assert.equal((await send(input,headers)).status,403);
+    const deniedHeaders: readonly Record<string,string>[] = [
+      {cookie:''},{cookie:host.cookieFor(other)},{origin:'http://127.0.0.1:1'},{'X-Pdf-Fixture-Csrf':''},{Authorization:''},
+    ];
+    for (const headers of deniedHeaders) assert.equal((await send(input,headers)).status,403);
     assert.equal((await send({...input,unknown:'unlisted field'})).status,400);
     assert.equal((await send({...input,chunks:[]})).status,400);
     assert.equal((await send({...input,chunks:[{...input.chunks[0],text:'Not part of the review'}]})).status,403);
