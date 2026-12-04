@@ -75,9 +75,17 @@ export const PracticeTestsView: React.FC = () => {
   }, [quizzes]);
   useEffect(() => {
     if (studyResourceToOpen?.route !== 'practice') return;
-    startQuiz(studyResourceToOpen.id);
+    const requestedId = studyResourceToOpen.id;
+    // A link is a one-time request, not a deferred restart after exit/grading.
     setStudyResourceToOpen(null);
-  }, [startQuiz, studyResourceToOpen, setStudyResourceToOpen]);
+    if (grading || (activeQuiz && !submitted)) {
+      if (activeQuiz?.id !== requestedId && quizzes.some(quiz => quiz.id === requestedId)) {
+        pushToast('Finish or exit this test before opening another.');
+      }
+      return;
+    }
+    startQuiz(requestedId);
+  }, [activeQuiz, grading, submitted, quizzes, pushToast, startQuiz, studyResourceToOpen, setStudyResourceToOpen]);
 
   const handleConfirmSubmit = async (useExactAnswers = false) => {
     if (!activeQuiz || grading) return;

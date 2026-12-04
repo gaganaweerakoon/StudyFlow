@@ -3,6 +3,8 @@ import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { AppProvider, useApp, type WorkspaceSnapshot } from '../../src/context/AppContext';
 import { AssistantProvider, useAssistant } from '../../src/assistant/AssistantContext';
 import { AssistantChat } from '../../src/assistant/AssistantChat';
+import { FloatingAssistant } from '../../src/assistant/FloatingAssistant';
+import { QuickModals } from '../../src/components/shell/QuickModals';
 import { AuthProvider } from '../../src/firebase/AuthContext';
 import { PracticeTestsView } from '../../src/components/views/PracticeTestsView';
 import { DashboardAiOverviewCard } from '../../src/components/dashboard/DashboardAiOverviewCard';
@@ -21,7 +23,11 @@ const multi:QuizQuestion={
   id:'matter',topic:'Atomic symbols',prompt:'Select symbols from the sample.',type:'multi',
   options:['Cu','Fe','synthetic-invalid-choice'],correctAnswer:'Cu\nFe',explanation:'Only two choices are symbols.',
 };
-const q=[objective('cobalt','Chemical notation','Pick cobalt.','Co','PRIVATE_CHEM_SELECTED'),multi];
+const floatingAttempt=new URLSearchParams(location.search).get('floating-attempt');
+const short:QuizQuestion={id:'matter',topic:'Atomic symbols',type:'short',prompt:'Name the sample symbol.',
+  correctAnswer:'Fe',rubric:'One mark for Fe.',explanation:'Fe is the example.'};
+const q=[objective('cobalt','Chemical notation','Pick cobalt.','Co','PRIVATE_CHEM_SELECTED'),
+  floatingAttempt==='grading'?short:multi];
 const phyQ=objective('physics-q','PRIVATE_PHYSICS_WEAK','PRIVATE_PHYSICS_QUESTION','PRIVATE_PHYSICS_KEY','PRIVATE_PHYSICS_SELECTED');
 const make=(id:string,title:string,subjectId:string,questions:QuizQuestion[], syllabusLinks?:PracticeQuiz['syllabusLinks']):PracticeQuiz=>({
   id,title,subjectId,questions,difficulty:'Standard',durationMinutes:10,syllabusLinks,
@@ -84,6 +90,11 @@ function Fixture(){
       {app.route==='assistant'?<AssistantChat/>:app.route==='practice'?<PracticeTestsView/>:
         app.route==='dashboard'?<DashboardAiOverviewCard/>:null}
     </section>
+    {floatingAttempt && <>
+      <output hidden data-testid="practice-link-state">{JSON.stringify({ route:app.route, queued:app.studyResourceToOpen })}</output>
+      <FloatingAssistant />
+      <QuickModals />
+    </>}
   </main>;
 }
 async function start(){
