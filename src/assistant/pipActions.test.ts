@@ -338,6 +338,7 @@ function createMockWorkspace(): Workspace {
     addGoal(g: Omit<(typeof goals)[number], 'id'>) {
       goals.push({ ...g, id: `g-${goals.length + 1}` });
     },
+    getTaskWorkspaceEpoch() { return 0; },
     updateGoal(id: string, patch: Partial<(typeof goals)[number]>) {
       const target = goals.find((x) => x.id === id);
       if (target) Object.assign(target, patch);
@@ -559,6 +560,50 @@ test('parseWorkspaceEdit handles create_practice_test, create_goal, add_goal_mil
   assert.equal(focusEdit.apply(ws), true);
   assert.equal(ws.focusTimer.running, true);
   assert.equal(ws.focusTimer.totalSeconds, 1800);
+});
+
+test('Pip milestone append reviews only a reopening, rejects ambiguity and stale review, and does not replay', () => {
+  const ws = createMockWorkspace();
+  const milestone = { id: 'm-1', label: 'Earlier checkpoint', date: '2026-11-27', done: true };
+  ws.updateGoal('g-1', { target: 100, current: 100, unit: '%', milestones: [milestone] });
+  const original = { ...ws.goals[0] };
+  ws.goals.push({ ...original, id: 'g-decoy', title: 'Master Carbonyl other' });
+  let generation = 1;
+  ws.getTaskWorkspaceEpoch = () => generation;
+
+  const parse = (goalId: string) => parseWorkspaceEdit(JSON.stringify({
+    action: 'add_goal_milestone', goalId, title: 'Another checkpoint', date: '2026-11-29',
+  }), ws);
+  assert.equal(parse('Master Carbonyl'), undefined, 'ambiguous partial title should not pick a goal');
+  const review = parse(original.title);
+  assert.ok(review, 'exact title takes precedence over a partial decoy');
+  assert.equal(review.confirmation, true);
+  assert.match(review.details?.[0] ?? '', /100% → 50%/);
+  generation++;
+  assert.equal(review.apply(ws), false, 'a stale approval must not cross workspace replacement');
+  assert.deepEqual(ws.goals[0], original);
+
+  const reviewBeforeChange = parse('g-1');
+  assert.ok(reviewBeforeChange);
+  ws.goals[0] = { ...original, current: 25 };
+  assert.equal(reviewBeforeChange.apply(ws), false, 'a stale progress projection must be reviewed anew');
+  assert.equal(ws.goals[0].milestones.length, 1);
+  ws.goals[0] = { ...original };
+  const liveReview = parse('g-1');
+  assert.ok(liveReview);
+  assert.equal(liveReview.apply(ws), true);
+  assert.equal(ws.goals[0].current, 50);
+  assert.deepEqual(ws.goals[0].milestones[0], milestone);
+  assert.deepEqual(ws.goals[1].milestones, original.milestones);
+  assert.equal(liveReview.apply(ws), false);
+  assert.equal(parse('g-1'), undefined);
+
+  ws.goals[0] = { ...original, target: 1, current: 1, unit: 'tasks' };
+  const routine = parse('g-1');
+  assert.ok(routine);
+  assert.equal(routine.confirmation, undefined);
+  assert.equal(routine.apply(ws), true);
+  assert.equal(ws.goals[0].current, 1);
 });
 
 test('destructive edits require confirmation and splitWorkspaceResponse extracts multiple pip-edit blocks', () => {

@@ -1274,30 +1274,47 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
     if (action === 'add_goal_milestone' && title) {
       const goalNeedle = typeof edit.goalId === 'string' ? edit.goalId.trim() : '';
       if (!goalNeedle) return;
-      const goal =
-        app.goals.find((g) => g.id === goalNeedle) ??
-        app.goals.find(
-          (g) =>
-            g.title.toLowerCase() === goalNeedle.toLowerCase() ||
-            g.title.toLowerCase().includes(goalNeedle.toLowerCase()),
-        );
-      if (!goal) return;
+      const titleNeedle = goalNeedle.toLowerCase();
+      const idMatches = app.goals.filter((goal) => goal.id === goalNeedle);
+      const exactTitles = app.goals.filter((goal) => goal.title.toLowerCase() === titleNeedle);
+      const matches = idMatches.length ? idMatches : exactTitles.length ? exactTitles
+        : app.goals.filter((goal) => goal.title.toLowerCase().includes(titleNeedle));
+      if (matches.length !== 1) return;
+      const goal = matches[0];
+      const workspaceEpoch = app.getTaskWorkspaceEpoch();
+      if (workspaceEpoch === undefined) return;
+      const duplicate = (item: GoalItem) => item.milestones.some(
+        (milestone) => milestone.label.trim().toLowerCase() === title.toLowerCase(),
+      );
+      if (duplicate(goal)) return;
       const date = typeof edit.date === 'string' ? edit.date.trim().slice(0, 40) : goal.deadline || '';
+      const milestone: GoalMilestone = { id: `ms-${crypto.randomUUID()}`, label: title, date, done: false };
+      const proposed = applyMilestoneAdd(goal, milestone);
+      const reopens = (current: GoalItem, next: GoalItem) =>
+        current.target > 0 && current.current >= current.target && next.current < next.target;
+      const needsReview = reopens(goal, proposed);
+      const percent = (item: GoalItem) => Math.min(100, Math.round(item.current / item.target * 100));
       return {
         action,
         title: `Add milestone “${title}” to “${goal.title}”`,
         success: `Added milestone “${title}” to “${goal.title}”.`,
+        ...(needsReview ? {
+          confirmation: true,
+          details: [`Adding this unfinished milestone reopens the goal: ${percent(goal)}% → ${percent(proposed)}%.`],
+        } : {}),
         route: 'goals',
         routeLabel: 'Open Goals',
         apply: (current) => {
-          const live = current.goals.find((g) => g.id === goal.id);
-          if (!live) return false;
-          if (live.milestones.some((item) => item.label.toLowerCase() === title.toLowerCase())) return true;
-          const nextMilestones = [
-            ...(live.milestones ?? []),
-            { id: `ms-${crypto.randomUUID()}`, label: title, date, done: false },
-          ];
-          current.updateGoal(live.id, { milestones: nextMilestones });
+          if (current.getTaskWorkspaceEpoch() !== workspaceEpoch) return false;
+          const liveMatches = current.goals.filter((item) => item.id === goal.id);
+          const live = liveMatches[0];
+          if (liveMatches.length !== 1 || live.title !== goal.title || live.subjectId !== goal.subjectId ||
+              duplicate(live)) return false;
+          const next = applyMilestoneAdd(live, milestone);
+          if (needsReview !== reopens(live, next) || (needsReview &&
+              (live.current !== goal.current || live.target !== goal.target || live.unit !== goal.unit ||
+               live.category !== goal.category || live.completedAt !== goal.completedAt || next.current !== proposed.current))) return false;
+          current.updateGoal(live.id, { milestones: next.milestones, current: next.current });
           return true;
         },
       };
