@@ -1437,7 +1437,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           unsavedResults.current.delete(messageId);
           return {
             temporary: false, saved: false, appliedSummaries: [], links: [],
-            failedSummaries: ['The task changed before Pip could verify the save. Check the task before trying again.'],
+            failedSummaries: [edits.every(edit => edit.action === 'create_goal')
+              ? 'Pip could not verify the new goal. Check Goals before trying again.'
+              : 'The task changed before Pip could verify the save. Check the task before trying again.'],
           };
         }
         if (!persisted) return {
@@ -1447,7 +1449,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         unsavedResults.current.delete(messageId);
       }
       return {
-        temporary: !currentApp.current.durableWorkspace,
+        // A refusal in a temporary workspace is still a refusal, not a preview edit.
+        temporary: !currentApp.current.durableWorkspace &&
+          (appliedSummaries.length > 0 || !edits.some(edit => edit.action === 'create_goal')),
         saved: currentApp.current.durableWorkspace && appliedSummaries.length > 0,
         appliedSummaries,
         failedSummaries,
@@ -3909,8 +3913,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               if (parsed && allowedTools.includes(parsed.action)) parsedEdits.push(command ? { ...parsed, confirmation: true } : parsed);
             }
 
-            if (parsedEdits.length !== allRawCommands.length) {
-              finalAssistantText =
+            const blockedCreate = parsedEdits.find(edit => edit.action === 'create_goal' && edit.blockedReason);
+            if (blockedCreate || parsedEdits.length !== allRawCommands.length) {
+              finalAssistantText = blockedCreate?.blockedReason ??
                 'No change was saved. Which item and destination should I use?';
               updateMessage((message) => ({
                 ...message,

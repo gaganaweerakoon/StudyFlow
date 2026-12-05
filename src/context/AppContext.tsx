@@ -14,7 +14,7 @@ import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNo
 
 import { buildPipFocusStart, pipPomodoroMinutes, type PipFocusBinding, type PipFocusStart } from '../assistant/pipFocusStart';
 import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
-import { removeTaskLinks, reviewGoalTargetRebase, syncGoalsForTaskStatusChange, type GoalTargetRebaseIntent } from '../utils/goalProgress';
+import { hasGoalNameCollision, removeTaskLinks, reviewGoalTargetRebase, syncGoalsForTaskStatusChange, type GoalTargetRebaseIntent } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
 import {
   assertWorkspaceResetKeepsFocus, StudyResetFocusError, wipeWorkspace, WIPE_OPTIONS, type WipeSection,
@@ -398,6 +398,7 @@ interface AppContextValue {
 
   goals: GoalItem[];
   addGoal: (g: Omit<GoalItem, 'id'>) => void;
+  createPipGoal: (g: Omit<GoalItem, 'id'>, expectedEpoch: number) => string | undefined;
   updateGoal: (id: string, patch: Partial<GoalItem>, rebaseIntent?: GoalTargetRebaseIntent) => void;
   deleteGoal: (id: string) => void;
 
@@ -648,6 +649,16 @@ function snapshotsMatchCommittedA04Note(
   return Object.is(currentReceipts[operationId], nextReceipts[operationId]);
 }
 
+function makeGoalRow(g: Omit<GoalItem, 'id'>): GoalItem {
+  const nowIso = new Date().toISOString();
+  return {
+    ...g,
+    id: `g-${crypto.randomUUID()}`,
+    createdAt: g.createdAt ?? nowIso,
+    ...(g.target > 0 && g.current >= g.target ? { completedAt: g.completedAt ?? nowIso } : {}),
+  };
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
@@ -688,6 +699,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   tasksRef.current = tasks;
   const [savedSessions, setSessions] = useState<StudySession[]>(initial?.sessions ?? (!demo ? [] : INITIAL_SESSIONS));
   const [goals, setGoals] = useState<GoalItem[]>(initial?.goals ?? (!demo ? [] : INITIAL_GOALS));
+  const issuedGoalIdentityWrites = useRef(0);
+  const [settledGoalIdentityWrites, settleGoalIdentityWrite] = useState(0);
+  // A previously dispatched rename/create can still be in a lower-priority lane.
+  // Keep ordinary edits in their original lane; only Pip's unique-name admission checks this frontier.
+  const writeGoalIdentity = useCallback((update: React.SetStateAction<GoalItem[]>) => {
+    issuedGoalIdentityWrites.current++;
+    setGoals(update);
+    settleGoalIdentityWrite(count => count + 1);
+  }, []);
   const [folders, setFolders] = useState<NoteFolder[]>(initial?.folders ?? (!demo ? [{ id: 'notes', name: 'Notes' }] : INITIAL_FOLDERS));
   const [notes, setNotes] = useState<NoteItem[]>(initial?.notes ?? (!demo ? [] : INITIAL_NOTES));
   const [decks, setDecks] = useState<FlashcardDeck[]>(initial?.decks ?? (!demo ? [{ id: 'review', title: 'General Review', subjectId: '', description: '', lastReviewed: '', retentionRate: 0 }] : INITIAL_DECKS));
@@ -2550,7 +2570,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setSubjects((prev) => prev.filter((sub) => sub.id !== subjectId));
       setTasks(prev => unassignSubject(prev, subjectId));
       setSessions(prev => unassignSubject(prev, subjectId));
-      setGoals(prev => unassignSubject(prev, subjectId));
+      writeGoalIdentity(prev => unassignSubject(prev, subjectId));
       setNotes(prev => unassignSubject(prev, subjectId));
       setFolders(prev => unassignSubject(prev, subjectId));
       setDecks(prev => unassignSubject(prev, subjectId));
@@ -2562,7 +2582,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setSelectedSubjectId((curr) => (curr === subjectId ? null : curr));
       pushToast('Subject deleted; linked records kept as unassigned');
     },
-    [pushToast,invalidateCompletedSubject]
+    [pushToast,invalidateCompletedSubject,writeGoalIdentity]
   );
 
   const updateChapter = useCallback(
@@ -3001,25 +3021,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   // Goal mutations
   const addGoal = useCallback(
     (g: Omit<GoalItem, 'id'>) => {
-      const nowIso = new Date().toISOString();
-      const nextGoal: GoalItem = {
-        ...g,
-        id: `g-${crypto.randomUUID()}`,
-        createdAt: g.createdAt ?? nowIso,
-        ...(g.target > 0 && g.current >= g.target
-          ? { completedAt: g.completedAt ?? nowIso }
-          : {}),
-      };
-      setGoals((prev) => [nextGoal, ...prev]);
+      const row = makeGoalRow(g);
+      writeGoalIdentity(prev => [row, ...prev]);
       pushToast(`Goal added: ${g.title}`);
     },
-    [pushToast]
+    [pushToast, writeGoalIdentity]
   );
+
+  const createPipGoal: AppContextValue['createPipGoal'] = (g, expectedEpoch) => {
+    if (!mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
+        workspaceReplacementRef.current || taskWorkspaceReplacingRef.current ||
+        taskWorkspaceEpochRef.current !== expectedEpoch ||
+        issuedGoalIdentityWrites.current !== settledGoalIdentityWrites ||
+        hasGoalNameCollision(latestSnapshotRef.current.goals, g.title, g.subjectId)) return;
+    const row = makeGoalRow(g);
+    writeGoalIdentity(previous => hasGoalNameCollision(previous, g.title, g.subjectId) ? previous : [row, ...previous]);
+    return row.id;
+  };
 
   const updateGoal = useCallback((id: string, patch: Partial<GoalItem>, rebaseIntent?: GoalTargetRebaseIntent) => {
     if (patch.milestones !== undefined) invalidateLinkedGoalAttempt(id,patch.milestones);
     const referenceDay = rebaseIntent ? localDay() : undefined;
-    const update = () => setGoals(previous => previous.map(goal => {
+    const writer = Object.hasOwn(patch, 'title') || Object.hasOwn(patch, 'subjectId') ? writeGoalIdentity : setGoals;
+    const update = () => writer(previous => previous.map(goal => {
       if (goal.id !== id) return goal;
       const next = { ...goal, ...patch };
       if (rebaseIntent && rebaseIntent.workspaceEpoch === taskWorkspaceEpochRef.current &&
@@ -3040,7 +3064,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     // update in this same Goals state lane.
     if (rebaseIntent) startTransition(update);
     else update();
-  }, [invalidateLinkedGoalAttempt]);
+  }, [invalidateLinkedGoalAttempt, writeGoalIdentity]);
 
   const deleteGoal = useCallback((id: string) => {
     invalidateLinkedGoalAttempt(id);
@@ -3860,6 +3884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         deleteSession,
         goals,
         addGoal,
+        createPipGoal,
         updateGoal,
         deleteGoal,
         folders,

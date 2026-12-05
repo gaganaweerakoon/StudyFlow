@@ -5,6 +5,12 @@ type GoalScale = Pick<GoalItem, 'category' | 'target' | 'unit' | 'milestones'>;
 const DISCRETE_ONE_UNITS = new Set('task tasks topic topics chapter chapters milestone milestones session sessions set sets pset psets exam exams paper papers module modules lecture lectures lesson lessons assignment assignments goal goals'.split(' '));
 const DECIMAL_UNITS = new Set(['hr', 'hrs', 'hour', 'hours']);
 
+export function hasGoalNameCollision(goals: readonly GoalItem[], title: string, subjectId?: string): boolean {
+  const key = title.trim().toLowerCase();
+  return goals.some(goal => (goal.subjectId || undefined) === (subjectId || undefined) &&
+    goal.title.trim().toLowerCase() === key);
+}
+
 export function roundProgress(value: number): number {
   return Math.round(value * 10) / 10;
 }

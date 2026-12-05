@@ -6,7 +6,7 @@ import { parseSyllabusLinks, syllabusLinkLabels } from '../utils/syllabusHierarc
 import { readGeneratedCards, readGeneratedQuestions } from '../notes/generatedStudyItems';
 import type { useApp } from '../context/AppContext';
 import type { ExamItem, GoalItem, GoalMilestone, NavRoute, StudySession, TaskItem } from '../types/studyflow';
-import { applyMilestoneAdd, applyMilestoneRemove, computeInitialGoalProgress } from '../utils/goalProgress';
+import { applyMilestoneAdd, applyMilestoneRemove, computeInitialGoalProgress, hasGoalNameCollision } from '../utils/goalProgress';
 import { matchesPipFocusStart, PIP_FOCUS_BUSY, validatePipFocusAction, type PipFocusBinding } from './pipFocusStart';
 import { sanitizeSvgDiagram } from './svgDiagram';
 import { analyzeSrsRetention, planMicroReviewSessions } from '../utils/srsIntelligence';
@@ -38,6 +38,7 @@ export interface WorkspaceEdit {
   commitCompletedTaskReview?: (app: Workspace) => Promise<CompletedTaskResult>;
   cancelCompletedTaskReview?: () => void;
   failureMessage?: string;
+  blockedReason?: string;
   apply: (app: Workspace) => boolean;
   applySelected?: (app: Workspace, selectedIds: string[]) => boolean;
 }
@@ -1163,6 +1164,12 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         : Array.isArray(edit.milestones) ? edit.milestones : [];
       const linkedTasks = edit.taskIds === undefined ? [] : resolveLinkedTasks(edit.taskIds, app, subjectId);
       if (!linkedTasks || (edit.subjectId && !subjectId)) return;
+      const goalScope = subjectId ? 'for this subject' : 'without a subject';
+      const collision = `A goal with that name already exists ${goalScope}. Choose a different name or explicitly ask to edit the existing goal.`;
+      const workspaceEpoch = app.getTaskWorkspaceEpoch();
+      if (hasGoalNameCollision(app.goals, title, subjectId)) {
+        return { action, title: `Add goal “${title}”`, blockedReason: collision, apply: () => false };
+      }
       const milestones: GoalMilestone[] = steps.slice(0, 30).flatMap((step) => {
         const fields = step && typeof step === 'object' ? step as Record<string, unknown> : {};
         const rawLabel = typeof step === 'string' ? step : fields.title;
@@ -1172,27 +1179,24 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       });
       milestones.push(...linkedTasks.map(task => taskMilestone(task)));
       const requiresReview = milestones.length >= 2 || linkedTasks.length > 0;
+      let createdId: string | undefined;
       const applyGoal = (current: Workspace, selectedSet?: Set<string>) => {
+        if (createdId !== undefined || workspaceEpoch === undefined ||
+            current.getTaskWorkspaceEpoch() !== workspaceEpoch ||
+            hasGoalNameCollision(current.goals, title, subjectId)) return false;
         const chosen = selectedSet ? milestones.filter(m => selectedSet.has(m.id)) : milestones;
+        if (selectedSet && !chosen.length) return false;
         const liveTasks = chosen.filter(m => m.taskId).map(m => current.tasks.find(t => t.id === m.taskId));
         if (liveTasks.some(t => !t || (subjectId && t.subjectId !== subjectId))) return false;
         const chosenMilestones = chosen.map(m => {
           const task = m.taskId ? current.tasks.find(t => t.id === m.taskId) : undefined;
           return task ? taskMilestone(task, m.id) : m;
         });
-        const matching = current.goals.filter(g => g.title.toLowerCase() === title.toLowerCase() && g.subjectId === subjectId);
-        if (matching.length > 1) return false;
-        if (matching.length === 1) {
-          const goal = matching[0];
-          let next = addTaskLinks(goal, liveTasks.filter((t): t is TaskItem => Boolean(t)));
-          for (const m of chosenMilestones.filter(m => !m.taskId)) {
-            if (!next.milestones.some(existing => existing.label === m.label && existing.date === m.date)) next = applyMilestoneAdd(next, m);
-          }
-          if (next !== goal) current.updateGoal(goal.id, { milestones: next.milestones, current: next.current });
-          return true;
-        }
-        current.addGoal({ title, category, current: computeInitialGoalProgress(target, unit, category, chosenMilestones), target, unit, deadline, subjectId, milestones: chosenMilestones });
-        return true;
+        createdId = current.createPipGoal({
+          title, category, current: computeInitialGoalProgress(target, unit, category, chosenMilestones),
+          target, unit, deadline, subjectId, milestones: chosenMilestones,
+        }, workspaceEpoch);
+        return createdId !== undefined;
       };
       return {
         action,
@@ -1208,7 +1212,10 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
             }
           : {}),
         title: `Add goal “${title}” (${target} ${unit})${milestones.length ? ` · ${milestones.length} milestones` : ''}`,
-        success: `Saved goal “${title}” in Goals.`,
+        success: `Added goal “${title}” in Goals.`,
+        failureMessage: `No new goal was added. If the name is taken ${goalScope}, choose another name or explicitly edit the existing goal. Otherwise, review the new goal again.`,
+        verifyApplied: current => createdId !== undefined && current.getTaskWorkspaceEpoch() === workspaceEpoch &&
+          current.goals.some(goal => goal.id === createdId && goal.title === title && goal.subjectId === subjectId),
         route: 'goals',
         routeLabel: 'Open Goals',
         apply: (current) => applyGoal(current),

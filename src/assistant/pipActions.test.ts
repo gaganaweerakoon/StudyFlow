@@ -339,6 +339,11 @@ function createMockWorkspace(): Workspace {
     addGoal(g: Omit<(typeof goals)[number], 'id'>) {
       goals.push({ ...g, id: `g-${goals.length + 1}` });
     },
+    createPipGoal(g: Omit<(typeof goals)[number], 'id'>) {
+      const id = `g-${goals.length + 1}`;
+      goals.push({ ...g, id });
+      return id;
+    },
     getTaskWorkspaceEpoch() { return 0; },
     updateGoal(id: string, patch: Partial<(typeof goals)[number]>) {
       const target = goals.find((x) => x.id === id);
@@ -980,6 +985,33 @@ test('create_goal links actual tasks, rejects unknown IDs, and preserves complet
   assert.equal(parseWorkspaceEdit(JSON.stringify({ ...args, taskIds: ['missing-id'] }), ws), undefined);
   assert.equal(ws.tasks.length, 1);
 });
+test('create_goal is create-only with canonical same-subject name matching and recheck on selected apply', () => {
+  const ws = createMockWorkspace();
+  const seed = structuredClone(ws.goals);
+  const raw = {action:'create_goal', subjectId:'chem210', title:'  master carbonyl reactions  '};
+  for (const extra of [{}, {milestones:['Step A','Step B']}]) {
+    const denied = parseWorkspaceEdit(JSON.stringify({...raw,...extra}),ws);
+    assert.match(denied?.blockedReason ?? '', /Choose a different name/);
+    assert.equal(denied?.apply(ws),false);
+  }
+  assert.deepEqual(ws.goals,seed);
+  const parsed = parseWorkspaceEdit(JSON.stringify({...raw,title:'New target',milestones:['Step A','Step B']}),ws);
+  assert.ok(parsed?.applySelected);
+  const [first] = parsed.reviewItems ?? [];
+  assert.ok(first);
+  assert.equal(parsed.applySelected(ws,['not-proposed']),false);
+  ws.goals.push({...seed[0],id:'g-late',title:'NEW TARGET'});
+  const inserted = structuredClone(ws.goals);
+  assert.equal(parsed.applySelected(ws,[first.id]),false);
+  assert.equal(parsed.verifyApplied?.(ws),false);
+  assert.deepEqual(ws.goals,inserted);
+  ws.goals.pop();
+  assert.equal(parsed.applySelected(ws,[first.id]),true);
+  assert.equal(parsed.verifyApplied?.(ws),true);
+  assert.equal(parsed.applySelected(ws,[first.id]),false);
+  assert.deepEqual(ws.goals.at(-1)?.milestones.map(m=>m.label),['Step A']);
+});
+
 test('link existing tasks is idempotent and unlink preserves task', () => {
   const ws = createMockWorkspace();
   const args = { action: 'bulk_link_tasks_to_goal', goalId: 'g-1', taskIds: ['tsk-1', 'tsk-1'] };
