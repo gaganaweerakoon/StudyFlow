@@ -71,6 +71,7 @@ import {
   THEME_OPTIONS,
 } from '../data/mockData';
 import { ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
+import { calendarMoveMatches, type CalendarMovePlan } from '../assistant/calendarMoveProposal';
 import { planCompanionFocusSwitch, readCompanionSwitchRequest } from '../companion/focusSwitch';
 import { commitCompanionSwitch, type CompanionSwitchCommitResult, type CompanionSwitchReceipt } from '../companion/focusSwitchCommit';
 
@@ -291,6 +292,8 @@ interface AppContextValue {
   saveWorkspace: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
   hasPendingCalendarWrites: () => boolean;
+  applyReviewedCalendarMove: (plan:CalendarMovePlan) => boolean;
+  verifySavedCalendarMove: (plan:CalendarMovePlan) => Promise<boolean>;
   verifySavedCalendarRemoval: (epoch: number, ids: string[]) => Promise<boolean>;
   verifySavedTaskDate: (expected: {
     epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
@@ -1076,6 +1079,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
     return saveLatestOrdinaryWorkspace();
   }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
+
+  const sameCalendarMoveOwner = (plan:CalendarMovePlan) => Boolean(workspace) && mountedWorkspaceRef.current &&
+    liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === plan.epoch &&
+    !taskWorkspaceReplacingRef.current && !workspaceReplacementRef.current && !reviewedAttempt.current &&
+    plan.stillAuthorized();
+
+  const applyReviewedCalendarMove: AppContextValue['applyReviewedCalendarMove'] = plan => {
+    const snapshot=latestSnapshotRef.current;
+    const timer=latestPlannerFocusTimer.current;
+    if(!sameCalendarMoveOwner(plan) || !calendarMoveMatches(snapshot,plan,false) ||
+        issuedCalendarWrites.current!==settledCalendarWrites ||
+        latestFocusTimerOrder.current.through!==issuedFocusTimerDispatch.current ||
+        (timer.calendarSessionId===plan.before.id && Boolean(timer.startedAtMs))) return false;
+    const focusThrough=issuedFocusTimerDispatch.current;
+    setSessions(previous => {
+      if (!sameCalendarMoveOwner(plan) || issuedFocusTimerDispatch.current!==focusThrough ||
+          !calendarMoveMatches({sessions:previous,subjects:latestSnapshotRef.current.subjects},plan,false)) return previous;
+      return previous.map(row=>row.id===plan.before.id ? {...row,date:plan.after.date,
+        startHour:plan.after.startHour,dayIndex:plan.after.dayIndex} : row);
+    });
+    return true;
+  };
+
+  const verifySavedCalendarMove: AppContextValue['verifySavedCalendarMove'] = async plan => {
+    const holds = (data:WorkspaceSnapshot|undefined) => !!data && calendarMoveMatches(data,plan,true);
+    const ready = () => sameCalendarMoveOwner(plan) && !workspace?.writer.hasPending?.() &&
+      holds(savedSnapshot.current) && holds(latestSnapshotRef.current);
+    if(!ready()) return false;
+    try {
+      if(exactWriter) {
+        const stored=await exactWriter.inspect();
+        return ready() && stored?.revision===exactWriter.getRevision() && holds(stored?.data);
+      }
+      const read=workspace?.writer.inspectSavedRecurringWorkspace;
+      return Boolean(read && holds(await read()) && ready());
+    } catch {return false;}
+  };
 
   const verifySavedCalendarRemoval: AppContextValue['verifySavedCalendarRemoval'] = async (epoch, ids) => {
     const sameWriter = () => Boolean(workspace) && mountedWorkspaceRef.current &&
@@ -2566,6 +2606,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const toggleArchiveSubject = useCallback(
     (subjectId: string) => {
+      // Pip calendar approvals must not overtake a queued ownership change.
+      markCalendarWrite();
       setSubjects((prev) =>
         prev.map((sub) => {
           if (sub.id !== subjectId) return sub;
@@ -2575,7 +2617,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         })
       );
     },
-    [pushToast]
+    [pushToast,markCalendarWrite]
   );
 
   const toggleArchiveChapter = useCallback(
@@ -2722,13 +2764,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   },[]);
   const updateSubject = useCallback(
     (subjectId: string, patch: Partial<Omit<Subject, 'id' | 'chapters'>>) => {
-      if (patch.name !== undefined || patch.archived !== undefined) invalidateCompletedSubject(subjectId);
+      if (patch.name !== undefined || patch.archived !== undefined) {
+        invalidateCompletedSubject(subjectId);
+        markCalendarWrite();
+      }
       setSubjects((prev) =>
         prev.map((sub) => (sub.id === subjectId ? { ...sub, ...patch } : sub))
       );
       pushToast('Subject updated');
     },
-    [pushToast,invalidateCompletedSubject]
+    [pushToast,invalidateCompletedSubject,markCalendarWrite]
   );
 
   type LinkedEditAttempt = {
@@ -3985,6 +4030,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
           workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || Boolean(reviewedAttempt.current) ||
           issuedCalendarWrites.current !== settledCalendarWrites,
+        applyReviewedCalendarMove,
+        verifySavedCalendarMove,
         verifySavedCalendarRemoval,
         verifySavedTaskDate,
         commitRecurringSubject,

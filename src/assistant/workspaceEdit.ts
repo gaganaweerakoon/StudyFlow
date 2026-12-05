@@ -1,3 +1,4 @@
+import { hasUnboundOneOffTiming } from './calendarMoveProposal';
 import type { CompletedTaskResult } from './completedTaskReview';
 import type { SeriesSubjectCommit } from './seriesSubjectProposal';
 import { resourceTitle } from '../utils/syllabusResources';
@@ -264,6 +265,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
     const edit = JSON.parse(raw) as Record<string, unknown>;
     if (!edit || typeof edit !== 'object' || Array.isArray(edit) || typeof edit.action !== 'string') return;
     const action = edit.action;
+    if (hasUnboundOneOffTiming(action,edit)) return;
     if (typeof edit.subjectId === 'string' && edit.subjectId.trim() && !resolveSubjectId(edit.subjectId, app)) return;
     const title =
       typeof edit.title === 'string' && edit.title.trim() && edit.title.length <= 200

@@ -1,3 +1,5 @@
+import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
+  makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
 import { protectsHistoryFromRewrite } from './historyEdit';
 import { projectPracticeQuizzes } from './practiceDiagnostics';
 import {
@@ -5,7 +7,7 @@ import {
   isExactCompletedTaskClear, looksLikeCompletedTaskClear, makeCompletedTaskReview,
 } from './completedTaskReview';
 import {
-  couldBeSeriesSubjectRequest, makeSeriesSubjectEdit, matchesSeriesSubjectAction, resolveSeriesSubjectRequest,
+  couldBeSeriesSubjectRequest, makeSeriesSubjectEdit, matchesSeriesSubjectAction, recurringSubjectId, resolveSeriesSubjectRequest,
   seriesSubjectBaselineMatches, SERIES_SUBJECT_GUIDANCE, SERIES_SUBJECT_SAVE_UNVERIFIED, SERIES_SUBJECT_UNAVAILABLE,
   type SeriesSubjectApproved,
 } from './seriesSubjectProposal';
@@ -1384,6 +1386,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return { ...empty, saved:true, appliedSummaries:[edit.success],
         links:[{route:edit.route,label:edit.routeLabel,itemId:edit.itemId?.()}] };
     }
+    const calendarMoveReview = edits.some(edit=>edit.action==='reviewed_calendar_move');
     const appliedSummaries: string[] = [];
     const failedSummaries: string[] = [];
     const links: AppliedActionLink[] = [];
@@ -1428,7 +1431,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           if (persistSteps) current.recordPipWriteReceipt(receiptKey, { summary, link });
         });
         if (!ok || (edit.verifyApplied && !edit.verifyApplied(currentApp.current))) {
-          failedSummaries.push(ok && isCalendarRemoval(edit) ? calendarRemovalUnverified :
+          failedSummaries.push(ok && calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
+            ok && isCalendarRemoval(edit) ? calendarRemovalUnverified :
             edit.failureMessage ?? `Could not apply: ${edit.title}`);
         } else {
           if (edit.verifyApplied) postconditions.push(edit.verifyApplied);
@@ -1439,7 +1443,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       if (appliedSummaries.length > 0 && currentApp.current.durableWorkspace) {
         unsavedResults.current.set(messageId, { summaries: appliedSummaries, links,
-          ...(edits.some(isCalendarRemoval) ? { failedVerificationMessage: calendarRemovalUnverified } : {}),
+          ...(calendarMoveReview ? { failedVerificationMessage: CALENDAR_MOVE_UNVERIFIED } :
+            edits.some(isCalendarRemoval) ? { failedVerificationMessage: calendarRemovalUnverified } : {}),
           ...(postconditions.length ? { verify } : {}),
           ...(persistenceChecks.length ? { verifyPersisted } : {}) });
         await currentApp.current.saveWorkspace();
@@ -1450,14 +1455,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             temporary: false, saved: false, appliedSummaries: [], links: [],
             failedSummaries: [edits.every(edit => edit.action === 'create_goal')
               ? 'Pip could not verify the new goal. Check Goals before trying again.'
-              : edits.every(isCalendarRemoval)
+              : calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED : edits.every(isCalendarRemoval)
                 ? calendarRemovalUnverified
                 : 'The task changed before Pip could verify the save. Check the task before trying again.'],
           };
         }
         if (!persisted) return {
           temporary: false, saved: false, appliedSummaries: [], links: [],
-          failedSummaries: [edits.some(isCalendarRemoval) ? calendarRemovalUnverified : TASK_DATE_SAVE_UNVERIFIED],
+          failedSummaries: [calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
+            edits.some(isCalendarRemoval) ? calendarRemovalUnverified : TASK_DATE_SAVE_UNVERIFIED],
         };
         unsavedResults.current.delete(messageId);
       }
@@ -1749,7 +1755,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       seriesSubject = { ...resolved.binding, epoch, stillAuthorized };
     }
-    const taskDateInput = !command && !generateImage && !options?.readOnly ? stripRecognizedChannels(typed) : '';
+    const calendarMoveText = !command && !generateImage ? stripRecognizedChannels(typed) : '';
+    const calendarMoveCandidate = looksLikeCalendarMove(calendarMoveText,inline.subjectToken);
+    const taskDateInput = !command && !generateImage && !options?.readOnly && !calendarMoveCandidate ? stripRecognizedChannels(typed) : '';
     const taskDateWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
     if (taskDateWorkspaceEpoch === undefined && couldBeTaskDateRequest(taskDateInput)) {
       setNotice(TASK_DATE_REPLACEMENT_NOTICE);
@@ -1841,6 +1849,32 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           : [...(options?.baseMessages ?? chat.messages), user, reply],
       }));
     };
+    if (calendarMoveCandidate) {
+      if (activeRequest.current || busy) return;
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      const stillAuthorized = () => a04MountedRef.current && epoch !== undefined &&
+        currentApp.current.getTaskWorkspaceEpoch() === epoch && includeContextRef.current &&
+        activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
+        accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace &&
+        !dismissedChannelsRef.current.includes('calendar') && !dismissedChannelsRef.current.includes('syllabus');
+      if (epoch === undefined || overridePrompt !== undefined || options?.readOnly || isHistoricalSnapshot ||
+          options?.sourceNoteId || active.temporary || !localWorkspace.durableWorkspace || currentAttachments.length ||
+          !includeWorkspace || activeExcluded.includes('calendar') || activeExcluded.includes('syllabus') ||
+          !stillAuthorized() || activeSkipScope || !inline.subject || !inline.subjectToken ||
+          inline.unitToken || inline.chapterToken || inline.unit || inline.chapter ||
+          localWorkspace.hasPendingCalendarWrites()) {
+        setNotice(CALENDAR_MOVE_GUIDANCE);
+        return;
+      }
+      const plan=resolveCalendarMove(calendarMoveText,inline.subjectToken,inline.subject.id,localWorkspace);
+      if (!plan) {
+        setNotice('I couldn’t identify one matching study event and a valid new time. ' + CALENDAR_MOVE_GUIDANCE);
+        return;
+      }
+      finishCommand({localCommand:true,text:'Review the exact event and time before moving it.',
+        edit:makeCalendarMoveEdit({...plan,epoch,stillAuthorized})});
+      return;
+    }
     const completedTaskText = !command && !generateImage ? stripRecognizedChannels(typed) : '';
     if (looksLikeCompletedTaskClear(completedTaskText,inline.subjectToken)) {
       if (activeRequest.current || busy) return;
@@ -3448,6 +3482,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const actionCalls: string[] = [];
     let invalidAction = false;
     let rejectedUnboundTaskDate = false;
+    let rejectedUnboundCalendarMove = false;
     let strictTaskDateActionCount = 0;
     let strictSeriesSubjectActionCount = 0;
     let strictFocusActionCount = 0;
@@ -3505,6 +3540,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           continue;
         }
         if (event.type === 'action' && allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, action: event.action })) {
+          if (hasUnboundOneOffTiming(event.action,event.arguments) ||
+              (event.action==='update_event' && inline.subject && (() => {
+                const live=currentApp.current;
+                const target=event.arguments.id;
+                if (event.arguments.scope==='series' && typeof target==='string') {
+                  const series=target.match(/^legacy-series-(\d+)-\d{4}-\d{2}-\d{2}$/u);
+                  const rows=series ? live.recurringSeries.filter(row=>row.id===Number(series[1])) : [];
+                  return rows.length!==1 || recurringSubjectId(rows[0])!==inline.subject.id;
+                }
+                const rows=live.sessions.filter(row=>row.id===target);
+                return rows.length!==1 || rows[0].subjectId!==inline.subject.id;
+              })())) {
+            invalidAction = true;
+            rejectedUnboundCalendarMove = true;
+            continue;
+          }
           if (hasTaskDateField(event.action, event.arguments)) {
             invalidAction = true;
             rejectedUnboundTaskDate = true;
@@ -3912,7 +3963,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             finalAssistantText = TASK_DATE_REJECTED;
             updateMessage((message) => ({ ...message, text: finalAssistantText }));
           } else if (invalidAction || !allRawCommands.length) {
-            finalAssistantText = rejectedUnboundTaskDate ? 'No change was saved. ' + TASK_DATE_GUIDANCE :
+            finalAssistantText = rejectedUnboundCalendarMove ? 'No change was saved. ' + CALENDAR_MOVE_GUIDANCE :
+              rejectedUnboundTaskDate ? 'No change was saved. ' + TASK_DATE_GUIDANCE :
               allowedTools.length && !text.trim().endsWith('?')
                 ? 'No change was saved. Which item and destination should I use?'
                 : text;
@@ -6216,6 +6268,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {
       const edits = readCommandReview(message);
+      if (edits.some(edit=>edit.action==='reviewed_calendar_move') &&
+          conversationsRef.current.find(chat=>chat.id===activeIdRef.current)?.messages.find(row=>row.id===message.id)?.edit !== message.edit) return;
       const exactPlan = message.commandReview?.scope?.name === 'plan';
       if (!edits.length || busy || activeRequest.current || (exactPlan && planApprovalLockRef.current)) return;
       const approvalEpoch = exactPlan ? currentApp.current.getTaskWorkspaceEpoch() : undefined;
