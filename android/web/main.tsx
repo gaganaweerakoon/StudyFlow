@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand } from '../../src/companion/client';
 import { MobileCompanionApp } from '../../src/mobile/MobileCompanionApp';
-import type { PcScheduledSwitchState } from '../../src/mobile/CompanionContext';
+import type { ManualCalendarSyncStatus, PcScheduledSwitchState } from '../../src/mobile/CompanionContext';
 import { deviceAlerts } from '../../src/companion/alarms';
 import {
   isPairingFocusBinding, newPairingFocusBinding, ownOfflineReceipt, readOfflineQueue, readActiveOfflineRecord,
@@ -116,6 +116,11 @@ function AndroidCompanion() {
     return () => window.removeEventListener('offline', disconnect);
   }, []);
   const [status, setStatus] = useState('');
+  const [manualCalendarSync, setManualCalendarSync] = useState<{
+    binding: PairingFocusBinding;
+    ticket: symbol;
+    status: ManualCalendarSyncStatus;
+  }>();
   const [diagnostic, setDiagnostic] = useState('');
   const [attemptedPc, setAttemptedPc] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState('');
@@ -275,14 +280,29 @@ function AndroidCompanion() {
 
   async function pull(silent = false) {
     const credentials = latestPair.current;
-    if (!credentials || syncing.current) return;
+    if (!credentials) return;
     const binding = credentials.focusBinding;
+    const alreadyRunning = syncing.current;
+    if (alreadyRunning) {
+      if (!silent) setManualCalendarSync(previous =>
+        previous?.binding === binding && previous.ticket === alreadyRunning ? previous
+          : { binding, ticket:alreadyRunning, status:'already-in-progress' });
+      return;
+    }
     const epoch = pairingEpoch.current;
     const linkEpoch = link.current.epoch;
     const current = () => stillPaired(binding, epoch) && link.current.epoch === linkEpoch;
     const ticket = Symbol();
     syncing.current = ticket;
-    if (!silent) setBusy(true);
+    if (!silent) {
+      setBusy(true);
+      setManualCalendarSync({ binding, ticket, status:'pending' });
+    }
+    const showManualResult = (status: ManualCalendarSyncStatus) => {
+      setManualCalendarSync(previous => previous?.binding === binding && previous.ticket === ticket &&
+        previous.status === 'pending' ? { binding, ticket, status } : previous);
+    };
+    const failureStatus = () => latestPair.current?.calendar ? 'failed-cached' : 'failed';
     try {
       const result = credentials.endpoint ? await localRequest(credentials.endpoint, credentials.token) : undefined;
       const calendar = result?.calendar ?? (credentials.origin
@@ -295,6 +315,10 @@ function AndroidCompanion() {
           (result?.focus?.subjects && JSON.stringify(result.focus.subjects) !== JSON.stringify(credentials.subjects))) {
         save({ ...credentials, calendar, userName: result?.userName || credentials.userName, subjects: result?.focus?.subjects ?? credentials.subjects });
       }
+      // The authenticated calendar has been accepted and its cache is current.
+      // Its feedback must not depend on a later optional Focus upload or receipt.
+      markSynced(binding, epoch);
+      if (!silent) showManualResult('synced');
       if (result) captureFocus(result, binding, epoch);
       if (credentials.endpoint && result?.focus?.offlineSyncVersion === 1) {
         const receipts = result.focus.offlineReceipts;
@@ -308,18 +332,25 @@ function AndroidCompanion() {
       }
       setDiagnostic(result?.diagnostic ?? '');
       setConnected(true);
-      markSynced(binding, epoch);
-      if (!silent) setStatus('Calendar and focus synced.');
     } catch (error) {
       if (current()) {
         setConnected(false);
-        if (!silent) setStatus(error instanceof Error ? error.message : String(error));
+        if (!silent) showManualResult(failureStatus());
         setDiagnostic((error as { diagnostic?: string })?.diagnostic ?? '');
       }
     } finally {
       if (syncing.current === ticket) {
         syncing.current = null;
-        if (!silent && stillPaired(binding, epoch)) setBusy(false);
+        if (stillPaired(binding, epoch)) {
+          if (!silent) {
+            setBusy(false);
+            // A link loss can invalidate a reply without entering the error branch.
+            // Settle only a still-pending notice for this exact request.
+            showManualResult(failureStatus());
+          }
+          setManualCalendarSync(previous => previous?.binding === binding && previous.ticket === ticket &&
+            previous.status === 'already-in-progress' ? undefined : previous);
+        }
       }
     }
   }
@@ -373,6 +404,7 @@ function AndroidCompanion() {
             };
           }
           save(next);
+          setManualCalendarSync(undefined);
           if (!existing) localStorage.removeItem(pendingKey);
           captureFocus(result, next.focusBinding, epoch);
           setDiagnostic(result.diagnostic ?? '');
@@ -387,7 +419,11 @@ function AndroidCompanion() {
         } finally {
           if (syncing.current === ticket) {
             syncing.current = null;
-            if (pairingEpoch.current === epoch) setBusy(false);
+            if (pairingEpoch.current === epoch) {
+              setBusy(false);
+              setManualCalendarSync(previous => previous?.ticket === ticket &&
+                previous.status === 'already-in-progress' ? undefined : previous);
+            }
           }
         }
       })();
@@ -501,6 +537,8 @@ ${diagnostic}`).then(
       },
       subjects: pair?.subjects,
       lastSync,
+      manualCalendarSyncStatus: pair && manualCalendarSync?.binding === pair.focusBinding
+        ? manualCalendarSync.status : undefined,
       busy,
       onSync: () => void pull(),
       pcFocus: focusReady ? pcFocus : undefined,
@@ -523,6 +561,7 @@ ${diagnostic}`).then(
         setConnected(false);
         setLastSync(0);
         setPcFocus(undefined);
+        setManualCalendarSync(undefined);
         setDiagnostic('');
         setStatus('');
         setAttemptedPc('');

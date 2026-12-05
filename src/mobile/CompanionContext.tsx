@@ -50,6 +50,8 @@ import type {
   ViewportPreviewConfig,
 } from './types';
 
+export type ManualCalendarSyncStatus = 'pending' | 'already-in-progress' | 'synced' | 'failed' | 'failed-cached';
+
 export type PcScheduledSwitchState = 'idle' | 'engaged' | 'offline' | 'unavailable';
 
 export interface LiveCompanionData {
@@ -63,6 +65,7 @@ export interface LiveCompanionData {
   isPaired: boolean;
   connected?: boolean;
   lastSync?: number;
+  manualCalendarSyncStatus?: ManualCalendarSyncStatus;
   busy: boolean;
   pcFocus?: CompanionFocusUpdate;
   /** Runtime checks the current link, even before React shows the disconnected state. */
@@ -145,6 +148,7 @@ interface SnoozedWakeUp {
 interface CompanionContextValue {
   // Navigation & overlays
   liveMode: boolean;
+  manualCalendarSyncStatus?: ManualCalendarSyncStatus;
   calendarWeekStartMs?: number;
   pcMirrorReadOnly: boolean;
   scheduledSwitchTarget: ScheduledSwitchTarget;
@@ -1656,6 +1660,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const value: CompanionContextValue = {
     liveMode: Boolean(live),
+    manualCalendarSyncStatus: live?.manualCalendarSyncStatus,
     calendarWeekStartMs,
     pcMirrorReadOnly,
     scheduledSwitchTarget,

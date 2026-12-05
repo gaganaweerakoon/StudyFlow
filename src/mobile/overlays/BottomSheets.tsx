@@ -502,12 +502,21 @@ export const EventDetailSheet: React.FC = () => {
   );
 };
 
+const manualCalendarSyncMessages = {
+  pending: 'Syncing calendar…',
+  'already-in-progress': 'A calendar sync is already in progress.',
+  synced: 'Calendar synced.',
+  failed: "Couldn't sync the calendar. Check the PC connection and try again.",
+  'failed-cached': "Couldn't sync the calendar. Your last saved calendar is still available.",
+} as const;
+
 export const ConnectionSheet: React.FC = () => {
   const {
     connectionSheetOpen,
     setConnectionSheetOpen,
     connection,
     liveMode,
+    manualCalendarSyncStatus,
     setConnectionMode,
     triggerSyncNow,
     stagePcCalendarEdit,
@@ -526,8 +535,11 @@ export const ConnectionSheet: React.FC = () => {
       <div className="rounded-xl p-4 space-y-2" style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
         <p className="font-semibold text-[var(--text-primary)]">{connection.isPaired ? connection.pcName : 'No PC paired'}</p>
         <p className="text-xs text-[var(--text-secondary)]">{connection.isPaired ? 'Paired over the local Wi-Fi / hotspot connection' : 'Pair your Windows PC to sync the calendar'}</p>
-        <p className="text-xs text-[var(--text-muted)]">Last sync: {connection.lastSyncedLabel}</p>
+        <p className="text-xs text-[var(--text-muted)]">Last calendar sync: {connection.lastSyncedLabel}</p>
       </div>
+      <p role="status" aria-atomic="true" className="text-xs text-[var(--text-secondary)]">
+        {connection.isPaired && manualCalendarSyncStatus && <span>{manualCalendarSyncMessages[manualCalendarSyncStatus]}</span>}
+      </p>
       <button type="button" onClick={() => triggerSyncNow('internet')} disabled={!connection.isPaired || connection.mode === 'syncing'} className="w-full min-h-[48px] rounded-xl font-semibold disabled:opacity-60" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>{connection.mode === 'syncing' ? 'Syncing…' : 'Sync calendar now'}</button>
       <button type="button" onClick={() => { setConnectionSheetOpen(false); setPairingOpen(true); }} className="w-full min-h-[48px] rounded-xl border border-[var(--border-subtle)] text-sm font-semibold">{connection.isPaired ? 'Reconnect this PC' : 'Scan pairing QR code'}</button>
       {forgetPairedPc && (confirmForget ? (
