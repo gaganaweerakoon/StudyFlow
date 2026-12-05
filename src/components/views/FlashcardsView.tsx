@@ -110,7 +110,8 @@ export const FlashcardsView: React.FC = () => {
   const { askPip } = useAssistant();
 
   const [viewTab, setViewTab] = useState<'decks' | 'intelligence'>('decks');
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
+  const [reviewSession, setReviewSession] = useState<{ deckId: string; epoch: number | undefined } | null>(null);
+  const activeDeckId = reviewSession?.deckId;
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
@@ -118,18 +119,30 @@ export const FlashcardsView: React.FC = () => {
   const [reviewedInSession, setReviewedInSession] = useState(0);
   const [organizingDeckId, setOrganizingDeckId] = useState<string | null>(null);
 
+  const openReviewDeck = React.useCallback((deckId: string) => {
+    setReviewSession({ deckId, epoch:getTaskWorkspaceEpoch() });
+    setCardIndex(0);
+    setFlipped(false);
+    setShowHint(false);
+    setSessionDone(false);
+    setReviewedInSession(0);
+  }, [getTaskWorkspaceEpoch]);
+
   React.useEffect(() => {
     if (studyResourceToOpen?.route !== 'flashcards') return;
-    if (decks.some(deck => deck.id === studyResourceToOpen.id)) {
-      setActiveDeckId(studyResourceToOpen.id);
-      setCardIndex(0);
-      setFlipped(false);
-      setShowHint(false);
-      setSessionDone(false);
-      setReviewedInSession(0);
-    }
+    if (decks.some(deck => deck.id === studyResourceToOpen.id)) openReviewDeck(studyResourceToOpen.id);
     setStudyResourceToOpen(null);
-  }, [decks, studyResourceToOpen, setStudyResourceToOpen]);
+  }, [decks, studyResourceToOpen, setStudyResourceToOpen, openReviewDeck]);
+
+  const deckCards = useMemo(() => activeDeckId ? flashcards.filter(c => c.deckId === activeDeckId) : [],
+    [flashcards, activeDeckId]);
+  const currentCard = deckCards[cardIndex];
+  const reviewOffer = useMemo(() => reviewSession && currentCard && !sessionDone
+    ? { session: reviewSession, card: currentCard, index: cardIndex } : null,
+  [reviewSession, currentCard, cardIndex, sessionDone]);
+  const latestReviewOffer = useRef(reviewOffer);
+  latestReviewOffer.current = reviewOffer;
+  const consumedReviewOffer = useRef<typeof reviewOffer>(null);
 
   // Micro-review approval state
   const [pendingMicroReviews, setPendingMicroReviews] = useState<ProposedMicroReview[] | null>(null);
@@ -333,13 +346,16 @@ export const FlashcardsView: React.FC = () => {
 
   if (activeDeckId) {
     const deck = decks.find((d) => d.id === activeDeckId);
-    const deckCards = flashcards.filter((c) => c.deckId === activeDeckId);
     const sub = subjects.find((s) => s.id === deck?.subjectId);
-    const currentCard = deckCards[cardIndex];
 
     const handleRate = (rating: ReviewRating) => {
-      if (!currentCard) return;
-      reviewFlashcard(currentCard.id, rating);
+      if (!reviewOffer || reviewOffer !== latestReviewOffer.current || consumedReviewOffer.current === reviewOffer) return;
+      consumedReviewOffer.current = reviewOffer;
+      if (!reviewFlashcard(reviewOffer.card, rating, reviewOffer.session.epoch)) {
+        consumedReviewOffer.current = null;
+        pushToast('This rating was not recorded. Check the current card or reopen the deck.');
+        return;
+      }
       setReviewedInSession((r) => r + 1);
       setFlipped(false);
       setShowHint(false);
@@ -357,7 +373,7 @@ export const FlashcardsView: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setActiveDeckId(null);
+              setReviewSession(null);
               setSessionDone(false);
               setCardIndex(0);
               setFlipped(false);
@@ -413,7 +429,7 @@ export const FlashcardsView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveDeckId(null)}
+                onClick={() => setReviewSession(null)}
                 className="px-4 py-2 rounded-lg text-[13px] font-medium"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
@@ -533,7 +549,7 @@ export const FlashcardsView: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div key={JSON.stringify([currentCard.id,cardIndex,currentCard.reviewCount])} className="flex items-center gap-2">
                 {(
                   [
                     { id: 'again', label: 'Again', sub: '1d', color: '#E11D48' },
@@ -545,7 +561,9 @@ export const FlashcardsView: React.FC = () => {
                   <button
                     key={btn.id}
                     type="button"
-                    onClick={() => handleRate(btn.id)}
+                    // A second click in the same pointer gesture may land on
+                    // the next card after the first rating advances the session.
+                    onClick={event => { if (event.detail <= 1) handleRate(btn.id); }}
                     className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] flex flex-col items-center min-w-[68px]"
                     style={{
                       backgroundColor: 'var(--bg-surface)',
@@ -926,13 +944,7 @@ export const FlashcardsView: React.FC = () => {
                       <td className="py-2.5 px-4 text-right">
                         <button
                           type="button"
-                          onClick={() => {
-                            setActiveDeckId(row.deckId);
-                            setCardIndex(0);
-                            setFlipped(false);
-                            setSessionDone(false);
-                            setReviewedInSession(0);
-                          }}
+                          onClick={() => openReviewDeck(row.deckId)}
                           className="px-2.5 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                         >
@@ -982,13 +994,7 @@ export const FlashcardsView: React.FC = () => {
       ) : (
         <>
           <StudyGeneration
-            onDeckSaved={(deckId) => {
-              setActiveDeckId(deckId);
-              setCardIndex(0);
-              setFlipped(false);
-              setSessionDone(false);
-              setReviewedInSession(0);
-            }}
+            onDeckSaved={openReviewDeck}
           />
 
           {/* Deck Library */}
@@ -1142,13 +1148,7 @@ export const FlashcardsView: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setActiveDeckId(deck.id);
-                          setCardIndex(0);
-                          setFlipped(false);
-                          setSessionDone(false);
-                          setReviewedInSession(0);
-                        }}
+                        onClick={() => openReviewDeck(deck.id)}
                         className="h-8 px-3.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                         style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                       >

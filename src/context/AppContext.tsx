@@ -99,7 +99,8 @@ import {
   type PortableBackupControls, type PortableRestorePreview,
 } from '../portableStudyBackup';
 import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
-import { scheduleFlashcardReview, type TaskScope, type ReviewRating } from '../utils/studyLogic';
+import { applyExactFlashcardReview, type FlashcardReviewData } from '../utils/flashcardReviewHistory';
+import { type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
 import { normalizeSyllabus, moveChapter, moveSyllabusItem, mergeImportedChapters, sanitizeSyllabusLinks, removeChapterLink, stripSyllabusNumberPrefix, type SyllabusScope, type SyllabusLinks, type IncomingChapter } from '../utils/syllabusHierarchy';
 import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/calendarLayout';
@@ -420,7 +421,7 @@ interface AppContextValue {
   flashcards: FlashcardItem[];
   addFlashcard: (card: Omit<FlashcardItem, 'id' | 'intervalDays' | 'easeFactor' | 'dueToday' | 'mastery'>) => void;
   importFlashcardsBulk: (deckId: string, cards: Array<{ front: string; back: string; hint?: string }>) => number;
-  reviewFlashcard: (cardId: string, rating: ReviewRating) => void;
+  reviewFlashcard: (card: FlashcardItem, rating: ReviewRating, epoch: number | undefined) => boolean;
 
   exams: ExamItem[];
   updateExam: (id: string, patch: Partial<Omit<ExamItem, 'id' | 'mockHistory'>>) => void;
@@ -690,7 +691,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [folders, setFolders] = useState<NoteFolder[]>(initial?.folders ?? (!demo ? [{ id: 'notes', name: 'Notes' }] : INITIAL_FOLDERS));
   const [notes, setNotes] = useState<NoteItem[]>(initial?.notes ?? (!demo ? [] : INITIAL_NOTES));
   const [decks, setDecks] = useState<FlashcardDeck[]>(initial?.decks ?? (!demo ? [{ id: 'review', title: 'General Review', subjectId: '', description: '', lastReviewed: '', retentionRate: 0 }] : INITIAL_DECKS));
-  const [storedFlashcards, setFlashcards] = useState<FlashcardItem[]>(initial?.flashcards ?? (!demo ? [] : INITIAL_FLASHCARDS));
+  // A rating publishes the SRS update and its daily tally in one snapshot.
+  const [flashcardReview, setFlashcardReview] = useState<FlashcardReviewData & { settled: number }>(() => ({
+    cards: initial?.flashcards ?? (!demo ? [] : INITIAL_FLASHCARDS),
+    history: initial?.cardReviews ?? (!demo ? {} : INITIAL_CARD_REVIEWS),
+    settled: 0,
+  }));
+  const { cards: storedFlashcards, history: cardReviews } = flashcardReview;
+  const latestFlashcardReview = useRef(flashcardReview);
+  latestFlashcardReview.current = flashcardReview;
+  const issuedFlashcardUpdates = useRef(0);
+  const dispatchFlashcardUpdate = useCallback((apply: (current: typeof flashcardReview) => FlashcardReviewData) => {
+    issuedFlashcardUpdates.current++;
+    setFlashcardReview(current => ({ ...apply(current), settled: current.settled + 1 }));
+  }, []);
+  const setFlashcards = useCallback((action: React.SetStateAction<FlashcardItem[]>) => {
+    dispatchFlashcardUpdate(current => ({
+      ...current, cards: typeof action === 'function' ? action(current.cards) : action,
+    }));
+  }, [dispatchFlashcardUpdate]);
+  const setCardReviews = useCallback((history: Record<string, number>) => {
+    dispatchFlashcardUpdate(current => ({ ...current, history }));
+  }, [dispatchFlashcardUpdate]);
   const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (!demo ? [] : INITIAL_EXAMS));
   const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (!demo ? [] : INITIAL_QUIZZES));
   const [rewardLedger, setRewardLedger] = useState<RewardLedger>(initial?.rewardLedger ?? (!demo ? {} : INITIAL_REWARD_LEDGER));
@@ -886,7 +908,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const latestPlannerFocusSessions = useRef(sessions);
   latestPlannerFocusSessions.current = sessions;
 
-  const [cardReviews, setCardReviews] = useState(initial?.cardReviews ?? (!demo ? {} : INITIAL_CARD_REVIEWS));
   const flashcards = useMemo(() => storedFlashcards.map(card => card.nextReviewDate
     ? { ...card, dueToday: card.nextReviewDate <= calendarDay } : card), [storedFlashcards, calendarDay]);
   const summary = useMemo(() => rewardSummary(rewardLedger), [rewardLedger]);
@@ -3143,29 +3164,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
-  const reviewFlashcard = useCallback((cardId: string, rating: ReviewRating) => {
-    const today = localDay();
-    if (desktop) setCardReviews(previous => ({ ...previous, [today]: (previous[today] ?? 0) + 1 }));
-    setFlashcards((prev) =>
-      prev.map((c) => {
-        if (c.id !== cardId) return c;
-        const next = scheduleFlashcardReview(c, rating);
-        const date = new Date();
-        date.setDate(date.getDate() + (rating === 'again' ? 0 : next.intervalDays));
-        return {
-          ...c,
-          intervalDays: next.intervalDays,
-          easeFactor: next.easeFactor,
-          mastery: next.mastery,
-          dueToday: rating === 'again',
-          nextReviewDate: localDay(date),
-          lastReviewedAt: new Date().toISOString(),
-          reviewCount: (c.reviewCount ?? 0) + 1,
-          lapses: (c.lapses ?? 0) + (rating === 'again' ? 1 : 0),
-        };
-      })
-    );
-  }, [desktop]);
+  const reviewFlashcard = useCallback((card: FlashcardItem, rating: ReviewRating, epoch: number | undefined) => {
+    const ownsReview = () => epoch !== undefined && mountedWorkspaceRef.current &&
+      liveFixtureWorkspace.current === workspace && !workspaceReplacementRef.current &&
+      !taskWorkspaceReplacingRef.current && taskWorkspaceEpochRef.current === epoch &&
+      latestSnapshotRef.current.decks.filter(deck => deck.id === card.deckId).length === 1;
+    const baseline = latestFlashcardReview.current;
+    // An earlier queued delete/import/replacement must settle before a
+    // synchronous rating can be accepted or exposed to the workspace writer.
+    if (!ownsReview() || baseline.settled !== issuedFlashcardUpdates.current) return false;
+    const next = applyExactFlashcardReview(baseline, card, rating, new Date(),
+      !demo && Boolean(workspace && (desktop || browserUserId)));
+    if (!next) return false;
+    flushSync(() => dispatchFlashcardUpdate(current => ownsReview() && current === baseline ? next : current));
+    return latestFlashcardReview.current.cards === next.cards;
+  }, [workspace, desktop, browserUserId, demo, dispatchFlashcardUpdate]);
 
   // Exams mutations
   const addExam = useCallback(
