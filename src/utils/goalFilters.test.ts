@@ -5,6 +5,8 @@ import {
   DEFAULT_GOAL_VIEW_PREFERENCES,
   filterAndSortGoals,
   formatAchievementMilestoneSummary,
+  formatGoalDeadline,
+  isGoalDeadlineInput,
   getGoalMilestoneCounts,
   getGoalStatus,
   loadGoalViewPreferences,
@@ -54,6 +56,26 @@ test('parseGoalDeadlineIso parses ISO, formatted dates, and relative strings cle
   assert.equal(parseGoalDeadlineIso('Tomorrow', ref), '2026-11-26');
   assert.equal(parseGoalDeadlineIso('Yesterday', ref), '2026-11-24');
   assert.equal(parseGoalDeadlineIso('No deadline', ref), null);
+});
+
+test('goal deadline input, labels and filters preserve canonical civil days and opaque legacy', () => {
+  for(const accepted of ['', '0001-01-01','2028-02-29','9999-12-31']) assert.equal(isGoalDeadlineInput(accepted),true);
+  for(const rejected of ['2027-02-29','2028-02-31','0000-01-01','10000-01-01','2028-13-01','No deadline','Feb 28, 2028']) {
+    assert.equal(isGoalDeadlineInput(rejected),false,rejected);
+  }
+  assert.equal(parseGoalDeadlineIso('2028-02-29 00:00:00.000000','2028-02-28'),'2028-02-29');
+  assert.equal(parseGoalDeadlineIso('2028-02-29T23:00:00-05:00','2028-02-28'),'2028-02-29');
+  assert.equal(parseGoalDeadlineIso('0776-02-29','2028-02-28'),'0776-02-29');
+  for(const opaque of ['2028 නවම් 28','Feb 31, 2028','Feb 29, 2027','Today if approved','Feb 26 or Feb 27',
+    '2028-02-30T00:00:00Z','2028-02-28 tentative']) {
+    assert.equal(parseGoalDeadlineIso(opaque,'2028-02-29'),null,opaque);
+    assert.equal(formatGoalDeadline(opaque,'si-LK'),opaque);
+  }
+  assert.equal(parseGoalDeadlineIso('Tomorrow','2028-02-29'),'2028-03-01');
+  assert.equal(parseGoalDeadlineIso('Yesterday','0001-01-01'),null);
+  assert.equal(formatGoalDeadline('2028-02-29','en-US'),'Feb 29, 2028');
+  assert.equal(formatGoalDeadline('','si-LK'),'No deadline');
+  assert.equal(formatGoalDeadline('No deadline','en-US'),'No deadline');
 });
 
 test('getGoalStatus resolves completed, overdue, in_progress, and not_started including linked tasks', () => {

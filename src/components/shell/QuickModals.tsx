@@ -4,6 +4,7 @@ import { X, Star, CheckCircle2 } from 'lucide-react';
 import { localDay } from '../../assistant/workspaceContext';
 import { useApp } from '../../context/AppContext';
 import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
+import { isGoalDeadlineInput } from '../../utils/goalFilters';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
 import type { Priority, GoalItem, GoalMilestone } from '../../types/studyflow';
 
@@ -230,6 +231,11 @@ export const QuickModals: React.FC = () => {
       return;
     }
 
+    if (!isGoalDeadlineInput(goalDeadline)) {
+      setFormError('Choose a valid goal deadline or leave it blank.');
+      return;
+    }
+
     const pendingDrafts = [...goalDraftMilestones];
     if (goalMsLabel.trim()) {
       pendingDrafts.push({
@@ -273,14 +279,6 @@ export const QuickModals: React.FC = () => {
       };
     });
 
-    const formattedDeadline = goalDeadline
-      ? new Date(`${goalDeadline}T12:00:00`).toLocaleDateString(undefined, {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : 'No deadline';
-
     const cleanUnit = goalUnit.trim() || 'units';
     const initialCurrent = computeInitialGoalProgress(
       goalTarget,
@@ -296,7 +294,7 @@ export const QuickModals: React.FC = () => {
       current: initialCurrent,
       target: goalTarget,
       unit: cleanUnit,
-      deadline: formattedDeadline,
+      deadline: goalDeadline,
       milestones: resolvedMilestones,
     });
     setGoalTitle('');
@@ -710,6 +708,7 @@ export const QuickModals: React.FC = () => {
                     </label>
                     <input
                       type="date"
+                      aria-label="Goal deadline"
                       value={goalDeadline}
                       onChange={(e) => setGoalDeadline(e.target.value)}
                       className="w-full px-2 py-2 rounded-lg text-[12.5px]"

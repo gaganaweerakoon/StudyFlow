@@ -46,6 +46,8 @@ import {
   countGoalsByStatus,
   filterAndSortGoals,
   formatAchievementMilestoneSummary,
+  formatGoalDeadline,
+  isGoalDeadlineInput,
   getGoalMilestoneCounts,
   getGoalProgressPercent,
   getGoalStatus,
@@ -70,13 +72,6 @@ function formatShortDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatFullDate(iso: string): string {
-  if (!iso) return 'No deadline';
-  const d = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 const STATUS_TABS: Array<{ id: GoalStatusFilter; label: string }> = [
@@ -180,6 +175,8 @@ export const GoalsView: React.FC = () => {
   const [editGoalTarget, setEditGoalTarget] = useState(1);
   const [editGoalUnit, setEditGoalUnit] = useState('milestones');
   const [editGoalDeadline, setEditGoalDeadline] = useState('');
+  const [editGoalDeadlineBaseline, setEditGoalDeadlineBaseline] = useState({ raw:'', input:'' });
+  const [editGoalError, setEditGoalError] = useState('');
   const [editGoalWorkspaceEpoch, setEditGoalWorkspaceEpoch] = useState<number | undefined>();
   const [editGoalRebaseKey, setEditGoalRebaseKey] = useState<string | null>(null);
 
@@ -378,7 +375,13 @@ export const GoalsView: React.FC = () => {
       ? reviewGoalTargetRebase(editingGoal, editGoalTargetPatch, todayIso) : undefined;
 
   const openEditGoalModal = (goal: GoalItem) => {
-    setEditGoalWorkspaceEpoch(getTaskWorkspaceEpoch());
+    const epoch = getTaskWorkspaceEpoch();
+    if (epoch === undefined || goals.filter(item => item.id === goal.id).length !== 1) {
+      pushToast('This goal cannot be edited right now. Reopen it from Goals and try again.');
+      return;
+    }
+    setEditGoalWorkspaceEpoch(epoch);
+    setEditGoalError('');
     setEditGoalRebaseKey(null);
     setOpenMenuGoalId(null);
     setEditingGoalId(goal.id);
@@ -387,7 +390,9 @@ export const GoalsView: React.FC = () => {
     setEditGoalSubject(goal.subjectId ?? '');
     setEditGoalTarget(goal.target);
     setEditGoalUnit(normalizeGoalUnitLabel(goal.unit));
-    setEditGoalDeadline(parseGoalDeadlineIso(goal.deadline, todayIso) ?? '');
+    const input = parseGoalDeadlineIso(goal.deadline, todayIso) ?? '';
+    setEditGoalDeadline(input);
+    setEditGoalDeadlineBaseline({ raw:goal.deadline, input });
   };
 
   const handleSaveGoalEdit = (e: React.FormEvent) => {
@@ -396,9 +401,17 @@ export const GoalsView: React.FC = () => {
     const nextTitle = editGoalTitle.trim();
     if (!nextTitle || editGoalTarget <= 0) return;
 
-    const nextDeadline = editGoalDeadline
-      ? formatFullDate(editGoalDeadline)
-      : editingGoal.deadline;
+    const deadlineChanged = editGoalDeadline !== editGoalDeadlineBaseline.input;
+    if (editGoalWorkspaceEpoch === undefined || getTaskWorkspaceEpoch() !== editGoalWorkspaceEpoch ||
+        goals.filter(item => item.id === editingGoal.id).length !== 1 ||
+        (deadlineChanged && editingGoal.deadline !== editGoalDeadlineBaseline.raw)) {
+      setEditGoalError('This goal changed while you were editing it. Reopen it and try again.');
+      return;
+    }
+    if (!isGoalDeadlineInput(editGoalDeadline)) {
+      setEditGoalError('Choose a valid goal deadline or leave it blank.');
+      return;
+    }
     const intent = editGoalRebase && editGoalRebaseKey === editGoalRebase.key &&
       editGoalWorkspaceEpoch !== undefined
       ? { review:editGoalRebase, workspaceEpoch:editGoalWorkspaceEpoch } : undefined;
@@ -407,7 +420,7 @@ export const GoalsView: React.FC = () => {
       ...editGoalTargetPatch,
       title: nextTitle,
       subjectId: editGoalSubject || undefined,
-      deadline: nextDeadline,
+      ...(deadlineChanged ? { deadline:editGoalDeadline } : {}),
     }, intent);
     setEditingGoalId(null);
     pushToast('Goal updated');
@@ -1130,7 +1143,7 @@ export const GoalsView: React.FC = () => {
                         />
                       )}
                       <span className="capitalize truncate">
-                        {goal.category} goal {sub ? `· ${sub.code}` : ''} · Due {goal.deadline}
+                        {goal.category} goal {sub ? `· ${sub.code}` : ''} · {formatGoalDeadline(goal.deadline)}
                       </span>
                     </div>
                     <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)] mt-0.5 truncate">
@@ -1443,9 +1456,9 @@ export const GoalsView: React.FC = () => {
                           ? 'text-rose-600 dark:text-rose-400 font-medium'
                           : 'text-[var(--text-muted)]'
                       }`}
-                      title={goal.deadline}
+                      title={formatGoalDeadline(goal.deadline)}
                     >
-                      {goal.deadline}
+                      {formatGoalDeadline(goal.deadline)}
                     </div>
 
                     {/* Status Badge */}
@@ -1924,14 +1937,16 @@ export const GoalsView: React.FC = () => {
                   </label>
                   <input
                     type="date"
+                    aria-label="Goal deadline"
                     value={editGoalDeadline}
-                    onChange={(e) => setEditGoalDeadline(e.target.value)}
+                    onChange={(e) => { setEditGoalError(''); setEditGoalDeadline(e.target.value); }}
                     className="w-full px-2 py-2 rounded-lg text-[12px]"
                     style={inputStyle}
                   />
                 </div>
               </div>
 
+              {editGoalError && <p role="alert" className="text-[12px] text-rose-600">{editGoalError}</p>}
               {editGoalRebase && (
                 <div className="space-y-1 rounded-lg border border-[var(--border-subtle)] p-2.5 text-[12px]">
                   <label className="flex cursor-pointer items-start gap-2 font-medium text-[var(--text-primary)]">

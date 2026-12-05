@@ -1,4 +1,5 @@
 import { localDay } from '../assistant/workspaceContext';
+import { isAgendaDate } from './agendaDate';
 import type { GoalItem, TaskItem } from '../types/studyflow';
 import type { MilestoneOrder } from './milestoneSort';
 
@@ -95,52 +96,54 @@ const MONTH_INDEX: Record<string, number> = {
   december: 12,
 };
 
-function shiftDayIso(baseIso: string, deltaDays: number): string {
-  const [y, m, d] = baseIso.split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  dt.setDate(dt.getDate() + deltaDays);
-  return localDay(dt);
+export function isGoalDeadlineInput(value: string): boolean {
+  return value === '' || isAgendaDate(value);
 }
 
-/**
- * Parses StudyFlow goal deadlines (`YYYY-MM-DD`, `"Today, 10:00 PM"`,
- * `"Sun, Nov 29"`, `"Dec 5, 2026"`, `"Nov 24"`, etc.) into `YYYY-MM-DD`.
- */
+export function formatGoalDeadline(deadline: string, locale?: string): string {
+  if (!deadline.trim() || deadline.trim().toLowerCase() === 'no deadline') return 'No deadline';
+  if (!isAgendaDate(deadline)) return deadline;
+  // This instant represents a civil date label only, not a due time.
+  return new Date(deadline + 'T00:00:00Z').toLocaleDateString(locale, {
+    year: 'numeric', month: 'short', day: 'numeric', calendar: 'gregory', timeZone: 'UTC',
+  });
+}
+
+function shiftDayIso(baseIso: string, deltaDays: number): string | null {
+  if (!isAgendaDate(baseIso)) return null;
+  const date = new Date(baseIso + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const result = date.toISOString().slice(0, 10);
+  return isAgendaDate(result) ? result : null;
+}
+
+/** Canonical dates and supported legacy labels; unknown text stays opaque. */
 export function parseGoalDeadlineIso(
   deadline: string,
   referenceDayIso = localDay(),
 ): string | null {
   const raw = (deadline || '').trim();
   if (!raw) return null;
+  if (isAgendaDate(raw)) return raw;
 
-  const isoMatch = raw.match(/^(\d{4}-\d{2}-\d{2})(?:$|T|\s)/);
-  if (isoMatch) return isoMatch[1];
+  const dayAndTime = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/u);
+  if (dayAndTime) return isAgendaDate(dayAndTime[1]) ? dayAndTime[1] : null;
 
-  const lower = raw.toLowerCase();
-  if (lower.startsWith('today')) return referenceDayIso;
-  if (lower.startsWith('tomorrow')) return shiftDayIso(referenceDayIso, 1);
-  if (lower.startsWith('yesterday')) return shiftDayIso(referenceDayIso, -1);
-
-  // Strip optional leading weekday like "Sun, Nov 29" or "Fri, Nov 27, 2026"
-  const withoutWeekday = raw.replace(/^[A-Za-z]{3,9},?\s+/, (prefix) => {
-    const firstWord = prefix.replace(/[^A-Za-z]/g, '').toLowerCase();
-    return MONTH_INDEX[firstWord] ? prefix : '';
-  });
-
-  const mdMatch = withoutWeekday.match(
-    /^([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?/,
-  );
-  if (mdMatch) {
-    const month = MONTH_INDEX[mdMatch[1].toLowerCase()];
-    const day = Number(mdMatch[2]);
-    const refYear = Number(referenceDayIso.slice(0, 4)) || new Date().getFullYear();
-    const year = mdMatch[3] ? Number(mdMatch[3]) : refYear;
-    if (month && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    }
+  const relative = raw.match(/^(today|tomorrow|yesterday)(?:(?:,\s*|\s+)(?:(?:0?[1-9]|1[0-2]):[0-5]\d\s*(?:am|pm)|(?:[01]?\d|2[0-3]):[0-5]\d))?$/iu);
+  if (relative) {
+    const part = relative[1].toLowerCase();
+    return shiftDayIso(referenceDayIso, part === 'today' ? 0 : part === 'tomorrow' ? 1 : -1);
   }
 
-  return null;
+  const mdMatch = raw.match(
+    /^(?:(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?),?\s+)?([A-Za-z]+)\s+(\d{1,2})(?:,?\s+(\d{4}))?$/iu,
+  );
+  if (!mdMatch) return null;
+  const month = MONTH_INDEX[mdMatch[1].toLowerCase()];
+  const year = mdMatch[3] ?? (isAgendaDate(referenceDayIso) ? referenceDayIso.slice(0, 4) : '');
+  if (!month || !year) return null;
+  const candidate = `${year}-${String(month).padStart(2, '0')}-${mdMatch[2].padStart(2, '0')}`;
+  return isAgendaDate(candidate) ? candidate : null;
 }
 
 export function getGoalProgressPercent(
