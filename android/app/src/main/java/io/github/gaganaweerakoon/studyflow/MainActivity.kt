@@ -127,6 +127,34 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun switchFocus(id: String, endpoint: String, token: String, payload: String) {
+            if (id.length > 64 || endpoint.length > 2048 || token.length != 64 || payload.length > 1100) return
+            pairingWorker.execute {
+                val result = try {
+                    LocalCompanion.request(endpoint, token, "focus_switch", switchRequest = payload)
+                } catch (error: Exception) {
+                    JSONObject().put("error", error.message ?: "Could not request the focus switch.")
+                }
+                emit("studyflow-pairing-result", result.put("id", id))
+            }
+        }
+
+        @JavascriptInterface
+        fun controlScoped(id: String, endpoint: String, token: String, command: String, sessionId: String, scope: String) {
+            if (id.length > 64 || endpoint.length > 2048 || token.length != 64 ||
+                command !in listOf("start", "pause", "resume", "reset", "complete", "take_break", "end_break") ||
+                sessionId.length > 128 || scope.length > 768) return
+            pairingWorker.execute {
+                val result = try {
+                    LocalCompanion.request(endpoint, token, command, sessionId, focusScope = scope)
+                } catch (error: Exception) {
+                    JSONObject().put("error", error.message ?: "Could not send focus command.")
+                }
+                emit("studyflow-pairing-result", result.put("id", id))
+            }
+        }
+
+        @JavascriptInterface
         fun control(id: String, endpoint: String, token: String, command: String, sessionId: String) {
             if (id.length > 64 || endpoint.length > 2048 || token.length != 64 ||
                 command !in listOf("start", "pause", "resume", "reset", "complete", "take_break", "end_break") ||

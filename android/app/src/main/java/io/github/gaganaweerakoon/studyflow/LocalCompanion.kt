@@ -121,7 +121,7 @@ internal object LocalCompanion {
         return found.distinct().take(8)
     }
 
-    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null): JSONObject {
+    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null, switchRequest: String? = null, focusScope: String? = null): JSONObject {
         val endpoint = JSONObject(raw)
         val hosts = nearbyHosts(endpoint)
         val port = endpoint.getInt("port")
@@ -143,7 +143,7 @@ internal object LocalCompanion {
         }
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(manager), null) }
         require(command == null || (token != null &&
-            command in listOf("start", "pause", "resume", "reset", "complete", "take_break", "end_break", "offline_sync"))) {
+            command in listOf("start", "pause", "resume", "reset", "complete", "take_break", "end_break", "offline_sync", "focus_switch"))) {
             "Invalid focus command."
         }
         val request = JSONObject()
@@ -153,6 +153,8 @@ internal object LocalCompanion {
             request.put("command", command)
             request.put("sessionId", sessionId?.take(128) ?: "")
             if (command == "offline_sync") request.put("record", JSONObject(requireNotNull(record)))
+            if (command == "focus_switch") request.put("switchRequest", JSONObject(requireNotNull(switchRequest)))
+            if (focusScope != null) request.put("focusScope", JSONObject(focusScope))
         }
         if (token == null) {
             request.put("phone", listOf(Build.MANUFACTURER, Build.MODEL).distinct().joinToString(" ").take(48))

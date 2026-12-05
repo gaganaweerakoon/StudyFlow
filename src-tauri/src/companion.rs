@@ -97,6 +97,8 @@ pub async fn local_companion(
     action: String,
     events: Option<Value>,
     focus: Option<Value>,
+    switch_lease_id: Option<String>,
+    switch_outcome: Option<String>,
 ) -> Result<Value, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
@@ -121,6 +123,16 @@ pub async fn local_companion(
                 Ok(Value::Null)
             }
             "focus_commands" => companion.drain_focus_commands(),
+            "claim_focus_switch" => companion.claim_focus_switch(
+                switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?
+            ),
+            "authorize_focus_switch" => companion.authorize_focus_switch(
+                switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?
+            ),
+            "finish_focus_switch" => companion.finish_focus_switch(
+                switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?,
+                switch_outcome.as_deref(),
+            ),
             "invite" => {
                 companion.publish(events.ok_or("Missing calendar.")?)?;
                 if let Some(focus) = focus { companion.publish_focus(focus)?; }

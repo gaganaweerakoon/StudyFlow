@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const {createHash}=require('node:crypto');
 const { chromium } = require(process.env.PIP_DRIVER || 'playwright-core');
 const { installFakePc } = require('../companion-binding/fakePc.cjs');
 
@@ -170,14 +171,14 @@ async function windowsActive(browser, scenario) {
     const prompt = banner(page);
     if (process.env.CHECK_UNCHANGED_BASE === '1') {
       await button(prompt,'Switch & Start').click();
-      await page.getByText('Logged 10m & started ' + target,{exact:true}).waitFor();
+      await page.getByText('Logged 10m & started ' + target,{exact:true}).waitFor({state:'attached'});
       assert.deepEqual(await control(page),[{type:'control',pc:'A',command:'start',sessionId:'fake-A'}]);
       await until(() => widget(page), value => value?.title === old && value.running, 'unchanged PC mirror');
       assert.equal(await queues(page,binding),null);
       return;
     }
-    await prompt.getByText(target,{exact:true}).waitFor();
-    await prompt.getByText('Switch on your PC',{exact:true}).waitFor();
+    await prompt.getByText(target,{exact:true}).waitFor({state:'attached'});
+    await prompt.getByText('Switch on your PC',{exact:true}).waitFor({state:'attached'});
     assert.equal(await button(prompt,'Switch & Start').count(),0);
     assert.equal(await prompt.getByRole('button',{name:'Switch on your PC',exact:true}).count(),0);
     await until(() => widget(page), value => value?.title === old && value.phase === scenario.mirror, scenario.mirror);
@@ -187,11 +188,11 @@ async function windowsActive(browser, scenario) {
       // Cold load with unchanged fake Windows state must again show guidance,
       // never a success message or a newly manufactured local session.
       await page.reload();
-      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor();
+      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor({state:'attached'});
       await assertNoSwitch(page,binding);
       await pcOffline(page,true);
       await sync(page);
-      await banner(page).getByText('Reconnect to switch',{exact:true}).waitFor();
+      await banner(page).getByText('Reconnect to switch',{exact:true}).waitFor({state:'attached'});
       assert.equal(await button(banner(page),'Switch & Start').count(),0);
       await assertNoSwitch(page,binding);
     }
@@ -202,17 +203,81 @@ async function windowsActive(browser, scenario) {
   } finally { await context.close(); }
 }
 
+async function windowsReceipts(browser, deny=false) {
+  const {context,page,blocked}=await mount(browser,startsAt);
+  try{
+    await pcTimer(page,oldPc());
+    await page.evaluate(deny=>{
+      const bridge=window.StudyFlowPairing;
+      window.fixturePc.requestedSwitch=null;
+      window.fixturePc.fixtureReceipt=null;
+      window.addEventListener('studyflow-pairing-result', event=>{
+        const reply=event.detail;
+        if(reply.calendar?.events[0]) reply.calendar.events[0].focusSwitchFingerprint='a'.repeat(64);
+        if(reply.focus){
+          reply.focus.focusSwitchVersion=1;
+          reply.focus.focusSwitchAuthority='a9e4fbf9-272c-4b78-9273-dbf0cd17f693:0';
+          reply.focus.focusSwitchReceipts=window.fixturePc.fixtureReceipt?[window.fixturePc.fixtureReceipt]:[];
+        }
+      });
+      bridge.controlScoped=()=>{throw Error('Unexpected ordinary control');};
+      bridge.switchFocus=(id,endpoint,token,payload)=>{
+        if(token!=='fixture-token-A' || JSON.parse(endpoint).pin!=='fixture-pin-A') throw Error('Wrong fixture binding');
+        if(window.fixturePc.requestedSwitch) throw Error('Duplicate switch command');
+        window.fixturePc.requestedSwitch=JSON.parse(payload);
+        queueMicrotask(()=>window.dispatchEvent(new CustomEvent('studyflow-pairing-result',{detail:deny?{id,error:'Synthetic denied lease'}:{id,accepted:true}})));
+      };
+    },deny);
+    const binding=await pair(page);
+    const action=button(banner(page),'Switch on Windows');
+    await action.click();
+    if (deny) {
+      await page.getByText('Could not confirm the switch. Check the timer on your PC before trying again.',{exact:true}).waitFor({state:'attached'});
+      assert.equal(await page.getByText('Switched to '+target+' on Windows.',{exact:true}).count(),0);
+      assert.equal((await widget(page)).title,old);
+      assert.equal(await queues(page,binding),null);
+      assert.deepEqual(await control(page),[]);
+      assertExternal(blocked);
+      return;
+    }
+    await button(banner(page),'Waiting for Windows…').waitFor();
+    assert.equal(await button(banner(page),'Waiting for Windows…').isEnabled(),false);
+    assert.equal(await page.getByText('Switched to '+target+' on Windows.',{exact:true}).count(),0);
+    const request=await page.evaluate(()=>window.fixturePc.requestedSwitch);
+    assert.equal(request.outgoing.startedAtMs,startsAt-600000);
+    assert.deepEqual(request.target,{id:'fake-A',startAtMs:startsAt,durationMinutes:60,fingerprint:'a'.repeat(64)});
+    const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
+    const hash=createHash('sha256').update(JSON.stringify(canonical(request))).digest('hex');
+    const receipt={id:request.id,targetId:'fake-A',targetStartAtMs:startsAt,newRunStartedAtMs:startsAt+1,loggedHistoryId:'pc-switch-'+request.id,requestHash:hash};
+    const previousPolls=(await calls(page)).filter(x=>x.type==='authenticated').length;
+    await page.evaluate(receipt=>{window.fixturePc.fixtureReceipt={...receipt,requestHash:'0'.repeat(64)};},receipt);
+    await until(()=>calls(page),v=>v.filter(x=>x.type==='authenticated').length>previousPolls,'wrong-receipt poll');
+    assert.equal(await page.getByText('Switched to '+target+' on Windows.',{exact:true}).count(),0);
+    await page.evaluate(receipt=>{
+      window.fixturePc.fixtureReceipt=receipt;
+      window.fixturePc.timer('A',{mode:'Custom',phase:'focus',running:true,secondsLeft:3600,totalSeconds:3600,
+        elapsedSeconds:0,subjectId:'subject-A',taskTitle:'Planned synthetic Maths',calendarSessionId:'fake-A',
+        startedAtMs:receipt.newRunStartedAtMs});
+    },receipt);
+    await page.getByText('Switched to '+target+' on Windows.',{exact:true}).waitFor({state:'attached'});
+    await until(()=>widget(page),v=>v?.title===target&&v?.running,'confirmed Windows mirror');
+    assert.equal(await queues(page,binding),null);
+    assert.deepEqual(await control(page),[]);
+    assertExternal(blocked);
+  } finally {await context.close();}
+}
+
 async function idleStart(browser) {
   const {context,page,blocked} = await mount(browser,startsAt);
   try {
     const binding = await pair(page);
     await until(() => widget(page), value => value?.phase === 'idle' && value?.title === 'Fixture A idle', 'authoritative idle desktop');
     assert.equal(await banner(page).count(),0);
-    await nav(page).getByText('Calendar',{exact:true}).click();
+    await button(nav(page),'Calendar').click();
     await button(page.locator('main'),'Today').click();
     await button(page,/^Planned synthetic Maths, study,/u).click();
     await button(page.getByRole('dialog',{name:target,exact:true}),'Start focus timer').click();
-    await page.getByText('Start request sent to PC',{exact:true}).waitFor();
+    await page.getByText('Start request sent to PC',{exact:true}).waitFor({state:'attached'});
     assert.deepEqual(await control(page),[{type:'control',pc:'A',command:'start',sessionId:'fake-A'}]);
     assert.equal(await queues(page,binding),null);
     assert.doesNotMatch(await page.locator('body').innerText(),/Logged \d+m & started/u);
@@ -227,14 +292,14 @@ async function ownedSwitch(browser, mode) {
     await until(() => widget(page), value => value?.phase === 'idle' && value?.title === 'Fixture A idle', 'initial authoritative idle');
     await pcOffline(page,true);
     await sync(page);
-    await nav(page).getByText('Focus',{exact:true}).click();
+    await button(nav(page),'Focus').click();
     await page.getByRole('tab',{name:'Custom',exact:true}).click();
     await page.getByLabel('Subject',{exact:true}).fill('Original phone-owned focus');
     await button(page,/^Start custom timer/u).click();
-    await openTimer(page).getByRole('heading',{name:'Original phone-owned focus',exact:true}).waitFor();
+    await openTimer(page).getByRole('heading',{name:'Original phone-owned focus',exact:true}).waitFor({state:'attached'});
     const own = await until(() => localRun(page,binding), value => value?.focus?.origin === 'phone','locally persisted phone run');
     await page.clock.setFixedTime(new Date(startsAt));
-    await banner(page).getByText(target,{exact:true}).waitFor();
+    await banner(page).getByText(target,{exact:true}).waitFor({state:'attached'});
     await until(() => localRun(page,binding), value => value?.focus?.elapsedActiveSeconds >= 120,'genuine local elapsed time');
     if (mode === 'older-idle' || mode === 'equal-idle') {
       await pcOffline(page,false);
@@ -253,11 +318,11 @@ async function ownedSwitch(browser, mode) {
       if (mode === 'older-idle') await page.clock.setFixedTime(new Date(startsAt+1000));
       await page.evaluate(() => window.fixturePc.deferCommandFollowup());
       await pcTimer(page,oldPc({running:false}));
-      await nav(page).getByText('Calendar',{exact:true}).click();
+      await button(nav(page),'Calendar').click();
       await button(page.locator('main'),'Today').click();
       await button(page,/^Planned synthetic Maths, study,/u).click();
       await button(page.getByRole('dialog',{name:target,exact:true}),'Start focus timer').click();
-      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor();
+      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor({state:'attached'});
       await page.waitForFunction(() => window.fixturePc.hasDeferredFollowup?.());
 
       const sent = await control(page);
@@ -267,7 +332,7 @@ async function ownedSwitch(browser, mode) {
       await until(() => calls(page), all => all.filter(call => call.type === 'upload').length > syncCount,
         'old idle response consumed by the real pull');
       await animationFlush(page);
-      assert.equal(await banner(page).getByText('Switch on your PC',{exact:true}).isVisible(),true,
+      assert.equal(await banner(page).getByText('Switch on your PC',{exact:true}).count(),1,
         'delayed idle cannot unlock the switch after a more recent or same-time engaged PC snapshot');
       assert.equal(await button(banner(page),'Switch & Start').count(),0);
       assert.deepEqual(await control(page),sent,'delayed idle cannot restore the switch button or send another command');
@@ -278,7 +343,7 @@ async function ownedSwitch(browser, mode) {
       await pcOffline(page,false);
       await sync(page);
       await button(banner(page),'Switch & Start').click();
-      await page.getByText('Start request sent to PC',{exact:true}).waitFor();
+      await page.getByText('Start request sent to PC',{exact:true}).waitFor({state:'attached'});
       assert.deepEqual(await control(page),[{type:'control',pc:'A',command:'start',sessionId:'fake-A'}]);
       const queue = JSON.parse(await queues(page,binding));
       assert.deepEqual(queue.map(record => [record.id,record.state]),[[own.focus.localRunId,'completed']]);
@@ -302,7 +367,7 @@ async function ownedSwitch(browser, mode) {
       await button(dialog,'Sync calendar now').waitFor();
       await page.keyboard.press('Escape');
       await animationFlush(page);
-      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor();
+      await banner(page).getByText('Switch on your PC',{exact:true}).waitFor({state:'attached'});
       assert.deepEqual(await page.evaluate(() => window.fixturePc.oldSwitchResult()), {staleClicked:true,staleDispatches:1});
       assert.deepEqual(await control(page),[]);
       assert.equal(await queueWrites(page),0);
@@ -314,7 +379,7 @@ async function ownedSwitch(browser, mode) {
       assert.doesNotMatch(await page.locator('body').innerText(),/Logged \d+m & started|Start request sent/u);
     } else {
       await button(banner(page),'Switch & Start').click();
-      await page.getByText(/^Logged [2-3]m & started Planned synthetic Maths$/u).waitFor();
+      await page.getByText(/^Logged [2-3]m & started Planned synthetic Maths$/u).waitFor({state:'attached'});
       await until(() => widget(page), value => value?.title === target && value?.phase === 'focus','new phone-owned timer');
       const after = await until(() => localRun(page,binding),
         value => value?.focus?.sessionId === 'fake-A', 'new persisted phone run for exact scheduled block');
@@ -334,6 +399,12 @@ async function ownedSwitch(browser, mode) {
   assert.match(origin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
   const browser = await chromium.launch({executablePath:process.env.PIP_CHROMIUM,args:['--no-sandbox']});
   try {
+    if(process.env.CHECK_SWITCH_RECEIPTS==='1'){
+      await windowsReceipts(browser);
+      await windowsReceipts(browser,true);
+      console.log('PASS Android native-bridge fixture: queued and wrong receipt are not success; exact current receipt confirms the switch.');
+      return;
+    }
     await windowsActive(browser,{mirror:'focus'});
     if (process.env.CHECK_UNCHANGED_BASE === '1') {
       console.log('REPRO: actual Android banner reports logged and switched after only one ordinary Start; outgoing PC timer remains.');

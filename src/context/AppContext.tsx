@@ -71,6 +71,9 @@ import {
   THEME_OPTIONS,
 } from '../data/mockData';
 import { ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
+import { planCompanionFocusSwitch, readCompanionSwitchRequest } from '../companion/focusSwitch';
+import { commitCompanionSwitch, type CompanionSwitchCommitResult, type CompanionSwitchReceipt } from '../companion/focusSwitchCommit';
+
 import {
   canonicalJsonSha256,
   computeDeterministicPdfNoteId,
@@ -169,6 +172,7 @@ export interface FocusTimerState {
 export type PhoneFocusAction = {
   action: 'start' | 'pause' | 'resume' | 'reset' | 'complete' | 'take_break' | 'end_break' | 'offline_sync';
   sessionId?: string;
+  scope?: import('../companion/client').CompanionControlScope;
   record?: OfflineFocusRecord;
 };
 
@@ -445,6 +449,11 @@ interface AppContextValue {
   focusTimer: FocusTimerState;
   focusClock: { at: number; timer: FocusTimerState };
   applyPhoneFocusAction: (command: PhoneFocusAction) => void;
+  canCommitPhoneFocusSwitch: boolean;
+  phoneFocusSwitchAuthority: string | undefined;
+  companionSwitchReceipts: readonly CompanionSwitchReceipt[];
+  commitPhoneFocusSwitch: (request: unknown, expiresAtMs?: number, authorizeDispatch?: () => Promise<boolean>) => Promise<CompanionSwitchCommitResult['status']>;
+
   setFocusMode: (mode: FocusTimerState['mode'], customMinutes?: number) => void;
   setFocusDuration: (hours: number, minutes: number, mode?: 'Countdown' | 'Custom') => void;
   useCurrentSessionRemainder: () => void;
@@ -508,6 +517,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 export interface WorkspaceSnapshot {
+  companionSwitchReceipts?: CompanionSwitchReceipt[];
   pipWriteReceipts?: Record<string, PipWriteReceipt>;
   legacyArchive?: LegacyArchive;
   rewardLedger?: RewardLedger;
@@ -842,13 +852,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   // The ordinary writer observes each committed React snapshot. A rated
   // completion must never expose a consumed timer ahead of its log and XP.
   const issuedFocusTimerDispatch = useRef(0);
-  const [{ timer: focusTimer, focusHistory, xpPoints, timerOrder }, setFocusLedger] = useState<{
+  const phoneSwitchWrite = useRef(false);
+  const focusTickAnchor = useRef(0);
+  const companionStartedAt = useRef<number | undefined>(undefined);
+
+  const [{ timer: focusTimer, focusHistory, xpPoints, timerOrder, companionSwitchReceipts }, setFocusLedger] = useState<{
     timer: FocusTimerState;
     focusHistory: FocusHistoryItem[];
     xpPoints: number;
     timerOrder: FocusTimerDispatchOrder;
+    companionSwitchReceipts: CompanionSwitchReceipt[];
   }>(() => ({
     timerOrder: { through: 0, ahead: [] },
+    companionSwitchReceipts: initial?.companionSwitchReceipts?.slice(-32) ?? [],
     focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
     xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
     timer: initial?.focusClock
@@ -872,6 +888,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           lastCompletedMinutes: 0,
         },
   }));
+  const latestFocusTimerOrder = useRef(timerOrder);
+  latestFocusTimerOrder.current = timerOrder;
   const setFocusHistory = useCallback((action: React.SetStateAction<FocusHistoryItem[]>) => {
     setFocusLedger(current => {
       const next = typeof action === 'function' ? action(current.focusHistory) : action;
@@ -894,6 +912,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const pipFocusTimerEpoch = useRef(0);
   const setFocusTimer = useCallback((action: React.SetStateAction<FocusTimerState>) => {
+    if (phoneSwitchWrite.current) return;
     // A Study Data reset can already be on its way to native storage. Do not
     // let a late Start/Resume replace the idle clock that reset just checked.
     if (studyResetWriting.current || portableFileWriting.current) {
@@ -904,7 +923,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     // Pip's stale check must observe the dispatch, not just the rendered clock.
     pipFocusTimerEpoch.current++;
     const apply = () => setUnfencedFocusTimer(current => {
-      if (studyResetWriting.current || portableFileWriting.current) return current;
+      if (studyResetWriting.current || portableFileWriting.current || phoneSwitchWrite.current) return current;
       return typeof action === 'function' ? action(current) : action;
     });
     // While a reset waits for earlier I/O, publish new Focus commands before
@@ -958,9 +977,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
-    pipWriteReceipts, focusClock, legacyArchive: archive, previousWorkspace, removedOccurrences,
+    pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [pipWriteReceipts, focusClock, archive, previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -1771,17 +1790,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   // Live focus timer ticker
   useEffect(() => {
     if (!focusTimer.running) return;
-    let lastTick = Date.now();
+    const pairedStart = companionStartedAt.current;
+    const usePairedAnchor = pairedStart !== undefined && focusTimer.startedAtMs === pairedStart;
+    focusTickAnchor.current = usePairedAnchor ? pairedStart : Date.now();
+    if (usePairedAnchor) companionStartedAt.current = undefined;
     const interval = window.setInterval(() => {
-      const seconds = Math.floor((Date.now() - lastTick) / 1000);
+      // While awaiting a paired write, keep the original time anchor. A
+      // denied/no-write switch must not silently consume elapsed seconds.
+      if (phoneSwitchWrite.current) return;
+      const seconds = Math.floor((Date.now() - focusTickAnchor.current) / 1000);
       if (seconds <= 0) return;
-      lastTick += seconds * 1000;
+      focusTickAnchor.current += seconds * 1000;
       setFocusTimer(current => advanceFocusTimerState(
         current, seconds, clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60,
       ));
     }, 250);
     return () => window.clearInterval(interval);
-  }, [focusTimer.running]);
+  }, [focusTimer.running, focusTimer.startedAtMs]);
 
   const actionPhase = focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
   const lastActionPhase = useRef(actionPhase);
@@ -1868,6 +1893,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const switchToPendingSession = useCallback(() => {
+    if (phoneSwitchWrite.current) return;
     if (studyResetWriting.current || portableFileWriting.current) {
       showStudyResetFocusBlock.current();
       return;
@@ -2123,7 +2149,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     pushToast('Returned to paused session — press Resume when ready');
   }, [preferences.pomodoroFocusMin, pushToast]);
 
+  const [phoneSwitchHostId] = useState(() =>
+    desktop && typeof globalThis.crypto?.randomUUID === 'function' ? crypto.randomUUID() : undefined);
+  const currentPhoneSwitchAuthority = () => phoneSwitchHostId ? phoneSwitchHostId + ':' + taskWorkspaceEpochRef.current : undefined;
+  const canCommitPhoneFocusSwitch = Boolean(phoneSwitchHostId && exactWriter?.save.trackDeferredWrites && exactWriter.save.flushOrdinary);
+
   const applyPhoneFocusAction = useCallback((command: PhoneFocusAction) => {
+    if (phoneSwitchWrite.current) return;
     // The phone keeps retrying an offline record until a real Focus receipt.
     // During a confirmed Study Data reset, don't import/log an item or publish
     // an optimistic receipt that could make the phone discard its only copy.
@@ -2168,6 +2200,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const session = command.sessionId ? sessions.find(item => item.id === command.sessionId) : undefined;
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
+      const scope=command.scope;
+      if (scope && (scope.authority !== currentPhoneSwitchAuthority() ||
+          scope.startedAtMs !== (prev.startedAtMs ?? null) ||
+          scope.calendarSessionId !== (prev.calendarSessionId ?? null) ||
+          scope.phase !== prev.phase || scope.running !== prev.running)) return prev;
       switch (command.action) {
         case 'start': {
           if (prev.running) return prev;
@@ -2229,7 +2266,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           return prev;
       }
     });
-  }, [sessions, subjects, focusTimer, focusHistory, preferences.offlineFocusReceipts, preferences.pomodoroBreakMin, preferences.pomodoroFocusMin]);
+  }, [sessions, subjects, focusTimer, focusHistory, preferences.offlineFocusReceipts, preferences.pomodoroBreakMin, preferences.pomodoroFocusMin, phoneSwitchHostId]);
+
+  const commitPhoneFocusSwitch: AppContextValue['commitPhoneFocusSwitch'] = async (value, expiresAtMs, authorizeDispatch) => {
+    const request = readCompanionSwitchRequest(value);
+    const writer = exactWriter;
+    const fresh = () => expiresAtMs === undefined || (Number.isSafeInteger(expiresAtMs) && expiresAtMs > Date.now());
+    if (!request || request.authority !== currentPhoneSwitchAuthority() || !fresh() || !workspace || !writer?.save.trackDeferredWrites || !writer.save.flushOrdinary || phoneSwitchWrite.current) return 'stale';
+    const epoch = taskWorkspaceEpochRef.current;
+    const ownsWorkspace = () => mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+      exactWriterRef.current === writer && taskWorkspaceEpochRef.current === epoch &&
+      !taskWorkspaceReplacingRef.current && request.authority === currentPhoneSwitchAuthority();
+    return queueExclusiveWorkspaceWrite(async () => {
+      if (!ownsWorkspace() || workspaceReplacementRef.current || reviewedAttempt.current ||
+          studyResetRequests.current || studyResetWriting.current || portableFileRequests.current || portableFileWriting.current) return 'stale';
+      let completeWait!: (error?: Error) => void;
+      const closeBarrier = new Promise<void>((resolve, reject) => {
+        completeWait = error => error ? reject(error) : resolve();
+      });
+      void closeBarrier.catch(() => {});
+      writer.save.trackDeferredWrites!(closeBarrier);
+      let acquired = false;
+      let uncertain = false;
+      try {
+        await saveLatestOrdinaryWorkspace();
+        await writer.save.flushOrdinary!();
+        if (!ownsWorkspace() || workspaceReplacementRef.current || reviewedAttempt.current ||
+            studyResetRequests.current || studyResetWriting.current || portableFileRequests.current || portableFileWriting.current ||
+            latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current ||
+            writer.hasPending() || writer.isBusy()) return 'stale';
+        const current = latestPlannerFocusTimer.current;
+        const calendarSettled = () => issuedCalendarWrites.current === settledCalendarWrites;
+        if (!calendarSettled()) return 'stale';
+        phoneSwitchWrite.current = true;
+        workspaceReplacementRef.current = true;
+        acquired = true;
+        let adoptedPlan: ReturnType<typeof planCompanionFocusSwitch>;
+        const result = await commitCompanionSwitch({
+          writer, request, stillOwnsWorkspace: ownsWorkspace, authorizeDispatch,
+          prepare(baseline) {
+            if (!fresh() || !calendarSettled() || latestPlannerFocusTimer.current !== current ||
+                latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current) return;
+            const savedClock = baseline.focusClock?.timer;
+            if (!savedClock || savedClock.startedAtMs !== current.startedAtMs ||
+                (savedClock.calendarSessionId ?? null) !== (current.calendarSessionId ?? null) ||
+                savedClock.phase !== current.phase || savedClock.running !== current.running) return;
+            const at = Date.now();
+            // Count outgoing focus up to its durable handoff, not just
+            // up to the last React tick before the storage fence.
+            const carry = current.running && focusTickAnchor.current > 0
+              ? Math.max(0, Math.floor((at - focusTickAnchor.current) / 1000)) : 0;
+            const measured = carry ? advanceFocusTimerState(current,carry,
+              clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60) : current;
+            adoptedPlan = planCompanionFocusSwitch({
+              request, current:measured, candidates:latestPlannerFocusSessions.current,
+              activeSubjectIds:new Set(latestSnapshotRef.current.subjects.filter(subject => !subject.archived).map(subject => subject.id)),
+              now:at, localCompletedDay:localDay(new Date(at)),
+            });
+            return adoptedPlan ? {plan:adoptedPlan,at} : undefined;
+          },
+        });
+        if (result.status === 'unverified') uncertain = true;
+        if (result.status !== 'saved') return result.status;
+        const plan = adoptedPlan;
+        if (!plan || !ownsWorkspace() || latestPlannerFocusTimer.current !== current) {
+          uncertain = true;
+          return 'unverified';
+        }
+        const newReceipts = result.data.companionSwitchReceipts ?? [];
+        companionStartedAt.current = plan.timer.startedAtMs;
+        const sequence = ++issuedFocusTimerDispatch.current;
+        pipFocusTimerEpoch.current++;
+        flushSync(() => setFocusLedger(previous => ({
+          ...previous, timer:plan.timer,
+          focusHistory:plan.history && !previous.focusHistory.some(item => item.id === plan.history?.id)
+            ? [plan.history, ...previous.focusHistory] : previous.focusHistory,
+          xpPoints:previous.xpPoints + plan.xpDelta,
+          companionSwitchReceipts:newReceipts,
+          timerOrder:settleFocusTimerDispatch(previous.timerOrder,sequence),
+        })));
+        if (latestPlannerFocusTimer.current !== plan.timer) {
+          uncertain = true;
+          return 'unverified';
+        }
+        savedSnapshot.current = result.data;
+        setSaveError('');
+        setPendingSessionPrompt(null);
+        return 'saved';
+      } catch {
+        uncertain = acquired;
+        return acquired ? 'unverified' : 'not-saved';
+      } finally {
+        if (acquired && ownsWorkspace() && !uncertain) {
+          workspaceReplacementRef.current = false;
+          phoneSwitchWrite.current = false;
+        }
+        if (uncertain) {
+          const warning = 'Could not verify the phone focus switch. Reopen StudyFlow before changing this timer.';
+          if (ownsWorkspace()) setSaveError(warning);
+          completeWait(new Error(warning));
+        } else {
+          try {
+            if (acquired && ownsWorkspace()) await saveLatestOrdinaryWorkspace();
+            completeWait();
+          } catch {
+            completeWait(new Error('Later StudyFlow changes could not be saved.'));
+          }
+        }
+      }
+    });
+  };
 
   const resetFocusTimer = useCallback(() => {
     setFocusTimer((prev) => ({
@@ -2270,6 +2416,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const submitFocusCompletion = useCallback(
     (rating: number) => {
+      if (phoneSwitchWrite.current) return;
       if (studyResetWriting.current || portableFileWriting.current) {
         showStudyResetFocusBlock.current();
         return;
@@ -2318,7 +2465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       flushSync(() => setFocusLedger(current => {
         const order = settleFocusTimerDispatch(current.timerOrder, sequence);
         return current.timer === focusTimer && current.timerOrder.through === through
-          ? { timer: next, focusHistory: [entry, ...current.focusHistory], xpPoints: current.xpPoints + 60, timerOrder: order }
+          ? { ...current, timer: next, focusHistory: [entry, ...current.focusHistory], xpPoints: current.xpPoints + 60, timerOrder: order }
           : { ...current, timerOrder: order };
       }));
       if (latestPlannerFocusTimer.current !== next) return;
@@ -3976,6 +4123,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         focusTimer,
         focusClock,
         applyPhoneFocusAction,
+        canCommitPhoneFocusSwitch,
+        phoneFocusSwitchAuthority:canCommitPhoneFocusSwitch ? currentPhoneSwitchAuthority() : undefined,
+        companionSwitchReceipts,
+        commitPhoneFocusSwitch,
         setFocusMode,
         setFocusDuration,
         useCurrentSessionRemainder,

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand } from '../../src/companion/client';
+import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand, type CompanionControlScope } from '../../src/companion/client';
+import { readCompanionSwitchRequest, type CompanionSwitchRequest } from '../../src/companion/focusSwitch';
+import { receiptMatches } from '../../src/companion/focusSwitchCommit';
 import { MobileCompanionApp } from '../../src/mobile/MobileCompanionApp';
 import type { ManualCalendarSyncStatus, PcScheduledSwitchState } from '../../src/mobile/CompanionContext';
 import { deviceAlerts } from '../../src/companion/alarms';
@@ -21,6 +23,8 @@ declare global {
       scan(): void;
       request(id: string, endpoint: string, token: string | null): void;
       control(id: string, endpoint: string, token: string, command: CompanionFocusCommand, sessionId: string): void;
+      controlScoped?(id: string, endpoint: string, token: string, command: CompanionFocusCommand, sessionId: string, scope: string): void;
+      switchFocus?(id: string, endpoint: string, token: string, payload: string): void;
       syncFocus(id: string, endpoint: string, token: string, record: string): void;
     };
     StudyFlowAlarms?: {
@@ -43,9 +47,11 @@ interface LocalReply {
   focus?: CompanionFocusSnapshot | null; serverNowMs?: number; userName?: string;
 }
 
-function localRequest(endpoint: string, token: string | null, command?: CompanionFocusCommand, sessionId = '', record?: OfflineFocusRecord): Promise<LocalReply> {
+function localRequest(endpoint: string, token: string | null, command?: CompanionFocusCommand, sessionId = '', record?: OfflineFocusRecord, switchRequest?: CompanionSwitchRequest, scope?: CompanionControlScope): Promise<LocalReply> {
   const bridge = window.StudyFlowPairing;
   if (!bridge) return Promise.reject(new Error('Open the installed StudyFlow app to pair.'));
+  if (scope && (!bridge.controlScoped || !token || !command)) return Promise.reject(new Error('Update StudyFlow on your phone.'));
+  if (switchRequest && (!bridge.switchFocus || !token)) return Promise.reject(new Error('Update StudyFlow on your phone.'));
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID();
     const result = (event: Event) => {
@@ -64,7 +70,9 @@ function localRequest(endpoint: string, token: string | null, command?: Companio
       window.removeEventListener('studyflow-pairing-result', result);
     }
     window.addEventListener('studyflow-pairing-result', result);
-    if (record && token) bridge.syncFocus(id, endpoint, token, JSON.stringify(record));
+    if (switchRequest && token && bridge.switchFocus) bridge.switchFocus(id,endpoint,token,JSON.stringify(switchRequest));
+    else if (record && token) bridge.syncFocus(id, endpoint, token, JSON.stringify(record));
+    else if (scope && command && token && bridge.controlScoped) bridge.controlScoped(id,endpoint,token,command,sessionId,JSON.stringify(scope));
     else if (command && token) bridge.control(id, endpoint, token, command, sessionId);
     else bridge.request(id, endpoint, token);
   });
@@ -178,6 +186,9 @@ function AndroidCompanion() {
     setArmed(bridge.replace(JSON.stringify(alerts)));
   }, [pair, alarmStatus?.exact]);
 
+  const switchProof = useRef<{ binding:PairingFocusBinding; epoch:number; snapshot:CompanionFocusSnapshot }|undefined>(undefined);
+  const switchInFlight = useRef<string | undefined>(undefined);
+
   function captureFocus(reply: LocalReply, binding: PairingFocusBinding, epoch: number) {
     if (!stillPaired(binding, epoch)) return;
     const snapshot = reply.focus;
@@ -191,7 +202,14 @@ function AndroidCompanion() {
     // Calendar may be available during a PC restart before its timer has published.
     // That response neither unlocks the old mirror nor replaces its displayed identity.
     setFocusProof(ready);
-    if (!ready || !snapshot || !timer || typeof serverNowMs !== 'number') return;
+    if (!ready || !snapshot || !timer || typeof serverNowMs !== 'number') {
+      switchProof.current=undefined;
+      return;
+    }
+    const prior=switchProof.current;
+    if (!prior || prior.epoch!==epoch || prior.binding!==binding || snapshot.at>=prior.snapshot.at) {
+      switchProof.current={binding,epoch,snapshot};
+    }
     // Use the Windows-published timer timestamp, not the arrival of competing
     // polls and command replies. Equal-time disagreements must not grant
     // permission to start. Update this proof before React paints the mirror.
@@ -244,10 +262,19 @@ function AndroidCompanion() {
 
   function tryFocusCommand(
     expectedBinding: PairingFocusBinding | undefined, expectedLinkEpoch: number, expectedFocusEpoch: number,
-    command: CompanionFocusCommand, sessionId = '',
+    expectedSnapshot: CompanionFocusSnapshot | null | undefined, command: CompanionFocusCommand, sessionId = '',
   ): boolean {
     const credentials = latestPair.current;
-    if (!credentials?.endpoint || !canControlFocus(expectedBinding, expectedLinkEpoch, expectedFocusEpoch)) return false;
+    if (!credentials?.endpoint || switchInFlight.current || !canControlFocus(expectedBinding, expectedLinkEpoch, expectedFocusEpoch)) return false;
+    const proof=switchProof.current;
+    let scope: CompanionControlScope | undefined;
+    if (proof?.snapshot.focusSwitchVersion === 1 || expectedSnapshot?.focusSwitchVersion === 1) {
+      if (!proof || proof.snapshot !== expectedSnapshot || !stillPaired(proof.binding,proof.epoch) ||
+          !proof.snapshot.focusSwitchAuthority || !window.StudyFlowPairing?.controlScoped) return false;
+      const timer=proof.snapshot.timer;
+      scope={authority:proof.snapshot.focusSwitchAuthority,startedAtMs:timer.startedAtMs ?? null,
+        calendarSessionId:timer.calendarSessionId ?? null,phase:timer.phase,running:timer.running};
+    }
     const endpoint = credentials.endpoint;
     const binding = credentials.focusBinding;
     const epoch = pairingEpoch.current;
@@ -256,7 +283,7 @@ function AndroidCompanion() {
       link.current.focusEpoch === expectedFocusEpoch;
     void (async () => {
       try {
-        const result = await localRequest(endpoint, credentials.token, command, sessionId);
+        const result = await localRequest(endpoint, credentials.token, command, sessionId, undefined, undefined, scope);
         if (!current()) return;
         if (!result.accepted) throw new Error('PC did not accept the focus command.');
         captureFocus(result, binding, epoch);
@@ -269,6 +296,50 @@ function AndroidCompanion() {
       }
     })();
     return true;
+  }
+
+  function tryFocusSwitch(
+    expectedBinding: PairingFocusBinding | undefined, expectedLinkEpoch: number, expectedFocusEpoch: number,
+    expectedSnapshot: CompanionFocusSnapshot | null | undefined, target: CompanionSwitchRequest['target'],
+  ): Promise<'saved'|'unverified'> | undefined {
+    const credentials=latestPair.current;
+    const proof=switchProof.current;
+    if (!credentials?.endpoint || !window.StudyFlowPairing?.switchFocus || !window.StudyFlowPairing.controlScoped || !proof || switchInFlight.current ||
+        !canControlFocus(expectedBinding,expectedLinkEpoch,expectedFocusEpoch) ||
+        proof.binding!==credentials.focusBinding || !stillPaired(proof.binding,proof.epoch) ||
+        proof.snapshot.focusSwitchVersion!==1 || expectedSnapshot!==proof.snapshot) return;
+    const timer=proof.snapshot.timer;
+    if(timer.mobileRunId || timer.completionModalOpen || (timer.phase==='break' && !timer.pausedFocus)) return;
+    const request=readCompanionSwitchRequest({id:crypto.randomUUID(), authority:proof.snapshot.focusSwitchAuthority, outgoing:{
+      startedAtMs:timer.startedAtMs,calendarSessionId:timer.calendarSessionId??null,
+      phase:timer.phase,running:timer.running,
+    },target});
+    if (!request) return;
+    const endpoint=credentials.endpoint;
+    const pairCurrent=()=>stillPaired(proof.binding,proof.epoch);
+    const hasReceipt=(reply:LocalReply)=>reply.focus?.focusSwitchReceipts?.some(receipt=>
+      receiptMatches(receipt,request) && Number.isSafeInteger(receipt.newRunStartedAtMs));
+    switchInFlight.current=request.id;
+    return (async()=>{
+      try {
+        const accepted=await localRequest(endpoint,credentials.token,undefined,'',undefined,request);
+        if (!pairCurrent() || !accepted.accepted) return 'unverified';
+        if (hasReceipt(accepted)) {captureFocus(accepted,proof.binding,proof.epoch);return 'saved';}
+        for(let attempt=0;attempt<6;attempt++){
+          await new Promise<void>(resolve=>window.setTimeout(resolve,1400));
+          if (!pairCurrent()) return 'unverified';
+          const reply=await localRequest(endpoint,credentials.token);
+          if (!pairCurrent()) return 'unverified';
+          captureFocus(reply,proof.binding,proof.epoch);
+          if(hasReceipt(reply)) return 'saved';
+        }
+        return 'unverified';
+      } catch {
+        return 'unverified';
+      } finally {
+        if(switchInFlight.current===request.id) switchInFlight.current=undefined;
+      }
+    })();
   }
 
   function save(next: PhonePair | null) {
@@ -544,7 +615,9 @@ ${diagnostic}`).then(
       pcFocus: focusReady ? pcFocus : undefined,
       canControlFocus: () => focusReady && canControlFocus(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch),
       pcScheduledSwitchState: () => getPcScheduledSwitchState(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch),
-      onFocusCommand: (action, sessionId) => focusReady && tryFocusCommand(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch, action, sessionId),
+      onFocusSwitch: focusReady && pcFocus?.focus?.focusSwitchVersion===1 && pcFocus.focus.focusSwitchAuthority && !pcFocus.focus.timer.mobileRunId && window.StudyFlowPairing?.switchFocus && window.StudyFlowPairing.controlScoped
+        ? target => tryFocusSwitch(pair?.focusBinding,renderedLinkEpoch,renderedFocusEpoch,pcFocus?.focus,target) : undefined,
+      onFocusCommand: (action, sessionId) => focusReady && tryFocusCommand(pair?.focusBinding, renderedLinkEpoch, renderedFocusEpoch, pcFocus?.focus, action, sessionId),
       autoSync,
       syncIntervalSeconds,
       setAutoSync: updateAutoSync,
@@ -556,6 +629,8 @@ ${diagnostic}`).then(
         // callbacks lose authority before another PC can be bound.
         save(null);
         pairingEpoch.current += 1;
+        switchInFlight.current=undefined;
+        switchProof.current=undefined;
         syncing.current = null;
         setBusy(false);
         setConnected(false);

@@ -20,6 +20,7 @@ export interface ScheduleBlock {
   subjectId?: string;
   /** Source start for a live occurrence; never changes when the display week rebases. */
   calendarStartMs?: number;
+  focusSwitchFingerprint?: string;
   /** Signed local day index relative to week start (0 = Monday). */
   dayIndex: number;
   /** Minutes from 00:00 on dayIndex (0..1439) */

@@ -20,6 +20,7 @@ use std::net::{ToSocketAddrs, UdpSocket};
 
 const PORT: u16 = 8475;
 const MAX_CALENDAR_BYTES: usize = 2_000_000;
+const FOCUS_SWITCH_TTL_SECONDS: u64 = 20;
 const QR_LIFETIME: Duration = Duration::from_secs(120);
 
 #[derive(Serialize, Deserialize)]
@@ -35,6 +36,8 @@ struct Phone {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending: Option<PendingClaim>,
+    #[serde(default)]
+    scoped_focus_controls: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -57,7 +60,98 @@ struct Server {
     calendar: Option<Value>,
     focus: Option<Value>,
     focus_commands: Vec<Value>,
+    focus_switches: Vec<PendingFocusSwitch>,
     last_sync: Option<u64>,
+}
+
+struct PendingFocusSwitch {
+    lease_id: String,
+    peer_hash: [u8; 32],
+    expires_at: u64,
+    request: Value,
+    request_hash: String,
+    claimed: bool,
+    authorized: bool,
+    finish: Option<FocusSwitchFinish>,
+}
+
+#[derive(Clone, Copy)]
+enum FocusSwitchFinish { Saved, Uncertain }
+
+fn matches_focus_scope(scope: &Value, focus: &Value) -> bool {
+    let timer = &focus["timer"];
+    scope.is_object() && scope.to_string().len() <= 768 &&
+        focus["focusSwitchVersion"] == 1 &&
+        scope["authority"].is_string() && scope["authority"] == focus["focusSwitchAuthority"] &&
+        scope.get("startedAtMs").is_some() && scope["startedAtMs"] == timer["startedAtMs"] &&
+        scope.get("calendarSessionId").is_some() && scope["calendarSessionId"] == timer["calendarSessionId"] &&
+        matches!(scope["phase"].as_str(), Some("focus" | "break")) && scope["phase"] == timer["phase"] &&
+        scope["running"].is_boolean() && scope["running"] == timer["running"]
+}
+
+// Fixed protocol keys are ASCII. Sort them explicitly even when another
+// crate enables serde_json's preserve_order feature in the Windows build.
+fn focus_switch_request_hash(request: &Value) -> String {
+    fn canonical(value: &Value) -> String {
+        if let Some(map) = value.as_object() {
+            let sorted = map.iter().collect::<std::collections::BTreeMap<_,_>>();
+            let entries = sorted.into_iter().map(|(key,item)| {
+                format!("{}:{}", serde_json::to_string(key).expect("string key"), canonical(item))
+            }).collect::<Vec<_>>();
+            format!("{{{}}}", entries.join(","))
+        } else {
+            value.to_string()
+        }
+    }
+    hash(canonical(request)).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn switch_snapshot_installed(entry: &PendingFocusSwitch, focus: &Value) -> bool {
+    // A reopened workspace is a fresh authority; same-authority frames still
+    // need durable receipt evidence before any subsequent controls can enter.
+    if focus["focusSwitchAuthority"].is_string() && focus["focusSwitchAuthority"] != entry.request["authority"] {
+        return true;
+    }
+    if !matches!(entry.finish, Some(FocusSwitchFinish::Saved)) {
+        return false;
+    }
+    focus["focusSwitchReceipts"].as_array().is_some_and(|rows| rows.iter().any(|row| {
+        row["id"] == entry.request["id"] && row["requestHash"] == entry.request_hash && row["targetId"] == entry.request["target"]["id"] &&
+        row["targetStartAtMs"] == entry.request["target"]["startAtMs"] &&
+        row["newRunStartedAtMs"].as_u64().zip(entry.request["outgoing"]["startedAtMs"].as_u64())
+            .is_some_and(|(new,old)| new > old) &&
+        // A renderer can legitimately advance the timer again before publishing.
+        // A durable receipt on a non-outgoing run and an exact current scope are
+        // sufficient in that case; never lift the fence on an old live timer.
+        focus["timer"]["startedAtMs"] != entry.request["outgoing"]["startedAtMs"]
+    }))
+}
+
+fn is_safe_switch_id(value: &Value) -> bool {
+    value.as_str().is_some_and(|id| !id.is_empty() && id.chars().count() <= 128 &&
+        id.trim() == id && !id.chars().any(char::is_control))
+}
+
+fn valid_focus_switch(value: &Value) -> bool {
+    let outgoing = &value["outgoing"];
+    let target = &value["target"];
+    value.as_object().is_some_and(|obj| obj.len() == 4) && value.to_string().len() <= 1100 &&
+        value["id"].as_str().is_some_and(|id| {
+            Uuid::parse_str(id).ok().is_some_and(|uuid| uuid.get_version_num() == 4 && uuid.get_variant() == uuid::Variant::RFC4122 && uuid.to_string() == id)
+        }) &&
+        value["authority"].as_str().is_some_and(|authority| authority.len() >= 38 && authority.len() <= 49 &&
+            authority.split_once(':').is_some_and(|(host, generation)| {
+                Uuid::parse_str(host).ok().is_some_and(|uuid| uuid.to_string() == host) &&
+                    !generation.is_empty() && generation.bytes().all(|byte| byte.is_ascii_digit())
+            })) &&
+        outgoing.as_object().is_some_and(|obj| obj.len() == 4) && outgoing["startedAtMs"].as_u64().is_some_and(|at| at > 0 && at <= 8_640_000_000_000_000) &&
+        (outgoing.get("calendarSessionId").is_some_and(Value::is_null) || is_safe_switch_id(&outgoing["calendarSessionId"])) &&
+        matches!(outgoing["phase"].as_str(), Some("focus" | "break")) && outgoing["running"].is_boolean() &&
+        target.as_object().is_some_and(|obj| obj.len() == 4) && is_safe_switch_id(&target["id"]) &&
+        target["startAtMs"].as_u64().is_some_and(|at| at > 0 && at <= 8_640_000_000_000_000) &&
+        target["durationMinutes"].as_u64().is_some_and(|duration| (1..=1440).contains(&duration)) &&
+        target["fingerprint"].as_str().is_some_and(|digest| digest.len() == 64 &&
+            digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
 }
 
 pub struct Companion {
@@ -150,6 +244,7 @@ impl Companion {
                 calendar: None,
                 focus: None,
                 focus_commands: Vec::new(),
+                focus_switches: Vec::new(),
                 last_sync: None,
             })),
             address: None,
@@ -217,6 +312,7 @@ impl Companion {
         }
         let paired = {
             let mut state = self.state.lock().map_err(|error| error.to_string())?;
+            state.focus_switches.retain(|entry| entry.finish.is_none() || !switch_snapshot_installed(entry,&focus));
             state.focus = Some(focus);
             state.identity.phone.is_some()
         };
@@ -230,6 +326,52 @@ impl Companion {
     pub fn drain_focus_commands(&self) -> Result<Value, String> {
         let mut state = self.state.lock().map_err(|error| error.to_string())?;
         Ok(Value::Array(std::mem::take(&mut state.focus_commands)))
+    }
+
+    pub fn claim_focus_switch(&self, lease_id: &str) -> Result<Value, String> {
+        let mut state = self.state.lock().map_err(|error| error.to_string())?;
+        let now = unix_seconds();
+        let peer_hash = state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| phone.token_hash);
+        state.focus_switches.retain(|entry| entry.authorized || (entry.expires_at > now && Some(entry.peer_hash) == peer_hash));
+        let Some(claim) = state.focus_switches.iter_mut()
+            .find(|entry| entry.lease_id == lease_id && !entry.claimed && !entry.authorized) else {
+            return Ok(Value::Null);
+        };
+        claim.claimed = true;
+        Ok(json!({ "request": &claim.request, "expiresAtMs": claim.expires_at.saturating_mul(1000) }))
+    }
+
+    pub fn authorize_focus_switch(&self, lease_id: &str) -> Result<Value, String> {
+        let mut state = self.state.lock().map_err(|error| error.to_string())?;
+        let now = unix_seconds();
+        let peer_hash = state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| phone.token_hash);
+        let Some(index) = state.focus_switches.iter().position(|entry| entry.lease_id == lease_id &&
+            entry.claimed && !entry.authorized && entry.expires_at > now && Some(entry.peer_hash) == peer_hash) else {
+            return Ok(Value::Bool(false));
+        };
+        // This is the paired command's final admission immediately before the
+        // CAS dispatch. Block legacy controls until the desktop settles it.
+        if let Some(phone) = state.identity.phone.as_mut().filter(|phone| !phone.scoped_focus_controls) {
+            phone.scoped_focus_controls = true;
+            if let Err(error) = write_identity(&state.path, &state.identity) {
+                if let Some(phone) = state.identity.phone.as_mut() { phone.scoped_focus_controls = false; }
+                return Err(error);
+            }
+        }
+        state.focus_switches[index].authorized = true;
+        Ok(Value::Bool(true))
+    }
+
+    pub fn finish_focus_switch(&self, lease_id: &str, outcome: Option<&str>) -> Result<Value, String> {
+        let mut state = self.state.lock().map_err(|error| error.to_string())?;
+        let focus = state.focus.clone().unwrap_or(Value::Null);
+        state.focus_switches.retain_mut(|entry| {
+            if entry.lease_id != lease_id { return true; }
+            if !entry.authorized || matches!(outcome, Some("stale" | "not-saved" | "already-saved")) { return false; }
+            entry.finish = Some(if outcome == Some("saved") { FocusSwitchFinish::Saved } else { FocusSwitchFinish::Uncertain });
+            !switch_snapshot_installed(entry,&focus)
+        });
+        Ok(Value::Null)
     }
 
     pub fn invite(&mut self) -> Result<Value, String> {
@@ -296,6 +438,11 @@ impl Companion {
         state.invitation = None;
         state.last_sync = None;
         state.focus_commands.clear();
+        state.focus = None;
+        // A not-yet-authorized command loses permission on disconnect. A
+        // transaction admitted immediately before disconnect still fences
+        // controls from the next paired phone until its durable outcome settles.
+        state.focus_switches.retain(|entry| entry.authorized);
         Ok(())
     }
 }
@@ -382,6 +529,7 @@ impl Server {
                 self.identity.phone = Some(Phone {
                     token_hash: hash(&token),
                     name,
+                    scoped_focus_controls: false,
                     pending: proposed.map(|_| PendingClaim {
                         code_hash: hash(key),
                         expires_at: now + QR_LIFETIME.as_secs(),
@@ -417,17 +565,49 @@ impl Server {
                 self.last_sync = Some(now);
                 if request["action"] == "focus_control" {
                     let Some(command) = request["command"].as_str().filter(|command| {
-                        matches!(*command, "start" | "pause" | "resume" | "reset" | "complete" | "take_break" | "end_break" | "offline_sync")
+                        matches!(*command, "start" | "pause" | "resume" | "reset" | "complete" | "take_break" | "end_break" | "offline_sync" | "focus_switch")
                     }) else {
                         return json!({ "error": "Unknown focus command." });
                     };
+                    let peer_hash = hash(key);
+                    self.focus_switches.retain(|entry| entry.authorized || (entry.expires_at > now && entry.peer_hash == peer_hash));
+                    if command != "focus_switch" && !self.focus_switches.is_empty() {
+                        return json!({ "error": "Wait for Windows to finish switching focus before sending another control." });
+                    }
                     if self.focus_commands.len() >= 20 {
                         return json!({ "error": "PC is still processing earlier focus commands." });
                     }
                     let session_id = request["sessionId"].as_str()
                         .filter(|id| id.len() <= 128)
                         .unwrap_or("");
-                    if command == "offline_sync" {
+                    if command == "focus_switch" {
+                        let action = &request["switchRequest"];
+                        if focus["focusSwitchVersion"].as_u64() != Some(1) || !valid_focus_switch(action) ||
+                            focus["focusSwitchAuthority"] != action["authority"] {
+                            return json!({ "error": "Update both StudyFlow apps or refresh the current focus session." });
+                        }
+                        let target = &action["target"];
+                        let current_occurrence = events.as_array().is_some_and(|rows| rows.iter().any(|event|
+                            event["id"] == target["id"] && event["focusSwitchFingerprint"] == target["fingerprint"]));
+                        if !current_occurrence {
+                            return json!({ "error": "The scheduled session changed. Refresh the PC calendar." });
+                        }
+                        if let Some(existing) = self.focus_switches.iter().find(|entry| entry.request["id"] == action["id"]) {
+                            if &existing.request != action || existing.peer_hash != peer_hash {
+                                return json!({ "error": "Conflicting focus switch request." });
+                            }
+                        } else {
+                            if !self.focus_switches.is_empty() || !self.focus_commands.is_empty() {
+                                return json!({ "error": "PC is still processing earlier focus switches." });
+                            }
+                            let lease_id = Uuid::new_v4().to_string();
+                            self.focus_commands.push(json!({ "action": "focus_switch", "leaseId": lease_id }));
+                            self.focus_switches.push(PendingFocusSwitch {
+                                lease_id, peer_hash, expires_at: now.saturating_add(FOCUS_SWITCH_TTL_SECONDS),
+                                request: action.clone(), request_hash:focus_switch_request_hash(action), claimed:false, authorized:false, finish:None,
+                            });
+                        }
+                    } else if command == "offline_sync" {
                         let record = &request["record"];
                         let Some(id) = record["id"].as_str().filter(|id| id.starts_with("phone-") && id.len() == 42) else {
                             return json!({ "error": "Invalid offline focus identity." });
@@ -441,7 +621,18 @@ impl Server {
                             self.focus_commands.push(json!({ "action": command, "record": record }));
                         }
                     } else {
-                        self.focus_commands.push(json!({ "action": command, "sessionId": session_id }));
+                        let scope = request.get("focusScope");
+                        let scoped_required = self.identity.phone.as_ref().is_some_and(|phone| phone.scoped_focus_controls);
+                        if let Some(scope) = scope {
+                            if !matches_focus_scope(scope,&focus) {
+                                return json!({ "error": "The Windows timer changed. Refresh Focus before trying again." });
+                            }
+                            self.focus_commands.push(json!({ "action": command, "sessionId": session_id, "scope": scope }));
+                        } else if scoped_required || self.focus.is_none() {
+                            return json!({ "error": "Refresh Focus on the paired phone before sending a timer control." });
+                        } else {
+                            self.focus_commands.push(json!({ "action": command, "sessionId": session_id }));
+                        }
                     }
                     return json!({ "accepted": true, "focus": focus, "serverNowMs": server_now_ms, "userName": username });
                 }
@@ -551,8 +742,79 @@ mod tests {
         assert!(unsupported["error"].is_string());
         assert_eq!(companion.drain_focus_commands().unwrap(), json!([]));
 
+        let fingerprint = "a".repeat(64);
+        companion.publish(json!([{"id":"chemistry","focusSwitchFingerprint":fingerprint}])).unwrap();
+        companion.publish_focus(json!({
+            "at": 1_795_400_000_000_u64,
+            "timer": { "phase": "focus", "running": true, "secondsLeft": 1200,"startedAtMs":1_795_400_000_000_u64 },
+            "focusSwitchVersion": 1, "focusSwitchAuthority":"a9e4fbf9-272c-4b78-9273-dbf0cd17f693:0"
+        })).unwrap();
+        let switch_request = json!({
+            "id":"a9e4fbf9-272c-4b78-9273-dbf0cd17f693",
+            "authority":"a9e4fbf9-272c-4b78-9273-dbf0cd17f693:0",
+            "outgoing":{"startedAtMs":1_795_400_000_000_u64,"calendarSessionId":null,"phase":"focus","running":true},
+            "target":{"id":"chemistry","startAtMs":1_795_400_010_000_u64,"durationMinutes":60,"fingerprint":"a".repeat(64)}
+        });
+        let control_switch = |key: &str, body: Value| json!({
+            "action":"focus_control","key":key,"command":"focus_switch","switchRequest":body
+        });
+        let mut malformed = switch_request.clone();
+        malformed["target"]["fingerprint"] = json!("b".repeat(64));
+        assert!(request(port, &cert, control_switch(token, malformed)).unwrap()["error"].is_string());
+        assert!(request(port, &cert, control_switch(&secret(), switch_request.clone())).unwrap()["error"].is_string());
+        assert_eq!(companion.drain_focus_commands().unwrap(), json!([]));
+        let as_wire = control_switch(token, switch_request.clone());
+        let accepted = request(port, &cert, as_wire.clone()).unwrap();
+        assert_eq!(accepted["accepted"], true);
+        assert!(accepted["focus"]["focusSwitchReceipts"].is_null());
+        assert_eq!(request(port, &cert, as_wire.clone()).unwrap()["accepted"], true);
+        let batch = companion.drain_focus_commands().unwrap();
+        assert_eq!(batch.as_array().unwrap().len(), 1);
+        let lease = batch[0]["leaseId"].as_str().unwrap();
+        assert_eq!(companion.claim_focus_switch(lease).unwrap()["request"], switch_request);
+        assert_eq!(companion.claim_focus_switch(lease).unwrap(), Value::Null);
+        let ordinary = json!({"action":"focus_control","key":token,"command":"pause"});
+        assert!(request(port, &cert, ordinary.clone()).unwrap()["error"].is_string());
+        assert_eq!(companion.authorize_focus_switch(lease).unwrap(), Value::Bool(true));
+        assert_eq!(companion.authorize_focus_switch(lease).unwrap(), Value::Bool(false));
+        assert!(request(port, &cert, ordinary.clone()).unwrap()["error"].is_string());
+        assert_eq!(companion.drain_focus_commands().unwrap(), json!([]));
+        let scope = |at,id| json!({"authority":"a9e4fbf9-272c-4b78-9273-dbf0cd17f693:0",
+            "startedAtMs":at,"calendarSessionId":id,"phase":"focus","running":true});
+        let ordinary_scoped = |proof| json!({"action":"focus_control","key":token,"command":"pause","focusScope":proof});
+        let old_scope=scope(1_795_400_000_000_u64,Value::Null);
+        let new_scope=scope(1_795_400_001_000_u64,json!("chemistry"));
+        companion.finish_focus_switch(lease,Some("saved")).unwrap();
+        assert!(request(port,&cert,ordinary.clone()).unwrap()["error"].is_string());
+        assert!(request(port,&cert,ordinary_scoped(old_scope.clone())).unwrap()["error"].is_string());
+        assert_eq!(companion.drain_focus_commands().unwrap(),json!([]));
+        let mut new_frame=json!({"at":1_795_400_001_000_u64,
+            "timer":{"phase":"focus","running":true,"startedAtMs":1_795_400_001_000_u64,"calendarSessionId":"chemistry"},
+            "focusSwitchVersion":1,"focusSwitchAuthority":"a9e4fbf9-272c-4b78-9273-dbf0cd17f693:0",
+            "focusSwitchReceipts":[{"id":switch_request["id"],"requestHash":"wrong","targetId":"chemistry",
+                "targetStartAtMs":switch_request["target"]["startAtMs"],"newRunStartedAtMs":1_795_400_001_000_u64}]});
+        companion.publish_focus(new_frame.clone()).unwrap();
+        assert!(request(port,&cert,ordinary_scoped(new_scope.clone())).unwrap()["error"].is_string());
+        new_frame["focusSwitchReceipts"][0]["requestHash"]=json!(focus_switch_request_hash(&switch_request));
+        companion.publish_focus(new_frame).unwrap();
+        assert!(request(port,&cert,ordinary).unwrap()["error"].is_string());
+        assert!(request(port,&cert,ordinary_scoped(old_scope)).unwrap()["error"].is_string());
+        assert_eq!(request(port,&cert,ordinary_scoped(new_scope.clone())).unwrap()["accepted"],true);
+        assert!(request(port, &cert, as_wire.clone()).unwrap()["error"].is_string());
+        let commands=companion.drain_focus_commands().unwrap();
+        assert_eq!(commands[0]["action"], "pause");
+        assert_eq!(commands[0]["scope"],new_scope);
+        assert_eq!(request(port, &cert, as_wire).unwrap()["accepted"], true);
+        let drained = companion.drain_focus_commands().unwrap();
+        let expired = drained[0]["leaseId"].as_str().unwrap();
+        companion.state.lock().unwrap().focus_switches[0].expires_at = unix_seconds().saturating_sub(1);
+        assert_eq!(companion.claim_focus_switch(expired).unwrap(), Value::Null);
+        // Preserve the assertions about the original test's calendar below.
+        companion.publish(updated.clone()).unwrap();
+
         let reopened = Companion::open(file.clone()).unwrap();
         assert_eq!(reopened.status().unwrap()["phone"], "Test Android");
+        assert!(reopened.state.lock().unwrap().identity.phone.as_ref().unwrap().scoped_focus_controls);
         assert_eq!(reopened.state.lock().unwrap().identity.cert, cert);
         assert_eq!(
             reopened
@@ -566,7 +828,14 @@ mod tests {
                 .token_hash,
             hash(token)
         );
+        companion.publish(json!([{"id":"chemistry","focusSwitchFingerprint":"a".repeat(64)}])).unwrap();
+        assert_eq!(request(port, &cert, control_switch(token, switch_request)).unwrap()["accepted"], true);
+        let before_disconnect = companion.drain_focus_commands().unwrap();
+        let revoked = before_disconnect[0]["leaseId"].as_str().unwrap();
+        assert_eq!(companion.claim_focus_switch(revoked).unwrap()["request"]["id"], "a9e4fbf9-272c-4b78-9273-dbf0cd17f693");
         companion.disconnect().unwrap();
+        assert_eq!(companion.claim_focus_switch(revoked).unwrap(), Value::Null);
+        assert_eq!(companion.authorize_focus_switch(revoked).unwrap(), Value::Bool(false));
         assert!(request(port, &cert, sync).unwrap()["error"].is_string());
         std::fs::remove_dir_all(directory).unwrap();
     }

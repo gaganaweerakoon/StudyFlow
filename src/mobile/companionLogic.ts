@@ -67,6 +67,8 @@ export function projectCompanionCalendar(calendar: CompanionCalendar | undefined
       id: event.id, revision: calendar.revision, type: event.type, title: event.title,
       ...(studyStatus ? { studyStatus } : {}),
       subjectId: event.type === 'study' ? event.subjectId || 'synced-study' : undefined,
+      ...(typeof event.focusSwitchFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(event.focusSwitchFingerprint)
+        ? {focusSwitchFingerprint:event.focusSwitchFingerprint} : {}),
       dayIndex, startMin, durationMin: event.durationMinutes, calendarStartMs: date.getTime(),
       advanceNoticeMin: (event.alarms?.advanceNoticeMin ?? 0) as ScheduleBlock['advanceNoticeMin'],
       ringAtStart: Boolean(event.alarms?.ringAtStart), focusIntervalMin: 25,

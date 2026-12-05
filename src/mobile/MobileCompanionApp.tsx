@@ -69,6 +69,8 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
     subjects,
     focus,
     scheduledSwitchTarget,
+    pcSwitchAvailable,
+    pcSwitchPending,
     pendingSessionPrompt,
     switchToPendingSession,
     dismissPendingSessionPrompt,
@@ -288,7 +290,7 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
-                  {scheduledSwitchTarget === 'pc-engaged' || scheduledSwitchTarget === 'reconnect' ? (
+                  {(scheduledSwitchTarget === 'pc-engaged' && !pcSwitchAvailable && !pcSwitchPending) || scheduledSwitchTarget === 'reconnect' ? (
                     <p className="flex-1 px-3 text-[12px] font-medium text-[var(--text-secondary)]">
                       {scheduledSwitchTarget === 'pc-engaged' ? 'Switch on your PC' : 'Reconnect to switch'}
                     </p>
@@ -296,11 +298,12 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
                     <button
                       type="button"
                       onClick={switchToPendingSession}
+                      disabled={pcSwitchPending}
                       className="flex-1 min-h-[38px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold"
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                     >
                       <Play className="w-3.5 h-3.5" />
-                      Switch &amp; Start
+                      {pcSwitchPending ? 'Waiting for Windows…' : scheduledSwitchTarget==='pc-engaged' ? 'Switch on Windows' : 'Switch & Start'}
                     </button>
                   )}
                   <button

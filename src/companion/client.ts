@@ -12,6 +12,7 @@ export interface CompanionEvent {
   type: import('../types/studyflow').ScheduleBlockType;
   alarms?: import('../types/studyflow').CalendarAlarmSettings;
   studyStatus?: SessionStatus;
+  focusSwitchFingerprint?: string;
 }
 
 export interface CompanionCalendar {
@@ -50,6 +51,9 @@ export interface CompanionFocusSnapshot {
   timer: import('../context/AppContext').FocusTimerState;
   subjects?: import('../mobile/types').CompanionSubject[];
   offlineSyncVersion?: number;
+  focusSwitchVersion?: number;
+  focusSwitchAuthority?: string;
+  focusSwitchReceipts?: import('./focusSwitchCommit').CompanionSwitchReceipt[];
   offlineReceipts?: import('./offlineFocus').OfflineReceipts;
 }
 export interface CompanionFocusUpdate {
@@ -57,5 +61,12 @@ export interface CompanionFocusUpdate {
   /** PC clock on transmission, used to avoid phone/PC time-zone or clock drift. */
   serverNowMs: number;
   receivedAtMs: number;
+}
+export interface CompanionControlScope {
+  authority: string;
+  startedAtMs: number | null;
+  calendarSessionId: string | null;
+  phase: 'focus' | 'break';
+  running: boolean;
 }
 export type CompanionFocusCommand = 'start' | 'pause' | 'resume' | 'reset' | 'complete' | 'take_break' | 'end_break';

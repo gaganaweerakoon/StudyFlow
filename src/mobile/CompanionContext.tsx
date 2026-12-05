@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeId } from '../types/studyflow';
+import type { CompanionSwitchRequest } from '../companion/focusSwitch';
 import type { CompanionCalendar, CompanionFocusCommand, CompanionFocusUpdate } from '../companion/client';
 import {
   ownOfflineReceipt, phoneRecord, queueOfflineRecord, readStoredLocalFocus, STANDALONE_FOCUS_OWNER,
@@ -72,6 +73,7 @@ export interface LiveCompanionData {
   canControlFocus?: () => boolean;
   /** This is only used by the planned-session Switch banner, not ordinary Start. */
   pcScheduledSwitchState: () => PcScheduledSwitchState;
+  onFocusSwitch?: (target:CompanionSwitchRequest['target']) => Promise<'saved'|'unverified'> | undefined;
   onFocusCommand?: (action: CompanionFocusCommand, sessionId?: string) => boolean;
   autoSync?: boolean;
   syncIntervalSeconds?: number;
@@ -152,6 +154,8 @@ interface CompanionContextValue {
   calendarWeekStartMs?: number;
   pcMirrorReadOnly: boolean;
   scheduledSwitchTarget: ScheduledSwitchTarget;
+  pcSwitchAvailable: boolean;
+  pcSwitchPending: boolean;
   profileName?: string;
   syncOptions?: { autoSync: boolean; intervalSeconds: number; setAutoSync: (enabled: boolean) => void; setIntervalSeconds: (seconds: number) => void };
   activeTab: MobileTabId;
@@ -365,6 +369,10 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   const finishedLocalRun = useRef<string | undefined>(undefined);
   const pcMirrorReadOnly = hasPcMirror(focus, live) && !canControlPc(live);
   const scheduledSwitchTarget = getScheduledSwitchTarget(focus, live);
+  const pendingPcSwitch = useRef<{key:string;targetId:string} | undefined>(undefined);
+  const confirmedPcSwitchTarget = useRef<string | undefined>(undefined);
+  const [pcSwitchPending,setPcSwitchPending]=useState(false);
+  const pcSwitchAvailable = Boolean(hasPcMirror(focus,live) && live?.onFocusSwitch && pendingSessionPrompt?.block.focusSwitchFingerprint);
   const switchPromptRef = useRef<typeof pendingSessionPrompt>(null);
   useLayoutEffect(() => {
     switchPromptRef.current = pendingSessionPrompt;
@@ -612,9 +620,14 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     }); });
     if (timer.running && !pcWasRunning.current) {
       setActiveTabState('focus');
-      if (timer.phase === 'focus') showPhoneToast('Focus started on your PC · timer synchronized');
+      if (timer.phase === 'focus' && (!timer.calendarSessionId ||
+          (timer.calendarSessionId !== pendingPcSwitch.current?.targetId &&
+           timer.calendarSessionId !== confirmedPcSwitchTarget.current))) {
+        showPhoneToast('Focus started on your PC · timer synchronized');
+      }
       if (!sessionStartEpoch) setSessionStartEpoch(Date.now() - elapsed * 1000);
     }
+    if (confirmedPcSwitchTarget.current===timer.calendarSessionId) confirmedPcSwitchTarget.current=undefined;
     if (phase === 'idle') setSessionStartEpoch(0);
     pcWasRunning.current = timer.running;
   }, [live?.pcFocus, live?.connected]);
@@ -1089,8 +1102,36 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     // Ordinary Start cannot atomically save the old Windows run and start the
     // new one. Never queue an outgoing record or send Start for an engaged PC.
     const destination = getScheduledSwitchTarget(latest.focus, latest.live);
-    if (destination === 'pc-engaged' || destination === 'reconnect') {
-      showPhoneToast(destination === 'pc-engaged' ? PC_SWITCH_ON_DESKTOP : PC_MIRROR_RECONNECT);
+    if (destination === 'reconnect') {
+      showPhoneToast(PC_MIRROR_RECONNECT);
+      return;
+    }
+    if (destination === 'pc-engaged') {
+      if (pendingPcSwitch.current) return;
+      if (!hasPcMirror(latest.focus,latest.live) || !targetBlock?.focusSwitchFingerprint || !targetBlock.calendarStartMs ||
+          currentPrompt.block.focusSwitchFingerprint !== targetBlock.focusSwitchFingerprint) {
+        showPhoneToast(PC_SWITCH_ON_DESKTOP);
+        return;
+      }
+      const result = latest.live?.onFocusSwitch?.({id:targetBlock.id,startAtMs:targetBlock.calendarStartMs,
+        durationMinutes:targetBlock.durationMin,fingerprint:targetBlock.focusSwitchFingerprint});
+      if (!result) {showPhoneToast(PC_SWITCH_ON_DESKTOP);return;}
+      const key=currentPrompt.occurrenceKey;
+      const owner=latest.live?.focusOwner;
+      pendingPcSwitch.current={key,targetId:targetBlock.id};
+      setPcSwitchPending(true);
+      showPhoneToast('Waiting for Windows to save the switch…');
+      void result.then(outcome=>{
+        if (pendingPcSwitch.current?.key!==key) return;
+        pendingPcSwitch.current=undefined;
+        setPcSwitchPending(false);
+        if (activeFocus.current.live?.focusOwner!==owner) return;
+        if (outcome==='saved') {
+          confirmedPcSwitchTarget.current=targetBlock.id;
+          setPendingSessionPrompt(previous=>previous?.occurrenceKey===key?null:previous);
+          showPhoneToast(`Switched to ${targetBlock.title} on Windows.`);
+        } else showPhoneToast('Could not confirm the switch. Check the timer on your PC before trying again.');
+      });
       return;
     }
 
@@ -1664,6 +1705,8 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     calendarWeekStartMs,
     pcMirrorReadOnly,
     scheduledSwitchTarget,
+    pcSwitchAvailable,
+    pcSwitchPending,
     profileName: live?.profileName,
     syncOptions: live?.setAutoSync && live.setSyncIntervalSeconds ? {
       autoSync: live.autoSync !== false,
