@@ -1,5 +1,6 @@
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
+import { GOAL_LINK_GUIDANCE, GOAL_LINK_UNVERIFIED, looksLikeGoalTaskLink, makeGoalTaskLinkEdit, resolveGoalTaskLink } from './goalTaskLinkProposal';
 import { protectsHistoryFromRewrite } from './historyEdit';
 import { projectPracticeQuizzes } from './practiceDiagnostics';
 import {
@@ -1387,6 +1388,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         links:[{route:edit.route,label:edit.routeLabel,itemId:edit.itemId?.()}] };
     }
     const calendarMoveReview = edits.some(edit=>edit.action==='reviewed_calendar_move');
+    const goalLinkReview = edits.some(edit=>edit.action==='reviewed_goal_task_link');
     const appliedSummaries: string[] = [];
     const failedSummaries: string[] = [];
     const links: AppliedActionLink[] = [];
@@ -1431,7 +1433,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           if (persistSteps) current.recordPipWriteReceipt(receiptKey, { summary, link });
         });
         if (!ok || (edit.verifyApplied && !edit.verifyApplied(currentApp.current))) {
-          failedSummaries.push(ok && calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
+          failedSummaries.push(ok && goalLinkReview ? GOAL_LINK_UNVERIFIED : ok && calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
             ok && isCalendarRemoval(edit) ? calendarRemovalUnverified :
             edit.failureMessage ?? `Could not apply: ${edit.title}`);
         } else {
@@ -1443,7 +1445,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       if (appliedSummaries.length > 0 && currentApp.current.durableWorkspace) {
         unsavedResults.current.set(messageId, { summaries: appliedSummaries, links,
-          ...(calendarMoveReview ? { failedVerificationMessage: CALENDAR_MOVE_UNVERIFIED } :
+          ...(goalLinkReview ? { failedVerificationMessage: GOAL_LINK_UNVERIFIED } :
+            calendarMoveReview ? { failedVerificationMessage: CALENDAR_MOVE_UNVERIFIED } :
             edits.some(isCalendarRemoval) ? { failedVerificationMessage: calendarRemovalUnverified } : {}),
           ...(postconditions.length ? { verify } : {}),
           ...(persistenceChecks.length ? { verifyPersisted } : {}) });
@@ -1455,14 +1458,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             temporary: false, saved: false, appliedSummaries: [], links: [],
             failedSummaries: [edits.every(edit => edit.action === 'create_goal')
               ? 'Pip could not verify the new goal. Check Goals before trying again.'
-              : calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED : edits.every(isCalendarRemoval)
+              : goalLinkReview ? GOAL_LINK_UNVERIFIED : calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED : edits.every(isCalendarRemoval)
                 ? calendarRemovalUnverified
                 : 'The task changed before Pip could verify the save. Check the task before trying again.'],
           };
         }
         if (!persisted) return {
           temporary: false, saved: false, appliedSummaries: [], links: [],
-          failedSummaries: [calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
+          failedSummaries: [goalLinkReview ? GOAL_LINK_UNVERIFIED : calendarMoveReview ? CALENDAR_MOVE_UNVERIFIED :
             edits.some(isCalendarRemoval) ? calendarRemovalUnverified : TASK_DATE_SAVE_UNVERIFIED],
         };
         unsavedResults.current.delete(messageId);
@@ -1485,7 +1488,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         failedSummaries: [
           ...failedSummaries,
           appliedSummaries.length > 0
-            ? 'Changes are visible in StudyFlow, but saving failed. Retry saving to keep the changes.'
+            ? (goalLinkReview ? GOAL_LINK_UNVERIFIED : 'Changes are visible in StudyFlow, but saving failed. Retry saving to keep the changes.')
             : 'StudyFlow could not apply the requested changes.',
         ],
         links: [],
@@ -1849,6 +1852,35 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           : [...(options?.baseMessages ?? chat.messages), user, reply],
       }));
     };
+    if (!command && !generateImage && looksLikeGoalTaskLink(typed,inline.subjectToken)) {
+      if (activeRequest.current || busy) return;
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      const required = ['tasks','goals','syllabus'] as const;
+      const stillAuthorized = () => a04MountedRef.current && epoch !== undefined &&
+        currentApp.current.getTaskWorkspaceEpoch() === epoch && includeContextRef.current &&
+        activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
+        accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace &&
+        required.every(channel=>!dismissedChannelsRef.current.includes(channel));
+      if (epoch === undefined || overridePrompt !== undefined || options?.readOnly || isHistoricalSnapshot ||
+          options?.sourceNoteId || active.temporary || !localWorkspace.durableWorkspace || currentAttachments.length ||
+          !includeWorkspace || !stillAuthorized() || required.some(channel=>activeExcluded.includes(channel)) ||
+          activeSkipScope || !inline.subject || !inline.subjectToken || inline.unitToken || inline.chapterToken ||
+          inline.unit || inline.chapter || turnScope.scope?.unitId || turnScope.scope?.chapterId) {
+        setNotice(GOAL_LINK_GUIDANCE);
+        return;
+      }
+      // Preserve quoted titles literally: generic channel stripping would
+      // remove e.g. "#tasks" inside a name and could bind a different row.
+      const resolved=resolveGoalTaskLink(typed,inline.subjectToken,inline.subject.id,localWorkspace,new Date().toISOString());
+      if (resolved.kind !== 'ready') {
+        setNotice(resolved.kind==='duplicate'?'That task is already linked to this goal. No changes were made.':
+          'I couldn’t identify one matching task and goal in that subject. '+GOAL_LINK_GUIDANCE);
+        return;
+      }
+      finishCommand({localCommand:true,text:'Review the existing task and goal before linking them.',
+        edit:makeGoalTaskLinkEdit({...resolved.binding,epoch,stillAuthorized})});
+      return;
+    }
     if (calendarMoveCandidate) {
       if (activeRequest.current || busy) return;
       const epoch = localWorkspace.getTaskWorkspaceEpoch();
@@ -6268,7 +6300,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {
       const edits = readCommandReview(message);
-      if (edits.some(edit=>edit.action==='reviewed_calendar_move') &&
+      if (edits.some(edit=>edit.action==='reviewed_calendar_move'||edit.action==='reviewed_goal_task_link') &&
           conversationsRef.current.find(chat=>chat.id===activeIdRef.current)?.messages.find(row=>row.id===message.id)?.edit !== message.edit) return;
       const exactPlan = message.commandReview?.scope?.name === 'plan';
       if (!edits.length || busy || activeRequest.current || (exactPlan && planApprovalLockRef.current)) return;

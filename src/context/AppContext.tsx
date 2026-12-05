@@ -72,6 +72,7 @@ import {
 } from '../data/mockData';
 import { ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
 import { calendarMoveMatches, type CalendarMovePlan } from '../assistant/calendarMoveProposal';
+import { goalTaskLinkMatches, type GoalTaskLinkPlan } from '../assistant/goalTaskLinkProposal';
 import { planCompanionFocusSwitch, readCompanionSwitchRequest } from '../companion/focusSwitch';
 import { commitCompanionSwitch, type CompanionSwitchCommitResult, type CompanionSwitchReceipt } from '../companion/focusSwitchCommit';
 
@@ -294,6 +295,8 @@ interface AppContextValue {
   hasPendingCalendarWrites: () => boolean;
   applyReviewedCalendarMove: (plan:CalendarMovePlan) => boolean;
   verifySavedCalendarMove: (plan:CalendarMovePlan) => Promise<boolean>;
+  applyReviewedGoalTaskLink: (plan: GoalTaskLinkPlan) => boolean;
+  verifySavedGoalTaskLink: (plan: GoalTaskLinkPlan) => Promise<boolean>;
   verifySavedCalendarRemoval: (epoch: number, ids: string[]) => Promise<boolean>;
   verifySavedTaskDate: (expected: {
     epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
@@ -674,6 +677,23 @@ function makeGoalRow(g: Omit<GoalItem, 'id'>): GoalItem {
   };
 }
 
+// Reviewed links cannot overtake goal/task/subject edits previously issued to
+// a lower-priority React lane. Ordinary writes keep their existing scheduling.
+function useTrackedLinkRows<T>(seed: T[] | (() => T[])) {
+  const [rows,setRows]=useState<T[]>(seed);
+  const [settled,setSettled]=useState(0);
+  const issued=useRef(0);
+  const latestSettled=useRef(settled);
+  latestSettled.current=settled;
+  const write=useCallback<React.Dispatch<React.SetStateAction<T[]>>>(change=>{
+    issued.current++;
+    setRows(change);
+    setSettled(value=>value+1);
+  },[]);
+  const pending=useCallback(()=>issued.current!==latestSettled.current,[]);
+  return [rows,write,pending] as const;
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
@@ -708,8 +728,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [density, setDensity] = useState<DensityMode>(initial?.density ?? 'compact');
 
   const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidgetConfig[]>(initial?.dashboardWidgets ?? INITIAL_DASHBOARD_WIDGETS);
-  const [subjects, setSubjects] = useState<Subject[]>(() => (initial?.subjects ?? (!demo ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus));
-  const [tasks, setTasks] = useState<TaskItem[]>(initial?.tasks ?? (!demo ? [] : INITIAL_TASKS));
+  const [subjects, setSubjects, subjectLinkWritesPending] = useTrackedLinkRows<Subject>(() => (initial?.subjects ?? (!demo ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus));
+  const [tasks, setTasks, taskLinkWritesPending] = useTrackedLinkRows<TaskItem>(initial?.tasks ?? (!demo ? [] : INITIAL_TASKS));
   const tasksRef = useRef<TaskItem[]>(tasks);
   tasksRef.current = tasks;
   const [savedSessions, setSavedSessions] = useState<StudySession[]>(initial?.sessions ?? (!demo ? [] : INITIAL_SESSIONS));
@@ -727,7 +747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setSavedSessions(update);
     markCalendarWrite();
   }, [markCalendarWrite]);
-  const [goals, setGoals] = useState<GoalItem[]>(initial?.goals ?? (!demo ? [] : INITIAL_GOALS));
+  const [goals, setGoals, goalLinkWritesPending] = useTrackedLinkRows<GoalItem>(initial?.goals ?? (!demo ? [] : INITIAL_GOALS));
   const issuedGoalIdentityWrites = useRef(0);
   const [settledGoalIdentityWrites, settleGoalIdentityWrite] = useState(0);
   // A previously dispatched rename/create can still be in a lower-priority lane.
@@ -1082,7 +1102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return saveLatestOrdinaryWorkspace();
   }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
 
-  const sameCalendarMoveOwner = (plan:CalendarMovePlan) => Boolean(workspace) && mountedWorkspaceRef.current &&
+  const sameReviewedRecordOwner = (plan:Pick<CalendarMovePlan,'epoch'|'stillAuthorized'>) => Boolean(workspace) && mountedWorkspaceRef.current &&
     liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === plan.epoch &&
     !taskWorkspaceReplacingRef.current && !workspaceReplacementRef.current && !reviewedAttempt.current &&
     plan.stillAuthorized();
@@ -1090,13 +1110,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const applyReviewedCalendarMove: AppContextValue['applyReviewedCalendarMove'] = plan => {
     const snapshot=latestSnapshotRef.current;
     const timer=latestPlannerFocusTimer.current;
-    if(!sameCalendarMoveOwner(plan) || !calendarMoveMatches(snapshot,plan,false) ||
+    if(!sameReviewedRecordOwner(plan) || !calendarMoveMatches(snapshot,plan,false) ||
         issuedCalendarWrites.current!==settledCalendarWrites ||
         latestFocusTimerOrder.current.through!==issuedFocusTimerDispatch.current ||
         (timer.calendarSessionId===plan.before.id && Boolean(timer.startedAtMs))) return false;
     const focusThrough=issuedFocusTimerDispatch.current;
     setSessions(previous => {
-      if (!sameCalendarMoveOwner(plan) || issuedFocusTimerDispatch.current!==focusThrough ||
+      if (!sameReviewedRecordOwner(plan) || issuedFocusTimerDispatch.current!==focusThrough ||
           !calendarMoveMatches({sessions:previous,subjects:latestSnapshotRef.current.subjects},plan,false)) return previous;
       return previous.map(row=>row.id===plan.before.id ? {...row,date:plan.after.date,
         startHour:plan.after.startHour,dayIndex:plan.after.dayIndex} : row);
@@ -1106,7 +1126,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const verifySavedCalendarMove: AppContextValue['verifySavedCalendarMove'] = async plan => {
     const holds = (data:WorkspaceSnapshot|undefined) => !!data && calendarMoveMatches(data,plan,true);
-    const ready = () => sameCalendarMoveOwner(plan) && !workspace?.writer.hasPending?.() &&
+    const ready = () => sameReviewedRecordOwner(plan) && !workspace?.writer.hasPending?.() &&
       holds(savedSnapshot.current) && holds(latestSnapshotRef.current);
     if(!ready()) return false;
     try {
@@ -1117,6 +1137,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const read=workspace?.writer.inspectSavedRecurringWorkspace;
       return Boolean(read && holds(await read()) && ready());
     } catch {return false;}
+  };
+
+  const sameGoalLinkOwner = (plan: GoalTaskLinkPlan) => sameReviewedRecordOwner(plan) &&
+    Boolean(exactWriter || (browserUserId && workspace?.writer.inspectSavedRecurringWorkspace));
+  const goalLinkWritesPendingNow = () =>
+    subjectLinkWritesPending() || taskLinkWritesPending() || goalLinkWritesPending();
+  const applyReviewedGoalTaskLink: AppContextValue['applyReviewedGoalTaskLink'] = plan => {
+    if (!sameGoalLinkOwner(plan) || goalLinkWritesPendingNow() || !goalTaskLinkMatches(latestSnapshotRef.current,plan,false)) return false;
+    setGoals(previous=>{
+      if (!sameGoalLinkOwner(plan) || !goalTaskLinkMatches({...latestSnapshotRef.current,goals:previous},plan,false)) return previous;
+      return previous.map(goal=>goal.id===plan.before.id ? plan.after : goal);
+    });
+    return true;
+  };
+  const verifySavedGoalTaskLink: AppContextValue['verifySavedGoalTaskLink'] = async plan => {
+    const holds=(data:WorkspaceSnapshot|undefined)=>Boolean(data&&goalTaskLinkMatches(data,plan,true));
+    const ready=()=>sameGoalLinkOwner(plan)&&!goalLinkWritesPendingNow()&&!workspace?.writer.hasPending?.()&&
+      holds(latestSnapshotRef.current)&&holds(savedSnapshot.current);
+    if (!ready()) return false;
+    try {
+      if (exactWriter) {
+        const stored=await exactWriter.inspect();
+        return ready()&&stored?.revision===exactWriter.getRevision()&&holds(stored?.data);
+      }
+      const read=workspace?.writer.inspectSavedRecurringWorkspace;
+      return Boolean(read&&holds(await read())&&ready());
+    } catch { return false; }
   };
 
   const verifySavedCalendarRemoval: AppContextValue['verifySavedCalendarRemoval'] = async (epoch, ids) => {
@@ -4035,6 +4082,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           issuedCalendarWrites.current !== settledCalendarWrites,
         applyReviewedCalendarMove,
         verifySavedCalendarMove,
+        applyReviewedGoalTaskLink,
+        verifySavedGoalTaskLink,
         verifySavedCalendarRemoval,
         verifySavedTaskDate,
         commitRecurringSubject,
