@@ -15,7 +15,7 @@ function CheckpointSummary({ checkpoint }: { checkpoint: LocalRecoverySummary })
   const summary = [
     count(checkpoint.subjects, 'subject'), count(checkpoint.tasks, 'task'),
     count(checkpoint.sessions, 'calendar entry', 'calendar entries'), count(checkpoint.goals, 'goal'),
-    count(checkpoint.notes, 'note'),
+    count(checkpoint.notes, 'note'), count(checkpoint.recurringSeries ?? 0, 'recurring series', 'recurring series'),
   ];
   return <p className="text-[12.5px] text-[var(--text-secondary)]">{summary.join(', ')}</p>;
 }
@@ -135,10 +135,15 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
           <div className="mt-3 space-y-2">
             <p className="text-[13px]">Checkpoint from {timeLabel(preview.checkpoint.capturedAt)}:</p>
             <CheckpointSummary checkpoint={preview.checkpoint} />
+            {!isPortableUndoCheckpoint(preview.checkpoint.id) && (
+              <p className="text-[12.5px] text-[var(--text-secondary)]">
+                Recurring series now: {preview.currentRecurringSeries ?? 0}; after restore: {preview.checkpoint.recurringSeries ?? 0}.
+              </p>
+            )}
             <p className="text-[12.5px] text-[var(--text-secondary)]">
               {isPortableUndoCheckpoint(preview.checkpoint.id)
                 ? 'Undo this portable restore by replacing subjects, tasks, one-off calendar entries and goals. Other data stays here. A stale idle Focus selection may be cleared. Newly added dependent study resources prevent undo.'
-                : 'Restore replaces your current study records. Your sign-in, settings, saved Pip memory, and timer stay unchanged.'}
+                : 'Restore replaces study records and recurring schedules, but keeps sign-in, settings, and saved Pip memory. A stale idle Focus selection may be cleared.'}
               {' The current study records become the single new checkpoint, so you can undo from here.'}
             </p>
           </div>

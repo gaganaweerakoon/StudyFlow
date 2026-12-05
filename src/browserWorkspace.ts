@@ -2,8 +2,8 @@ import type { WorkspacePersistence, WorkspaceSnapshot } from './context/AppConte
 import type { StoredSnapshot } from './desktop/storage';
 import { applyPortableStudyBackup, isPortableUndoCheckpoint, makePortableUndoId, undoPortableStudyBackup } from './portableStudyBackup';
 import {
-  applyLocalRecoverySlot, localRecoveryHasEngagedFocus, localRecoverySummary, makeLocalRecoverySlot,
-  readLocalRecoverySlot, LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_LEGACY_UNSUPPORTED, LOCAL_RECOVERY_STALE,
+  applyLocalRecoverySlot, localRecoveryHasEngagedFocus, localRecoveryRecurringSeries, localRecoverySummary, makeLocalRecoverySlot,
+  readLocalRecoverySlot, LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_STALE,
   LOCAL_RECOVERY_STALE_TAB, type BrowserLocalRecovery, type LocalRecoveryView,
 } from './localRecovery';
 
@@ -126,9 +126,9 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
         try {
           const row = active.result as StoredSnapshot<WorkspaceSnapshot> | undefined;
           if ((row?.revision ?? 0) !== revision) throw new Error(LOCAL_RECOVERY_STALE_TAB);
-          if (row?.data.legacyArchive) throw new Error(LOCAL_RECOVERY_LEGACY_UNSUPPORTED);
+          const currentRecurringSeries = row ? localRecoveryRecurringSeries(row.data) : 0;
           const checkpoint = row && readLocalRecoverySlot(slot.result);
-          resolve({ revision, checkpoint: checkpoint ? localRecoverySummary(checkpoint) : null });
+          resolve({ revision, currentRecurringSeries, checkpoint: checkpoint ? localRecoverySummary(checkpoint) : null });
         } catch (error) { reject(error); }
       };
     })),
@@ -194,7 +194,7 @@ export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersis
                 JSON.stringify(slotProof.result) !== JSON.stringify(slot)) {
               throw new Error('The browser did not verify both the workspace and checkpoint.');
             }
-            committed = { view: { revision: nextRevision, checkpoint: localRecoverySummary(slot) }, replacement };
+            committed = { view: { revision: nextRevision, currentRecurringSeries: localRecoveryRecurringSeries(next.data), checkpoint: localRecoverySummary(slot) }, replacement };
           });
         });
       }),

@@ -248,8 +248,70 @@ async function main() {
     await button(empty,'Fixture start new workspace').click();
     const recreated = await eventually(()=>records(empty),p=>p.workspace?.data.tasks[0].title==='New workspace task','ordinary save recreated account row');
     assert.equal(recreated.slot,null,'clean account bootstrap invalidated its orphan in the same transaction');
+    // A real weekly entry in Planner used to hide this entire Settings panel.
+    const weeklyAccount = 'recovery-fixture-weekly';
+    const recurring = await mount(context,'?account=weekly');
+    await button(card(recurring),'Save local checkpoint').click();
+    await card(recurring).getByText('Checkpoint saved in this browser.',{exact:true}).waitFor();
+    assert.equal((await records(recurring,weeklyAccount)).slot.version,1);
+    await button(recurring,'Fixture planner').click();
+    await button(recurring,'Schedule Block').first().click();
+    const editor = recurring.getByRole('dialog',{name:'Schedule Block',exact:true});
+    await editor.getByLabel('Block title').fill('Recovery Tuesday weekly');
+    await editor.getByLabel('Date',{exact:true}).fill(day);
+    await editor.locator('select:has(option[value="weekly"])').selectOption('weekly');
+    await button(editor,'Schedule Block').click();
+    await recurring.getByText('Recovery Tuesday weekly',{exact:true}).first().waitFor();
+    await button(recurring,'Fixture move and remove weekly occurrences').click();
+    const weekly = await eventually(()=>records(recurring,weeklyAccount),p=>
+      p.workspace?.data.legacyArchive?.recurring_events.length===1 &&
+      p.workspace.data.sessions.some(row=>row.id==='legacy-series-1-'+day&&row.startHour===16) &&
+      p.workspace.data.removedOccurrences.includes('legacy-series-1-2028-03-07'),
+    'a Planner-authored weekly rule and two occurrence changes saved');
+    await settings(recurring);
+    const recurringReview = await openReview(recurring);
+    await recurringReview.getByText('Recurring series now: 1; after restore: 0.',{exact:true}).waitFor();
+    await recurring.evaluate(()=>{
+      const original = IDBDatabase.prototype.transaction;
+      document.body.dataset.lateFocusDispatched = '0';
+      IDBDatabase.prototype.transaction = function(...args) {
+        const tx = original.apply(this,args);
+        if (tx.mode === 'readwrite' && tx.objectStoreNames.contains('account-workspaces')) {
+          IDBDatabase.prototype.transaction = original;
+          // Active row and sidecar have been read back and committed, but
+          // AppProvider has not yet adopted the transaction's acknowledgment.
+          tx.addEventListener('complete',()=>{
+            document.body.dataset.lateFocusDispatched = '1';
+            window.dispatchEvent(new Event('fixture-recovery-background-focus'));
+          },{once:true});
+        }
+        return tx;
+      };
+    });
+    await button(recurringReview,'Restore study records').click();
+    await card(recurring).getByText(/^Study records restored[.]/u).waitFor();
+    const restoredPlain = await records(recurring,weeklyAccount);
+    assert.equal(restoredPlain.workspace.data.legacyArchive,undefined);
+    assert.equal(restoredPlain.slot.version,2);
+    assert.equal(await recurring.locator('body').getAttribute('data-late-focus-dispatched'),'1');
+    assert.equal((await documentState(recurring)).focus.running,false);
+    assert.ok(!restoredPlain.workspace.data.focusClock?.timer.running);
+    assert.deepEqual(JSON.parse(restoredPlain.slot.payloadJson).legacyArchive,
+      JSON.parse(JSON.stringify(weekly.workspace.data.legacyArchive)));
+    await recurring.close();
+    const reopened = await mount(context,'?account=weekly');
+    const undoWeekly = await openReview(reopened);
+    await undoWeekly.getByText('Recurring series now: 0; after restore: 1.',{exact:true}).waitFor();
+    await button(undoWeekly,'Restore study records').click();
+    await card(reopened).getByText(/^Study records restored[.]/u).waitFor();
+    assert.deepEqual((await records(reopened,weeklyAccount)).workspace.data.legacyArchive,JSON.parse(restoredPlain.slot.payloadJson).legacyArchive);
+    await button(reopened,'Fixture planner').click();
+    await reopened.getByText('Recovery Tuesday weekly',{exact:true}).first().waitFor();
+    const calendar = (await documentState(reopened)).projectedCalendar;
+    assert.equal(calendar.find(row=>row.id==='legacy-series-1-'+day)?.startHour,16);
+    assert.equal(calendar.some(row=>row.id==='legacy-series-1-2028-03-07'),false);
     assert.deepEqual(api,[],'no unexpected endpoints, credentials, or workspace uploads');
-    console.log('PASS: IndexedDB checkpoint, cancellation, verified A restore and B undo, actual Tasks/Planner/Goals, timer guards, other tab and account isolation, orphan purge and export separation.');
+    console.log('PASS: IndexedDB checkpoint, cancellation, verified A restore and B undo, actual Tasks/Planner/Goals, timer guards, other tab and account isolation, orphan purge, export separation, recurring Planner changes and late Focus fencing.');
   } finally { await browser.close(); }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

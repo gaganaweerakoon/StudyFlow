@@ -14,7 +14,9 @@ const TasksView = lazy(() => import('../../src/components/views/TasksView').then
 const PlannerView = lazy(() => import('../../src/components/views/PlannerView').then(m => ({ default:m.PlannerView })));
 const GoalsView = lazy(() => import('../../src/components/views/GoalsView').then(m => ({ default:m.GoalsView })));
 const query = new URLSearchParams(location.search);
-const uid = query.get('account') === 'alternate' ? 'recovery-fixture-alt' : 'recovery-fixture-main';
+const account = query.get('account');
+const uid = account === 'alternate' ? 'recovery-fixture-alt' :
+  account === 'weekly' ? 'recovery-fixture-weekly' : 'recovery-fixture-main';
 const day = '2028-02-29';
 
 const seed: WorkspaceSnapshot = {
@@ -52,6 +54,20 @@ function Surface() {
     window.addEventListener('fixture-recovery-background-edit',onBackgroundEdit);
     return () => window.removeEventListener('fixture-recovery-background-edit',onBackgroundEdit);
   }, [updateTask]);
+  useEffect(() => {
+    const start = () => app.toggleFocusRunning();
+    window.addEventListener('fixture-recovery-background-focus',start);
+    return () => window.removeEventListener('fixture-recovery-background-focus',start);
+  }, [app.toggleFocusRunning]);
+  function makeWeeklyExceptions() {
+    const weeklySeries = app.sessions.filter(row=>row.title==='Recovery Tuesday weekly');
+    const original = weeklySeries.find(row=>row.date===day);
+    const later = weeklySeries.find(row=>row.date==='2028-03-07');
+    if (original && later) {
+      app.updateSession(original.id,{startHour:16});
+      app.deleteSession(later.id);
+    }
+  }
   function editToB() {
     app.updateTask('recovery-task', {title:'Recovery B task', dueDate:'2028-03-02',dueLabel:'2028-03-02'});
     app.toggleTaskStatus('recovery-task');
@@ -77,13 +93,14 @@ function Surface() {
       <button onClick={editToB}>Fixture make B edits</button>
       <button onClick={()=>app.updateTask('recovery-task',{title:'Other-tab committed task'})}>Fixture other-tab edit</button>
       <button onClick={()=>app.addTask({...seed.tasks[0],title:'New workspace task'})}>Fixture start new workspace</button>
+      <button onClick={makeWeeklyExceptions}>Fixture move and remove weekly occurrences</button>
       <button onClick={app.toggleFocusRunning}>Fixture toggle focus</button>
       <button onClick={()=>app.takeFocusBreak(5)}>Fixture take focus break</button>
       <button onClick={app.endFocusBreak}>Fixture return to paused focus</button>
       <button onClick={app.resetFocusTimer}>Fixture reset focus</button>
     </nav>
     <output hidden data-testid="fixture-state">{JSON.stringify({
-      tasks:app.tasks, sessions:app.savedSessions, goals:app.goals, preferences:app.preferences,
+      tasks:app.tasks, sessions:app.savedSessions, projectedCalendar:app.sessions, goals:app.goals, preferences:app.preferences,
       focus:{running:app.focusTimer.running, phase:app.focusTimer.phase, paused:Boolean(app.focusTimer.pausedFocus), started:app.focusTimer.startedAtMs !== undefined},
       browserWipeAvailable:Boolean(app.wipeData),
     })}</output>

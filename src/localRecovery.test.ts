@@ -52,7 +52,7 @@ test('legacy, unsupported envelopes, detached graph references and oversized sna
   const current = fixture();
   const slot = makeLocalRecoverySlot(current,'test-slot',100,'checkpoint');
   assert.equal(readLocalRecoverySlot(undefined),null);
-  assert.throws(()=>readLocalRecoverySlot({...slot,version:2}),/invalid study records/u);
+  assert.throws(()=>readLocalRecoverySlot({...slot,version:3}),/invalid study records/u);
   assert.throws(()=>readLocalRecoverySlot({...slot,preferences:{}}),/invalid study records/u);
   assert.throws(()=>applyLocalRecoverySlot({...slot,payloadJson:slot.payloadJson.replace('"taskId":"task"','"taskId":"absent"')},current),
     /invalid study records/u);
@@ -79,4 +79,83 @@ test('local recovery treats a paused break, running focus, and zero-elapsed paus
   assert.equal(localRecoveryHasEngagedFocus({
     ...current,focusClock:{at:100,timer:{...timer,phase:'break'}},
   }),true);
+});
+
+const recurringId = 'legacy-series-1-2028-02-29';
+const weekly = {
+  recurring_events: [{id:1, title:'Weekly physics', weekdays:'1', valid_from:'2028-02-29',
+    start_time:'10:00', end_time:'11:00', subject_id:null, studyflowSubjectId:'physics', blockType:'study'}],
+  recurrence_exceptions:[], recurrence_overrides:[], tasks:[],
+};
+
+test('v2 round trips recurring rules, moved occurrences and removed occurrences; v1 clears and undo reinstates all three', () => {
+  const start = fixture();
+  const current = {
+    ...start, legacyArchive:weekly, removedOccurrences:['legacy-series-1-2028-03-07'],
+    sessions:[...start.sessions,{...start.sessions[0],id:recurringId,startHour:13,recurring:true}],
+  };
+  const before = makeLocalRecoverySlot(start,'plain',100,'checkpoint');
+  const undo = makeLocalRecoverySlot(current,'weekly',200,'before-restore');
+  assert.equal(before.version,1);
+  assert.equal(undo.version,2);
+  assert.equal(localRecoverySummary(undo).recurringSeries,1);
+  const restored = applyLocalRecoverySlot(before,current);
+  assert.equal(restored.legacyArchive,undefined);
+  assert.equal(restored.sessions.some(row=>row.id===recurringId),false);
+  assert.deepEqual(restored.removedOccurrences,[]);
+  const undone = applyLocalRecoverySlot(undo,restored);
+  assert.deepEqual(undone.legacyArchive,weekly);
+  assert.deepEqual(undone.sessions,current.sessions);
+  assert.deepEqual(undone.removedOccurrences,current.removedOccurrences);
+  assert.equal(undone.preferences,current.preferences);
+});
+
+test('v2 refuses legacy or malformed mixed archives without coercing recurring data', () => {
+  const current = fixture();
+  for (const archive of [
+    {...weekly, subjects:[]},
+    {...weekly, recurrence_overrides:[{id:1}]},
+    {...weekly, recurring_events:[{...weekly.recurring_events[0], studyflowSubjectId:'gone'}]},
+    {...weekly, recurring_events:[{...weekly.recurring_events[0], weekdays:'1,1'}]},
+  ]) {
+    assert.throws(()=>makeLocalRecoverySlot({...current,legacyArchive:archive},'bad',100,'checkpoint'),
+      /imported legacy schedules/u);
+  }
+  for (const occurrence of ['legacy-series-2-2028-02-29','legacy-series-1-2028-02-30']) {
+    assert.throws(()=>makeLocalRecoverySlot({...current,legacyArchive:weekly,removedOccurrences:[occurrence]},'bad',100,'checkpoint'),
+      /invalid study records/u);
+    assert.throws(()=>makeLocalRecoverySlot({...current,legacyArchive:weekly,sessions:[{...current.sessions[0],id:occurrence}]},'bad',100,'checkpoint'),
+      /invalid study records/u);
+  }
+  const weeklySlot = makeLocalRecoverySlot({...current,legacyArchive:weekly},'weekly',100,'checkpoint');
+  const json = JSON.parse(weeklySlot.payloadJson);
+  json.legacyArchive.recurring_events[0].valid_from = '2028-02-30';
+  assert.throws(()=>applyLocalRecoverySlot({...weeklySlot,payloadJson:JSON.stringify(json)},current),
+    /invalid study records/u);
+});
+
+test('restoring a missing or newly ineligible recurring occurrence clears the idle selection, but keeps the clock', () => {
+  const plain = fixture();
+  const timer = {
+    mode:'Pomodoro' as const, phase:'focus' as const, secondsLeft:1200,totalSeconds:1200,
+    elapsedSeconds:0,running:false,subjectId:'physics',taskTitle:'Weekly physics',calendarSessionId:recurringId,
+    cycleCount:0,miniVisible:false,completionModalOpen:false,lastCompletedMinutes:0,
+  };
+  const current = {...plain,legacyArchive:weekly,focusClock:{at:100,timer}};
+  const snapshot = (value: WorkspaceSnapshot) => makeLocalRecoverySlot(value,'focus',100,'checkpoint');
+  assert.equal(applyLocalRecoverySlot(snapshot(current),current).focusClock,current.focusClock);
+  for (const patch of [
+    {status:'completed' as const}, {status:'missed' as const},
+    {blockType:'free' as const}, {blockType:'sleep' as const}, {countsTowardStudy:false},
+  ]) {
+    const changed = {...plain,legacyArchive:weekly,sessions:[...plain.sessions,{
+      ...plain.sessions[0], id:recurringId, title:'Weekly physics',startHour:10, ...patch,
+    }]};
+    const restored = applyLocalRecoverySlot(snapshot(changed),current);
+    assert.equal(restored.focusClock?.timer.calendarSessionId,null);
+    assert.equal(restored.focusClock?.timer.taskTitle,'');
+    assert.equal(restored.focusClock?.timer.secondsLeft,1200);
+    assert.equal(restored.focusClock?.timer.subjectId,'physics');
+  }
+  assert.equal(applyLocalRecoverySlot(snapshot(plain),current).focusClock?.timer.calendarSessionId,null);
 });
