@@ -198,6 +198,41 @@ function resolveSession(
   return undefined;
 }
 
+const CALENDAR_DELETE_STALE = 'The calendar event changed or is no longer available. Nothing was removed. Ask Pip to review the current calendar again.';
+
+function calendarRemovalIdentity(event: StudySession): string {
+  const { date, startHour, durationHours, title, subjectId, status, recurring,
+    blockType, linkedTaskId, countsTowardStudy, notes, location, alarms } = event;
+  return JSON.stringify([date, startHour, durationHours, title, subjectId, status, Boolean(recurring),
+    blockType ?? 'study', linkedTaskId ?? '', countsTowardStudy ?? null, notes ?? '', location ?? '', alarms ?? null]);
+}
+
+/** Bind approval to the precise saved or projected events seen in the review. */
+function reviewedCalendarRemoval(app: Workspace, events: StudySession[]) {
+  const epoch = app.getTaskWorkspaceEpoch();
+  const reviewed = events.map(event => ({ id: event.id, identity: calendarRemovalIdentity(event) }));
+  return {
+    failureMessage: CALENDAR_DELETE_STALE,
+    apply(current: Workspace) {
+      if (epoch === undefined || current.getTaskWorkspaceEpoch() !== epoch || current.hasPendingCalendarWrites()) return false;
+      if (!reviewed.every(({ id, identity }) => {
+        const matches = current.sessions.filter(event => event.id === id);
+        return matches.length === 1 && calendarRemovalIdentity(matches[0]) === identity;
+      })) return false;
+      for (const { id } of reviewed) current.deleteSession(id);
+      return true;
+    },
+    verifyApplied(current: Workspace) {
+      return current.getTaskWorkspaceEpoch() === epoch &&
+        reviewed.every(({ id }) => !current.sessions.some(event => event.id === id));
+    },
+    verifyPersisted(current: Workspace) {
+      return epoch === undefined ? Promise.resolve(false) :
+        current.verifySavedCalendarRemoval(epoch, reviewed.map(({ id }) => id));
+    },
+  };
+}
+
 function resolveLinkedTasks(values: unknown, app: Workspace, subjectId?: string): TaskItem[] | undefined {
   if (!Array.isArray(values) || values.length === 0) return undefined;
   const matches: TaskItem[] = [];
@@ -1426,11 +1461,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         success: `Removed “${event.title}” (${event.date}) from Calendar.`,
         route: 'planner',
         routeLabel: 'Open Planner',
-        apply: (current) => {
-          if (!current.sessions.some((item) => item.id === event.id)) return false;
-          current.deleteSession(event.id);
-          return true;
-        },
+        ...reviewedCalendarRemoval(app, [event]),
       };
     }
 
@@ -1489,12 +1520,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         success: `Removed ${targets.length} calendar ${targets.length === 1 ? 'event' : 'events'}${scopeDesc}.`,
         route: 'planner',
         routeLabel: 'Open Planner',
-        apply: (current) => {
-          const liveTargets = targets.filter((ev) => current.sessions.some((item) => item.id === ev.id));
-          if (liveTargets.length === 0) return false;
-          for (const ev of liveTargets) current.deleteSession(ev.id);
-          return true;
-        },
+        ...reviewedCalendarRemoval(app, targets),
       };
     }
 

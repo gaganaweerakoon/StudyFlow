@@ -286,6 +286,8 @@ interface AppContextValue {
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
+  hasPendingCalendarWrites: () => boolean;
+  verifySavedCalendarRemoval: (epoch: number, ids: string[]) => Promise<boolean>;
   verifySavedTaskDate: (expected: {
     epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
   }) => Promise<boolean>;
@@ -697,7 +699,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [tasks, setTasks] = useState<TaskItem[]>(initial?.tasks ?? (!demo ? [] : INITIAL_TASKS));
   const tasksRef = useRef<TaskItem[]>(tasks);
   tasksRef.current = tasks;
-  const [savedSessions, setSessions] = useState<StudySession[]>(initial?.sessions ?? (!demo ? [] : INITIAL_SESSIONS));
+  const [savedSessions, setSavedSessions] = useState<StudySession[]>(initial?.sessions ?? (!demo ? [] : INITIAL_SESSIONS));
+  const issuedCalendarWrites = useRef(0);
+  const [settledCalendarWrites, settleCalendarWrite] = useState(0);
+  // Keep ordinary changes in their original React lanes. An approval must not
+  // overtake an earlier, not yet rendered change to the calendar projection.
+  const markCalendarWrite = useCallback(() => {
+    issuedCalendarWrites.current++;
+    settleCalendarWrite(count => count + 1);
+  }, []);
+  const setSessions = useCallback<typeof setSavedSessions>(update => {
+    setSavedSessions(update);
+    markCalendarWrite();
+  }, [markCalendarWrite]);
   const [goals, setGoals] = useState<GoalItem[]>(initial?.goals ?? (!demo ? [] : INITIAL_GOALS));
   const issuedGoalIdentityWrites = useRef(0);
   const [settledGoalIdentityWrites, settleGoalIdentityWrite] = useState(0);
@@ -899,8 +913,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     else apply();
   }, []);
 
-  const [removedOccurrences, setRemovedOccurrences] = useState(initial?.removedOccurrences ?? []);
-  const [archive, setArchive] = useState(initial?.legacyArchive);
+  const [removedOccurrences, setSavedOccurrences] = useState(initial?.removedOccurrences ?? []);
+  const [archive, setSavedArchive] = useState(initial?.legacyArchive);
+  const setRemovedOccurrences = useCallback<typeof setSavedOccurrences>(update => {
+    setSavedOccurrences(update);
+    markCalendarWrite();
+  }, [markCalendarWrite]);
+  const setArchive = useCallback<typeof setSavedArchive>(update => {
+    setSavedArchive(update);
+    markCalendarWrite();
+  }, [markCalendarWrite]);
   const [calendarDay, setCalendarDay] = useState(() => localDay());
   const [calendarProjectionAnchor, setCalendarProjectionAnchor] = useState<string | null>(null);
   useEffect(() => {
@@ -1035,6 +1057,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
     return saveLatestOrdinaryWorkspace();
   }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
+
+  const verifySavedCalendarRemoval: AppContextValue['verifySavedCalendarRemoval'] = async (epoch, ids) => {
+    const sameWriter = () => Boolean(workspace) && mountedWorkspaceRef.current &&
+      liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === epoch &&
+      !taskWorkspaceReplacingRef.current && !workspaceReplacementRef.current && !reviewedAttempt.current &&
+      !workspace?.writer.hasPending?.();
+    const removed = (data: WorkspaceSnapshot | undefined) => Boolean(data &&
+      ids.every(id => !data.sessions.some(session => session.id === id) &&
+        (!id.startsWith('legacy-series-') || data.removedOccurrences?.includes(id))));
+    if (!sameWriter() || !removed(savedSnapshot.current)) return false;
+    try {
+      if (exactWriter) {
+        const stored = await exactWriter.inspect();
+        return sameWriter() && stored?.revision === exactWriter.getRevision() &&
+          removed(stored?.data) && removed(savedSnapshot.current);
+      }
+      const stored = await workspace?.writer.inspectSavedRecurringWorkspace?.();
+      return sameWriter() && removed(stored) && removed(savedSnapshot.current);
+    } catch {
+      return false;
+    }
+  };
 
   const verifySavedTaskDate: AppContextValue['verifySavedTaskDate'] = async (expected) => {
     const sameWriter = () => Boolean(workspace) && mountedWorkspaceRef.current &&
@@ -3791,6 +3835,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
+        hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
+          workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || Boolean(reviewedAttempt.current) ||
+          issuedCalendarWrites.current !== settledCalendarWrites,
+        verifySavedCalendarRemoval,
         verifySavedTaskDate,
         commitRecurringSubject,
         commitExplicitPipMemory,

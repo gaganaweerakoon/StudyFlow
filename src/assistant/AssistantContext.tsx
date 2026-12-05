@@ -539,6 +539,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     links: AppliedActionLink[];
     verify?: () => boolean;
     verifyPersisted?: () => Promise<boolean>;
+    failedVerificationMessage?: string;
   }>());
   const pendingNote = useRef<{
     chatId: string;
@@ -1315,6 +1316,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }
 
+  const isCalendarRemoval = (edit: WorkspaceEdit) => edit.action === 'delete_event' || edit.action === 'delete_events';
+  const calendarRemovalBatchGuidance = 'Nothing was removed. Ask Pip to review one calendar event or one deletion batch at a time.';
+  const calendarRemovalUnverified = 'Pip could not verify the calendar removal. Check Planner before trying again.';
+
   function readCommandReview(message: ChatMessage): WorkspaceEdit[] {
     const review = message.commandReview;
     if (!review) return message.pendingEdits ?? (message.edit ? [message.edit] : []);
@@ -1339,6 +1344,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     persistSteps = false,
     exactPlan = false,
   ) {
+    if (edits.length > 1 && edits.some(isCalendarRemoval)) return {
+      temporary: false, saved: false, appliedSummaries: [], links: [],
+      failedSummaries: [calendarRemovalBatchGuidance],
+    };
     if (exactPlan) {
       const selected = edits.filter((edit, index) => !selection || selectedReviewAction(edit, selection[index]));
       // This loop persists per-envelope receipts. Never partially apply a plan
@@ -1419,7 +1428,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           if (persistSteps) current.recordPipWriteReceipt(receiptKey, { summary, link });
         });
         if (!ok || (edit.verifyApplied && !edit.verifyApplied(currentApp.current))) {
-          failedSummaries.push(edit.failureMessage ?? `Could not apply: ${edit.title}`);
+          failedSummaries.push(ok && isCalendarRemoval(edit) ? calendarRemovalUnverified :
+            edit.failureMessage ?? `Could not apply: ${edit.title}`);
         } else {
           if (edit.verifyApplied) postconditions.push(edit.verifyApplied);
           if (edit.verifyPersisted) persistenceChecks.push(edit.verifyPersisted);
@@ -1429,6 +1439,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       if (appliedSummaries.length > 0 && currentApp.current.durableWorkspace) {
         unsavedResults.current.set(messageId, { summaries: appliedSummaries, links,
+          ...(edits.some(isCalendarRemoval) ? { failedVerificationMessage: calendarRemovalUnverified } : {}),
           ...(postconditions.length ? { verify } : {}),
           ...(persistenceChecks.length ? { verifyPersisted } : {}) });
         await currentApp.current.saveWorkspace();
@@ -1439,19 +1450,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             temporary: false, saved: false, appliedSummaries: [], links: [],
             failedSummaries: [edits.every(edit => edit.action === 'create_goal')
               ? 'Pip could not verify the new goal. Check Goals before trying again.'
-              : 'The task changed before Pip could verify the save. Check the task before trying again.'],
+              : edits.every(isCalendarRemoval)
+                ? calendarRemovalUnverified
+                : 'The task changed before Pip could verify the save. Check the task before trying again.'],
           };
         }
         if (!persisted) return {
           temporary: false, saved: false, appliedSummaries: [], links: [],
-          failedSummaries: [TASK_DATE_SAVE_UNVERIFIED],
+          failedSummaries: [edits.some(isCalendarRemoval) ? calendarRemovalUnverified : TASK_DATE_SAVE_UNVERIFIED],
         };
         unsavedResults.current.delete(messageId);
       }
       return {
         // A refusal in a temporary workspace is still a refusal, not a preview edit.
         temporary: !currentApp.current.durableWorkspace &&
-          (appliedSummaries.length > 0 || !edits.some(edit => edit.action === 'create_goal')),
+          (appliedSummaries.length > 0 || !edits.some(edit =>
+            edit.action === 'create_goal' || edit.action === 'delete_event' || edit.action === 'delete_events')),
         saved: currentApp.current.durableWorkspace && appliedSummaries.length > 0,
         appliedSummaries,
         failedSummaries,
@@ -3914,9 +3928,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             }
 
             const blockedCreate = parsedEdits.find(edit => edit.action === 'create_goal' && edit.blockedReason);
-            if (blockedCreate || parsedEdits.length !== allRawCommands.length) {
-              finalAssistantText = blockedCreate?.blockedReason ??
-                'No change was saved. Which item and destination should I use?';
+            const splitCalendarRemoval = parsedEdits.length > 1 && parsedEdits.some(isCalendarRemoval);
+            if (blockedCreate || splitCalendarRemoval || parsedEdits.length !== allRawCommands.length) {
+              finalAssistantText = splitCalendarRemoval ? calendarRemovalBatchGuidance :
+                blockedCreate?.blockedReason ?? 'No change was saved. Which item and destination should I use?';
               updateMessage((message) => ({
                 ...message,
                 text: finalAssistantText,
@@ -6163,7 +6178,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         const pending = unsavedResults.current.get(id);
         if (!pending) return;
         const closeUnverifiedTaskRetry = () => {
-          const text = 'Pip could not verify this task save. Check the task before sending a new request.';
+          const text = pending.failedVerificationMessage ??
+            'Pip could not verify this task save. Check the task before sending a new request.';
           unsavedResults.current.delete(id);
           setNotice(text);
           setConversations(items => items.map(chat => ({ ...chat, messages: chat.messages.map(message =>
@@ -6182,7 +6198,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             return;
           }
           if (!persisted) {
-            setNotice(TASK_DATE_SAVE_UNVERIFIED);
+            setNotice(pending.failedVerificationMessage ?? TASK_DATE_SAVE_UNVERIFIED);
             return;
           }
           unsavedResults.current.delete(id);

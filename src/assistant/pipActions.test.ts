@@ -345,6 +345,7 @@ function createMockWorkspace(): Workspace {
       return id;
     },
     getTaskWorkspaceEpoch() { return 0; },
+    hasPendingCalendarWrites() { return false; },
     updateGoal(id: string, patch: Partial<(typeof goals)[number]>) {
       const target = goals.find((x) => x.id === id);
       if (target) Object.assign(target, patch);
@@ -712,6 +713,41 @@ test('delete_event and delete_events require confirmation, resolve by title/date
   assert.equal(delDay.details?.length, 2);
   assert.equal(delDay.apply(ws), true);
   assert.equal(ws.sessions.length, 0);
+});
+
+test('calendar removal refuses a changed reviewed event without removing anything else', () => {
+  const ws = createMockWorkspace();
+  const date = '2028-02-29';
+  const add = (title: string, startHour: number) => {
+    ws.addSession({ title, date, subjectId:'', dayIndex:1, startHour,
+      durationHours:1, status:'upcoming', blockType:'study' });
+    return ws.sessions.find(item => item.title === title)!;
+  };
+  const first = add('Morning Physics', 9);
+  const second = add('Midday Mechanics', 11);
+  const parse = (payload: object) => parseWorkspaceEdit(JSON.stringify(payload), ws)!;
+  const staleSingle = parse({action:'delete_event', id:first.id, date});
+  const staleBulk = parse({action:'delete_events', ids:[first.id,second.id], date});
+  const index = ws.sessions.findIndex(item => item.id === first.id);
+  ws.sessions[index] = { ...first, date:'2028-03-01', startHour:14 };
+  const moved = structuredClone(ws.sessions);
+  assert.equal(staleSingle.apply(ws), false);
+  assert.equal(staleBulk.apply(ws), false);
+  assert.deepEqual(ws.sessions, moved);
+  assert.match(staleSingle.failureMessage ?? '', /Nothing was removed/);
+  assert.match(staleBulk.failureMessage ?? '', /Nothing was removed/);
+
+  const renewed = parse({action:'delete_event', id:first.id, date:'2028-03-01'});
+  assert.equal(renewed.apply(ws), true);
+  assert.equal(renewed.verifyApplied?.(ws), true);
+  assert.ok(ws.sessions.some(item => item.id === second.id));
+
+  const originalDay = parse({action:'delete_events', ids:[second.id], date});
+  const unreviewed = add('Added after review', 16);
+  unreviewed.id = 'calendar-unreviewed-fixture';
+  assert.equal(originalDay.apply(ws), true);
+  assert.equal(originalDay.verifyApplied?.(ws), true);
+  assert.ok(ws.sessions.some(item => item.id === unreviewed.id));
 });
 
 test('negative & destructive actions across tasks, notes, exams, goals, milestones, decks, quizzes, and subjects require confirmation and execute cleanly', () => {
