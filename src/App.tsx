@@ -1,4 +1,5 @@
 import { PublishCompanionCalendar } from './companion/DesktopPairing';
+import { NativeCalendarSyncHost } from './integrations/googleCalendar/NativeCalendarSettingsCard';
 import {Onboarding} from './components/shell/Onboarding';
 /**
  * @license
@@ -210,6 +211,7 @@ const AuthenticatedAppGate: React.FC<{
   return (
     <>
       <PublishCompanionCalendar />
+      <NativeCalendarSyncHost />
       <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
         <StudyFlowShell />
       </AssistantProvider>

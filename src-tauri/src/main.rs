@@ -144,6 +144,7 @@ fn main() {
     tauri::Builder::default()
         .manage(ActiveChat::default())
         .manage(companion::LocalCompanion::default())
+        .manage(google::GoogleCalendarTokenCache::default())
         .setup(|app| {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
@@ -162,7 +163,14 @@ fn main() {
             companion::companion_request,
             companion::pip_relay,
             companion::local_companion,
-            google::google_sign_in
+            google::google_sign_in,
+            google::google_calendar_connect,
+            google::google_calendar_status,
+            google::google_calendar_disconnect,
+            google::google_calendar_ensure_calendar,
+            google::google_calendar_create_event,
+            google::google_calendar_get_event,
+            google::google_calendar_update_event
         ])
         .run(tauri::generate_context!())
         .expect("failed to start StudyFlow");

@@ -100,7 +100,7 @@ export const SettingsView: React.FC = () => {
   } = useAssistant();
   const { user, syncing, syncProfileToCloud, saveCloudProfilePatch } = useAuth();
   const integrationsMode: GoogleWorkspaceCardMode | null = isTauri()
-    ? 'tauri_unavailable'
+    ? 'tauri_native'
     : demo && !durableWorkspace
       ? 'demo'
       : !demo && !isSitesBuild

@@ -17,7 +17,9 @@ import {
   setMockGoogleWorkspaceConnection,
 } from './mockGoogleWorkspaceSession';
 
-export type GoogleWorkspaceCardMode = 'demo' | 'live' | 'tauri_unavailable';
+import { NativeCalendarSettingsCard } from './googleCalendar/NativeCalendarSettingsCard';
+
+export type GoogleWorkspaceCardMode = 'demo' | 'live' | 'tauri_unavailable' | 'tauri_native';
 
 interface GoogleWorkspaceSettingsCardProps {
   mode?: GoogleWorkspaceCardMode;
@@ -339,6 +341,9 @@ export function GoogleWorkspaceSettingsCard({
 }: GoogleWorkspaceSettingsCardProps) {
   if (mode === 'demo') {
     return <DemoGoogleWorkspaceSettingsCard />;
+  }
+  if (mode === 'tauri_native') {
+    return <NativeCalendarSettingsCard />;
   }
   return <LiveGoogleWorkspaceSettingsCard unavailableForDesktop={mode === 'tauri_unavailable'} />;
 }

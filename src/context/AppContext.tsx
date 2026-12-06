@@ -25,6 +25,14 @@ import {
 } from '../utils/taskPlannerLink';
 import React, { createContext, startTransition, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
+import {
+  dropUnsentNativeBlock,
+  enqueueOrdinaryBlockMutation,
+  isOrdinaryPlannerBlock,
+  normalizeNativeCalendarWorkspaceState,
+  projectOrdinaryPlannerBlock,
+  type NativeCalendarWorkspaceState,
+} from '../integrations/googleCalendar/nativeOutbox';
 import type {
   AchievementBadge,
   ActiveModalType,
@@ -307,6 +315,20 @@ interface AppContextValue {
     snapshot: WorkspaceSnapshot,
     saveCalendarLedger: (accountSub: string, ledger: NonNullable<UserPreferences['googleCalendarSync']>) => Promise<void>,
   ) => Promise<T>) => Promise<T>;
+  nativeCalendarSync?: NativeCalendarWorkspaceState;
+  readNativeCalendarSync: () => NativeCalendarWorkspaceState | undefined;
+  prepareNativeCalendarDispatch: (request: {
+    workspaceId: string;
+    accountSub: string;
+    calendarId: string | null;
+    sourceId?: string;
+    opRevision?: number;
+  }) => Promise<boolean>;
+  commitNativeCalendarSync: (
+    updater: (
+      current: NativeCalendarWorkspaceState | undefined,
+    ) => NativeCalendarWorkspaceState | undefined,
+  ) => Promise<void>;
   savedSessions: StudySession[];
   legacyArchive?: LegacyArchive;
   removedOccurrences: string[];
@@ -551,6 +573,7 @@ export interface WorkspaceSnapshot {
   notifications: NotificationItem[];
   companionOutreachLedger?: CompanionOutreachLedger;
   companionFollowUps?: CompanionFollowUp[];
+  nativeCalendarSync?: NativeCalendarWorkspaceState;
   preferences: UserPreferences;
 }
 
@@ -641,6 +664,7 @@ function snapshotsMatchCommittedA04Note(
     'notifications',
     'companionOutreachLedger',
     'companionFollowUps',
+    'nativeCalendarSync',
     'preferences',
   ];
   for (const key of nonNoteKeys) {
@@ -959,6 +983,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const [removedOccurrences, setSavedOccurrences] = useState(initial?.removedOccurrences ?? []);
   const [archive, setSavedArchive] = useState(initial?.legacyArchive);
+  const [nativeCalendarSync, setNativeCalendarSync] = useState<NativeCalendarWorkspaceState | undefined>(
+    () => (initial?.nativeCalendarSync ? normalizeNativeCalendarWorkspaceState(initial.nativeCalendarSync) : undefined),
+  );
   const setRemovedOccurrences = useCallback<typeof setSavedOccurrences>(update => {
     setSavedOccurrences(update);
     markCalendarWrite();
@@ -1003,8 +1030,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
     pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
+    ...(nativeCalendarSync ? { nativeCalendarSync } : {}),
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -3124,6 +3152,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         });
       } else {
         setSessions(previous => [...previous, previewEntry]);
+        if (desktop) {
+          setNativeCalendarSync(previous =>
+            enqueueOrdinaryBlockMutation(previous, {
+              session: previewEntry,
+              subjects,
+            }),
+          );
+        }
       }
 
       const durationText = formatSessionDurationCompact(session.durationHours);
@@ -3134,7 +3170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       );
       return weekdays.length ? undefined : createdId;
     },
-    [pushToast, sessions],
+    [desktop, pushToast, sessions, subjects],
   );
 
   const plannerPlacementAvailable = useCallback(() =>
@@ -3252,12 +3288,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const updateSession = useCallback((id: string, input: Partial<StudySession>) => {
     // Links are immutable through ordinary calendar edits; task removal detaches them separately.
     const { linkedTaskId: _ignored, ...patch } = input;
-    const projected = sessions.find(item => item.id === id);
+    const liveSaved = latestSnapshotRef.current.sessions.find(item => item.id === id);
+    const projected = liveSaved ?? sessions.find(item => item.id === id);
     setSessions(prev => {
       if (prev.some(item => item.id === id)) return prev.map(item => item.id === id ? { ...item, ...patch } : item);
       // A missing linked block was deleted, not a legacy occurrence awaiting an override.
       return projected && !projected.linkedTaskId ? [...prev, { ...projected, ...patch }] : prev;
     });
+    if (desktop && projected && (liveSaved || !projected.linkedTaskId)) {
+      const nextBlock: StudySession = { ...projected, ...patch };
+      setNativeCalendarSync(previous => {
+        if (previous && !isOrdinaryPlannerBlock(nextBlock)) {
+          return dropUnsentNativeBlock(previous, `session:${nextBlock.id}`);
+        }
+        return enqueueOrdinaryBlockMutation(previous, {
+          session: nextBlock,
+          subjects,
+        });
+      });
+    }
 
     if (
       projected &&
@@ -3279,7 +3328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         'session-activity',
       );
     }
-  }, [sessions, pushToast]);
+  }, [desktop, sessions, subjects, pushToast]);
 
   const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => {
     const clock = (hours: number) => {
@@ -3297,10 +3346,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const deleteSession = useCallback(
     (id: string) => {
       setSessions((prev) => prev.filter((s) => s.id !== id));
+      if (desktop) setNativeCalendarSync(previous =>
+        previous ? dropUnsentNativeBlock(previous, `session:${id}`) : previous,
+      );
       if (id.startsWith('legacy-series-')) setRemovedOccurrences(previous => [...new Set([...previous, id])]);
       pushToast('Study session removed');
     },
-    [pushToast]
+    [desktop, pushToast]
   );
 
   // Goal mutations
@@ -3716,6 +3768,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
   };
 
+  const readNativeCalendarSync = useCallback(
+    () => latestSnapshotRef.current.nativeCalendarSync,
+    [],
+  );
+
+  const prepareNativeCalendarDispatch: AppContextValue['prepareNativeCalendarDispatch'] = useCallback(
+    async (request) => {
+      if (!exactWriter || !workspace) return false;
+      const epoch = taskWorkspaceEpochRef.current;
+      const isCurrent = () =>
+        mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+        exactWriterRef.current === exactWriter && taskWorkspaceEpochRef.current === epoch &&
+        !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !reviewedAttempt.current;
+      const isCandidate = (data: WorkspaceSnapshot) => {
+        const state = data.nativeCalendarSync;
+        const account = state?.accounts[request.accountSub];
+        if (state?.workspaceId !== request.workspaceId || state.activeAccountSub !== request.accountSub ||
+            !account || !account.publishOptIn || account.connectionStatus !== 'connected' ||
+            account.calendarDeletedPaused || account.calendarId !== request.calendarId) return false;
+        if (!request.sourceId) return request.calendarId === null &&
+          Object.values(account.pendingOps).some(op => isCurrentPlannerOperation(op));
+        const op = account.pendingOps[request.sourceId];
+        return !!op && op.opRevision === request.opRevision && isCurrentPlannerOperation(op);
+
+        function isCurrentPlannerOperation(op: NonNullable<typeof account>['pendingOps'][string]) {
+          const session = data.sessions.find(row => row.id === op.sessionId);
+          const projected = session && projectOrdinaryPlannerBlock({
+            accountSub: request.accountSub, session, subjects: data.subjects, timeZone: account!.timeZone,
+          });
+          // Renaming a subject can change the optional description, but does
+          // not invalidate an unchanged block or stall unrelated queued work.
+          return !!projected && projected.eventId === op.eventId &&
+            projected.summary === op.payload.summary &&
+            canonicalJsonSha256(projected.start) === canonicalJsonSha256(op.payload.start) &&
+            canonicalJsonSha256(projected.end) === canonicalJsonSha256(op.payload.end);
+        }
+      };
+      if (!isCurrent()) return false;
+      await saveLatestOrdinaryWorkspace();
+      if (!isCurrent()) return false;
+      const actual = await exactWriter.inspect();
+      if (!actual || !isCurrent() || exactWriter.hasPending?.()) return false;
+      const live = latestSnapshotRef.current;
+      return isCandidate(actual.data) && isCandidate(live) &&
+        canonicalJsonSha256(actual.data.nativeCalendarSync) === canonicalJsonSha256(live.nativeCalendarSync);
+    },
+    [exactWriter, workspace, saveLatestOrdinaryWorkspace],
+  );
+
+  const commitNativeCalendarSync: AppContextValue['commitNativeCalendarSync'] = useCallback(
+    async (updater) => {
+      if (!mountedWorkspaceRef.current) return;
+      flushSync(() => {
+        setNativeCalendarSync(updater);
+      });
+      await saveLatestOrdinaryWorkspace();
+    },
+    [saveLatestOrdinaryWorkspace],
+  );
+
   // Only the signed-in browser persistence has this sidecar. Demo, native,
   // private-site and injected/general workspace ports don't advertise it.
   const localRecoveryPort = !demo && browserUserId && !reviewedFixture ? workspace?.writer.localRecovery : undefined;
@@ -4018,7 +4130,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const exportWorkspace = () => {
-    const data = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+    const { nativeCalendarSync: _excludedNativeCalendarSync, ...exportable } = snapshot;
+    const data = new Blob([JSON.stringify(exportable, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(data);
     const link = document.createElement('a');
     link.href = url;
@@ -4089,6 +4202,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitRecurringSubject,
         commitExplicitPipMemory,
         withGoogleWorkspaceSnapshot,
+        nativeCalendarSync,
+        readNativeCalendarSync,
+        prepareNativeCalendarDispatch,
+        commitNativeCalendarSync,
         savedSessions,
         legacyArchive: archive,
         removedOccurrences,
