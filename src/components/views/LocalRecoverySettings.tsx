@@ -20,7 +20,11 @@ function CheckpointSummary({ checkpoint }: { checkpoint: LocalRecoverySummary })
   return <p className="text-[12.5px] text-[var(--text-secondary)]">{summary.join(', ')}</p>;
 }
 
-export function LocalRecoverySettings({ controls, portable }: { controls?: LocalRecoveryControls; portable?: PortableBackupControls }) {
+export function LocalRecoverySettings({ controls, portable, portableOnly = false }: {
+  controls?: LocalRecoveryControls;
+  portable?: PortableBackupControls;
+  portableOnly?: boolean;
+}) {
   const status = controls?.status;
   const [view, setView] = useState<LocalRecoveryView>();
   const [preview, setPreview] = useState<LocalRecoveryPreview>();
@@ -30,6 +34,8 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
   const busyRef = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const checkpoint = view?.checkpoint;
+  const portableUndo = checkpoint && isPortableUndoCheckpoint(checkpoint.id);
+  const showUndo = portableOnly && portable && controls && (portableUndo || message || error === LOCAL_RECOVERY_RELOAD);
 
   useEffect(() => {
     let current = true;
@@ -78,16 +84,18 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
       setError('');
       setMessage('');
     }} />}
-    <section aria-label="Same-browser recovery" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4">
-      <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Same-browser recovery</h3>
+    {(!portableOnly || showUndo) && <section aria-label={portableOnly ? 'Portable restore undo' : 'Same-browser recovery'} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4">
+      <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">{portableOnly ? 'Undo last backup restore' : 'Same-browser recovery'}</h3>
       {!controls ? (
         <p className="mt-2 text-[12.5px] text-[var(--text-secondary)]">Available in the standard signed-in browser workspace only.</p>
       ) : (
         <div className="mt-1 space-y-3">
-          <p className="text-[12.5px] text-[var(--text-muted)]">
+          {portableOnly ? <p className="text-[12.5px] text-[var(--text-muted)]">
+            Review the study records saved just before the last file restore.
+          </p> : <p className="text-[12.5px] text-[var(--text-muted)]">
             Save one checkpoint for this StudyFlow account in this browser. Nothing is uploaded.
             Clearing the browser’s site data removes it. For a copy you can keep outside this browser, use a file download.
-          </p>
+          </p>}
           {view ? checkpoint ? (
             <div>
               <p className="text-[13px] font-medium text-[var(--text-primary)]">
@@ -104,19 +112,23 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
           ) : view && (
             <>
               <div className="flex flex-wrap gap-2">
-                <button className={button} type="button" disabled={busy} onClick={() => void perform(async () => {
+                {!portableOnly && <button className={button} type="button" disabled={busy} onClick={() => void perform(async () => {
                   setView(await controls.capture());
                   setMessage('Checkpoint saved in this browser.');
                 })}>
                   {checkpoint ? 'Replace local checkpoint' : 'Save local checkpoint'}
-                </button>
-                <button className={primary} type="button" disabled={busy || !checkpoint} onClick={() => void perform(async () => {
-                  setPreview(await controls.prepareRestore());
+                </button>}
+                <button className={primary} type="button" disabled={busy || !checkpoint || (portableOnly && !portableUndo)} onClick={() => void perform(async () => {
+                  const next = await controls.prepareRestore();
+                  if (portableOnly && (!next.checkpoint || !isPortableUndoCheckpoint(next.checkpoint.id))) {
+                    throw new Error('The file restore can no longer be undone. Reopen Settings to check for a newer restore.');
+                  }
+                  setPreview(next);
                 })}>
-                  Review restore
+                  {portableOnly ? 'Review undo' : 'Review restore'}
                 </button>
               </div>
-              {checkpoint && <p className="text-[12px] text-[var(--text-muted)]">Replacing the checkpoint removes the older copy.</p>}
+              {checkpoint && !portableOnly && <p className="text-[12px] text-[var(--text-muted)]">Replacing the checkpoint removes the older copy.</p>}
             </>
           )}
         </div>
@@ -162,7 +174,7 @@ export function LocalRecoverySettings({ controls, portable }: { controls?: Local
           </button>
         </div>
       </dialog>
-    </section>
+    </section>}
     </>
   );
 }

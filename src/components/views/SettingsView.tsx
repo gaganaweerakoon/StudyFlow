@@ -15,7 +15,7 @@ import {
   Keyboard,
   Accessibility,
   Check,
-  Download,
+  FileJson,
   Sparkles,
   Smartphone,
   RefreshCw,
@@ -83,8 +83,6 @@ export const SettingsView: React.FC = () => {
     exportWorkspace,
     localRecovery,
     portableBackup,
-    loadDemoData,
-    importLegacyBackup,
     wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
     legacyCalendar,
     demo,
@@ -723,86 +721,77 @@ export const SettingsView: React.FC = () => {
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Choose what to download or restore. Automatic daily backups aren’t available.
+                  Manage Google Calendar syncing, local backup and export files, and workspace reset. Automatic daily backups aren’t available.
                 </p>
               </div>
 
-              <section
-                aria-label="Workspace data export"
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4 space-y-3"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                      Workspace data export
-                    </h3>
-                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      Download a raw JSON copy of this workspace. It may include local settings and saved Pip memory.
-                      StudyFlow cannot restore an exported workspace JSON file.
-                      {portableBackup && ' For a restorable study-only file, use Portable study backup below.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={exportWorkspace}
-                    className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] sm:self-auto"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                  >
-                    <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Export Workspace JSON
-                  </button>
+              {integrationsMode && (
+                <div className="[&>section]:border-t-0 [&>section]:pt-0">
+                  <GoogleWorkspaceSettingsCard mode={integrationsMode} />
                 </div>
-
-                {(demo || legacyCalendar) && (
-                  <div className="border-t border-[var(--border-subtle)] pt-3">
-                    <button
-                      type="button"
-                      onClick={loadDemoData}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      Load Demo Data
-                    </button>
-                  </div>
-                )}
-              </section>
-
-              {importLegacyBackup && (
-                <section
-                  aria-label="Legacy SQLite import"
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4"
-                >
-                  <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Legacy SQLite import</h3>
-                  <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                    Import a compatible SQLite database from an older StudyFlow app. This does not accept JSON.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void importLegacyBackup()}
-                    className="mt-3 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                  >
-                    <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Import legacy SQLite backup
-                  </button>
-                </section>
               )}
 
-              <LocalRecoverySettings controls={localRecovery} portable={portableBackup} />
-
-              {integrationsMode && <GoogleWorkspaceSettingsCard mode={integrationsMode} />}
+              <section aria-labelledby="local-files-heading" className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
+                <div>
+                  <h3 id="local-files-heading" className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
+                    Local files
+                  </h3>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                    {portableBackup
+                      ? 'Portable study backups are restorable here and exclude uploaded files. Raw JSON exports are for archiving only.'
+                      : 'Raw workspace JSON exports are for archiving only.'}
+                  </p>
+                </div>
+                <div className={portableBackup ? 'grid grid-cols-1 items-start gap-3 lg:grid-cols-2' : 'grid grid-cols-1 gap-3'}>
+                  {portableBackup && (
+                    <div className="min-w-0 space-y-3">
+                      <LocalRecoverySettings controls={localRecovery} portable={portableBackup} portableOnly />
+                    </div>
+                  )}
+                  <section
+                    aria-label="Workspace data export"
+                    className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4"
+                  >
+                    <div className="space-y-2">
+                      <div>
+                        <h4 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Raw workspace JSON</h4>
+                        <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                          <span className="font-medium text-[var(--text-secondary)]">Export only</span>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span>Cannot be restored</span>
+                        </p>
+                      </div>
+                      <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+                        Download a raw JSON copy to your device. It may include local settings and saved assistant memory.
+                      </p>
+                    </div>
+                    <div className="border-t border-[var(--border-subtle)] pt-3">
+                      <button
+                        type="button"
+                        onClick={exportWorkspace}
+                        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <FileJson className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Export Workspace JSON
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              </section>
 
               {wipeData && (
                 <section
                   aria-label="Reset Workspace Data"
                   className="border-t border-[var(--border-subtle)] pt-5"
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.04] p-4 dark:bg-rose-500/[0.08] sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                        Reset Workspace Data
-                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                        <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Reset workspace data</h3>
+                      </div>
                       <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                        Selectively clear subjects, tasks, calendar schedules, or study items from this workspace.
+                        Permanently clear selected subjects, tasks, calendar schedules, or study items from this workspace.
                       </p>
                     </div>
                     <button

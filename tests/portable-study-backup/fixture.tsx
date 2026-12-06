@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AssistantProvider } from '../../src/assistant/AssistantContext';
 import { openBrowserWorkspace } from '../../src/browserWorkspace';
 import { AppProvider, useApp, type WorkspaceSnapshot } from '../../src/context/AppContext';
@@ -46,6 +46,7 @@ const seed: WorkspaceSnapshot = {
 
 function Surface() {
   const app = useApp();
+  const [checkpointFixtureState,setCheckpointFixtureState] = useState('');
   useEffect(() => {
     const edit = () => app.updateTask(taskId,{title:label+' changed during review'});
     const focus = () => app.toggleFocusRunning();
@@ -58,6 +59,11 @@ function Surface() {
   }, [app.updateTask, app.toggleFocusRunning]);
   return <div className="h-screen overflow-auto">
     <nav aria-label="Disposable test navigation" className="flex flex-wrap gap-2">
+      <button onClick={() => void app.localRecovery?.capture().then(
+        () => setCheckpointFixtureState('Fixture checkpoint saved'),
+        error => setCheckpointFixtureState(String(error)),
+      )}>Fixture seed legacy checkpoint</button>
+      {checkpointFixtureState && <output>{checkpointFixtureState}</output>}
       <button onClick={() => app.setRoute('settings')}>Fixture settings</button>
       <button onClick={() => app.setRoute('tasks')}>Fixture tasks</button>
       <button onClick={() => app.setRoute('planner')}>Fixture planner</button>
@@ -65,6 +71,7 @@ function Surface() {
       <button onClick={() => app.toggleFocusRunning()}>Fixture start focus</button>
       <button onClick={() => app.resetFocusTimer()}>Fixture reset focus</button>
       <button onClick={() => app.setFocusContext('Source-subject','Source study calendar','Source-session')}>Fixture select imported Focus scope</button>
+      <button onClick={() => app.triggerCompleteFocusSession()}>Fixture finish measured focus</button>
       <button onClick={() => app.submitFocusCompletion(4)}>Fixture record new study history</button>
     </nav>
     <output hidden data-testid="portable-fixture-state">

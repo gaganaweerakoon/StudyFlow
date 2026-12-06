@@ -1,9 +1,9 @@
+use crate::google_loopback::{read_callback, BrowserSignal, BrowserSignIn, CallbackOutcome, SIGN_IN_TIMEOUT};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
     net::TcpListener,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -37,6 +37,7 @@ struct CachedAccessToken {
 pub struct GoogleCalendarTokenCache(
     Mutex<HashMap<String, CachedAccessToken>>,
     Mutex<HashMap<String, CalendarLifecycle>>,
+    BrowserSignIn,
 );
 
 #[derive(Default)]
@@ -81,12 +82,6 @@ impl GoogleCalendarTokenCache {
         let (current, _) = self.ticket(sub)?;
         if current == generation { Ok(()) } else { Err(fenced()) }
     }
-}
-
-enum CallbackOutcome {
-    Code(String),
-    Denied,
-    Cancelled,
 }
 
 fn calendar_err(code: &str, message: &str, retryable: bool) -> String {
@@ -307,6 +302,7 @@ async fn run_pkce_loopback_oauth(
     scope: &str,
     extra_params: &[(&str, &str)],
     callback_body: &'static str,
+    signal: Option<Arc<BrowserSignal>>,
 ) -> Result<(CallbackOutcome, String, String), String> {
     let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let state = Uuid::new_v4().to_string();
@@ -339,7 +335,7 @@ async fn run_pkce_loopback_oauth(
     }
     open::that_detached(authorization.as_str()).map_err(|_| "Could not open your browser.")?;
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        read_callback(listener, &state, callback_body)
+        read_callback(listener, &state, callback_body, signal.as_deref(), Duration::from_secs(120))
     })
     .await
     .map_err(|_| "Google sign-in was interrupted.")??;
@@ -627,6 +623,7 @@ pub async fn google_sign_in() -> Result<Value, String> {
         "openid email profile",
         &[("prompt", "select_account")],
         "Return to StudyFlow to finish signing in.",
+        None,
     )
     .await?;
     let code = match outcome {
@@ -679,10 +676,19 @@ pub async fn google_sign_in() -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub fn google_calendar_cancel_sign_in(
+    cache: State<'_, GoogleCalendarTokenCache>,
+    attempt_id: String,
+) -> bool {
+    cache.2.cancel(&attempt_id)
+}
+
+#[tauri::command]
 pub async fn google_calendar_connect(
     cache: State<'_, GoogleCalendarTokenCache>,
     expected_account_sub: Option<String>,
     login_hint: Option<String>,
+    attempt_id: String,
 ) -> Result<Value, String> {
     if !cfg!(windows) {
         return Err(calendar_err(
@@ -729,29 +735,41 @@ pub async fn google_calendar_connect(
         extra_params.push(("login_hint", hint));
     }
 
+    if Uuid::parse_str(&attempt_id).is_err() {
+        return Err(calendar_err("transport_error", "Could not identify this sign-in attempt.", false));
+    }
+    let attempt = cache.2.begin(attempt_id)
+        .map_err(|message| calendar_err("transport_error", message, true))?;
     let (outcome, verifier, redirect) = run_pkce_loopback_oauth(
         &client_id,
         &scope,
         &extra_params,
         "Return to StudyFlow to finish connecting Google Calendar.",
+        Some(attempt.signal.clone()),
     )
     .await
-    .map_err(|message| calendar_err("transport_error", &message, true))?;
+    .map_err(|message| {
+        if message == SIGN_IN_TIMEOUT {
+            calendar_err("sign_in_timeout", "Google did not finish connecting. If your browser showed 403 or Access blocked, ask the app publisher to approve this Google account for the pilot, then try again.", true)
+        } else {
+            calendar_err("transport_error", &message, true)
+        }
+    })?;
 
     let code = match outcome {
         CallbackOutcome::Code(code) => code,
         CallbackOutcome::Denied => {
             return Err(calendar_err(
                 "denied",
-                "Google Calendar permission was denied.",
+                "Google did not authorize this connection. If your account was blocked, ask the app publisher to approve it for the pilot or try an approved account.",
                 false,
             ));
         }
         CallbackOutcome::Cancelled => {
             return Err(calendar_err(
-                "denied",
-                "Google Calendar connection was cancelled.",
-                false,
+                "sign_in_cancelled",
+                "Google Calendar sign-in was cancelled. You can try again.",
+                true,
             ));
         }
     };
@@ -1192,65 +1210,6 @@ pub async fn google_calendar_update_event(
         "eventId": safe_event_id,
         "etag": etag,
     }))
-}
-
-fn read_callback(
-    listener: TcpListener,
-    state: &str,
-    response_body: &str,
-) -> Result<CallbackOutcome, String> {
-    let until = Instant::now() + Duration::from_secs(120);
-    while Instant::now() < until {
-        let (mut stream, _) = match listener.accept() {
-            Ok(connection) => connection,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(80));
-                continue;
-            }
-            Err(_) => return Err("Google sign-in was interrupted.".into()),
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-        let mut line = String::new();
-        use std::io::Read;
-        if BufReader::new(&stream)
-            .take(8192)
-            .read_line(&mut line)
-            .is_err()
-        {
-            continue;
-        }
-        let mut parts = line.split_whitespace();
-        if parts.next() != Some("GET") {
-            continue;
-        }
-        let Some(target) = parts
-            .next()
-            .filter(|target| target.starts_with("/callback?"))
-        else {
-            continue;
-        };
-        let Ok(url) = Url::parse(&format!("http://127.0.0.1{target}")) else {
-            continue;
-        };
-        let values: HashMap<_, _> = url.query_pairs().collect();
-        if values.get("state").map(|value| value.as_ref()) != Some(state) {
-            continue;
-        }
-        let _ = write!(
-            stream,
-            "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n{}",
-            response_body.len(),
-            response_body
-        );
-        if values.get("error").map(|value| value.as_ref()) == Some("access_denied") {
-            return Ok(CallbackOutcome::Denied);
-        }
-        return match values.get("code") {
-            Some(code) if !code.is_empty() => Ok(CallbackOutcome::Code(code.to_string())),
-            _ => Ok(CallbackOutcome::Cancelled),
-        };
-    }
-    Err("Google sign-in timed out. Try again from StudyFlow.".into())
 }
 
 #[cfg(test)]

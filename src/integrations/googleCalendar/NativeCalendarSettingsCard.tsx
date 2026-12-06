@@ -196,6 +196,9 @@ export function NativeCalendarSettingsCard({
     typeof navigator !== 'undefined' ? navigator.onLine === false : false,
   );
   const [authBusy, setAuthBusy] = useState(false);
+  const [browserAttemptId, setBrowserAttemptId] = useState<string | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const activeBrowserAttempt = useRef<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [recoveryCalendarId, setRecoveryCalendarId] = useState('');
@@ -266,11 +269,15 @@ export function NativeCalendarSettingsCard({
   }, [savedSessions]);
 
   const handleConnect = async () => {
-    if (authBusy || syncBusy) return;
+    if (authBusy || syncBusy || activeBrowserAttempt.current) return;
     setAuthBusy(true);
     setActionError(null);
     try {
+      const attemptId = globalThis.crypto.randomUUID();
+      activeBrowserAttempt.current = attemptId;
+      setBrowserAttemptId(attemptId);
       const result = await transport.connect({
+        attemptId,
         expectedAccountSub: activeAccount?.accountSub ?? null,
         loginHint: preferences.googleAccount?.email ?? null,
       });
@@ -298,7 +305,31 @@ export function NativeCalendarSettingsCard({
         setActionError(parsed.message);
       }
     } finally {
-      if (mountedRef.current) setAuthBusy(false);
+      activeBrowserAttempt.current = null;
+      if (mountedRef.current) {
+        setAuthBusy(false);
+        setBrowserAttemptId(null);
+        setCancelBusy(false);
+      }
+    }
+  };
+
+  const handleCancelConnect = async () => {
+    if (!browserAttemptId || cancelBusy || !transport.cancelConnect) return;
+    const attemptId = browserAttemptId;
+    setCancelBusy(true);
+    try {
+      const cancelled = await transport.cancelConnect(attemptId);
+      if (!cancelled && mountedRef.current && activeBrowserAttempt.current === attemptId) {
+        // The callback may already be exchanging its code. Keep that attempt
+        // active instead of showing a cancelled state or resending credentials.
+        setCancelBusy(false);
+      }
+    } catch (error) {
+      if (mountedRef.current && activeBrowserAttempt.current === attemptId) {
+        setActionError(parseNativeCalendarError(error).message);
+        setCancelBusy(false);
+      }
     }
   };
 
@@ -535,6 +566,22 @@ export function NativeCalendarSettingsCard({
           )}
         </div>
       </div>
+
+      {browserAttemptId && (
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+          <p>Finish in your browser. If Google shows “Access blocked”, cancel here. The app publisher may need to approve your account for the pilot.</p>
+          {transport.cancelConnect && (
+            <button
+              type="button"
+              onClick={() => void handleCancelConnect()}
+              disabled={cancelBusy}
+              className="rounded-md px-2 py-1 font-semibold text-[var(--text-primary)] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-45"
+            >
+              {cancelBusy ? 'Cancelling…' : 'Cancel sign-in'}
+            </button>
+          )}
+        </div>
+      )}
 
       {actionError && (
         <p role="alert" className="text-[12px] text-rose-700 dark:text-rose-400">

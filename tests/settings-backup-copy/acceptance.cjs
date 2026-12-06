@@ -13,7 +13,6 @@ const region=(page,name)=>page.getByRole('region',{name,exact:true});
 const prefs=page=>page.getByTestId('settings-fixture-preferences').textContent().then(JSON.parse);
 const automatic=page=>page.getByRole('switch',{name:'Automatic daily JSON snapshot',exact:true});
 const portable=page=>region(page,'Portable study backup');
-const recovery=page=>region(page,'Same-browser recovery');
 
 async function observe(page,desktop){
   return page.evaluate(({uid,desktop,desktopKey})=>{
@@ -101,9 +100,13 @@ async function main(){
       }
 
       assert.equal(await automatic(page).count(),0);
-      await page.getByText('Automatic daily backups aren’t available.',{exact:false}).waitFor();
+      for (const hidden of ['Same-browser recovery','Legacy SQLite import']) {
+        assert.equal(await region(page,hidden).count(),0);
+      }
+      assert.equal(await button(page,'Load Demo Data').count(),0);
+      assert.equal(await region(page,'Portable restore undo').count(),0);
       const rawCard=region(page,'Workspace data export');
-      await rawCard.getByText(/StudyFlow cannot restore an exported workspace JSON file/).waitFor();
+      await rawCard.getByText(/can(?:not|.t) (?:be )?restore|not restorable|not a restorable/iu).waitFor();
       const flag=!desktop;
       canaries(await prefs(page),flag);
       const raw=await download(page,rawCard,'Export Workspace JSON');
@@ -115,17 +118,7 @@ async function main(){
 
       if(desktop){
         assert.equal(await portable(page).count(),0);
-        await recovery(page).getByText('Available in the standard signed-in browser workspace only.',{exact:true}).waitFor();
-        assert.equal(await recovery(page).getByRole('button',{name:'Save local checkpoint'}).count(),0);
-        assert.equal(await rawCard.getByText(/For a restorable study-only file/).count(),0);
-        const legacy=region(page,'Legacy SQLite import');
-        await legacy.getByText(/does not accept JSON/).waitFor();
-        const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button(legacy,'Import legacy SQLite backup').click()]);
-        assert.equal(await chooser.element().getAttribute('accept'),'.sqlite,.sqlite3,.db');
-        await chooser.setFiles([]);
       } else {
-        assert.equal(await region(page,'Legacy SQLite import').count(),0);
-        await rawCard.getByText(/For a restorable study-only file/).waitFor();
         const study=await download(page,portable(page),'Download study backup');
         assert.match(study.name,/^studyflow-study-backup-.*[.]json$/u);
         const data=JSON.parse(study.bytes.toString('utf8'));
@@ -134,10 +127,8 @@ async function main(){
         assert.deepEqual(Object.keys(data.data),['subjects','tasks','sessions','goals']);
         assert.equal(data.data.tasks[0].id,'settings-fixture-task');
         assert.doesNotMatch(study.bytes.toString('utf8'),/SYNTHETIC_LOCAL_(?:SETTINGS|MEMORY)_CANARY/u);
-        await button(recovery(page),'Save local checkpoint').click();
-        await recovery(page).getByText('Checkpoint saved in this browser.',{exact:true}).waitFor();
         const checkpoint=await observe(page,false);
-        assert.equal(checkpoint.slot.kind,'checkpoint');
+        assert.equal(checkpoint.slot,null,'opening backup settings must not create a recovery slot');
         await chooseJson(page,raw.bytes);
         await portable(page).getByRole('alert').getByText(/not a valid StudyFlow portable study backup/u).waitFor();
         assert.deepEqual(await observe(page,false),checkpoint);
@@ -155,17 +146,9 @@ async function main(){
       const reopened=await observe(page,desktop);
       canaries(reopened.workspace.data.preferences,flag);
       assert.equal(reopened.workspace.data.tasks[0].title,'Synthetic study record');
-      if(!desktop){
-        assert.equal(reopened.slot.kind,'checkpoint');
-        await button(recovery(page),'Review restore').click();
-        const dialog=page.getByRole('dialog',{name:'Review local restore',exact:true});
-        await dialog.getByText(/1 subject, 1 task/).waitFor();
-        await button(dialog,'Cancel').click();
-        await dialog.waitFor({state:'hidden'});
-        assert.deepEqual(await observe(page,false),reopened);
-      }
+      if(!desktop)assert.equal(reopened.slot,null);
       assert.deepEqual(blocked.uploads,[]);
-      console.log('PASS: '+(desktop?'desktop-shaped raw export + SQLite-only picker':'browser raw/portable distinction, preview/Cancel, checkpoint')+'; cold prefs/data preserved, zero upload');
+      console.log('PASS: '+(desktop?'desktop raw export; unsupported panels hidden':'browser raw/portable distinction, preview/Cancel; retired controls hidden')+'; cold prefs/data preserved, zero upload');
     } finally {
       if(fixture)await fixture.context.close();
       await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:150});

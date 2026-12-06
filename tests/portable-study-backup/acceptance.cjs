@@ -6,7 +6,7 @@ const origin = process.env.PORTABLE_BACKUP_ORIGIN || 'http://127.0.0.1:4513';
 const fixture = origin + '/tests/portable-study-backup/fixture.html';
 const date = new Date('2028-02-29T09:00:00Z');
 const backup = p => p.getByRole('region',{name:'Portable study backup',exact:true});
-const checkpoint = p => p.getByRole('region',{name:'Same-browser recovery',exact:true});
+const checkpoint = p => p.getByRole('region',{name:'Portable restore undo',exact:true});
 const review = p => p.getByRole('dialog',{name:'Review portable study restore',exact:true});
 const button = (root,name) => root.getByRole('button',{name,exact:true});
 const state = p => p.getByTestId('portable-fixture-state').textContent().then(JSON.parse);
@@ -154,8 +154,9 @@ function graph(data,label) {
     const p=await mount(context,'target');
     assert.deepEqual(await observe(p,'source'),{workspace:null,rollback:null},'target Chromium profile has no source workspace DB');
     // Keep a real existing rollback to prove cancellation/failed writes don't lose it.
-    await button(checkpoint(p),'Save local checkpoint').click();
-    await checkpoint(p).getByRole('status').getByText('Checkpoint saved in this browser.',{exact:true}).waitFor();
+    await button(p,'Fixture seed legacy checkpoint').click();
+    await p.getByText('Fixture checkpoint saved',{exact:true}).waitFor();
+    assert.equal(await checkpoint(p).count(),0,'a manual checkpoint must not be exposed as file-restore undo');
     const initial=await observe(p,'target');
     assert.equal(initial.workspace.data.tasks.length,2);
     assert.ok(initial.rollback.id);
@@ -266,7 +267,7 @@ function graph(data,label) {
     await button(fresh,'Data & Backup').click();
     await button(fresh,'Fixture select imported Focus scope').click();
     await waitFor(()=>observe(fresh,'target'),r=>r.workspace.data.focusClock.timer.calendarSessionId==='Source-session','selected imported session persisted');
-    await button(checkpoint(fresh),'Review restore').click();
+    await button(checkpoint(fresh),'Review undo').click();
     const undo = fresh.getByRole('dialog',{name:'Review local restore',exact:true});
     await undo.getByText(/Other data stays here. A stale idle Focus selection may be cleared/u).waitFor();
     await button(undo,'Restore study records').click();
@@ -294,12 +295,18 @@ function graph(data,label) {
 
     // Add actual out-of-format history after the portable restore, then return
     // Focus to idle so only the dependent graph boundary can refuse Undo.
+    await button(virgin,'Fixture start focus').click();
+    await waitFor(()=>state(virgin),r=>r.focus.running,'focus timer started');
+    await virgin.clock.setFixedTime(new Date(date.getTime()+9000));
+    await waitFor(()=>state(virgin),r=>r.focus.elapsedSeconds>0,"measured time has advanced");
+    await button(virgin,'Fixture finish measured focus').click();
+    await waitFor(()=>state(virgin),r=>r.focus.completionModalOpen,'measured focus ready to log');
     await button(virgin,'Fixture record new study history').click();
     await waitFor(()=>observe(virgin,'blank'),r=>r.workspace.data.focusHistory.length===1,'new unrelated history committed');
     await button(virgin,'Fixture reset focus').click();
     const afterNewHistory=await waitFor(()=>observe(virgin,'blank'),
       r=>!r.workspace.data.focusClock.timer.running && r.workspace.data.focusClock.timer.phase==='focus','finished writing new history');
-    await button(checkpoint(virgin),'Review restore').click();
+    await button(checkpoint(virgin),'Review undo').click();
     await checkpoint(virgin).getByRole('alert').getByText(/study resources or history that could lose their links/u).waitFor();
     assert.deepEqual(await observe(virgin,'blank'),afterNewHistory,'undo refuses and preserves new history and last checkpoint');
 

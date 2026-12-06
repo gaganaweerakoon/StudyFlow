@@ -9,6 +9,8 @@ import { INITIAL_SUBJECTS } from '../../src/data/mockData';
 import { DEFAULT_GOAL_VIEW_PREFERENCES } from '../../src/utils/goalFilters';
 import '../../src/index.css';
 
+import { LocalRecoverySettings } from '../../src/components/views/LocalRecoverySettings';
+
 const SettingsView = lazy(() => import('../../src/components/views/SettingsView').then(m => ({ default:m.SettingsView })));
 const TasksView = lazy(() => import('../../src/components/views/TasksView').then(m => ({ default:m.TasksView })));
 const PlannerView = lazy(() => import('../../src/components/views/PlannerView').then(m => ({ default:m.PlannerView })));
@@ -107,7 +109,7 @@ function Surface() {
     <Suspense fallback={<p>Loading fixture screen</p>}>
       <div className="h-[calc(100vh-2rem)]">
         {app.route === 'tasks' ? <TasksView /> : app.route === 'planner' ? <PlannerView /> :
-          app.route === 'goals' ? <GoalsView /> : <SettingsView />}
+          app.route === 'goals' ? <GoalsView /> : <><SettingsView /><LocalRecoverySettings controls={app.localRecovery} /></>}
       </div>
     </Suspense>
   </div>;

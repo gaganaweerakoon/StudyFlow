@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod google;
+mod google_loopback;
 mod companion;
 mod credentials;
 mod ocr;
@@ -165,6 +166,7 @@ fn main() {
             companion::local_companion,
             google::google_sign_in,
             google::google_calendar_connect,
+            google::google_calendar_cancel_sign_in,
             google::google_calendar_status,
             google::google_calendar_disconnect,
             google::google_calendar_ensure_calendar,

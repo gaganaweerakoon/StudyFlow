@@ -22,7 +22,7 @@ import {
   type CalendarSyncErrorCode,
 } from './types';
 
-export type NativeCalendarErrorCode = CalendarSyncErrorCode | 'denied' | 'calendar_create_uncertain' | 'calendar_create_not_sent';
+export type NativeCalendarErrorCode = CalendarSyncErrorCode | 'denied' | 'sign_in_timeout' | 'sign_in_cancelled' | 'calendar_create_uncertain' | 'calendar_create_not_sent';
 
 export class NativeCalendarError extends Error {
   readonly code: NativeCalendarErrorCode;
@@ -65,7 +65,9 @@ export interface NativeCalendarTransport {
   connect(input?: {
     expectedAccountSub?: string | null;
     loginHint?: string | null;
+    attemptId?: string;
   }): Promise<NativeCalendarConnectResult>;
+  cancelConnect?(attemptId: string): Promise<boolean>;
   getCredentialStatus(accountSub: string): Promise<NativeCalendarCredentialStatus>;
   disconnect(accountSub: string): Promise<void>;
   ensureDedicatedCalendar(input: {
@@ -94,6 +96,8 @@ export interface NativeCalendarTransport {
 
 const VALID_ERROR_CODES = new Set<NativeCalendarErrorCode>([
   'denied',
+  'sign_in_timeout',
+  'sign_in_cancelled',
   'calendar_create_uncertain',
   'calendar_create_not_sent',
   'offline',
@@ -153,11 +157,13 @@ export class TauriNativeCalendarTransport implements NativeCalendarTransport {
   async connect(input?: {
     expectedAccountSub?: string | null;
     loginHint?: string | null;
+    attemptId?: string;
   }): Promise<NativeCalendarConnectResult> {
     try {
       const result = await invoke<NativeCalendarConnectResult>('google_calendar_connect', {
         expectedAccountSub: input?.expectedAccountSub ?? null,
         loginHint: input?.loginHint ?? null,
+        attemptId: input?.attemptId ?? globalThis.crypto.randomUUID(),
       });
       if (!result.grantedScopes?.includes(GOOGLE_CALENDAR_APP_CREATED_SCOPE)) {
         throw new NativeCalendarError(
@@ -167,6 +173,14 @@ export class TauriNativeCalendarTransport implements NativeCalendarTransport {
         );
       }
       return result;
+    } catch (error) {
+      throw parseNativeCalendarError(error);
+    }
+  }
+
+  async cancelConnect(attemptId: string): Promise<boolean> {
+    try {
+      return await invoke<boolean>('google_calendar_cancel_sign_in', { attemptId });
     } catch (error) {
       throw parseNativeCalendarError(error);
     }
