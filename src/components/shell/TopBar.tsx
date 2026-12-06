@@ -16,7 +16,6 @@ import {
   GraduationCap,
   Check,
   Settings,
-  User,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../firebase/AuthContext';
@@ -38,7 +37,6 @@ const ROUTE_META: Record<NavRoute, { group: string; title: string; actionLabel?:
   lab: { group: 'Workspace', title: 'Dashboard' },
   analytics: { group: 'Intelligence', title: 'Analytics' },
   assistant: { group: 'Intelligence', title: 'AI Assistant' },
-  achievements: { group: 'Personal', title: 'Achievements' },
   settings: { group: 'Personal', title: 'Settings' },
 };
 
@@ -387,7 +385,7 @@ export const TopBar: React.FC = () => {
                       if (n.companionMessageId) {
                         openCompanionMessage(n.companionMessageId);
                       } else {
-                        setRoute(n.route);
+                        setRoute(n.route === 'achievements' ? 'dashboard' : n.route);
                       }
                       setOpenMenu(null);
                     }}
@@ -484,17 +482,6 @@ export const TopBar: React.FC = () => {
                 </div>
               </div>
               <GoogleAccount compact onSignedIn={() => setOpenMenu(null)} />
-              <button
-                type="button"
-                onClick={() => {
-                  setRoute('achievements');
-                  setOpenMenu(null);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-              >
-                <User className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                Scholar Profile & XP
-              </button>
               <button
                 type="button"
                 onClick={() => {

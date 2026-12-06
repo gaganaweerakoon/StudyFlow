@@ -15,7 +15,6 @@ export type NavRoute =
   | 'lab'
   | 'analytics'
   | 'assistant'
-  | 'achievements'
   | 'settings';
 
 export type Priority = 'high' | 'medium' | 'low';
@@ -334,18 +333,6 @@ export interface AnalyticsSessionRow {
   mode: string;
 }
 
-export interface AchievementBadge {
-  id: string;
-  title: string;
-  description: string;
-  unlocked: boolean;
-  unlockedDate?: string;
-  progress: number;
-  target: number;
-  xpReward: number;
-  category: 'Focus' | 'Consistency' | 'Mastery' | 'Planning';
-}
-
 export interface ChallengeItem {
   id: string;
   title: string;
@@ -362,7 +349,8 @@ export interface NotificationItem {
   detail: string;
   time: string;
   read: boolean;
-  route: NavRoute;
+  /** Older workspace snapshots may still contain notifications for the removed page. */
+  route: NavRoute | 'achievements';
   companionMessageId?: string;
 }
 

@@ -27,7 +27,6 @@ import { PracticeTestsView } from './components/views/PracticeTestsView';
 import { ExamsView } from './components/views/ExamsView';
 import { AnalyticsView } from './components/views/AnalyticsView';
 import { AiAssistantView } from './components/views/AiAssistantView';
-import { AchievementsView } from './components/views/AchievementsView';
 import { SettingsView } from './components/views/SettingsView';
 import { AssistantProvider, type DesktopHistory, type DesktopUsage } from './assistant/AssistantContext';
 import { FloatingAssistant } from './assistant/FloatingAssistant';
@@ -69,8 +68,6 @@ const StudyFlowShell: React.FC = () => {
         return <AnalyticsView />;
       case 'assistant':
         return <AiAssistantView />;
-      case 'achievements':
-        return <AchievementsView />;
       case 'settings':
         return <SettingsView />;
       default:

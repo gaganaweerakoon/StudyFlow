@@ -1,5 +1,4 @@
 import type {
-  AchievementBadge,
   ChallengeItem,
   DashboardWidgetConfig,
   ExamItem,
@@ -20,7 +19,6 @@ import type { RewardLedger } from '../utils/rewards';
 import { DEMO_WORKSPACE } from './demoWorkspace';
 
 export const USER_AVATAR_URL = '/src/assets/images/avatar_student_profile_1795370871897.jpg';
-export const COMPANION_DESK_URL = '/src/assets/images/study_companion_desk_1795370873168.jpg';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
@@ -67,14 +65,6 @@ function formatShortMonthDay(daysOffset: number, base = new Date()): string {
   return offsetLocalDate(daysOffset, base).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-  });
-}
-
-function formatFullMonthDayYear(daysOffset: number, base = new Date()): string {
-  return offsetLocalDate(daysOffset, base).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
   });
 }
 
@@ -218,15 +208,6 @@ export const INITIAL_CARD_REVIEWS: Record<string, number> = Object.fromEntries(
 export const INITIAL_REWARD_LEDGER: RewardLedger = { ...DEMO_WORKSPACE.rewardLedger };
 
 export const INITIAL_XP_POINTS: number = DEMO_WORKSPACE.xpPoints;
-
-export const INITIAL_ACHIEVEMENTS: AchievementBadge[] = [
-  { id: 'ach-1', title: 'Fourteen-Day Cadence', description: 'Log focused study blocks for 14 consecutive days.', unlocked: true, unlockedDate: formatFullMonthDayYear(-2, ANCHOR_TODAY), progress: 14, target: 14, xpReward: 350, category: 'Consistency' },
-  { id: 'ach-2', title: 'Deep Work Architect', description: 'Complete 25 uninterrupted focus blocks rated 4+ stars.', unlocked: true, unlockedDate: formatFullMonthDayYear(-4, ANCHOR_TODAY), progress: 25, target: 25, xpReward: 400, category: 'Focus' },
-  { id: 'ach-3', title: 'Active Recall Scholar', description: 'Maintain 85%+ flashcard retention over 7 consecutive days.', unlocked: true, unlockedDate: formatFullMonthDayYear(-7, ANCHOR_TODAY), progress: 7, target: 7, xpReward: 300, category: 'Mastery' },
-  { id: 'ach-4', title: 'Schedule Precision', description: 'Achieve 90% Planned vs Actual study adherence in a week.', unlocked: true, unlockedDate: formatFullMonthDayYear(-12, ANCHOR_TODAY), progress: 92, target: 90, xpReward: 250, category: 'Planning' },
-  { id: 'ach-5', title: 'Centurion Hours', description: 'Accumulate 200 total focused study hours this term.', unlocked: false, progress: 142, target: 200, xpReward: 600, category: 'Focus' },
-  { id: 'ach-6', title: 'Exam Ready', description: 'Reach 90% syllabus completion across all A/L subjects.', unlocked: false, progress: 35, target: 90, xpReward: 500, category: 'Mastery' },
-];
 
 export const INITIAL_CHALLENGES: ChallengeItem[] = [
   { id: 'chl-1', title: 'Log 32 focused study hours this week', current: 24.5, target: 32, unit: 'hrs', xp: 250, claimed: false },

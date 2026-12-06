@@ -13,7 +13,7 @@ import {
 import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNoteDraft';
 
 import { buildPipFocusStart, pipPomodoroMinutes, type PipFocusBinding, type PipFocusStart } from '../assistant/pipFocusStart';
-import { collectRewards, rewardSummary, type RewardLedger } from '../utils/rewards';
+import { collectRewards, rewardLedgerPoints, type RewardLedger } from '../utils/rewards';
 import { hasGoalNameCollision, removeTaskLinks, reviewGoalTargetRebase, syncGoalsForTaskStatusChange, type GoalTargetRebaseIntent } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
 import {
@@ -34,7 +34,6 @@ import {
   type NativeCalendarWorkspaceState,
 } from '../integrations/googleCalendar/nativeOutbox';
 import type {
-  AchievementBadge,
   ActiveModalType,
   ChallengeItem,
   DashboardWidgetConfig,
@@ -58,7 +57,6 @@ import type {
   TopicItem,
 } from '../types/studyflow';
 import {
-  INITIAL_ACHIEVEMENTS,
   INITIAL_CARD_REVIEWS,
   INITIAL_CHALLENGES,
   INITIAL_DASHBOARD_WIDGETS,
@@ -503,11 +501,6 @@ interface AppContextValue {
   switchToPendingSession: () => void;
   dismissPendingSessionPrompt: () => void;
   focusHistory: FocusHistoryItem[];
-
-
-  achievements: AchievementBadge[];
-  challenges: ChallengeItem[];
-  claimChallenge: (id: string) => void;
   xpPoints: number;
 
   notifications: NotificationItem[];
@@ -1023,8 +1016,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const flashcards = useMemo(() => storedFlashcards.map(card => card.nextReviewDate
     ? { ...card, dueToday: card.nextReviewDate <= calendarDay } : card), [storedFlashcards, calendarDay]);
-  const summary = useMemo(() => rewardSummary(rewardLedger), [rewardLedger]);
-  const achievements = demo ? INITIAL_ACHIEVEMENTS : summary.badges;
+  const ledgerPoints = useMemo(() => desktop ? rewardLedgerPoints(rewardLedger) : 0, [desktop, rewardLedger]);
   useEffect(() => {
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
@@ -2586,7 +2578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           : { ...current, timerOrder: order };
       }));
       if (latestPlannerFocusTimer.current !== next) return;
-      pushToast('Focus session logged (+60 XP)');
+      pushToast('Focus session logged');
     },
     [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
   );
@@ -3604,20 +3596,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setXpPoints(points => points + 80);
   }, []);
 
-  const claimChallenge = useCallback(
-    (id: string) => {
-      setChallenges((prev) =>
-        prev.map((c) => {
-          if (c.id !== id || c.claimed) return c;
-          setXpPoints((x) => x + c.xp);
-          pushToast(`Claimed +${c.xp} XP`);
-          return { ...c, claimed: true };
-        })
-      );
-    },
-    [pushToast]
-  );
-
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
@@ -4364,10 +4342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         switchToPendingSession,
         dismissPendingSessionPrompt,
         focusHistory,
-        achievements,
-        challenges,
-        claimChallenge,
-        xpPoints: xpPoints + (desktop ? summary.xp : 0),
+        xpPoints: xpPoints + ledgerPoints,
         notifications,
         addPipNotification: item => setNotifications(prev => prev.some(n => n.id === item.id) ? prev : [item, ...prev]),
         markAllNotificationsRead,
