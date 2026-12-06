@@ -52,7 +52,7 @@ jobs:
           }
           $parent = git rev-parse HEAD^
           $changed = @(git diff --name-only HEAD^ HEAD)
-          if ($LASTEXITCODE -ne 0 -or $parent -cne '42d7021e0548f17fc426af64900de65f12637a2b' -or $changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/windows-calendar-pilot.yml') {
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '089a64774e9e5dc6ff14f3833e3eabad59bd3e22' -or $changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/windows-calendar-pilot.yml') {
             throw 'The pilot must build the reviewed Calendar source plus only this workflow.'
           }
           if (Test-Path -LiteralPath $env:CARGO_TARGET_DIR) {
@@ -66,7 +66,7 @@ jobs:
         run: |
           $der = [Convert]::FromBase64String($env:STUDYFLOW_DELIVERY_RECIPIENT)
           $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der))
-          if ($fingerprint -cne '69E15A63CA56ABA22439B6D34D01281DCB4F3CCBBAB334FB338D596A90FEFD3F') { throw 'The delivery certificate does not match the verified recipient.' }
+          if ($fingerprint -cne 'A805C91A30B797B1552697DE182E4614A9BC9D234D980F16D9166DFA00129C92') { throw 'The delivery certificate does not match the verified recipient.' }
           & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Validate
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
