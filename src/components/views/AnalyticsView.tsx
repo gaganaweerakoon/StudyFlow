@@ -19,6 +19,7 @@ import { Search, ArrowUpRight, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 import { studyChart } from '../../utils/workspaceMetrics';
+import { durationDisplayMs, formatAnalyticsDuration, formatCompletionPercent } from '../../utils/analyticsDuration';
 import { analyzeSrsExamReadiness, buildForgettingCurveSeries } from '../../utils/srsIntelligence';
 import { localDay } from '../../assistant/workspaceContext';
 
@@ -70,21 +71,23 @@ export const AnalyticsView: React.FC = () => {
   const subjectDonutData = useMemo(
     () =>
       subjects.map((s) => {
-        const loggedHours = focusHistory
-          .filter((item) => item.subjectId === s.id)
-          .reduce((sum, item) => sum + item.durationMinutes / 60, 0);
+        const logs = focusHistory.filter((item) => item.subjectId === s.id);
+        const loggedHours = logs.reduce((sum, item) => sum + item.durationMinutes / 60, 0);
+        const loggedMs = logs.reduce((sum, item) => sum + durationDisplayMs(item.durationMinutes), 0);
         return {
+          id: s.id,
           name: s.code,
           fullName: s.name,
           hours: loggedHours,
+          loggedMs,
           color: s.color,
         };
       }),
     [subjects, focusHistory]
   );
 
-  const totalHoursAll = useMemo(
-    () => Number(subjectDonutData.reduce((acc, s) => acc + s.hours, 0).toFixed(1)),
+  const totalLoggedMs = useMemo(
+    () => subjectDonutData.reduce((acc, s) => acc + s.loggedMs, 0),
     [subjectDonutData]
   );
 
@@ -243,7 +246,7 @@ export const AnalyticsView: React.FC = () => {
         <div className="rounded-xl p-4" style={surfaceStyle}>
           <div className="text-[12px] text-[var(--text-muted)]">Schedule adherence</div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{planned ? `${(100 * total / planned).toFixed(1)}%` : '—'}</span>
+            <span className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)]">{formatCompletionPercent(total, planned)}</span>
           </div>
           <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">Logged focus time vs planned hours</div>
         </div>
@@ -305,7 +308,7 @@ export const AnalyticsView: React.FC = () => {
             <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
               Study Time by Subject
             </h2>
-            <p className="text-[12px] text-[var(--text-muted)] font-mono-num">{totalHoursAll}h logged across all dates</p>
+            <p className="text-[12px] text-[var(--text-muted)] font-mono-num">{formatAnalyticsDuration(totalLoggedMs)} logged across all dates</p>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -320,24 +323,30 @@ export const AnalyticsView: React.FC = () => {
                   isAnimationActive={false}
                 >
                   {subjectDonutData.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
+                    <Cell key={entry.id} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={tooltipStyle} formatter={(v) => [`${v ?? 0} hrs`, 'Logged']} />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(_hours, _code, entry) => {
+                    const subject = entry.payload;
+                    return [formatAnalyticsDuration(subject?.loggedMs), subject?.fullName || 'Logged'];
+                  }}
+                />
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]" aria-label="Study time by subject">
             {subjectDonutData.map((s) => (
-              <div key={s.name} className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[var(--text-secondary)] truncate">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                  {s.name}
+              <li key={s.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5 text-[var(--text-secondary)]">
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{s.fullName || s.name}</span>
                 </span>
-                <span className="font-mono-num text-[var(--text-primary)]">{s.hours}h</span>
-              </div>
+                <span className="shrink-0 whitespace-nowrap font-mono-num text-[var(--text-primary)]">{formatAnalyticsDuration(s.loggedMs)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </div>
 
