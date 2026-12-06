@@ -1,0 +1,121 @@
+name: Private Windows Calendar pilot
+
+# One approved pilot. The standard credential-free smoke is unchanged.
+on:
+  workflow_dispatch:
+    inputs:
+      delivery_recipient_der_b64:
+        description: 'One-time RSA-3072 public certificate (base64 DER)'
+        type: string
+        required: true
+      delivery_source_sha:
+        description: 'Full lowercase SHA of the dispatched pilot workflow commit'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  installed-desktop:
+    if: github.repository == 'gaganaweerakoon/StudyFlow' && github.ref == 'refs/heads/main'
+    environment: studyflow-calendar-pilot
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0-x86_64-pc-windows-msvc'
+      GEMINI_API_KEY: ''
+      STUDYFLOW_GOOGLE_CLIENT_ID: ''
+      STUDYFLOW_GOOGLE_CLIENT_SECRET: ''
+    steps:
+      - name: Require disposable GitHub-hosted Windows x64
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') {
+            throw 'A disposable GitHub-hosted Windows x64 runner is required.'
+          }
+          $target = Join-Path $env:RUNNER_TEMP 'studyflow-installer-smoke-target'
+          "CARGO_TARGET_DIR=$target" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+      - name: Check out the dispatched main revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the source SHA and empty build target
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'The checkout does not match the dispatched main revision.'
+          }
+          $parent = git rev-parse HEAD^
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '42d7021e0548f17fc426af64900de65f12637a2b' -or $changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/windows-calendar-pilot.yml') {
+            throw 'The pilot must build the reviewed Calendar source plus only this workflow.'
+          }
+          if (Test-Path -LiteralPath $env:CARGO_TARGET_DIR) {
+            throw 'The installer smoke build target must be absent before the build.'
+          }
+          "Source SHA: $head" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+      - name: Validate the required private handoff request
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          $der = [Convert]::FromBase64String($env:STUDYFLOW_DELIVERY_RECIPIENT)
+          $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der))
+          if ($fingerprint -cne '69E15A63CA56ABA22439B6D34D01281DCB4F3CCBBAB334FB338D596A90FEFD3F') { throw 'The delivery certificate does not match the verified recipient.' }
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Validate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.14.0'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install the pinned Rust and frontend dependencies
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the configured Calendar pilot installer
+        env:
+          STUDYFLOW_GOOGLE_CLIENT_ID: ${{ secrets.STUDYFLOW_GOOGLE_CLIENT_ID }}
+          STUDYFLOW_GOOGLE_CLIENT_SECRET: ${{ secrets.STUDYFLOW_GOOGLE_CLIENT_SECRET }}
+        run: |
+          if ($env:STUDYFLOW_GOOGLE_CLIENT_ID -cnotmatch '^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$' -or [string]::IsNullOrWhiteSpace($env:STUDYFLOW_GOOGLE_CLIENT_SECRET)) {
+            throw 'The Desktop OAuth inputs are missing or malformed.'
+          }
+          bun run tauri build --target x86_64-pc-windows-msvc -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pin the exact installer bytes before exercising them
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Pin
+      - name: Install, launch, and uninstall the built package
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+        run: |
+          & ./.github/scripts/windows-installer-smoke.ps1
+          if ($env:STUDYFLOW_DELIVERY_RECIPIENT -and -not (Select-String -LiteralPath $env:GITHUB_STEP_SUMMARY -SimpleMatch -Quiet 'Rendered signed-out UI: verified via Windows UI Automation')) {
+            throw 'The tested installer must visibly render the expected signed-out UI before private delivery.'
+          }
+      - name: Seal only the successfully tested installer to the public recipient certificate
+        id: seal_installer
+        env:
+          STUDYFLOW_DELIVERY_RECIPIENT: ${{ inputs.delivery_recipient_der_b64 }}
+          STUDYFLOW_DELIVERY_SOURCE: ${{ inputs.delivery_source_sha }}
+        run: |
+          & ./.github/scripts/windows-installer-private-delivery.ps1 -Phase Seal
+      - name: Upload authenticated encrypted bytes only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: studyflow-calendar-pilot-encrypted
+          path: ${{ steps.seal_installer.outputs.ciphertext }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
