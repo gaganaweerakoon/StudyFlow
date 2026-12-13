@@ -1,3 +1,5 @@
+import {LocalBoard} from '../PhoneTools';
+import {localDate} from '../phonePlan';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Coffee, Moon } from 'lucide-react';
 import { useCompanion } from '../CompanionContext';
@@ -47,6 +49,8 @@ export const CalendarView: React.FC = () => {
   const studyTotalMin = calculateDailyStudyMinutes(blocks, selectedDayIndex);
   const weekDays = useMemo(() => calendarWeekStartMs === undefined ? WEEK_DAYS : companionWeekDays(calendarWeekStartMs),
     [calendarWeekStartMs]);
+  const date = new Date(calendarWeekStartMs ?? Date.now());
+  date.setDate(date.getDate()+selectedDayIndex);
   const selectedDay = weekDays[selectedDayIndex] ?? weekDays[0];
 
   const adaptive = useMemo(
@@ -152,7 +156,7 @@ export const CalendarView: React.FC = () => {
               {selectedDay.full}, {selectedDay.monthShort} {selectedDay.num}
             </h1>
             <p className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)] font-mono-num mt-0.5">
-              {formatDurationLabel(studyTotalMin)} study scheduled · {liveMode ? Intl.DateTimeFormat().resolvedOptions().timeZone : COMPANION_UTC_OFFSET}
+              {formatDurationLabel(studyTotalMin)} on PC · {liveMode ? Intl.DateTimeFormat().resolvedOptions().timeZone : COMPANION_UTC_OFFSET}
             </p>
           </div>
 
@@ -255,6 +259,7 @@ export const CalendarView: React.FC = () => {
         </div>
       </div>
 
+      {liveMode && <div className="px-4 py-2 overflow-auto max-h-[32%] shrink-0"><LocalBoard calendar date={localDate(date)}/></div>}
       {/* Vertically Scrolling 24-Hour Day Timeline */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-2 py-2">
         <div

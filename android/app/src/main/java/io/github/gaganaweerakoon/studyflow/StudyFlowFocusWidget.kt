@@ -97,7 +97,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
             val status = when {
                 active && phase == "break" -> "Break"
                 active && overtime -> if (running) "Overtime +" else "Overtime paused +"
-                active && !running -> "Paused"
+                active && !running -> "Paused · " + "%02d:%02d".format(seconds / 60, seconds % 60)
                 active -> "Focusing"
                 current != null -> "In progress"
                 else -> "StudyFlow"
@@ -145,7 +145,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
 
         private fun updateNotification(context: Context, active: Boolean, running: Boolean, stopwatch: Boolean,
             seconds: Long, title: String, status: String, current: Event?, next: Event?) {
-            val manager = context.getSystemService(NotificationManager::class.java)
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (!active && current == null && next == null) { manager.cancel(STATUS_ID); return }
             if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "StudyFlow live status", NotificationManager.IMPORTANCE_LOW))

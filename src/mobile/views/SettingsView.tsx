@@ -46,15 +46,11 @@ export const SettingsView: React.FC = () => {
           Settings
         </h1>
         <p className="text-[calc(12.5px*var(--sf-font-scale,1))] text-[var(--text-muted)] mt-0.5">
-          Sync, reminders, sleep alarms, and Android permissions
+          Study independently or connect your PC.
         </p>
       </header>
 
-      {(window as Window & {StudyFlowPairing?:{configurePipDelivery?:()=>void}}).StudyFlowPairing?.configurePipDelivery && <button
-        className="w-full text-left rounded-xl p-4" style={sectionCardStyle}
-        onClick={() => (window as Window & {StudyFlowPairing?:{configurePipDelivery?:()=>void}}).StudyFlowPairing?.configurePipDelivery?.()}>
-        Android check-in delivery (experimental)
-      </button>}
+      <details className="sf-panel"><summary>PC sync</summary>
       {/* 1. Paired PC */}
       <section aria-label="Paired PC" className="space-y-2">
         <h2 className="font-display text-[calc(13px*var(--sf-font-scale,1))] font-semibold text-[var(--text-secondary)] px-0.5">
@@ -143,6 +139,8 @@ export const SettingsView: React.FC = () => {
         </section>
       )}
 
+      </details>
+      <details className="sf-panel"><summary>Reminders</summary>
       {liveMode ? (
         <section aria-label="Session reminder source" className="space-y-2">
           <h2 className="font-display text-[calc(13px*var(--sf-font-scale,1))] font-semibold text-[var(--text-secondary)] px-0.5">Session reminders</h2>
@@ -238,7 +236,9 @@ export const SettingsView: React.FC = () => {
 
         </>
       )}
+      </details>
 
+      <details className="sf-panel"><summary>Appearance</summary>
       <section aria-label="Appearance" className="space-y-2">
         <h2 className="font-display text-[calc(13px*var(--sf-font-scale,1))] font-semibold text-[var(--text-secondary)] px-0.5">
           Appearance
@@ -275,7 +275,9 @@ export const SettingsView: React.FC = () => {
           <p className="text-xs text-[var(--text-muted)]">Theme choices are saved on this phone. The Windows theme is not changed.</p>
         </div>
       </section>
+      </details>
 
+      <details className="sf-panel"><summary>Sleep and widget</summary>
       {/* 3. Sleep and Wake-Up */}
       <section aria-label="Sleep and wake-up" className="space-y-2">
         <h2 className="font-display text-[calc(13px*var(--sf-font-scale,1))] font-semibold text-[var(--text-secondary)] px-0.5">
@@ -343,7 +345,9 @@ export const SettingsView: React.FC = () => {
           </div>
         </section>
       )}
+      </details>
 
+      <details className="sf-panel"><summary>Permissions</summary>
       {/* 4. Permissions (Notifications, Exact Alarms, Usage Access separately) */}
       <section aria-label="Permissions" className="space-y-2">
         <h2 className="font-display text-[calc(13px*var(--sf-font-scale,1))] font-semibold text-[var(--text-secondary)] px-0.5">
@@ -445,6 +449,14 @@ export const SettingsView: React.FC = () => {
           })}
         </div>
       </section>
+      </details>
+      <details className="sf-panel"><summary>Advanced</summary>
+      {(window as Window & {StudyFlowPairing?:{configurePipDelivery?:()=>void}}).StudyFlowPairing?.configurePipDelivery && <button
+        className="w-full text-left rounded-xl p-4" style={sectionCardStyle}
+        onClick={() => (window as Window & {StudyFlowPairing?:{configurePipDelivery?:()=>void}}).StudyFlowPairing?.configurePipDelivery?.()}>
+        Android check-in delivery (experimental)
+      </button>}
+      </details>
     </div>
   );
 };

@@ -1,3 +1,4 @@
+import {QuietSettings, Saver, UsageList} from '../PhoneTools';
 import React from 'react';
 import {
   ArrowLeft,
@@ -138,7 +139,7 @@ export const FocusView: React.FC = () => {
   const canTakeMidBreak = focus.phase === 'focus' || focus.phase === 'paused';
 
   const appsList = screenTimeTab === 'session' ? sessionScreenTimeApps : todayScreenTimeApps;
-  const totalScreenMin = appsList.reduce((acc, a) => acc + a.minutes, 0);
+  const [usage, setUsage] = React.useState(false);
 
   const timerBlock = (
     <section
@@ -176,7 +177,7 @@ export const FocusView: React.FC = () => {
         <button
           type="button"
           onClick={() => setFocusFullScreen(!focus.showFullScreen)}
-          aria-label={focus.showFullScreen ? 'Exit full-screen focus' : 'Open full-screen focus'}
+          aria-label={focus.showFullScreen ? 'Exit full-screen focus' : 'Open screensaver'}
           className="min-h-[48px] min-w-[48px] rounded-xl flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--bg-surface-hover)]"
           style={{
             backgroundColor: 'var(--bg-surface-subtle)',
@@ -392,16 +393,11 @@ export const FocusView: React.FC = () => {
     </section>
   );
 
-  // Full-screen immersive active focus overlay
   if (focus.showFullScreen) {
-    return (
-      <div
-        className="absolute inset-0 z-30 flex flex-col p-4"
-        style={{ backgroundColor: 'var(--bg-canvas)' }}
-      >
-        {timerBlock}
-      </div>
-    );
+    const digits = !pcStopwatch && !isBreakPhase && displaySeconds === 0 && !isIdle
+      ? formatFocusCountdown(0,focus.elapsedActiveSeconds,focus.totalSeconds,true)
+      : formatCountdownMMSS(displaySeconds);
+    return <Saver digits={digits}/>;
   }
 
   return (
@@ -411,94 +407,16 @@ export const FocusView: React.FC = () => {
           Focus
         </h1>
         <span className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-muted)]">
-          {pcMirrorReadOnly ? 'PC disconnected' : `Synced with ${connection.pcName}`}
+          {!connection.isPaired ? 'On device' : pcMirrorReadOnly || connection.mode==='offline' ? 'PC offline' : 'PC linked'}
         </span>
       </header>
 
-      {timerBlock}
-
-      {/* Optional Breaks Settings Card */}
-      <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <label className="flex items-center justify-between gap-3">
-          <div>
-            <div className="font-semibold text-[calc(14px*var(--sf-font-scale,1))] text-[var(--text-primary)]">
-              Optional breaks
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Pause mid-session or take a break after finishing. Focus stays paused until you tap Resume.
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            checked={breaksEnabled}
-            onChange={(e) => updateSettings({ breaksEnabled: e.target.checked })}
-            className="w-4 h-4 accent-[var(--accent)] shrink-0"
-          />
-        </label>
-
-        {breaksEnabled && (
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <div className="flex items-center gap-1.5">
-              {[5, 10, 15].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => updateSettings({ defaultBreakMinutes: m })}
-                  className="min-h-[36px] px-3 rounded-lg text-xs font-mono-num font-medium"
-                  style={{
-                    backgroundColor: breakMin === m ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                    border: breakMin === m ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
-                    color: breakMin === m ? 'var(--accent)' : 'var(--text-secondary)',
-                  }}
-                >
-                  {m}m
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-              <input
-                aria-label="Break duration in minutes"
-                type="number"
-                min={MIN_BREAK_MINUTES}
-                max={MAX_BREAK_MINUTES}
-                value={breakMin}
-                onChange={(e) => updateSettings({ defaultBreakMinutes: clampBreakMinutes(Number(e.target.value)) })}
-                className="w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-center font-mono-num text-xs text-[var(--text-primary)]"
-              />
-              <span>min</span>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {liveMode && (
-        <section className="rounded-xl p-4 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-          <label className="flex items-center justify-between gap-3">
-            <span className="font-semibold">Deep focus mode</span>
-            <input
-              type="checkbox"
-              checked={settings.deepFocus === true}
-              onChange={(e) => updateSettings({ deepFocus: e.target.checked })}
-            />
-          </label>
-          <p className="text-xs text-[var(--text-muted)]">
-            Warns when you switch to another app during an active focus interval. Android accessibility permission is needed; StudyFlow only observes the foreground app package, never screen contents or text. It does not block apps.
-          </p>
-          {settings.deepFocus && !deepAllowed && (
-            <button
-              type="button"
-              onClick={() => deepBridge?.request()}
-              className="rounded-lg px-3 py-2 text-sm bg-[var(--accent)] text-[var(--accent-fg)]"
-            >
-              Enable Android accessibility access
-            </button>
-          )}
-          {settings.deepFocus && deepAllowed && (
-            <p className="text-xs text-[var(--text-secondary)]">Ready · warnings enabled during focus.</p>
-          )}
-        </section>
-      )}
-
+      <div className="sf-tabs">
+        <button aria-pressed={!usage} onClick={()=>setUsage(false)}>Timer</button>
+        <button aria-pressed={usage} onClick={()=>setUsage(true)}>Usage</button>
+      </div>
+      {!usage ? <>
+      {(!isIdle || !!activeHeroRemainder || pcMirrorReadOnly) && timerBlock}
       {/* When NO scheduled session is currently active and timer is idle: show ONLY Pomodoro or Custom (hours & minutes) */}
       {isIdle && !pcMirrorReadOnly && (
         <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -506,7 +424,7 @@ export const FocusView: React.FC = () => {
             <div>
               <h2 className="font-semibold text-[var(--text-primary)]">Start a focus session</h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Choose Pomodoro or Custom (up to 10h), even during a scheduled block.
+                Choose a preset or set your own duration.
               </p>
             </div>
           </div>
@@ -619,7 +537,92 @@ export const FocusView: React.FC = () => {
         </section>
       )}
 
-      {/* Screen Time Section (Inside Focus) */}
+      <QuietSettings/>
+      <details className="sf-panel"><summary>Breaks and deep focus</summary>
+      {/* Optional Breaks Settings Card */}
+      <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <label className="flex items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold text-[calc(14px*var(--sf-font-scale,1))] text-[var(--text-primary)]">
+              Optional breaks
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Pause mid-session or take a break after finishing. Focus stays paused until you tap Resume.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={breaksEnabled}
+            onChange={(e) => updateSettings({ breaksEnabled: e.target.checked })}
+            className="w-4 h-4 accent-[var(--accent)] shrink-0"
+          />
+        </label>
+
+        {breaksEnabled && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5">
+              {[5, 10, 15].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => updateSettings({ defaultBreakMinutes: m })}
+                  className="min-h-[36px] px-3 rounded-lg text-xs font-mono-num font-medium"
+                  style={{
+                    backgroundColor: breakMin === m ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
+                    border: breakMin === m ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
+                    color: breakMin === m ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <input
+                aria-label="Break duration in minutes"
+                type="number"
+                min={MIN_BREAK_MINUTES}
+                max={MAX_BREAK_MINUTES}
+                value={breakMin}
+                onChange={(e) => updateSettings({ defaultBreakMinutes: clampBreakMinutes(Number(e.target.value)) })}
+                className="w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-center font-mono-num text-xs text-[var(--text-primary)]"
+              />
+              <span>min</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {liveMode && (
+        <section className="rounded-xl p-4 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <label className="flex items-center justify-between gap-3">
+            <span className="font-semibold">Deep focus mode</span>
+            <input
+              type="checkbox"
+              checked={settings.deepFocus === true}
+              onChange={(e) => updateSettings({ deepFocus: e.target.checked })}
+            />
+          </label>
+          <p className="text-xs text-[var(--text-muted)]">
+            Warns when you switch to another app during an active focus interval. Android accessibility permission is needed; StudyFlow only observes the foreground app package, never screen contents or text. It does not block apps.
+          </p>
+          {settings.deepFocus && !deepAllowed && (
+            <button
+              type="button"
+              onClick={() => deepBridge?.request()}
+              className="rounded-lg px-3 py-2 text-sm bg-[var(--accent)] text-[var(--accent-fg)]"
+            >
+              Enable Android accessibility access
+            </button>
+          )}
+          {settings.deepFocus && deepAllowed && (
+            <p className="text-xs text-[var(--text-secondary)]">Ready · warnings enabled during focus.</p>
+          )}
+        </section>
+      )}
+
+      </details></> : (
+
       <section
         aria-label="Screen time"
         className="rounded-xl p-4 space-y-3.5"
@@ -633,7 +636,7 @@ export const FocusView: React.FC = () => {
           <div className="flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-[var(--text-secondary)]" />
             <h2 className="font-display text-[calc(15px*var(--sf-font-scale,1))] font-semibold text-[var(--text-primary)]">
-              Screen time
+              Device usage
             </h2>
           </div>
 
@@ -690,7 +693,7 @@ export const FocusView: React.FC = () => {
                 </p>
                 <p className="text-[calc(12.5px*var(--sf-font-scale,1))] text-[var(--text-secondary)] leading-relaxed">
                   Allow Android usage access so StudyFlow can measure which apps draw your
-                  attention during active focus intervals. Pauses and breaks are never counted.
+                  attention. Usage stays on this device.
                 </p>
               </div>
             </div>
@@ -715,72 +718,16 @@ export const FocusView: React.FC = () => {
             }}
           >
             <p className="text-[calc(14px*var(--sf-font-scale,1))] font-semibold text-[var(--text-primary)]">
-              0 min of phone use during {focus.intervalMinutes} min of focus.
+              No app usage recorded.
             </p>
             <p className="text-[calc(12px*var(--sf-font-scale,1))] text-[var(--text-secondary)]">
-              Zero distractions recorded during active focus. Pauses and breaks are excluded.
+              StudyFlow itself is excluded.
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div>
-              <p className="text-[calc(14px*var(--sf-font-scale,1))] font-semibold text-[var(--text-primary)] leading-snug">
-                {screenTimeTab === 'session'
-                  ? `${totalScreenMin.toFixed(1)} min of phone use since this focus interval started.`
-                  : `${totalScreenMin.toFixed(1)} min of phone use on your phone today.`}
-              </p>
-              <p className="text-[calc(11.5px*var(--sf-font-scale,1))] text-[var(--text-muted)] mt-0.5">
-                {liveMode
-                  ? 'Measured by Android usage access · excludes StudyFlow itself'
-                  : 'Counts active focus intervals only · excludes pauses and breaks'}
-              </p>
-            </div>
-
-            <div
-              className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5"
-              style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
-              aria-label="App screen time distribution"
-            >
-              {appsList.map((app) => (
-                <div
-                  key={app.id}
-                  style={{
-                    width: `${(app.minutes / Math.max(1, totalScreenMin)) * 100}%`,
-                    backgroundColor: app.color,
-                  }}
-                  title={`${app.name}: ${app.minutes} min`}
-                />
-              ))}
-            </div>
-
-            <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-              {appsList.map((app) => (
-                <div
-                  key={app.id}
-                  className="py-2 flex items-center justify-between gap-2 text-[calc(13px*var(--sf-font-scale,1))]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: app.color }}
-                    />
-                    <span className="font-medium text-[var(--text-primary)] truncate">
-                      {app.name}
-                    </span>
-                    <span className="text-[calc(11.5px*var(--sf-font-scale,1))] text-[var(--text-muted)] truncate">
-                      {app.category}
-                    </span>
-                  </div>
-                  <span className="font-mono-num text-[calc(12.5px*var(--sf-font-scale,1))] font-medium text-[var(--text-secondary)] shrink-0">
-                    {app.minutes} min
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <UsageList/>
         )}
-      </section>
+      </section>)}
     </div>
   );
 };

@@ -113,6 +113,7 @@ internal object CompanionUsage {
             if (now > start) records.add(Triple(pkg, start, now))
         }
 
+        val home = context.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
         fun aggregate(since: Long): JSONArray {
             val totals = mutableMapOf<String, Long>()
             for ((pkg, start, end) in records) {
@@ -120,12 +121,12 @@ internal object CompanionUsage {
                 if (duration > 0) totals[pkg] = (totals[pkg] ?: 0L) + duration
             }
             val result = JSONArray()
-            totals.toList().sortedByDescending { it.second }.take(12).forEach { (pkg, ms) ->
+            totals.toList().sortedByDescending { it.second }.forEach { (pkg, ms) ->
                 val (name, category) = appInfo(context, pkg)
                 result.put(JSONObject()
                     .put("id", pkg)
                     .put("name", name)
-                    .put("category", category)
+                    .put("category", if (pkg == home) "System" else category)
                     .put("minutes", (ms / 6000.0).toInt() / 10.0))
             }
             return result

@@ -2,3 +2,50 @@
 @source '../../src/mobile';
 
 @source './main.tsx';
+
+/* StudyFlow Android · Neon stone + sage */
+[data-sf-phone] {
+  --bg-canvas:#f7f6f3; --bg-surface:#fff; --bg-surface-subtle:#efece6;
+  --border-subtle:#e4e0d8; --border-strong:#cfc9be; --text-primary:#1c1e1c;
+  --text-secondary:#5c615c; --text-muted:#646963; --accent-fg:white;
+  --paper:#f2f0eb; --flap:#faf9f6; --wash:#e1ece6;
+}
+.dark [data-sf-phone] {
+  --bg-canvas:#161817; --bg-surface:#1f2220; --bg-surface-subtle:#282c29;
+  --border-subtle:#2e3330; --border-strong:#424844; --text-primary:#f1f0ec;
+  --text-secondary:#a6aca6; --text-muted:#a6aca6; --paper:#181b19; --flap:#242825; --wash:#23332c;
+}
+.dark [data-sf-phone][data-sage=true]{--accent:#76a893;--accent-fg:#11221b;--accent-soft:#22352d}
+.sf-board{display:grid;gap:14px;min-width:0}
+.sf-panel,.sf-sheet{min-width:0;padding:14px 16px;border:1px solid var(--border-subtle);background:var(--bg-surface);border-radius:20px}
+.sf-panel>summary,.sf-panel summary{cursor:pointer;line-height:44px;font-weight:600;color:var(--text-primary)}
+details.sf-panel{padding-block:5px}
+details.sf-panel[open]{padding-bottom:14px}
+.sf-row,.sf-link,.sf-primary,.sf-mini,.sf-icon{display:flex;align-items:center;gap:9px;min-height:46px;min-width:0}
+.sf-row+.sf-row{border-top:1px solid var(--border-subtle)}
+.sf-panel small,.sf-board>small,.sf-sheet label,.sf-quick span{display:block;color:var(--text-secondary);font-size:12px;line-height:1.5}
+.sf-label{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;font-weight:500;padding-block:8px}
+.sf-icon{justify-content:center;width:42px;flex-shrink:0;color:var(--accent);border-radius:50%}
+.sf-box{border-radius:6px;border:1.5px solid var(--accent);width:19px;height:19px;display:grid;place-content:center}
+.sf-tabs{display:flex;gap:4px;padding:4px;border-radius:15px;background:var(--bg-surface-subtle)}
+.sf-tabs button{flex:1;min-height:42px;padding:0 4px;border-radius:12px;font-weight:600;font-size:13px;color:var(--text-secondary)}
+.sf-tabs button[aria-pressed=true]{background:var(--bg-surface);box-shadow:0 1px 4px #16181712;color:var(--text-primary)}
+.sf-primary,.sf-mini,.sf-link{border-radius:14px;justify-content:center;font-weight:600;color:var(--accent)}
+.sf-primary{background:var(--accent);color:var(--accent-fg);width:100%;margin-top:12px;min-height:50px}
+.sf-mini{padding:0 16px;background:var(--accent-soft);flex-shrink:0;justify-content:start}
+.sf-mini b{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sf-digits{font-size:48px;text-align:center;letter-spacing:-.05em;font-weight:600;line-height:1.35;margin:4px 0 12px;font-variant-numeric:tabular-nums}
+.sf-meter{margin-top:6px;border-radius:6px;overflow:hidden;background:var(--bg-surface-subtle);height:6px}
+.sf-meter i{height:100%;display:block;background:var(--accent)}
+.sf-veil,.sf-saver{position:fixed;inset:0;z-index:100;display:flex;background:#12171366;align-items:end}
+.sf-sheet{width:100%;border-radius:24px 24px 0 0;display:grid;gap:12px;max-height:94dvh;overflow:auto;padding-bottom:24px}
+.sf-sheet input,.sf-panel input:not([type=checkbox]):not([type=range]){min-width:0;display:block;width:100%;border-radius:12px;background:var(--bg-surface-subtle);padding:12px;color:var(--text-primary);font-size:16px}
+.sf-row input[type=checkbox]{accent-color:var(--accent);margin-left:auto;width:22px;height:22px}
+.sf-saver{align-items:stretch;justify-content:space-between;flex-direction:column;padding:16px;background:var(--paper);overflow:auto}
+.sf-clock{font-size:clamp(34px,13vw,90px);letter-spacing:-.045em;line-height:1.6;font-weight:600;font-variant-numeric:tabular-nums}
+.sf-Flip .sf-clock span{background:linear-gradient(var(--flap) 49%,var(--border-strong) 50%,var(--flap) 51%);display:inline-block;border-radius:12px;margin:2px;padding:0 .12em;animation:flip-in .25s ease}
+.sf-Breathing{background:radial-gradient(ellipse,var(--wash),var(--paper))}
+.sf-Breathing .sf-clock:after{content:'';display:block;background:var(--accent);height:12px;width:12px;border-radius:50%;margin:auto;animation:breathe 8s ease-in-out infinite}
+@keyframes flip-in{from{transform:rotateX(-45deg)}to{transform:rotateX(0)}}
+@keyframes breathe{50%{transform:scale(2.5);opacity:.35}}
+@media(prefers-reduced-motion:reduce){.sf-saver *,.sf-saver *:after{animation:none!important}}

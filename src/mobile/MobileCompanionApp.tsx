@@ -1,3 +1,6 @@
+import {PLAN_KEY} from './PhoneTools';
+import {plannedEvents,readPlan} from './phonePlan';
+import {formatCountdownMMSS} from './companionLogic';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -83,8 +86,7 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
   } = useCompanion();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [permissionSetupOpen, setPermissionSetupOpen] = useState(() =>
-    installed && localStorage.getItem('studyflow.phone.permission.setup') !== 'dismissed');
+  const [permissionSetupOpen, setPermissionSetupOpen] = useState(false);
 
   useEffect(() => {
     if (!installed) return;
@@ -127,6 +129,12 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
     return () => window.removeEventListener('studyflow-open-focus', openFocus);
   }, [installed, setActiveTab]);
 
+  const [planRevision, refreshPlan] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshPlan(n=>n+1);
+    window.addEventListener('phone-plan', refresh);
+    return () => window.removeEventListener('phone-plan', refresh);
+  }, []);
   // Publish one presentation snapshot for the native widget and status notification.
   // No pairing credentials or PC hostname are included.
   useEffect(() => {
@@ -135,23 +143,25 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
     if (!bridge) return;
     const now = new Date();
     const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
+    let planned: ReturnType<typeof plannedEvents> = [];
+    try { if (installed) planned = plannedEvents(readPlan(localStorage.getItem(PLAN_KEY)),now.getTime()) } catch { /* Do not clear unreadable data. */ }
     const events = blocks.filter(isActionableCompanionStudy).map(b => {
       const start = new Date(monday);
       start.setDate(start.getDate() + b.dayIndex);
       start.setMinutes(b.startMin);
       return { title: b.title, start: start.getTime(), end: start.getTime() + b.durationMin * 60000 };
-    }).filter(e => e.end > now.getTime()).sort((a, b) => a.start - b.start).slice(0, 24);
+    }).concat(planned).filter(e => e.end > now.getTime()).sort((a, b) => a.start - b.start).slice(0, 24);
     const running = focus.phase === 'focus' || focus.phase === 'break';
     const stopwatch = focus.origin === 'pc' && focus.pcMode === 'Stopwatch' && focus.phase !== 'break' && focus.phase !== 'break_paused';
     const overtimeEnabled = (focus.phase === 'focus' || focus.phase === 'paused') && !stopwatch;
     bridge.update(JSON.stringify({
       updatedAt: now.getTime(), syncLabel: connection.lastSyncedLabel,
       profileName: profileName ?? '', theme: settings.theme, accent: settings.accentColor, deepFocus: settings.deepFocus === true,
-      focus: { title: focus.sessionTitle, phase: focus.phase, running, stopwatch, overtimeEnabled,
+      focus: { pc: focus.origin === "pc", title: focus.sessionTitle, phase: focus.phase, running, stopwatch, overtimeEnabled,
         seconds: stopwatch ? focus.elapsedActiveSeconds : overtimeEnabled && focus.secondsLeft === 0 ? Math.min(0, focus.totalSeconds - focus.elapsedActiveSeconds) : focus.secondsLeft, total: focus.totalSeconds },
       events,
     }));
-  }, [installed, blocks, connection.lastSyncedLabel, profileName, settings.theme, settings.accentColor, settings.deepFocus,
+  }, [installed, planRevision, blocks, connection.lastSyncedLabel, profileName, settings.theme, settings.accentColor, settings.deepFocus,
     focus.phase, focus.sessionTitle, focus.origin, focus.pcMode, focus.localRunId, focus.secondsLeft, focus.elapsedActiveSeconds, focus.totalSeconds]);
 
   // Android system Back navigation via Escape key
@@ -217,6 +227,8 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
         <div className={installed ? "w-full" : "flex flex-col items-center shrink-0"}>
           <div
             data-testid="android-phone-frame"
+            data-sf-phone={installed?'true':undefined}
+            data-sage={settings.accentColor === "#3D6B59"}
             data-theme={settings.theme}
             data-width-dp={installed ? undefined : viewport.widthDp}
             data-font-scale={viewport.fontScale}
@@ -319,7 +331,7 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
             )}
 
             {/* Scalable Main Scrollable Content Area */}
-            <main
+            <main key={activeTab}
               className={`flex-1 min-h-0 relative ${
                 activeTab === 'calendar' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
               }`}
@@ -344,6 +356,12 @@ const AndroidDeviceShell: React.FC<CompanionAppProps> = ({ onBackToDesktop, inst
                 {activeTab === 'settings' && <SettingsView />}
               </div>
             </main>
+            {installed && activeTab !== 'focus' && ['focus','paused','break','break_paused'].includes(focus.phase) &&
+              <button className="sf-mini" onClick={()=>setActiveTab('focus')}>
+                <Timer size={18}/><span className="truncate">{focus.sessionTitle}</span>
+                <b>{focus.phase.includes('paused')?'Paused · ':''}{formatCountdownMMSS(focus.pcMode==='Stopwatch'?focus.elapsedActiveSeconds:focus.secondsLeft)}</b>
+              </button>}
+
 
             {/* In-Phone Transient Toast Feedback */}
             {phoneToast && (

@@ -1,3 +1,5 @@
+import {LocalBoard} from '../PhoneTools';
+import {localDate} from '../phonePlan';
 import React from 'react';
 import {
   AlarmClock,
@@ -78,7 +80,7 @@ export const TodayView: React.FC = () => {
   const activeFocusSubject = subjectMap.get(focus.subjectId);
 
   const connectionLabel = !connection.isPaired
-    ? 'Not paired'
+    ? 'On device'
     : connection.mode === 'syncing'
     ? 'Syncing'
     : connection.mode === 'internet'
@@ -139,7 +141,7 @@ export const TodayView: React.FC = () => {
       </header>
 
       {/* Offline saved-schedule banner (quiet inline surface using PC tokens) */}
-      {connection.mode === 'offline' && (
+      {connection.isPaired && connection.mode === 'offline' && (
         <div
           role="status"
           className="rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-[calc(12px*var(--sf-font-scale,1))]"
@@ -187,6 +189,8 @@ export const TodayView: React.FC = () => {
         </button>
       )}
 
+      {liveMode && <LocalBoard date={localDate(new Date())}/>}
+      {(!liveMode || connection.isPaired || isTimerActive) && <>
       {/* Prominent Hero Card: Active Timer OR Current/Next Study Session OR End-of-Day State */}
       {isTimerActive ? (
         <section
@@ -472,6 +476,7 @@ export const TodayView: React.FC = () => {
           </div>
         </button>
       </section>
+      </>}
     </div>
   );
 };

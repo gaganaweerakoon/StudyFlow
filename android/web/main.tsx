@@ -95,7 +95,7 @@ function loadPairing(): PhonePair | null {
 const pairSyncKey = (binding: PairingFocusBinding) => 'studyflow.phone.lastSync:v2:pair:' + binding;
 
 function AndroidCompanion() {
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(true);
   const [pair, setPair] = useState<PhonePair | null>(loadPairing);
   const [busy, setBusy] = useState(false);
   const [connected, setConnectedState] = useState(false);
@@ -570,7 +570,7 @@ ${diagnostic}`).then(
             }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 font-semibold text-[var(--accent-fg)] disabled:opacity-60">
               <QrCode aria-hidden="true" size={20} /> {busy ? 'Connecting…' : 'Scan QR code'}
             </button>
-            <button type="button" disabled={busy} onClick={() => setOffline(true)} className="min-h-11 rounded-xl px-4 text-sm font-medium text-[var(--text-secondary)]">Use offline</button>
+            <button type="button" disabled={busy} onClick={() => setOffline(true)} className="min-h-11 rounded-xl px-4 text-sm font-medium text-[var(--text-secondary)]">Back to StudyFlow</button>
           </div>
           {attemptedPc && <p className="text-sm">PC: {attemptedPc}</p>}
           {lastScannedCode && !busy && status && status !== 'Calendar synced.' && (
@@ -642,7 +642,7 @@ ${diagnostic}`).then(
         setAttemptedPc('');
         setLastScannedCode('');
         setManualAddress('');
-        setOffline(false);
+        setOffline(true);
         // The installed widget may retain the last published snapshot after the
         // paired UI unmounts. Publish only an empty standby view, not old details.
         try {

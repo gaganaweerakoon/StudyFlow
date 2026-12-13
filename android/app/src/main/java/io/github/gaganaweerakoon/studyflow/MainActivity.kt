@@ -195,6 +195,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
             addJavascriptInterface(UsageBridge(), "StudyFlowUsage")
+            addJavascriptInterface(QuietBridge(this@MainActivity), "StudyFlowQuiet")
             addJavascriptInterface(WidgetBridge(), "StudyFlowWidget")
             addJavascriptInterface(DeepFocusBridge(), "StudyFlowDeepFocus")
             webViewClient = object : WebViewClient() {

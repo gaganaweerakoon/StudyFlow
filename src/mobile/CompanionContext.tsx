@@ -393,7 +393,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   const [measuredSessionUsage, setMeasuredSessionUsage] = useState<AppUsageEntry[]>([]);
   const [measuredTodayUsage, setMeasuredTodayUsage] = useState<AppUsageEntry[]>([]);
   const [screenTimeMode, setScreenTimeModeState] = useState<ScreenTimeStateMode>(live ? 'permission_needed' : 'measured');
-  const [screenTimeTab, setScreenTimeTab] = useState<'session' | 'today'>('session');
+  const [screenTimeTab, setScreenTimeTab] = useState<'session' | 'today'>('today');
 
   const [connection, setConnection] = useState<CompanionConnectionState>(live ? {
     isPaired: live.isPaired, pcName: live.pcName, mode: live.connected ? 'internet' : 'offline',
@@ -422,7 +422,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const [settings, setSettings] = useState<CompanionSettingsState>(() => {
     const defaults: CompanionSettingsState = {
-      theme: 'light', accentColor: '#4F46E5', deepFocus: false,
+      theme: 'light', accentColor: '#3D6B59', deepFocus: false,
       breaksEnabled: true, defaultBreakMinutes: 5,
       defaultAdvanceNotice: 15, defaultRingAtStart: true,
       defaultRemindAtBedtime: true, defaultWakeAtEnd: true,
