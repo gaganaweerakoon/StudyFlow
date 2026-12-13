@@ -195,12 +195,8 @@ class MainActivity : Activity() {
             addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
             addJavascriptInterface(UsageBridge(), "StudyFlowUsage")
-            val quiet = QuietBridge(this@MainActivity)
-            addJavascriptInterface(object {
-                @JavascriptInterface fun keepAwake(active: Boolean) = quiet.keepAwake(active)
-            }, "StudyFlowDisplay")
+            addJavascriptInterface(DisplayBridge(this@MainActivity), "StudyFlowDisplay")
             if (!BuildConfig.DEBUG) {
-                addJavascriptInterface(quiet, "StudyFlowQuiet")
                 addJavascriptInterface(DeepFocusBridge(), "StudyFlowDeepFocus")
             }
             addJavascriptInterface(WidgetBridge(), "StudyFlowWidget")

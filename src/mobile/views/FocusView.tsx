@@ -1,4 +1,4 @@
-import {QuietSettings, Saver, UsageList} from '../PhoneTools';
+import {TimerNotifications, Saver, UsageList} from '../PhoneTools';
 import React from 'react';
 import {
   ArrowLeft,
@@ -537,7 +537,7 @@ export const FocusView: React.FC = () => {
         </section>
       )}
 
-      <QuietSettings/>
+      <TimerNotifications/>
       <details className="sf-panel"><summary>{deepBridge ? 'Breaks and deep focus' : 'Breaks'}</summary>
       {/* Optional Breaks Settings Card */}
       <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">

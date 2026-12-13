@@ -28,6 +28,10 @@ for(const url of [mobile,desktop]) assert.match(url,/^http:\/\/127[.]0[.]0[.]1:\
     });
     const tap=name=>solo.getByRole('button',{name,exact:true}).first().click();
     await solo.goto(mobile);
+    await tap("45m");
+    await solo.getByText("Start 45m focus",{exact:true}).waitFor();
+    await tap("25m");
+    assert.ok(await solo.locator(".sf-board").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await solo.getByPlaceholder('Add a task').fill('Local task');
     await tap('Save task');
     await tap('Plan a session');
