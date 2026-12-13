@@ -22,6 +22,7 @@ for(const url of [mobile,desktop]) assert.match(url,/^http:\/\/127[.]0[.]0[.]1:\
     await solo.setViewportSize({width:360,height:760});
     solo.setDefaultTimeout(5000);
     await solo.addInitScript(()=>{
+      window.StudyFlowDisplay={keepAwake:on=>{window.saverAwake=on}};
       window.StudyFlowUsage={snapshot:()=>JSON.stringify({granted:true,today:[
         {id:'com.android.launcher3',name:'Homescreen',minutes:52,category:'System'},
         {id:'com.example.journal',name:'Journal',minutes:24,category:'Productivity'}],session:[]})};
@@ -48,13 +49,23 @@ for(const url of [mobile,desktop]) assert.match(url,/^http:\/\/127[.]0[.]0[.]1:\
     await solo.getByText('Homescreen',{exact:true}).waitFor();
     await tap('Timer');
     await tap('Open screensaver');
-    for(const style of ['Flip','Breathing','Minimal']){
+    const clock=solo.locator('.sf-clock');
+    const initialDigits=await clock.innerText();
+    for(const style of ['Flip','Breathing','Minimal','AMOLED']){
       await tap(style);
       assert.ok(await solo.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     }
     await tap('Exit screensaver');
+    assert.equal(await solo.evaluate(()=>window.saverAwake),false);
+    await tap('Open screensaver');
+    const saver=solo.getByRole('dialog',{name:'Focus screensaver'});
+    assert.equal(await saver.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
+    assert.ok(await saver.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await clock.innerText(),initialDigits);
+    assert.equal(await solo.evaluate(()=>window.saverAwake),true);
+    await tap('Exit screensaver');
     await solo.close();
-    console.log('PASS standalone entry, task and schedule reload, usage grouping and LCD screensavers');
+    console.log('PASS standalone entry, task and schedule reload, usage grouping and LCD and AMOLED screensavers');
     const pc=await newSide(desktop);
     await pc.goto(desktop+'/tests/companion-switch-commit/fixture.html?mode=paused');
     await pc.waitForFunction(()=>Boolean(window.syntheticFocusSwitch));

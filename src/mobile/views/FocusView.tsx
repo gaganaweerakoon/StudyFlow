@@ -1,12 +1,11 @@
-import {TimerNotifications, Saver, UsageList} from '../PhoneTools';
+import {TimerNotifications, Saver, UsageList, saverStyle} from '../PhoneTools';
 import React from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   CloudOff,
   Coffee,
-  Maximize2,
-  Minimize2,
+  ChevronRight,
   Monitor,
   Pause,
   Play,
@@ -174,19 +173,7 @@ export const FocusView: React.FC = () => {
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setFocusFullScreen(!focus.showFullScreen)}
-          aria-label={focus.showFullScreen ? 'Exit full-screen focus' : 'Open screensaver'}
-          className="min-h-[48px] min-w-[48px] rounded-xl flex items-center justify-center shrink-0 transition-colors hover:bg-[var(--bg-surface-hover)]"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-            color: 'var(--text-secondary)',
-          }}
-        >
-          {focus.showFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        </button>
+
       </div>
 
       {/* Started on PC / Offline / Mid-Session Break Metadata */}
@@ -355,6 +342,11 @@ export const FocusView: React.FC = () => {
           )}
         </div>
 
+        <button type="button" className="sf-open-saver" aria-label="Open screensaver"
+          onClick={() => setFocusFullScreen(true)}>
+          <Monitor size={18}/> Screensaver <small>{saverStyle()}</small><ChevronRight size={16}/>
+        </button>
+
         {/* Mid-session Take Break (pauses session without ending) / Return to Session */}
         {canTakeMidBreak && (
           <button
@@ -397,7 +389,7 @@ export const FocusView: React.FC = () => {
     const digits = !pcStopwatch && !isBreakPhase && displaySeconds === 0 && !isIdle
       ? formatFocusCountdown(0,focus.elapsedActiveSeconds,focus.totalSeconds,true)
       : formatCountdownMMSS(displaySeconds);
-    return <Saver digits={digits}/>;
+    return <Saver digits={digits} progress={progressRatio}/>;
   }
 
   return (

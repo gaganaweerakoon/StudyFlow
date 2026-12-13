@@ -18,7 +18,7 @@ android {
     buildFeatures { buildConfig = true }
     buildTypes {
         debug {
-            applicationIdSuffix = ".mobilepreview3"
+            applicationIdSuffix = ".mobilepreview4"
             versionNameSuffix = "-preview"
         }
     }

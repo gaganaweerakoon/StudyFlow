@@ -5,7 +5,14 @@ import {readPlan, isSystemEntry, type PhoneEntry} from './phonePlan';
 
 export const PLAN_KEY='studyflow.phone.plan.v1';
 const SAVER_KEY='studyflow.phone.saver';
-const styles=['Minimal','Flip','Breathing'];
+const styles=['Minimal','Flip','Breathing','AMOLED'];
+export function saverStyle(){
+  try {
+    const saved=localStorage.getItem(SAVER_KEY);
+    if(saved && styles.includes(saved)) return saved;
+  } catch { /* Storage can be unavailable in a restricted WebView. */ }
+  return styles[0];
+}
 export function LocalBoard({date,calendar=false}:{date:string;calendar?:boolean}){
   const {focus,startCustomFocus,setActiveTab,connection}=useCompanion();
   const [plan,setPlan]=useState<PhoneEntry[]|null>(()=>{try{return readPlan(localStorage.getItem(PLAN_KEY))}catch{return null}});
@@ -95,18 +102,38 @@ export function TimerNotifications(){
   return <button className="sf-link" onClick={()=>setPermission('notifications',true)}>Enable live timer notifications</button>
 }
 
-export function Saver({digits}:{digits:string}){
+export function Saver({digits,progress}:{digits:string;progress:number}){
   const {focus,pauseFocus,resumeFocus,setFocusFullScreen,pcMirrorReadOnly}=useCompanion();
-  const [style,select]=useState(()=>localStorage.getItem(SAVER_KEY)||styles[0]);
+  const [style,select]=useState(saverStyle);
   useEffect(()=>{
     const display=(window as Window & {StudyFlowDisplay?:{keepAwake(on:boolean):void}}).StudyFlowDisplay;
     display?.keepAwake(true);
     return ()=>display?.keepAwake(false);
   },[]);
+  function choose(next:string){
+    select(next);
+    try { localStorage.setItem(SAVER_KEY,next) } catch { /* Keep the active selection in memory. */ }
+  }
+  const canPause=focus.phase==='focus'||focus.phase==='paused';
   return <section className={'sf-saver sf-'+style} role="dialog" aria-label="Focus screensaver">
-    <div className="sf-row"><div className="sf-tabs" style={{flex:1}}>{styles.map(s=><button key={s} aria-pressed={s===style} onClick={()=>{select(s);localStorage.setItem(SAVER_KEY,s)}}>{s}</button>)}</div>
-    <button className="sf-icon" aria-label="Exit screensaver" onClick={()=>setFocusFullScreen(false)}><X/></button></div>
-    <div style={{textAlign:'center'}}><p>{focus.sessionTitle}</p><div className="sf-clock">{digits.split(':').map((d,i)=><React.Fragment key={i}>{i>0&&':'}<span key={d}>{d}</span></React.Fragment>)}</div></div>
-    <div className="sf-row" style={{justifyContent:'center'}}>{focus.phase==='focus'||focus.phase==='paused'?<button disabled={pcMirrorReadOnly} className="sf-link" onClick={focus.phase==='focus'?pauseFocus:resumeFocus}>{focus.phase==='focus'?<><Pause size={18}/> Pause</>:<><Play size={18}/> Resume</>}</button>:<button className="sf-link" onClick={()=>setFocusFullScreen(false)}>Timer controls</button>}</div>
+    <button className="sf-link sf-exit" aria-label="Exit screensaver" onClick={()=>setFocusFullScreen(false)}>
+      <X size={18}/> Exit
+    </button>
+    <div className="sf-readout">
+      <p>{focus.sessionTitle}</p>
+      <div className="sf-clock" data-long={digits.length>6}>
+        {digits.split(':').map((d,i)=><React.Fragment key={i}>{i>0&&':'}<span key={d}>{d}</span></React.Fragment>)}
+      </div>
+      {style==='AMOLED'&&<div className="sf-meter"><i style={{width:progress*100+'%'}}/></div>}
+    </div>
+    <div className="sf-saver-controls">
+      {canPause ? <button disabled={pcMirrorReadOnly} className="sf-link"
+        onClick={focus.phase==='focus'?pauseFocus:resumeFocus}>
+        {focus.phase==='focus'?<><Pause size={18}/> Pause</>:<><Play size={18}/> Resume</>}
+      </button> : <button className="sf-link" onClick={()=>setFocusFullScreen(false)}>Timer controls</button>}
+      <div className="sf-tabs" role="group" aria-label="Screensaver style">
+        {styles.map(s=><button key={s} aria-pressed={s===style} onClick={()=>choose(s)}>{s}</button>)}
+      </div>
+    </div>
   </section>
 }

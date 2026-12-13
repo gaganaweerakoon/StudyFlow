@@ -93,3 +93,37 @@ details.sf-panel[open]{padding-bottom:14px}
 [data-sf-phone] nav[aria-label="Android bottom navigation"] button>span:first-child{width:56px;height:32px}
 [data-sf-phone] nav[aria-label="Android bottom navigation"] svg{width:22px;height:22px}
 [data-sf-phone] button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.sf-open-saver{
+  display:flex;width:100%;align-items:center;gap:9px;min-height:48px;
+  padding:0 12px;border:1px solid var(--border-subtle);border-radius:12px;
+  background:var(--bg-surface);font-size:14px;font-weight:600
+}
+.sf-open-saver svg:first-child{padding:7px;width:32px;height:32px;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.sf-open-saver small{margin-left:auto;color:var(--text-secondary);font-weight:500}
+.sf-saver{gap:12px;padding: max(12px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+.sf-saver .sf-link{min-height:48px;padding:0 16px;border-radius:24px;background:var(--bg-surface-subtle)}
+.sf-saver .sf-link:disabled{opacity:.5}
+.sf-exit{align-self:flex-end}
+.sf-readout{text-align:center;overflow-wrap:anywhere}
+.sf-saver-controls{display:grid;gap:12px;justify-items:center}
+.sf-saver-controls .sf-tabs{width:100%;max-width:440px;gap:2px;padding:3px}
+.sf-saver-controls .sf-tabs button{font-size:12px;min-width:0;padding:0;min-height:48px}
+.sf-AMOLED{
+  background:#000;color:#d6d4ce;--accent:#91c6ae;--text-secondary:#b4b6b5;
+  --text-primary:#fff;--bg-surface:#2b3530;--bg-surface-subtle:#101210
+}
+.sf-AMOLED .sf-clock{font-family:ui-monospace,monospace;font-size:min(22vw,84px);font-weight:500}
+.sf-AMOLED .sf-meter{height:2px;background:#1b211f;width:76%;margin:10px auto}
+.sf-AMOLED .sf-meter i{background:#76a893}
+.sf-saver .sf-clock[data-long=true]{font-size:min(13vw,64px)}
+@media(prefers-reduced-motion:no-preference){
+  .sf-AMOLED .sf-readout{animation:sf-drift 60s linear infinite}
+}
+@keyframes sf-drift{
+  0%,100%{transform:translate(-4px,0)}
+  25%{transform:translate(0,-4px)}
+  50%{transform:translate(4px,0)}
+  75%{transform:translate(0,4px)}
+}
+@media(max-width:340px){.sf-saver-controls .sf-tabs{display:grid;grid-template-columns:1fr 1fr}}
