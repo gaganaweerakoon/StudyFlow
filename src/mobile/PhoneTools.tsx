@@ -101,7 +101,9 @@ export function QuietSettings(){
   const refresh=()=>set(readQuiet());
   useEffect(()=>{window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
     return ()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}},[]);
+  if (!bridge() && permissions.notifications) return null;
   return <section className="sf-panel">
+    {bridge() && <>
     <div className="sf-row"><BellOff size={18}/><strong>Quiet focus</strong></div>
     <small>During timed focus, Android snoozes new dismissible alerts until the planned end. Calls and alarms stay available. A banner may appear before snoozing. Earlier snoozes can last past a pause or early finish.</small>
     {!state.granted?<><small>Notification access is optional. StudyFlow checks app and category locally without storing message text.</small><button className="sf-link" onClick={()=>bridge()?.request()}>Allow notification access</button></>:
@@ -112,6 +114,7 @@ export function QuietSettings(){
         <label className="sf-row" key={a.id}><span className="sf-label">{a.name}</span><input type="checkbox" checked={state.allowed.includes(a.id)}
           onChange={e=>{bridge()?.exception(a.id,e.target.checked);refresh()}}/></label>)}
     </details>
+    </>}
     {!permissions.notifications&&<button className="sf-link" onClick={()=>setPermission('notifications',true)}>Enable live timer notifications</button>}
   </section>
 }
@@ -119,7 +122,11 @@ export function QuietSettings(){
 export function Saver({digits}:{digits:string}){
   const {focus,pauseFocus,resumeFocus,setFocusFullScreen,pcMirrorReadOnly}=useCompanion();
   const [style,select]=useState(()=>localStorage.getItem(SAVER_KEY)||styles[0]);
-  useEffect(()=>{bridge()?.keepAwake(true);return ()=>bridge()?.keepAwake(false)},[]);
+  useEffect(()=>{
+    const display=(window as Window & {StudyFlowDisplay?:Pick<Quiet,'keepAwake'>}).StudyFlowDisplay ?? bridge();
+    display?.keepAwake(true);
+    return ()=>display?.keepAwake(false);
+  },[]);
   return <section className={'sf-saver sf-'+style} role="dialog" aria-label="Focus screensaver">
     <div className="sf-row"><div className="sf-tabs" style={{flex:1}}>{styles.map(s=><button key={s} aria-pressed={s===style} onClick={()=>{select(s);localStorage.setItem(SAVER_KEY,s)}}>{s}</button>)}</div>
     <button className="sf-icon" aria-label="Exit screensaver" onClick={()=>setFocusFullScreen(false)}><X/></button></div>

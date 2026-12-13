@@ -538,7 +538,7 @@ export const FocusView: React.FC = () => {
       )}
 
       <QuietSettings/>
-      <details className="sf-panel"><summary>Breaks and deep focus</summary>
+      <details className="sf-panel"><summary>{deepBridge ? 'Breaks and deep focus' : 'Breaks'}</summary>
       {/* Optional Breaks Settings Card */}
       <section className="rounded-xl p-4 space-y-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <label className="flex items-center justify-between gap-3">
@@ -593,7 +593,7 @@ export const FocusView: React.FC = () => {
         )}
       </section>
 
-      {liveMode && (
+      {liveMode && deepBridge && (
         <section className="rounded-xl p-4 space-y-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <label className="flex items-center justify-between gap-3">
             <span className="font-semibold">Deep focus mode</span>

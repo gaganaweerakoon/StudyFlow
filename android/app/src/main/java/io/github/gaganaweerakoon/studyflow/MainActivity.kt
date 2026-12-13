@@ -195,9 +195,15 @@ class MainActivity : Activity() {
             addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
             addJavascriptInterface(UsageBridge(), "StudyFlowUsage")
-            addJavascriptInterface(QuietBridge(this@MainActivity), "StudyFlowQuiet")
+            val quiet = QuietBridge(this@MainActivity)
+            addJavascriptInterface(object {
+                @JavascriptInterface fun keepAwake(active: Boolean) = quiet.keepAwake(active)
+            }, "StudyFlowDisplay")
+            if (!BuildConfig.DEBUG) {
+                addJavascriptInterface(quiet, "StudyFlowQuiet")
+                addJavascriptInterface(DeepFocusBridge(), "StudyFlowDeepFocus")
+            }
             addJavascriptInterface(WidgetBridge(), "StudyFlowWidget")
-            addJavascriptInterface(DeepFocusBridge(), "StudyFlowDeepFocus")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
