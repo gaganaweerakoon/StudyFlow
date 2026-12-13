@@ -17,6 +17,40 @@ for(const url of [mobile,desktop]) assert.match(url,/^http:\/\/127[.]0[.]0[.]1:\
       await page.clock.setFixedTime(new Date(now));
       return page;
     };
+    // A fresh install must work before the first pairing. Only Android services are stubbed.
+    const solo=await newSide(mobile);
+    await solo.setViewportSize({width:360,height:760});
+    solo.setDefaultTimeout(5000);
+    await solo.addInitScript(()=>{
+      window.StudyFlowUsage={snapshot:()=>JSON.stringify({granted:true,today:[
+        {id:'com.android.launcher3',name:'Homescreen',minutes:52,category:'System'},
+        {id:'com.example.journal',name:'Journal',minutes:24,category:'Productivity'}],session:[]})};
+    });
+    const tap=name=>solo.getByRole('button',{name,exact:true}).first().click();
+    await solo.goto(mobile);
+    await solo.getByPlaceholder('Add a task').fill('Local task');
+    await tap('Save task');
+    await tap('Plan a session');
+    await solo.getByPlaceholder('What will you study?').fill('Local session');
+    await tap('Save');
+    await solo.reload();
+    await solo.getByText('Local task',{exact:true}).first().waitFor();
+    await solo.getByText('Local session',{exact:true}).first().waitFor();
+    await tap('Start focus');
+    await tap('Usage');
+    await solo.getByText('Journal',{exact:true}).waitFor();
+    assert.equal(await solo.getByText('Homescreen',{exact:true}).isVisible(),false);
+    await solo.locator('summary').filter({hasText:'Other'}).first().click();
+    await solo.getByText('Homescreen',{exact:true}).waitFor();
+    await tap('Timer');
+    await tap('Open screensaver');
+    for(const style of ['Flip','Breathing','Minimal']){
+      await tap(style);
+      assert.ok(await solo.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    }
+    await tap('Exit screensaver');
+    await solo.close();
+    console.log('PASS standalone entry, task and schedule reload, usage grouping and LCD screensavers');
     const pc=await newSide(desktop);
     await pc.goto(desktop+'/tests/companion-switch-commit/fixture.html?mode=paused');
     await pc.waitForFunction(()=>Boolean(window.syntheticFocusSwitch));
@@ -75,8 +109,9 @@ for(const url of [mobile,desktop]) assert.match(url,/^http:\/\/127[.]0[.]0[.]1:\
       };
       window.fixturePc.select('A');
     },initial);
-    await phone.getByRole('button',{name:'Scan QR code'}).click();
-    await phone.getByRole('button',{name:'Continue for now'}).click();
+    await phone.getByRole('navigation',{name:'Android bottom navigation'}).getByRole('button',{name:'Settings'}).click();
+    await phone.getByText('PC sync',{exact:true}).click();
+    await phone.getByRole('button',{name:'Pair a Windows PC'}).click();
     const banner=phone.getByRole('alert').filter({hasText:'Planned session starting'});
     await banner.getByRole('button',{name:'Switch on Windows',exact:true}).waitFor({timeout:6000}).catch(async error=>{console.error({body:(await phone.locator('body').textContent()).slice(-4700),fixture:await phone.evaluate(()=>({calls:window.fixturePc.calls().map(c=>c.type),widget:window.fixturePc.widget()?.focus}))});throw error;});
     await banner.getByRole('button',{name:'Switch on Windows',exact:true}).click();
