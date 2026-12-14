@@ -18,7 +18,7 @@ export function desktopBinding(sessions:Sessions, opened:NativeOpen, commands:Do
   const {project,uid,workspace,device,googleSub,handle,generation,online}=opened;
   if (!handle?.trim() || !Number.isSafeInteger(generation) || generation<1 || typeof online!=='boolean')
     throw Error('Invalid native workspace receipt');
-  const session=sessions.open({project,uid,workspace,device,googleSub},online);
+  const session=sessions.open({project,uid,workspace,device,googleSub},online,true);
   let closed=false;
   function ops<T>(name:SnapshotDocument):SnapshotStorageOps<T>{
     return {

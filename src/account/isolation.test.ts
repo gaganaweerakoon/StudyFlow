@@ -79,10 +79,16 @@ test('session switch invalidates listeners and callbacks, scopes replay and lock
   const returned = sessions.open(a);
   assert.throws(()=>replay(first));
   assert.throws(()=>replay(returned));
-  grant = sessions.bind(returned,raw);
+  assert.throws(()=>sessions.bind(returned,raw));
+  grant = sessions.bind(returned,{...raw});
   replay(returned);
   replay(returned);
   assert.equal(effects.size,1);
   await assert.rejects(sessions.leave(returned,{...hooks,flush:async()=>{throw Error('disk full');}}));
   assert.throws(()=>sessions.open(b));
+});
+test('native host requires explicit binding even before first consent',()=>{
+  const sessions = new Sessions();
+  const s = sessions.open(a,true,true);
+  assert.throws(()=>sessions.authorize(s,{...s,subject:s.googleSub,expires:Date.now()+60000,service:'calendar'},'calendar'));
 });

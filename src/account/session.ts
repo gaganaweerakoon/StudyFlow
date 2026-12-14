@@ -37,11 +37,14 @@ export class Sessions {
   private online = false;
   private revoked = new Set<Service>();
   private latest = new Map<Service, Grant>();
-  open(identity: Identity, online = true): Session {
+  private consumed = new WeakSet<Grant>();
+  private requireBinding = false;
+  open(identity: Identity, online = true, requireBinding = false): Session {
     ownerKey(identity);
     if (this.locked || this.current || !identity.googleSub.trim() || !identity.device.trim())
       throw new Error('Workspace locked');
     this.online = online;
+    this.requireBinding = requireBinding;
     this.revoked.clear();
     this.latest.clear();
     this.controller = new AbortController();
@@ -53,10 +56,11 @@ export class Sessions {
   // Bind only direct, freshly verified native responses. Never rebind a cached grant.
   bind(session: Session, grant: Grant): Grant {
     this.check(session);
-    if (grant.signal || grant.generation !== undefined || grant.device !== undefined)
+    if (this.consumed.has(grant) || grant.signal || grant.generation !== undefined || grant.device !== undefined)
       throw Error('Fresh native grant required');
     const bound = Object.freeze({...grant, device:session.device, generation:session.generation, signal:session.signal});
     this.validate(session,bound,grant.service);
+    this.consumed.add(grant);
     this.revoked.delete(grant.service);
     this.latest.set(grant.service, bound);
     return bound;
@@ -67,7 +71,7 @@ export class Sessions {
   }
   authorize(session: Session, grant: Grant, service: Service) {
     this.validate(session,grant,service);
-    if (this.revoked.has(service) || (this.latest.has(service) && this.latest.get(service) !== grant)) throw Error('Service disconnected');
+    if (this.revoked.has(service) || ((this.requireBinding || this.latest.has(service)) && this.latest.get(service) !== grant)) throw Error('Service disconnected');
   }
   private validate(session: Session, grant: Grant, service: Service) {
     this.check(session);

@@ -1,4 +1,6 @@
-use crate::google_loopback::{read_callback, BrowserSignal, BrowserSignIn, CallbackOutcome, SIGN_IN_TIMEOUT};
+use crate::google_loopback::{
+    read_callback, BrowserSignIn, BrowserSignal, CallbackOutcome, SIGN_IN_TIMEOUT,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -31,12 +33,14 @@ const FORBIDDEN_SCOPES: &[&str] = &[
 struct CachedAccessToken {
     access_token: String,
     expires_at: Instant,
+    session: Option<String>,
 }
 
 #[derive(Default)]
 pub struct GoogleCalendarTokenCache(
     Mutex<HashMap<String, CachedAccessToken>>,
     Mutex<HashMap<String, CalendarLifecycle>>,
+    BrowserSignIn,
     BrowserSignIn,
 );
 
@@ -45,6 +49,118 @@ struct CalendarLifecycle {
     generation: u64,
     blocked: bool,
     gate: Arc<tokio::sync::Mutex<()>>,
+    attempt: Option<String>,
+    invalidated_session: Option<String>,
+}
+
+/// Native-only Calendar adapter. Create from an opaque verified session handle.
+pub(crate) struct ScopedCalendar<'a> {
+    boundary: &'a boundary::Boundary,
+    handle: &'a str,
+    subject: String,
+    key: String,
+}
+
+#[derive(Clone, Copy)]
+enum CalendarAccount<'a> {
+    Legacy(&'a str),
+    Scoped(&'a ScopedCalendar<'a>),
+}
+
+impl<'a> CalendarAccount<'a> {
+    fn key(self) -> std::borrow::Cow<'a, str> {
+        match self {
+            Self::Legacy(sub) => format!("legacy/{sub}").into(),
+            Self::Scoped(scope) => scope.key.as_str().into(),
+        }
+    }
+
+    fn session(self) -> Option<&'a str> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Scoped(scope) => Some(scope.handle),
+        }
+    }
+
+    fn current(self) -> Result<(), String> {
+        if let Self::Scoped(scope) = self {
+            scope
+                .boundary
+                .calendar_context(scope.handle)
+                .map_err(|_| fenced())?;
+        }
+        Ok(())
+    }
+
+    fn online(self, grant_required: bool) -> Result<(), String> {
+        if let Self::Scoped(scope) = self {
+            let valid = if grant_required {
+                scope.boundary.check_calendar(scope.handle, &scope.subject)
+            } else {
+                scope
+                    .boundary
+                    .expected_google_sub(scope.handle)
+                    .and_then(|sub| {
+                        if sub == scope.subject {
+                            Ok(())
+                        } else {
+                            Err(fenced())
+                        }
+                    })
+            };
+            valid.map_err(|_| fenced())?;
+        }
+        Ok(())
+    }
+
+    fn read(self) -> Result<Option<(String, String)>, String> {
+        match self {
+            Self::Legacy(sub) => crate::credentials::read_google_calendar(sub),
+            Self::Scoped(scope) => scope
+                .boundary
+                .with_calendar_context(scope.handle, |_, _, _| {
+                    crate::credentials::read_owner_calendar(&scope.key)
+                }),
+        }
+    }
+
+    fn write(self, token: &str) -> Result<(), String> {
+        match self {
+            Self::Legacy(sub) => {
+                crate::credentials::write_google_calendar(sub, token, CALENDAR_APP_CREATED_SCOPE)
+            }
+            Self::Scoped(scope) => scope
+                .boundary
+                .with_calendar_context(scope.handle, |_, _, _| {
+                    crate::credentials::write_owner_calendar(
+                        &scope.key,
+                        token,
+                        CALENDAR_APP_CREATED_SCOPE,
+                    )
+                }),
+        }
+    }
+
+    fn delete(self) -> Result<(), String> {
+        match self {
+            Self::Legacy(sub) => crate::credentials::delete_google_calendar(sub),
+            Self::Scoped(scope) => scope
+                .boundary
+                .with_calendar_context(scope.handle, |_, _, _| {
+                    crate::credentials::delete_owner_calendar(&scope.key)
+                }),
+        }
+    }
+
+    fn clear_grant(self) -> Result<(), String> {
+        if let Self::Scoped(scope) = self {
+            scope
+                .boundary
+                .clear_calendar(scope.handle)
+                .map_err(|_| fenced())?;
+        }
+        Ok(())
+    }
 }
 
 fn fenced() -> String {
@@ -67,20 +183,22 @@ fn create_not_sent(error: String) -> String {
 }
 
 impl GoogleCalendarTokenCache {
-    fn lifecycle(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, CalendarLifecycle>>, String> {
+    fn lifecycle(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, HashMap<String, CalendarLifecycle>>, String> {
         self.1.lock().map_err(|_| fenced())
     }
 
-    fn ticket(&self, sub: &str) -> Result<(u64, Arc<tokio::sync::Mutex<()>>), String> {
+    fn ticket(
+        &self,
+        account: CalendarAccount<'_>,
+    ) -> Result<(u64, Arc<tokio::sync::Mutex<()>>), String> {
         let mut rows = self.lifecycle()?;
-        let row = rows.entry(sub.to_owned()).or_default();
-        if row.blocked { return Err(fenced()); }
+        let row = rows.entry(account.key().into_owned()).or_default();
+        if row.blocked || account.session().is_some_and(|handle| row.invalidated_session.as_deref() == Some(handle)) {
+            return Err(fenced());
+        }
         Ok((row.generation, row.gate.clone()))
-    }
-
-    fn check(&self, sub: &str, generation: u64) -> Result<(), String> {
-        let (current, _) = self.ticket(sub)?;
-        if current == generation { Ok(()) } else { Err(fenced()) }
     }
 }
 
@@ -353,38 +471,79 @@ async fn revoke_token_best_effort(client: &reqwest::Client, token: &str) {
         .await;
 }
 
-fn cache_get(cache: &GoogleCalendarTokenCache, account_sub: &str) -> Option<String> {
+fn cache_get(cache: &GoogleCalendarTokenCache, account: CalendarAccount<'_>) -> Option<String> {
     let guard = cache.0.lock().ok()?;
-    let entry = guard.get(account_sub)?;
-    if Instant::now() < entry.expires_at {
-        Some(entry.access_token.clone())
-    } else {
-        None
-    }
+    let key = account.key();
+    let entry = guard.get(key.as_ref())?;
+    (entry.session.as_deref() == account.session() && Instant::now() < entry.expires_at)
+        .then(|| entry.access_token.clone())
 }
 
 fn cache_set(
     cache: &GoogleCalendarTokenCache,
-    account_sub: &str,
+    account: CalendarAccount<'_>,
     access_token: String,
-    expires_in_secs: u64,
+    ttl: u64,
 ) {
     if let Ok(mut guard) = cache.0.lock() {
-        let ttl = expires_in_secs.saturating_sub(60).clamp(30, 3540);
         guard.insert(
-            account_sub.to_string(),
+            account.key().into_owned(),
             CachedAccessToken {
                 access_token,
                 expires_at: Instant::now() + Duration::from_secs(ttl),
+                session: account.session().map(str::to_owned),
             },
         );
     }
 }
 
-fn cache_clear(cache: &GoogleCalendarTokenCache, account_sub: &str) {
+fn cache_clear(cache: &GoogleCalendarTokenCache, account: CalendarAccount<'_>) {
     if let Ok(mut guard) = cache.0.lock() {
-        guard.remove(account_sub);
+        let key = account.key();
+        if guard
+            .get(key.as_ref())
+            .is_some_and(|entry| entry.session.as_deref() == account.session())
+        {
+            guard.remove(key.as_ref());
+        }
     }
+}
+
+fn access_ttl(account: CalendarAccount<'_>, expires_in: u64) -> u64 {
+    let ttl = expires_in.saturating_sub(60);
+    match account {
+        CalendarAccount::Legacy(_) => ttl.clamp(30, 3540),
+        CalendarAccount::Scoped(_) => ttl.min(3540),
+    }
+}
+
+fn validate_bound_scopes(account: CalendarAccount<'_>, scopes: &str) -> Result<(), String> {
+    let granted = validate_calendar_scopes(scopes)?;
+    if matches!(account, CalendarAccount::Scoped(_))
+        && granted.iter().any(|scope| !matches!(scope.as_str(), "openid" | CALENDAR_APP_CREATED_SCOPE))
+    {
+        return Err(calendar_err("scope_violation", "Calendar consent included an extra permission.", false));
+    }
+    Ok(())
+}
+
+fn calendar_result(sub: &str, ttl: u64) -> Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    json!({"accountSub": sub, "grantedScopes": [CALENDAR_APP_CREATED_SCOPE], "expiresAtMs": now + ttl * 1000})
+}
+
+fn check_request(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    generation: u64,
+    grant_required: bool,
+) -> Result<(), String> {
+    account.online(grant_required)?;
+    let (current, _) = cache.ticket(account)?;
+    if current == generation { Ok(()) } else { Err(fenced()) }
 }
 
 fn map_reqwest_network_err(err: &reqwest::Error) -> String {
@@ -406,31 +565,33 @@ fn map_reqwest_network_err(err: &reqwest::Error) -> String {
 async fn acquire_calendar_access_token(
     client: &reqwest::Client,
     cache: &GoogleCalendarTokenCache,
-    account_sub: &str,
+    account: CalendarAccount<'_>,
     force_refresh: bool,
     generation: u64,
-) -> Result<String, String> {
-    cache.check(account_sub, generation)?;
+    grant_required: bool,
+) -> Result<(String, u64), String> {
+    check_request(cache, account, generation, grant_required)?;
     if !force_refresh {
-        if let Some(token) = cache_get(cache, account_sub) {
-            return Ok(token);
+        if let Some(token) = cache_get(cache, account) {
+            return Ok((token, 0));
         }
     }
-    let stored = crate::credentials::read_google_calendar(account_sub).map_err(|message| {
-        calendar_err("revoked", &message, false)
-    })?;
+    let stored = account
+        .read()
+        .map_err(|message| calendar_err("revoked", &message, false))?;
     let Some((refresh_token, stored_scope)) = stored else {
-        cache_clear(cache, account_sub);
+        cache_clear(cache, account);
         return Err(calendar_err(
             "revoked",
             "Google Calendar permission is missing or was revoked. Reconnect Google Calendar to continue.",
             false,
         ));
     };
-    validate_calendar_scopes(&stored_scope)?;
+    validate_bound_scopes(account, &stored_scope)?;
     let (client_id, client_secret) = desktop_oauth_client()
         .map_err(|message| calendar_err("transport_error", &message, false))?;
 
+    check_request(cache, account, generation, grant_required)?;
     let response = client
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -440,13 +601,14 @@ async fn acquire_calendar_access_token(
             ("grant_type", "refresh_token"),
         ])
         .send()
-        .await
-        .map_err(|err| map_reqwest_network_err(&err))?;
-
+        .await;
+    check_request(cache, account, generation, grant_required)?;
+    let response = response.map_err(|err| map_reqwest_network_err(&err))?;
     let status = response.status().as_u16();
     if status == 400 || status == 401 {
-        let _ = crate::credentials::delete_google_calendar(account_sub);
-        cache_clear(cache, account_sub);
+        let _ = account.delete();
+        let _ = account.clear_grant();
+        cache_clear(cache, account);
         return Err(calendar_err(
             "revoked",
             "Google Calendar access was revoked or expired. Reconnect Google Calendar to resume syncing.",
@@ -475,14 +637,14 @@ async fn acquire_calendar_access_token(
         ));
     }
 
-    let token: Value = response
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Invalid token refresh response.", true))?;
+    let token = response.json::<Value>().await;
+    check_request(cache, account, generation, grant_required)?;
+    let token = token.map_err(|_| calendar_err("transport_error", "Invalid token refresh response.", true))?;
     if let Some(scope_str) = token["scope"].as_str() {
-        if let Err(err) = validate_calendar_scopes(scope_str) {
-            let _ = crate::credentials::delete_google_calendar(account_sub);
-            cache_clear(cache, account_sub);
+        if let Err(err) = validate_bound_scopes(account, scope_str) {
+            let _ = account.delete();
+            let _ = account.clear_grant();
+            cache_clear(cache, account);
             return Err(err);
         }
     }
@@ -497,26 +659,58 @@ async fn acquire_calendar_access_token(
             )
         })?
         .to_string();
-    let expires_in = token["expires_in"].as_u64().unwrap_or(3600);
-    let rotated_token = token["refresh_token"].as_str().filter(|s| !s.is_empty());
-    let committed = {
-        let rows = cache.lifecycle()?;
-        if rows.get(account_sub).is_some_and(|r| !r.blocked && r.generation == generation) {
-            if let Some(rotated) = rotated_token.filter(|value| *value != refresh_token.as_str()) {
-                crate::credentials::write_google_calendar(account_sub, rotated, CALENDAR_APP_CREATED_SCOPE)
-                    .map_err(|_| calendar_err("transport_error", "Could not save refreshed Calendar access.", false))?;
-            }
-            cache_set(cache, account_sub, access_token.clone(), expires_in);
-            true
-        } else { false }
-    };
-    if !committed {
-        if let Some(rotated) = rotated_token {
-            revoke_token_best_effort(client, rotated).await;
-        }
+    let ttl = access_ttl(
+        account,
+        token["expires_in"].as_u64().unwrap_or(match account {
+            CalendarAccount::Legacy(_) => 3600,
+            CalendarAccount::Scoped(_) => 0,
+        }),
+    );
+    if ttl == 0 {
         return Err(fenced());
     }
-    Ok(access_token)
+    if let CalendarAccount::Scoped(scope) = account {
+        let profile = client
+            .get("https://openidconnect.googleapis.com/v1/userinfo")
+            .bearer_auth(&access_token);
+        check_request(cache, account, generation, grant_required)?;
+        let response = profile.send().await;
+        check_request(cache, account, generation, grant_required)?;
+        let response = response.map_err(|err| map_reqwest_network_err(&err))?;
+        if !response.status().is_success() {
+            return Err(fenced());
+        }
+        let profile = response.json::<Value>().await;
+        check_request(cache, account, generation, grant_required)?;
+        let profile = profile.map_err(|_| fenced())?;
+        if profile["sub"] != scope.subject {
+            let _ = account.delete();
+            let _ = account.clear_grant();
+            cache_clear(cache, account);
+            return Err(fenced());
+        }
+    }
+    let rotated_token = token["refresh_token"].as_str().filter(|s| !s.is_empty());
+    let key = account.key();
+    let rows = cache.lifecycle()?;
+    if !rows
+        .get(key.as_ref())
+        .is_some_and(|r| !r.blocked && r.generation == generation)
+    {
+        return Err(fenced());
+    }
+    account.online(grant_required)?;
+    if let Some(rotated) = rotated_token.filter(|value| *value != refresh_token.as_str()) {
+        account.write(rotated).map_err(|_| {
+            calendar_err(
+                "transport_error",
+                "Could not save refreshed Calendar access.",
+                false,
+            )
+        })?;
+    }
+    cache_set(cache, account, access_token.clone(), ttl);
+    Ok((access_token, ttl))
 }
 
 fn calendar_url(segments: &[&str]) -> Result<Url, String> {
@@ -536,9 +730,13 @@ fn calendar_url(segments: &[&str]) -> Result<Url, String> {
 async fn map_forbidden_or_rate_limit(
     response: reqwest::Response,
     cache: &GoogleCalendarTokenCache,
-    account_sub: &str,
+    account: CalendarAccount<'_>,
+    generation: u64,
 ) -> String {
     let body_text = response.text().await.unwrap_or_default();
+    if let Err(err) = check_request(cache, account, generation, true) {
+        return err;
+    }
     if body_text.contains("rateLimitExceeded")
         || body_text.contains("userRateLimitExceeded")
         || body_text.contains("quotaExceeded")
@@ -549,8 +747,9 @@ async fn map_forbidden_or_rate_limit(
             true,
         );
     }
-    let _ = crate::credentials::delete_google_calendar(account_sub);
-    cache_clear(cache, account_sub);
+    let _ = account.delete();
+    let _ = account.clear_grant();
+    cache_clear(cache, account);
     calendar_err(
         "revoked",
         "Google Calendar permission is missing or was revoked. Reconnect Google Calendar.",
@@ -558,18 +757,44 @@ async fn map_forbidden_or_rate_limit(
     )
 }
 
-async fn send_authed_calendar_request<F>(
+struct CalendarResponse<'a> {
+    response: reqwest::Response,
+    cache: &'a GoogleCalendarTokenCache,
+    account: CalendarAccount<'a>,
+    generation: u64,
+}
+
+impl CalendarResponse<'_> {
+    fn status(&self) -> reqwest::StatusCode {
+        self.response.status()
+    }
+
+    async fn json(self) -> Result<Value, String> {
+        let result = self.response.json().await;
+        check_request(self.cache, self.account, self.generation, true)?;
+        result
+            .map_err(|_| calendar_err("transport_error", "Invalid Google Calendar response.", true))
+    }
+}
+
+async fn send_authed_calendar_request<'a, F>(
     client: &reqwest::Client,
-    cache: &GoogleCalendarTokenCache,
-    account_sub: &str,
+    cache: &'a GoogleCalendarTokenCache,
+    account: CalendarAccount<'a>,
     first_create: bool,
     build: F,
-) -> Result<reqwest::Response, String>
+) -> Result<CalendarResponse<'a>, String>
 where
     F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
 {
-    let rejected = |err| if first_create { create_not_sent(err) } else { err };
-    let (generation, gate) = cache.ticket(account_sub).map_err(&rejected)?;
+    let rejected = |err| {
+        if first_create {
+            create_not_sent(err)
+        } else {
+            err
+        }
+    };
+    let (generation, gate) = cache.ticket(account).map_err(&rejected)?;
     let _permit = gate.lock().await;
     let network_error = |err: reqwest::Error| {
         if !first_create {
@@ -580,24 +805,46 @@ where
             create_uncertain()
         }
     };
-    let token = acquire_calendar_access_token(client, cache, account_sub, false, generation).await.map_err(&rejected)?;
-    cache.check(account_sub, generation).map_err(&rejected)?;
-    let response = build(client, &token)
-        .send()
+    let wrap = |response| CalendarResponse {
+        response,
+        cache,
+        account,
+        generation,
+    };
+    let (token, _) = acquire_calendar_access_token(client, cache, account, false, generation, true)
         .await
-        .map_err(&network_error)?;
+        .map_err(&rejected)?;
+    check_request(cache, account, generation, true).map_err(&rejected)?;
+    let response = build(client, &token).send().await;
+    check_request(cache, account, generation, true).map_err(|err| {
+        if first_create {
+            create_uncertain()
+        } else {
+            err
+        }
+    })?;
+    let response = response.map_err(&network_error)?;
     if response.status().as_u16() == 401 {
-        cache_clear(cache, account_sub);
-        let refreshed = acquire_calendar_access_token(client, cache, account_sub, true, generation).await.map_err(&rejected)?;
-        cache.check(account_sub, generation).map_err(&rejected)?;
-        let retry = build(client, &refreshed)
-            .send()
-            .await
-            .map_err(&network_error)?;
+        cache_clear(cache, account);
+        let (refreshed, _) =
+            acquire_calendar_access_token(client, cache, account, true, generation, true)
+                .await
+                .map_err(&rejected)?;
+        check_request(cache, account, generation, true).map_err(&rejected)?;
+        let retry = build(client, &refreshed).send().await;
+        check_request(cache, account, generation, true).map_err(|err| {
+            if first_create {
+                create_uncertain()
+            } else {
+                err
+            }
+        })?;
+        let retry = retry.map_err(&network_error)?;
         let retry_status = retry.status().as_u16();
         if retry_status == 401 {
-            let _ = crate::credentials::delete_google_calendar(account_sub);
-            cache_clear(cache, account_sub);
+            let _ = account.delete();
+            let _ = account.clear_grant();
+            cache_clear(cache, account);
             return Err(rejected(calendar_err(
                 "revoked",
                 "Google Calendar permission was revoked or rejected. Reconnect Google Calendar.",
@@ -605,14 +852,18 @@ where
             )));
         }
         if retry_status == 403 {
-            return Err(rejected(map_forbidden_or_rate_limit(retry, cache, account_sub).await));
+            return Err(rejected(
+                map_forbidden_or_rate_limit(retry, cache, account, generation).await,
+            ));
         }
-        return Ok(retry);
+        return Ok(wrap(retry));
     }
     if response.status().as_u16() == 403 {
-        return Err(rejected(map_forbidden_or_rate_limit(response, cache, account_sub).await));
+        return Err(rejected(
+            map_forbidden_or_rate_limit(response, cache, account, generation).await,
+        ));
     }
-    Ok(response)
+    Ok(wrap(response))
 }
 
 #[tauri::command]
@@ -620,8 +871,8 @@ pub async fn google_sign_in() -> Result<Value, String> {
     google_profile().await.map(|(profile, _)| profile)
 }
 
-pub(crate) mod identity;
 pub(crate) mod boundary;
+pub(crate) mod identity;
 
 // Called only by the verified bootstrap. Never serialize refresh material to IPC.
 pub(crate) async fn verified_login() -> Result<identity::Verified, String> {
@@ -706,6 +957,16 @@ pub async fn google_calendar_connect(
     login_hint: Option<String>,
     attempt_id: String,
 ) -> Result<Value, String> {
+    connect_calendar(&cache, expected_account_sub, login_hint, attempt_id, None).await
+}
+
+async fn connect_calendar(
+    cache: &GoogleCalendarTokenCache,
+    expected_account_sub: Option<String>,
+    login_hint: Option<String>,
+    attempt_id: String,
+    scoped: Option<&ScopedCalendar<'_>>,
+) -> Result<Value, String> {
     if !cfg!(windows) {
         return Err(calendar_err(
             "transport_error",
@@ -718,19 +979,34 @@ pub async fn google_calendar_connect(
     }
     // The selected identity may be unknown until consent returns. Snapshot epochs,
     // not credentials, before opening the browser.
-    let initial: HashMap<String, (u64, bool)> = cache.lifecycle()?.iter()
-        .map(|(sub, row)| (sub.clone(), (row.generation, row.blocked))).collect();
-    if expected_account_sub.as_ref().and_then(|s| initial.get(s)).is_some_and(|r| r.1) {
+    let initial: HashMap<String, (u64, bool)> = cache
+        .lifecycle()?
+        .iter()
+        .map(|(sub, row)| (sub.clone(), (row.generation, row.blocked)))
+        .collect();
+    let expected_key = scoped.map(|scope| scope.key.clone()).or_else(|| {
+        expected_account_sub
+            .as_deref()
+            .map(|sub| CalendarAccount::Legacy(sub).key().into_owned())
+    });
+    if expected_key
+        .as_ref()
+        .and_then(|key| initial.get(key))
+        .is_some_and(|r| r.1)
+    {
         return Err(fenced());
     }
-    let clean_hint = login_hint
-        .as_deref()
-        .map(str::trim)
-        .filter(|hint| {
-            !hint.is_empty()
-                && hint.len() <= 254
-                && !hint.bytes().any(|byte| byte.is_ascii_control())
-        });
+    let connect_guard = || {
+        if let Some(scope) = scoped {
+            let generation = initial.get(&scope.key).map_or(0, |row| row.0);
+            check_request(cache, CalendarAccount::Scoped(scope), generation, false)?;
+        }
+        Ok::<(), String>(())
+    };
+    connect_guard()?;
+    let clean_hint = login_hint.as_deref().map(str::trim).filter(|hint| {
+        !hint.is_empty() && hint.len() <= 254 && !hint.bytes().any(|byte| byte.is_ascii_control())
+    });
     let (client_id, client_secret) = desktop_oauth_client()
         .map_err(|message| calendar_err("transport_error", &message, false))?;
 
@@ -752,10 +1028,32 @@ pub async fn google_calendar_connect(
     }
 
     if Uuid::parse_str(&attempt_id).is_err() {
-        return Err(calendar_err("transport_error", "Could not identify this sign-in attempt.", false));
+        return Err(calendar_err(
+            "transport_error",
+            "Could not identify this sign-in attempt.",
+            false,
+        ));
     }
-    let attempt = cache.2.begin(attempt_id)
+    let browser = if scoped.is_some() { &cache.3 } else { &cache.2 };
+    let attempt = browser
+        .begin(attempt_id.clone())
         .map_err(|message| calendar_err("transport_error", message, true))?;
+    let _registered = if let Some(scope) = scoped {
+        let mut rows = cache.lifecycle()?;
+        let row = rows.entry(scope.key.clone()).or_default();
+        if row.blocked || row.generation != initial.get(&scope.key).map_or(0, |row| row.0) {
+            return Err(fenced());
+        }
+        row.attempt = Some(attempt_id.clone());
+        Some(CalendarAttempt {
+            cache,
+            key: &scope.key,
+            attempt_id: &attempt_id,
+        })
+    } else {
+        None
+    };
+    connect_guard()?;
     let (outcome, verifier, redirect) = run_pkce_loopback_oauth(
         &client_id,
         &scope,
@@ -790,8 +1088,9 @@ pub async fn google_calendar_connect(
         }
     };
 
-    let client = https_client()
-        .map_err(|message| calendar_err("transport_error", &message, false))?;
+    connect_guard()?;
+    let client =
+        https_client().map_err(|message| calendar_err("transport_error", &message, false))?;
     let response = client
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -803,9 +1102,9 @@ pub async fn google_calendar_connect(
             ("code_verifier", verifier.as_str()),
         ])
         .send()
-        .await
-        .map_err(|err| map_reqwest_network_err(&err))?;
-
+        .await;
+    connect_guard()?;
+    let response = response.map_err(|err| map_reqwest_network_err(&err))?;
     if !response.status().is_success() {
         return Err(calendar_err(
             "transport_error",
@@ -813,23 +1112,25 @@ pub async fn google_calendar_connect(
             false,
         ));
     }
-    let token: Value = response
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Google returned an invalid token response.", false))?;
-
+    let token = response.json::<Value>().await;
+    connect_guard()?;
+    let token = token.map_err(|_| {
+        calendar_err("transport_error", "Google returned an invalid token response.", false)
+    })?;
+    let revoke = |token| revoke_calendar_connection(&client, &connect_guard, token);
     let access_token = token["access_token"].as_str().unwrap_or("");
     let refresh_token = token["refresh_token"].as_str().unwrap_or("");
     let granted_scope_str = token["scope"].as_str().unwrap_or("");
 
-    if let Err(scope_err) = validate_calendar_scopes(granted_scope_str) {
-        revoke_token_best_effort(&client, refresh_token).await;
-        revoke_token_best_effort(&client, access_token).await;
+    let consent_account = scoped.map_or(CalendarAccount::Legacy(""), CalendarAccount::Scoped);
+    if let Err(scope_err) = validate_bound_scopes(consent_account, granted_scope_str) {
+        revoke(refresh_token).await;
+        revoke(access_token).await;
         return Err(scope_err);
     }
     if access_token.is_empty() || refresh_token.is_empty() {
-        revoke_token_best_effort(&client, refresh_token).await;
-        revoke_token_best_effort(&client, access_token).await;
+        revoke(refresh_token).await;
+        revoke(access_token).await;
         return Err(calendar_err(
             "revoked",
             "Google did not return an offline Calendar credential. Try connecting again and approve access.",
@@ -837,28 +1138,35 @@ pub async fn google_calendar_connect(
         ));
     }
 
+    connect_guard()?;
     let profile_res = client
         .get("https://openidconnect.googleapis.com/v1/userinfo")
         .bearer_auth(access_token)
         .send()
-        .await
-        .map_err(|err| map_reqwest_network_err(&err))?;
+        .await;
+    connect_guard()?;
+    let profile_res = profile_res.map_err(|err| map_reqwest_network_err(&err))?;
     if !profile_res.status().is_success() {
-        revoke_token_best_effort(&client, refresh_token).await;
+        revoke(refresh_token).await;
         return Err(calendar_err(
             "transport_error",
             "Could not verify the connected Google account.",
             true,
         ));
     }
-    let profile: Value = profile_res
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Google returned an invalid account response.", false))?;
-    let sub = match profile["sub"].as_str().ok_or(()).and_then(|s| validate_account_sub(s).map_err(|_| ())) {
+    let profile = profile_res.json::<Value>().await;
+    connect_guard()?;
+    let profile = profile.map_err(|_| {
+        calendar_err("transport_error", "Google returned an invalid account response.", false)
+    })?;
+    let sub = match profile["sub"]
+        .as_str()
+        .ok_or(())
+        .and_then(|s| validate_account_sub(s).map_err(|_| ()))
+    {
         Ok(sub) => sub,
         Err(()) => {
-            revoke_token_best_effort(&client, refresh_token).await;
+            revoke(refresh_token).await;
             return Err(calendar_err(
                 "wrong_account",
                 "Google did not return a valid account identifier.",
@@ -868,8 +1176,8 @@ pub async fn google_calendar_connect(
     };
     if let Some(expected) = expected_account_sub.as_deref() {
         if expected != sub {
-            revoke_token_best_effort(&client, refresh_token).await;
-            revoke_token_best_effort(&client, access_token).await;
+            revoke(refresh_token).await;
+            revoke(access_token).await;
             return Err(calendar_err(
                 "wrong_account",
                 "You approved Calendar access for a different Google account. Choose the matching account or disconnect first.",
@@ -878,31 +1186,87 @@ pub async fn google_calendar_connect(
         }
     }
 
-    let (generation, gate) = cache.ticket(sub)?;
-    if initial.get(sub).copied().unwrap_or((0, false)) != (generation, false) {
+    let account = scoped.map_or(CalendarAccount::Legacy(sub), CalendarAccount::Scoped);
+    let key = account.key();
+    let (generation, gate) = cache.ticket(account)?;
+    if initial.get(key.as_ref()).copied().unwrap_or((0, false)) != (generation, false) {
         return Err(fenced());
     }
     let _permit = gate.lock().await;
     let rows = cache.lifecycle()?;
-    if !rows.get(sub).is_some_and(|r| !r.blocked && r.generation == generation) {
+    if !rows
+        .get(key.as_ref())
+        .is_some_and(|r| !r.blocked && r.generation == generation)
+    {
         return Err(fenced());
     }
-    crate::credentials::write_google_calendar(sub, refresh_token, CALENDAR_APP_CREATED_SCOPE)
+    account.online(false)?;
+    let expires_in =
+        token["expires_in"]
+            .as_u64()
+            .unwrap_or(if scoped.is_some() { 0 } else { 3600 });
+    let ttl = access_ttl(account, expires_in);
+    if ttl == 0 {
+        return Err(fenced());
+    }
+    account
+        .write(refresh_token)
         .map_err(|message| calendar_err("transport_error", &message, false))?;
-    let expires_in = token["expires_in"].as_u64().unwrap_or(3600);
-    cache_set(&cache, sub, access_token.to_string(), expires_in);
+    let mut result = calendar_result(sub, expires_in.min(3600).saturating_sub(60));
+    if let Some(scope) = scoped {
+        result["grant"] = scope
+            .boundary
+            .bind_calendar(scope.handle, &result)
+            .map_err(|_| fenced())?;
+    }
+    cache_set(cache, account, access_token.to_owned(), ttl);
+    Ok(result)
+}
 
-    // Connecting NEVER writes any Calendar data.
-    Ok(json!({
-        "accountSub": sub,
-        "grantedScopes": [CALENDAR_APP_CREATED_SCOPE],
-        "expiresAtMs": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 + expires_in.min(3600).saturating_sub(60) * 1000,
-    }))
+struct CalendarAttempt<'a> {
+    cache: &'a GoogleCalendarTokenCache,
+    key: &'a str,
+    attempt_id: &'a str,
+}
+
+impl Drop for CalendarAttempt<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut rows) = self.cache.lifecycle() {
+            if let Some(row) = rows.get_mut(self.key) {
+                if row.attempt.as_deref() == Some(self.attempt_id) {
+                    row.attempt = None;
+                }
+            }
+        }
+    }
+}
+
+async fn revoke_calendar_connection<F: Fn() -> Result<(), String>>(
+    client: &reqwest::Client,
+    check: &F,
+    token: &str,
+) {
+    if check().is_ok() {
+        revoke_token_best_effort(client, token).await;
+        let _ = check();
+    }
 }
 
 #[tauri::command]
-pub fn google_calendar_status(cache: State<'_, GoogleCalendarTokenCache>, account_sub: String) -> Result<Value, String> {
+pub fn google_calendar_status(
+    cache: State<'_, GoogleCalendarTokenCache>,
+    account_sub: String,
+) -> Result<Value, String> {
     let sub = validate_account_sub(&account_sub)?;
+    calendar_status(&cache, CalendarAccount::Legacy(sub), sub)
+}
+
+fn calendar_status(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    sub: &str,
+) -> Result<Value, String> {
+    account.current()?;
     if !cfg!(windows) {
         return Ok(json!({
             "available": false,
@@ -912,11 +1276,13 @@ pub fn google_calendar_status(cache: State<'_, GoogleCalendarTokenCache>, accoun
         }));
     }
     let rows = cache.lifecycle()?;
-    if rows.get(sub).is_some_and(|r| r.blocked) {
-        return Ok(json!({"available": true, "connected": false, "accountSub": sub, "grantedScopes": []}));
+    if rows.get(account.key().as_ref()).is_some_and(|r| r.blocked) {
+        return Ok(
+            json!({"available": true, "connected": false, "accountSub": sub, "grantedScopes": []}),
+        );
     }
-    match crate::credentials::read_google_calendar(sub) {
-        Ok(Some((_, scope))) if validate_calendar_scopes(&scope).is_ok() => Ok(json!({
+    match account.read() {
+        Ok(Some((_, scope))) if validate_bound_scopes(account, &scope).is_ok() => Ok(json!({
             "available": true,
             "connected": true,
             "accountSub": sub,
@@ -938,27 +1304,65 @@ pub async fn google_calendar_disconnect(
     account_sub: String,
 ) -> Result<Value, String> {
     let sub = validate_account_sub(&account_sub)?;
+    disconnect_calendar(&cache, CalendarAccount::Legacy(sub)).await
+}
+
+async fn disconnect_calendar(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+) -> Result<Value, String> {
+    account.current()?;
+    let key = account.key();
     // Publish the fence *before* awaiting work already in flight.
-    let (generation, gate) = {
+    let (generation, gate, attempt) = {
         let mut rows = cache.lifecycle()?;
-        let row = rows.entry(sub.to_owned()).or_default();
+        let row = rows.entry(key.to_string()).or_default();
+        if account.session().is_some_and(|handle| row.invalidated_session.as_deref() == Some(handle)) {
+            return Err(fenced());
+        }
         row.generation = row.generation.checked_add(1).ok_or_else(fenced)?;
         row.blocked = true;
-        (row.generation, row.gate.clone())
+        (row.generation, row.gate.clone(), row.attempt.take())
     };
+    if let Some(attempt) = attempt {
+        cache.3.cancel(&attempt);
+    }
+    account.clear_grant()?;
     let _permit = gate.lock().await;
-    let stored = crate::credentials::read_google_calendar(sub).ok().flatten();
-    cache_clear(&cache, sub);
-    crate::credentials::delete_google_calendar(sub)
+    let owns_disconnect = || {
+        account.current()?;
+        if cache
+            .lifecycle()?
+            .get(key.as_ref())
+            .is_some_and(|row| row.generation == generation && row.blocked)
+        {
+            Ok(())
+        } else {
+            Err(fenced())
+        }
+    };
+    owns_disconnect()?;
+    let stored = account.read().ok().flatten();
+    cache_clear(cache, account);
+    account
+        .delete()
         .map_err(|message| calendar_err("transport_error", &message, false))?;
     if let Some((refresh_token, _)) = stored {
         if let Ok(client) = https_client() {
-            revoke_token_best_effort(&client, &refresh_token).await;
+            let can_revoke = || {
+                owns_disconnect()?;
+                account.online(false)
+            };
+            revoke_calendar_connection(&client, &can_revoke, &refresh_token).await;
         }
     }
-    if let Some(row) = cache.lifecycle()?.get_mut(sub) {
-        if row.generation == generation { row.blocked = false; }
+    let current = owns_disconnect();
+    if let Some(row) = cache.lifecycle()?.get_mut(key.as_ref()) {
+        if row.generation == generation {
+            row.blocked = false;
+        }
     }
+    current?;
     Ok(json!({ "disconnected": true }))
 }
 
@@ -969,12 +1373,59 @@ pub async fn google_calendar_ensure_calendar(
     existing_calendar_id: Option<String>,
     time_zone: String,
 ) -> Result<Value, String> {
-    let recovering_or_verifying = existing_calendar_id.as_deref().is_some_and(|id| !id.trim().is_empty());
-    let pre_dispatch = |err| if recovering_or_verifying { err } else { create_not_sent(err) };
-    let sub = validate_account_sub(&account_sub).map_err(&pre_dispatch)?;
+    let existing = existing_calendar_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty());
+    let sub = validate_account_sub(&account_sub).map_err(|err| {
+        if existing {
+            err
+        } else {
+            create_not_sent(err)
+        }
+    })?;
+    ensure_calendar(
+        &cache,
+        CalendarAccount::Legacy(sub),
+        existing_calendar_id,
+        time_zone,
+    )
+    .await
+}
+
+fn scoped_event_body(account: CalendarAccount<'_>, event: &Value, event_id: &str) -> Result<Value, String> {
+    let body = sanitize_event_body(event, event_id)?;
+    if matches!(account, CalendarAccount::Scoped(_))
+        && (body["summary"] != "Study session" || body["description"] != "Managed one-way by StudyFlow."
+            || body.get("location").is_some())
+    {
+        return Err(calendar_err("scope_violation", "Calendar only accepts the minimal study session projection.", false));
+    }
+    Ok(body)
+}
+
+async fn ensure_calendar(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    existing_calendar_id: Option<String>,
+    time_zone: String,
+) -> Result<Value, String> {
+    let recovering_or_verifying = existing_calendar_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty());
+    let pre_dispatch = |err| {
+        if recovering_or_verifying {
+            err
+        } else {
+            create_not_sent(err)
+        }
+    };
     let tz = time_zone.trim();
     if tz.is_empty() || tz.len() > 100 || tz.bytes().any(|b| b.is_ascii_control()) {
-        return Err(pre_dispatch(calendar_err("transport_error", "Invalid time zone.", false)));
+        return Err(pre_dispatch(calendar_err(
+            "transport_error",
+            "Invalid time zone.",
+            false,
+        )));
     }
     // Calendar creation has no idempotency key. No implicit transport retries.
     let client = reqwest::Client::builder()
@@ -983,12 +1434,22 @@ pub async fn google_calendar_ensure_calendar(
         .retry(reqwest::retry::never())
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|_| pre_dispatch(calendar_err("transport_error", "Could not initialize Google Calendar.", false)))?;
+        .map_err(|_| {
+            pre_dispatch(calendar_err(
+                "transport_error",
+                "Could not initialize Google Calendar.",
+                false,
+            ))
+        })?;
 
-    if let Some(existing_id) = existing_calendar_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(existing_id) = existing_calendar_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let safe_id = validate_secondary_calendar_id(existing_id)?;
         let url = calendar_url(&[safe_id])?;
-        let response = send_authed_calendar_request(&client, &cache, sub, false, |c, token| {
+        let response = send_authed_calendar_request(&client, cache, account, false, |c, token| {
             c.get(url.as_str()).bearer_auth(token)
         })
         .await?;
@@ -1001,7 +1462,11 @@ pub async fn google_calendar_ensure_calendar(
             ));
         }
         if status == 429 {
-            return Err(calendar_err("rate_limited", "Google Calendar rate limit reached.", true));
+            return Err(calendar_err(
+                "rate_limited",
+                "Google Calendar rate limit reached.",
+                true,
+            ));
         }
         if !response.status().is_success() {
             return Err(calendar_err(
@@ -1010,10 +1475,13 @@ pub async fn google_calendar_ensure_calendar(
                 status >= 500,
             ));
         }
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|_| calendar_err("transport_error", "Invalid calendar response from Google.", true))?;
+        let body: Value = response.json().await.map_err(|_| {
+            calendar_err(
+                "transport_error",
+                "Invalid calendar response from Google.",
+                true,
+            )
+        })?;
         if body["deleted"] == true || body["primary"] == true {
             return Err(calendar_err(
                 "calendar_deleted",
@@ -1024,7 +1492,11 @@ pub async fn google_calendar_ensure_calendar(
         if body["id"].as_str() != Some(safe_id)
             || body["summary"].as_str() != Some(DEDICATED_CALENDAR_NAME)
         {
-            return Err(calendar_err("transport_error", "Google could not verify the StudyFlow calendar ID and name.", false));
+            return Err(calendar_err(
+                "transport_error",
+                "Google could not verify the StudyFlow calendar ID and name.",
+                false,
+            ));
         }
         return Ok(json!({ "calendarId": safe_id, "created": false }));
     }
@@ -1034,14 +1506,20 @@ pub async fn google_calendar_ensure_calendar(
         "summary": DEDICATED_CALENDAR_NAME,
         "timeZone": tz,
     });
-    let response = send_authed_calendar_request(&client, &cache, sub, true, |c, token| {
+    let response = send_authed_calendar_request(&client, cache, account, true, |c, token| {
         c.post(url.as_str()).bearer_auth(token).json(&payload)
     })
     .await?;
     let status = response.status().as_u16();
-    if status == 408 || status >= 500 { return Err(create_uncertain()); }
+    if status == 408 || status >= 500 {
+        return Err(create_uncertain());
+    }
     if status == 429 {
-        return Err(create_not_sent(calendar_err("rate_limited", "Google Calendar rate limit reached.", true)));
+        return Err(create_not_sent(calendar_err(
+            "rate_limited",
+            "Google Calendar rate limit reached.",
+            true,
+        )));
     }
     if !response.status().is_success() {
         return Err(create_not_sent(calendar_err(
@@ -1050,13 +1528,8 @@ pub async fn google_calendar_ensure_calendar(
             false,
         )));
     }
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|_| create_uncertain())?;
-    let created_id = body["id"]
-        .as_str()
-        .ok_or_else(create_uncertain)?;
+    let body: Value = response.json().await.map_err(|_| create_uncertain())?;
+    let created_id = body["id"].as_str().ok_or_else(create_uncertain)?;
     validate_secondary_calendar_id(created_id).map_err(|_| create_uncertain())?;
     Ok(json!({ "calendarId": created_id, "created": true }))
 }
@@ -1069,18 +1542,27 @@ pub async fn google_calendar_create_event(
     event: Value,
 ) -> Result<Value, String> {
     let sub = validate_account_sub(&account_sub)?;
+    create_event(&cache, CalendarAccount::Legacy(sub), calendar_id, event).await
+}
+
+async fn create_event(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    calendar_id: String,
+    event: Value,
+) -> Result<Value, String> {
     let safe_calendar_id = validate_secondary_calendar_id(&calendar_id)?;
     let event_id = event["eventId"]
         .as_str()
         .or_else(|| event["id"].as_str())
         .ok_or_else(|| calendar_err("transport_error", "Missing event ID.", false))?;
     let safe_event_id = validate_event_id(event_id)?;
-    let body = sanitize_event_body(&event, safe_event_id)?;
-    let client = https_client()
-        .map_err(|message| calendar_err("transport_error", &message, false))?;
+    let body = scoped_event_body(account, &event, safe_event_id)?;
+    let client =
+        https_client().map_err(|message| calendar_err("transport_error", &message, false))?;
     let url = calendar_url(&[safe_calendar_id, "events"])?;
 
-    let response = send_authed_calendar_request(&client, &cache, sub, false, |c, token| {
+    let response = send_authed_calendar_request(&client, cache, account, false, |c, token| {
         c.post(url.as_str()).bearer_auth(token).json(&body)
     })
     .await?;
@@ -1096,7 +1578,11 @@ pub async fn google_calendar_create_event(
         ));
     }
     if status == 429 {
-        return Err(calendar_err("rate_limited", "Google Calendar rate limit reached.", true));
+        return Err(calendar_err(
+            "rate_limited",
+            "Google Calendar rate limit reached.",
+            true,
+        ));
     }
     if !response.status().is_success() {
         return Err(calendar_err(
@@ -1105,14 +1591,23 @@ pub async fn google_calendar_create_event(
             status >= 500,
         ));
     }
-    let created: Value = response
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Invalid event response from Google.", true))?;
+    let created: Value = response.json().await.map_err(|_| {
+        calendar_err(
+            "transport_error",
+            "Invalid event response from Google.",
+            true,
+        )
+    })?;
     let etag = created["etag"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| calendar_err("transport_error", "Google returned no event version (etag).", true))?;
+        .ok_or_else(|| {
+            calendar_err(
+                "transport_error",
+                "Google returned no event version (etag).",
+                true,
+            )
+        })?;
     Ok(json!({
         "outcome": "created",
         "eventId": safe_event_id,
@@ -1128,13 +1623,22 @@ pub async fn google_calendar_get_event(
     event_id: String,
 ) -> Result<Value, String> {
     let sub = validate_account_sub(&account_sub)?;
+    get_event(&cache, CalendarAccount::Legacy(sub), calendar_id, event_id).await
+}
+
+async fn get_event(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    calendar_id: String,
+    event_id: String,
+) -> Result<Value, String> {
     let safe_calendar_id = validate_secondary_calendar_id(&calendar_id)?;
     let safe_event_id = validate_event_id(&event_id)?;
-    let client = https_client()
-        .map_err(|message| calendar_err("transport_error", &message, false))?;
+    let client =
+        https_client().map_err(|message| calendar_err("transport_error", &message, false))?;
     let url = calendar_url(&[safe_calendar_id, "events", safe_event_id])?;
 
-    let response = send_authed_calendar_request(&client, &cache, sub, false, |c, token| {
+    let response = send_authed_calendar_request(&client, cache, account, false, |c, token| {
         c.get(url.as_str()).bearer_auth(token)
     })
     .await?;
@@ -1143,7 +1647,11 @@ pub async fn google_calendar_get_event(
         return Ok(json!({ "found": false, "status": "deleted" }));
     }
     if status == 429 {
-        return Err(calendar_err("rate_limited", "Google Calendar rate limit reached.", true));
+        return Err(calendar_err(
+            "rate_limited",
+            "Google Calendar rate limit reached.",
+            true,
+        ));
     }
     if !response.status().is_success() {
         return Err(calendar_err(
@@ -1152,10 +1660,13 @@ pub async fn google_calendar_get_event(
             status >= 500,
         ));
     }
-    let remote: Value = response
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Invalid event response from Google.", true))?;
+    let remote: Value = response.json().await.map_err(|_| {
+        calendar_err(
+            "transport_error",
+            "Invalid event response from Google.",
+            true,
+        )
+    })?;
     Ok(json!({
         "found": true,
         "event": {
@@ -1182,15 +1693,34 @@ pub async fn google_calendar_update_event(
     event: Value,
 ) -> Result<Value, String> {
     let sub = validate_account_sub(&account_sub)?;
+    update_event(
+        &cache,
+        CalendarAccount::Legacy(sub),
+        calendar_id,
+        event_id,
+        expected_etag,
+        event,
+    )
+    .await
+}
+
+async fn update_event(
+    cache: &GoogleCalendarTokenCache,
+    account: CalendarAccount<'_>,
+    calendar_id: String,
+    event_id: String,
+    expected_etag: String,
+    event: Value,
+) -> Result<Value, String> {
     let safe_calendar_id = validate_secondary_calendar_id(&calendar_id)?;
     let safe_event_id = validate_event_id(&event_id)?;
     let safe_etag = validate_etag(&expected_etag)?;
-    let body = sanitize_event_body(&event, safe_event_id)?;
-    let client = https_client()
-        .map_err(|message| calendar_err("transport_error", &message, false))?;
+    let body = scoped_event_body(account, &event, safe_event_id)?;
+    let client =
+        https_client().map_err(|message| calendar_err("transport_error", &message, false))?;
     let url = calendar_url(&[safe_calendar_id, "events", safe_event_id])?;
 
-    let response = send_authed_calendar_request(&client, &cache, sub, false, |c, token| {
+    let response = send_authed_calendar_request(&client, cache, account, false, |c, token| {
         c.put(url.as_str())
             .bearer_auth(token)
             .header("If-Match", safe_etag)
@@ -1205,7 +1735,11 @@ pub async fn google_calendar_update_event(
         return Ok(json!({ "outcome": "remote_deleted", "eventId": safe_event_id }));
     }
     if status == 429 {
-        return Err(calendar_err("rate_limited", "Google Calendar rate limit reached.", true));
+        return Err(calendar_err(
+            "rate_limited",
+            "Google Calendar rate limit reached.",
+            true,
+        ));
     }
     if !response.status().is_success() {
         return Err(calendar_err(
@@ -1214,14 +1748,23 @@ pub async fn google_calendar_update_event(
             status >= 500,
         ));
     }
-    let updated: Value = response
-        .json()
-        .await
-        .map_err(|_| calendar_err("transport_error", "Invalid event update response from Google.", true))?;
+    let updated: Value = response.json().await.map_err(|_| {
+        calendar_err(
+            "transport_error",
+            "Invalid event update response from Google.",
+            true,
+        )
+    })?;
     let etag = updated["etag"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| calendar_err("transport_error", "Google returned no updated event version (etag).", true))?;
+        .ok_or_else(|| {
+            calendar_err(
+                "transport_error",
+                "Google returned no updated event version (etag).",
+                true,
+            )
+        })?;
     Ok(json!({
         "outcome": "updated",
         "eventId": safe_event_id,
@@ -1229,9 +1772,228 @@ pub async fn google_calendar_update_event(
     }))
 }
 
+impl<'a> ScopedCalendar<'a> {
+    pub(crate) fn new(boundary: &'a boundary::Boundary, handle: &'a str) -> Result<Self, String> {
+        let (owner, device, subject) = boundary.calendar_context(handle).map_err(|_| fenced())?;
+        validate_account_sub(&subject)?;
+        let key = crate::credentials::calendar_owner_key(&owner, &device, &subject)
+            .map_err(|_| fenced())?;
+        Ok(Self {
+            boundary,
+            handle,
+            subject,
+            key,
+        })
+    }
+
+    pub(crate) async fn connect(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        attempt_id: String,
+    ) -> Result<Value, String> {
+        connect_calendar(
+            cache,
+            Some(self.subject.clone()),
+            None,
+            attempt_id,
+            Some(self),
+        )
+        .await
+    }
+
+    pub(crate) fn cancel_sign_in(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        attempt_id: &str,
+    ) -> Result<bool, String> {
+        CalendarAccount::Scoped(self).current()?;
+        let matches = cache
+            .lifecycle()?
+            .get(&self.key)
+            .and_then(|row| row.attempt.as_deref())
+            == Some(attempt_id);
+        Ok(matches && cache.3.cancel(attempt_id))
+    }
+
+    /// Validate a stored v2 grant with Google before allowing it in this session.
+    pub(crate) async fn resume(&self, cache: &GoogleCalendarTokenCache) -> Result<Value, String> {
+        let account = CalendarAccount::Scoped(self);
+        account.online(false)?;
+        let (generation, gate) = cache.ticket(account)?;
+        let _permit = gate.lock().await;
+        let client = https_client()?;
+        let (_, ttl) =
+            acquire_calendar_access_token(&client, cache, account, true, generation, false).await?;
+        let rows = cache.lifecycle()?;
+        if !rows
+            .get(&self.key)
+            .is_some_and(|row| !row.blocked && row.generation == generation)
+        {
+            return Err(fenced());
+        }
+        account.online(false)?;
+        let mut result = calendar_result(&self.subject, ttl);
+        result["grant"] = self
+            .boundary
+            .bind_calendar(self.handle, &result)
+            .map_err(|_| fenced())?;
+        Ok(result)
+    }
+
+    pub(crate) fn status(&self, cache: &GoogleCalendarTokenCache) -> Result<Value, String> {
+        calendar_status(cache, CalendarAccount::Scoped(self), &self.subject)
+    }
+
+    pub(crate) async fn disconnect(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+    ) -> Result<Value, String> {
+        disconnect_calendar(cache, CalendarAccount::Scoped(self)).await
+    }
+
+    /// Call while the session is still active and before the native store closes.
+    /// Invalidate jobs and cancel browser consent without removing the saved grant.
+    pub(crate) fn invalidate(&self, cache: &GoogleCalendarTokenCache) -> Result<(), String> {
+        let account = CalendarAccount::Scoped(self);
+        account.current()?;
+        let attempt = {
+            let mut rows = cache.lifecycle()?;
+            let row = rows.entry(self.key.clone()).or_default();
+            row.generation = row.generation.checked_add(1).ok_or_else(fenced)?;
+            row.blocked = false;
+            row.invalidated_session = Some(self.handle.into());
+            let attempt = row.attempt.take();
+            account.clear_grant()?;
+            attempt
+        };
+        if let Some(attempt) = attempt {
+            cache.3.cancel(&attempt);
+        }
+        cache_clear(cache, account);
+        Ok(())
+    }
+
+    pub(crate) async fn ensure_calendar(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        existing_calendar_id: Option<String>,
+        time_zone: String,
+    ) -> Result<Value, String> {
+        ensure_calendar(
+            cache,
+            CalendarAccount::Scoped(self),
+            existing_calendar_id,
+            time_zone,
+        )
+        .await
+    }
+
+    pub(crate) async fn create_event(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        calendar_id: String,
+        event: Value,
+    ) -> Result<Value, String> {
+        create_event(cache, CalendarAccount::Scoped(self), calendar_id, event).await
+    }
+
+    pub(crate) async fn get_event(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        calendar_id: String,
+        event_id: String,
+    ) -> Result<Value, String> {
+        get_event(cache, CalendarAccount::Scoped(self), calendar_id, event_id).await
+    }
+
+    pub(crate) async fn update_event(
+        &self,
+        cache: &GoogleCalendarTokenCache,
+        calendar_id: String,
+        event_id: String,
+        expected_etag: String,
+        event: Value,
+    ) -> Result<Value, String> {
+        update_event(
+            cache,
+            CalendarAccount::Scoped(self),
+            calendar_id,
+            event_id,
+            expected_etag,
+            event,
+        )
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_slots_and_access_cache_isolate_owners_and_sessions() {
+        use studyflow_storage::account::Owner;
+        let owner = Owner {
+            project: "p".into(),
+            uid: "a".into(),
+            workspace: "w".into(),
+        };
+        let key = crate::credentials::calendar_owner_key(&owner, "pc", "same-google-sub").unwrap();
+        let other_owner = Owner {
+            uid: "b".into(),
+            ..owner.clone()
+        };
+        assert_ne!(
+            key,
+            crate::credentials::calendar_owner_key(&other_owner, "pc", "same-google-sub").unwrap()
+        );
+        assert_ne!(
+            key,
+            crate::credentials::calendar_owner_key(&owner, "pc-2", "same-google-sub").unwrap()
+        );
+        assert_ne!(
+            key,
+            crate::credentials::calendar_owner_key(&owner, "pc", "different-google-sub").unwrap()
+        );
+
+        let boundary = boundary::Boundary::default();
+        let old = ScopedCalendar {
+            boundary: &boundary,
+            handle: "old",
+            subject: "same-google-sub".into(),
+            key: key.clone(),
+        };
+        let reopened = ScopedCalendar {
+            boundary: &boundary,
+            handle: "reopened",
+            subject: old.subject.clone(),
+            key,
+        };
+        let cache = GoogleCalendarTokenCache::default();
+        let legacy = CalendarAccount::Legacy(&old.subject);
+        let old_account = CalendarAccount::Scoped(&old);
+        let reopened_account = CalendarAccount::Scoped(&reopened);
+        cache_set(&cache, legacy, "legacy".into(), 60);
+        cache_set(&cache, old_account, "old".into(), 60);
+        assert_eq!(cache_get(&cache, legacy).as_deref(), Some("legacy"));
+        assert_eq!(cache_get(&cache, old_account).as_deref(), Some("old"));
+        assert!(cache_get(&cache, reopened_account).is_none());
+        cache_set(&cache, reopened_account, "new".into(), 60);
+        cache_clear(&cache, old_account);
+        assert_eq!(cache_get(&cache, reopened_account).as_deref(), Some("new"));
+        assert!(reopened_account.online(true).is_err());
+        let (generation, _) = cache.ticket(old_account).unwrap();
+        let old_key = old_account.key();
+        {
+            let mut rows = cache.lifecycle().unwrap();
+            let row = rows.get_mut(old_key.as_ref()).unwrap();
+            row.generation += 1;
+            row.invalidated_session = Some(old.handle.into());
+        }
+        assert!(cache.ticket(old_account).is_err());
+        assert_eq!(cache.ticket(reopened_account).unwrap().0, generation + 1);
+        assert!(validate_bound_scopes(old_account, &format!("{CALENDAR_APP_CREATED_SCOPE} https://www.googleapis.com/auth/calendar.events.freebusy")).is_err());
+    }
 
     #[test]
     fn validates_least_privilege_calendar_scopes() {

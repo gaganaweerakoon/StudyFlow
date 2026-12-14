@@ -31,7 +31,7 @@ export class Accounts {
       const identity = await resolve(attempt.signal);
       attempt.signal.throwIfAborted();
       if (identity.project !== this.project) throw Error('Wrong project');
-      return this.active = this.sessions.open(identity, online);
+      return this.active = this.sessions.open(identity, online, true);
     } finally {
       this.busy = false;
       this.attempt = undefined;

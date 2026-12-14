@@ -266,3 +266,52 @@ pub(crate) mod scoped {
         }
     }
 }
+
+/// Separate v2 Calendar storage from the legacy subject-only slot and other services.
+pub(crate) fn calendar_owner_key(
+    owner: &studyflow_storage::account::Owner,
+    device: &str,
+    subject: &str,
+) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    if device.trim().is_empty() || subject.is_empty() {
+        return Err("Calendar owner is unavailable.".into());
+    }
+    let key = owner.key().map_err(|_| "Calendar owner is unavailable.")?;
+    let bytes = serde_json::to_vec(&(key, device, subject))
+        .map_err(|_| "Calendar owner is unavailable.")?;
+    Ok(format!("sf2:calendar:{:x}", Sha256::digest(bytes)))
+}
+
+pub(crate) fn read_owner_calendar(key: &str) -> Result<Option<(String, String)>, String> {
+    #[cfg(windows)]
+    return vault::read_slot(key, true);
+    #[cfg(not(windows))]
+    {
+        let _ = key;
+        Ok(None)
+    }
+}
+
+pub(crate) fn write_owner_calendar(key: &str, token: &str, scope: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    return vault::write_slot(key, token, scope, true);
+    #[cfg(not(windows))]
+    {
+        let _ = (key, token, scope);
+        Err(
+            "Persistent Google Calendar credentials are available in the installed Windows app."
+                .into(),
+        )
+    }
+}
+
+pub(crate) fn delete_owner_calendar(key: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    return vault::delete_slot(key, true);
+    #[cfg(not(windows))]
+    {
+        let _ = key;
+        Ok(())
+    }
+}

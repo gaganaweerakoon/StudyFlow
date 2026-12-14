@@ -43,7 +43,8 @@ test('a new grant cannot revive a disconnected grant',async()=>{
  const old=sessions.bind(s,raw);
  sessions.disconnect(s,'calendar');
  assert.throws(()=>sessions.authorize(s,old,'calendar'));
- const fresh=sessions.bind(s,raw);
+ assert.throws(()=>sessions.bind(s,raw));
+ const fresh=sessions.bind(s,{...raw});
  sessions.authorize(s,fresh,'calendar');
  assert.throws(()=>sessions.authorize(s,old,'calendar'));
 });
