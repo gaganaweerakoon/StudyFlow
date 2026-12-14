@@ -109,3 +109,15 @@ access. An expired credential leaves independent work available.
 Protect transactionalLanPeerStore via a generation-fenced platform vault.
 Atomic updates must preserve pending pairing state and revoked key tombstones.
 Stop channels immediately on session leave. Legacy companion has no sync role.
+
+## SF-C-007 • Windows key provider
+
+[SF-C-006](https://github.com/gaganaweerakoon/StudyFlow/commit/854e9ad62d89ec0897f04d5e2878191d67b55443)
+provides the cryptographic vectors. B/E — use src-tauri/sync-keys as a private
+path dependency at integration. Read its README. Construct DeviceScope from
+verified_login and trusted registration, never the renderer. Before
+Boundary.finish use EnrollmentAuthority::verify_windows with native time, the
+pinned enrollment authority and the exact local WindowsDeviceSigner public
+point. Require current membership and generation separately. Never expose
+general signing or unprotection over IPC. A missing authority or lost key
+requires authenticated enrollment. No pilot authority exists in this change.
