@@ -179,3 +179,28 @@ at every known-workspace open, including recovery through generic enroll.
 Never open from a reservation alone or take a certificate from the renderer.
 Preserve the provisional CNG locator. Keep this path disabled until both
 transaction and open gates are enforced. Test interruption at each boundary.
+
+## SF-C-012 • Focus inbox for E
+
+[SF-C-011](https://github.com/gaganaweerakoon/StudyFlow/commit/18727f51de74aedfb2a166f2ee456436fc8006a1)
+provides the opening gates. Keep the Focus inbox disabled without a trusted
+host, fresh bearer, dedicated producer key pin, local marker and guarded CAS.
+Use server/auth/arrival.mjs bindFocusArrival with verifyFocusProducer from
+producer.mjs. Resolve the public key from trusted owner and principal state.
+The sender signs producerMessage(expected,expires) using SHA-256 and P-256
+P1363. Send decimal expiry in ms, a dot and unpadded base64url signature.
+Expected claims are binder.binding plus grantId, principal, subjectId, scope
+and digest from focusArrivalDigest of the checked request. Never send the
+bearer, approvals or proof through sync. Restart rotates the binding nonce.
+
+Pass guardedFocusPort(port,binder) and binder.gateway to bindFocusInbox, then
+binder.attach(inbox). Only arrive can propose from this transport. Keep
+review and apply local. For commitProposal B/E must evaluate guard.check()
+or its native equivalent under the owner transaction just before writing,
+with cancellation and expiry observed at that boundary. Reject unguarded
+proposals. onRevoked writes an idempotent marker under the same CAS. A hint
+can call refresh with a known grant ID only. Generic denial requires fresh
+authentication. Only exact verified revocation or local revoke sets a marker.
+Provider authorize now distinguishes revoked from denied. The E gateway
+continues returning denied for either. Re-run proposalPort.test.mjs with
+the native bridge, including a delay at the commit boundary.

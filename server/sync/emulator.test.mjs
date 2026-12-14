@@ -179,9 +179,17 @@ test('A13 and A05 • isolated Auth + named Firestore',async t=>{
   assert.deepEqual(await inbox.revoke(pc.bearer,'pilot1',grantId),{status:'revoked'})
   assert.deepEqual(await inbox.revoke(pc.bearer,'pilot1',grantId),{status:'revoked'})
   release()
-  assert.deepEqual(await delayed,{status:'denied'})
-  assert.deepEqual(await inbox.authorize(pc.bearer,'pilot1',grantId),{status:'denied'})
+  const confirmed={status:'revoked',revocation:{project:demo,uid:'ownerA',workspace:'pilot1',device:'pc1',grantId,
+    scope:focusInboxScope,principal:'pip1',subjectId:'S1'}}
+  assert.deepEqual(await delayed,confirmed)
+  assert.deepEqual(await inbox.authorize(pc.bearer,'pilot1',grantId),confirmed)
+  const expiredAuth={app,async verifyIdToken(...args) { return {...await auth.verifyIdToken(...args),exp:0} }}
+  const expiredInbox=emulatorFocusInbox(app,expiredAuth,db)
+  assert.deepEqual(await expiredInbox.authorize(pc.bearer,'pilot1',grantId),{status:'denied'})
+  for (const user of [guest,other,phone])
+    assert.deepEqual(await inbox.authorize(user.bearer,'pilot1',grantId),{status:'denied'})
   await memberRef.update({epoch:2})
+  assert.deepEqual(await inbox.authorize(pc.bearer,'pilot1',grantId),{status:'denied'})
   await denied(getDocFromServer(doc(pc.fs,receipt)))
   assert.equal((await push(pc,pilot.operations.task)).status,'denied')
   await memberRef.update({epoch:1,enabled:false})

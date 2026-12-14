@@ -32,8 +32,12 @@ export function emulatorFocusInbox(app, auth, db, {quota} = {}) {
         }
         return {status:'revoked'}
       }
+      if (grant.revoked) return {status:'revoked', revocation:{
+        project:demo, uid:actor.uid, workspace:workspaceId, device:actor.deviceId, grantId,
+        scope:focusInboxScope, principal:grant.principal, subjectId:grant.subjectId,
+      }}
       const now = Date.now()
-      if (grant.revoked || grant.expires <= now) return {status:'denied'}
+      if (grant.expires <= now) return {status:'denied'}
       return {status:'verified', permission:{
         project:demo, uid:actor.uid, workspace:workspaceId, grantId,
         principal:grant.principal, subjectId:grant.subjectId, scope:focusInboxScope,

@@ -58,8 +58,13 @@ to retry. Client rules deny grant reads and writes.
 Treat the result as an online authorization for the active local session.
 Revalidate immediately before delivery and on launch, reconnect and while the
 inbox is open. Expiry is capped at thirty seconds. Abort on leave, and check the
-original session in the owner's local commit fence. Clear or mark local grant
-state revoked when authorization fails. Requests and approvals stay private.
+original session in the owner's local commit fence. An ordinary denial blocks
+the attempt and may recover through fresh authentication. Only explicit local
+revocation or a verified `revoked` result for the same bound grant authorizes a
+persistent marker. The desktop host must write that marker through the original
+Focus document's native compare-and-swap and recheck the session on retry. Each
+arrival commit must enforce its delivery fence and lease expiry within the
+native write boundary. Requests and approvals stay private.
 There is no public gateway or grant provisioning path in this reference.
 
 Before a live pilot, verify indexed base reconstruction, reviewed access,
