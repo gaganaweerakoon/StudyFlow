@@ -1,6 +1,7 @@
 import type { TaskItem, GoalItem, StudySession } from '../types/studyflow';
 import { syncGoalsForTaskStatusChange } from '../utils/goalProgress';
-import { activeIntervals, validDay, validZone, type Past, type History } from './intervals';
+import {validPlannerSlot as validSlot} from './plannerSlot';
+import { activeIntervals, validDay, type Past, type History } from './intervals';
 
 type Slot = Pick<StudySession, 'date' | 'startHour' | 'durationHours'> & { zone: string };
 export type Block = Omit<StudySession, 'dayIndex' | 'status' | 'recurring'> &
@@ -35,18 +36,6 @@ export type StudyState = Owner & {
   receipts: Receipt[];
 };
 const key = (v: string) => typeof v === 'string' && v.trim().length > 0;
-function validSlot(s: Slot) {
-  return (
-    validDay(s.date) &&
-    validZone(s.zone) &&
-    Number.isFinite(s.startHour) &&
-    s.startHour >= 0 &&
-    s.startHour < 24 &&
-    Number.isFinite(s.durationHours) &&
-    s.durationHours > 0 &&
-    s.durationHours <= 24
-  );
-}
 function one<T extends { id: string }>(rows: T[], id: string) {
   const matches = rows.filter((r) => r.id === id);
   return matches.length === 1 ? matches[0] : undefined;

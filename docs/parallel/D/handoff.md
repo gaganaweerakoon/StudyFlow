@@ -26,3 +26,9 @@ Run node --import tsx --test src/account/*.test.ts src/integrations/googleCalend
 A, E — reconciled c5bb5ae. Keep E's projectHistory(row, taskTitle) with full interval evidence on load. studyChart(...,{zone,creditCompletedBlocks:false}) gives unrounded hours. C F1 = 600/900 seconds in Colombo, 1500 on Dec 12 in UTC. Timed work uses activeIntervals and focusCredits. Preserve unknown legacy placement. Browser acceptance uses tests/analytics-duration/overnight.cjs with the existing Vite fixture origin. No inferred pause times. Pip maps to manual on the wire. Timer captures need actual pause evidence in the shared save handler.
 
 E — mount CalendarZoneContext with persisted {zone,setZone} from verified workspace. Default device zone, Analytics preview local to that screen until wired. Keep wall-time Planner data in the selected calendar zone. Route initial and changed hashes matching #focus/history/{entityId} to Focus after unlocking the correct workspace. FocusTimerView opens Recent, scrolls and marks only the matching ID. Clear hash on leave. The fixture exercises the mounted destination after reopening, not App shell routing.
+
+## SF-D-004 • Planner
+
+[SF-D-003](https://github.com/gaganaweerakoon/StudyFlow/compare/c1de67e...c3717cdf338cc551b859fadd9e96fe6e821fe008) verified, [source checks](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49237912319). Last full suite at f77ae62, 23 affected integration checks at bd175e6 plus B portable update. The result base is c1de67e.
+
+E — use validPlannerSlot({date,startHour,durationHours,zone}) for every caller, including import, Pip and micro-review. PlannerView checks drag and editor baselines and uses a reviewed 28-day preview for whole-template edits. Legacy template future scope needs versioned template persistence. Do not mint replacement IDs for moved exceptions. The v1 retime action handles materialized dates only. Keep review fingerprints private.
