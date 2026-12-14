@@ -79,14 +79,19 @@ impl Repository {
         } else if version != 2 {
             return Err(Error::NewerSchema(version));
         }
-        let actual: String =
-            tx.query_row("SELECT owner FROM binding WHERE slot=1", [], |r| r.get(0))?;
-        if actual != key {
-            return Err(Error::Conflict);
-        }
-        let epoch = tx.query_row("SELECT epoch FROM binding", [], |r| r.get(0))?;
+        let epoch = Self::binding(&tx, owner)?;
         tx.commit()?;
         Ok(Self(db, epoch))
+    }
+    pub(super) fn binding(db: &Connection, owner: &Owner) -> Result<u64> {
+        let (actual, epoch): (String, u64) =
+            db.query_row("SELECT owner,epoch FROM binding WHERE slot=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+        if actual != owner.key()? || epoch == 0 {
+            return Err(Error::Conflict);
+        }
+        Ok(epoch)
     }
     pub fn generation(&self) -> u64 {
         self.1
@@ -108,9 +113,9 @@ impl Repository {
         Ok(())
     }
     pub fn read(&self, id: &str) -> Result<Option<Snapshot>> {
-        Self::check(&self.0, self.1)?;
-        let row = self
-            .0
+        let tx = self.0.unchecked_transaction()?;
+        Self::check(&tx, self.1)?;
+        let row = tx
             .query_row("SELECT revision,data FROM records WHERE id=?", [id], |r| {
                 Ok((r.get(0)?, r.get::<_, String>(1)?))
             })
@@ -124,8 +129,9 @@ impl Repository {
         .transpose()
     }
     pub fn receipt(&self, op: &str) -> Result<Option<Receipt>> {
-        Self::check(&self.0, self.1)?;
-        Self::lookup(&self.0, op)
+        let tx = self.0.unchecked_transaction()?;
+        Self::check(&tx, self.1)?;
+        Self::lookup(&tx, op)
     }
     fn lookup(db: &Connection, op: &str) -> Result<Option<Receipt>> {
         Ok(db
@@ -144,9 +150,9 @@ impl Repository {
             .optional()?)
     }
     pub fn cursor(&self, stream: &str) -> Result<Option<String>> {
-        Self::check(&self.0, self.1)?;
-        Ok(self
-            .0
+        let tx = self.0.unchecked_transaction()?;
+        Self::check(&tx, self.1)?;
+        Ok(tx
             .query_row(
                 "SELECT position FROM cursors WHERE stream=?",
                 [stream],
@@ -155,10 +161,9 @@ impl Repository {
             .optional()?)
     }
     pub fn pending(&self) -> Result<Vec<(String, Option<Value>, Option<Value>)>> {
-        Self::check(&self.0, self.1)?;
-        let mut stmt = self
-            .0
-            .prepare("SELECT op,envelope,derived FROM work ORDER BY rowid")?;
+        let tx = self.0.unchecked_transaction()?;
+        Self::check(&tx, self.1)?;
+        let mut stmt = tx.prepare("SELECT op,envelope,derived FROM work ORDER BY rowid")?;
         let mut rows = stmt.query([])?;
         let mut result = vec![];
         while let Some(r) = rows.next()? {
@@ -191,14 +196,13 @@ impl Repository {
         {
             return Err(Error::InvalidDocument);
         }
-        let owner: String = self
-            .0
-            .query_row("SELECT owner FROM binding", [], |r| r.get(0))?;
-        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&(owner, m))?));
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::check(&tx, self.1)?;
+        let owner: String =
+            tx.query_row("SELECT owner FROM binding WHERE slot=1", [], |r| r.get(0))?;
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&(owner, m))?));
         if let Some(old) = Self::lookup(&tx, &m.operation)? {
             return if old.digest == digest {
                 Ok(old)

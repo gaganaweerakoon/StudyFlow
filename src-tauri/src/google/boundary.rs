@@ -119,9 +119,11 @@ impl Boundary {
             None => trusted.filter(|s| !s.is_empty()).ok_or(LOCKED)?,
             _ => return Err(LOCKED.into()),
         };
-        let dir = recovery::selected(root, &owner)
-            .map_err(|_| RECOVER)?
-            .unwrap_or_else(|| root.to_owned());
+        let dir = match recovery::selection_state(root, &owner).map_err(|_| RECOVER)? {
+            recovery::Selection::Active(dir) => dir,
+            recovery::Selection::Unselected => root.to_owned(),
+            recovery::Selection::RolledBack => return Err(RECOVER.into()),
+        };
         if proof.is_none() && !owner.path(&dir).map_err(|_| LOCKED)?.is_file() {
             return Err(RECOVER.into());
         }
@@ -326,6 +328,25 @@ mod tests {
         assert!(state.bind_calendar(new, &grant("sub-a")).is_err());
         state.leave(new, &vault, true)?;
         assert!(start("a", None).is_err());
+        use studyflow_storage::{Document, Storage};
+        let src = root.join("v1.sqlite");
+        Storage::open(&src)
+            .unwrap()
+            .save(
+                Document::Workspace,
+                0,
+                &json!({"subjects":[],"tasks":[],"sessions":[]}),
+            )
+            .unwrap();
+        let o = owner("migration");
+        let plan = recovery::preview(&src, &o, &[]).unwrap();
+        let dir = recovery::stage(&root, &src, &o, None, &plan, &[])
+            .unwrap()
+            .activate(&o)
+            .unwrap();
+        recovery::rollback_with_files(&root, &o, &dir, &[]).unwrap();
+        assert!(start("migration", Some(&proof("migration"))).is_err());
+        assert!(!o.path(&root).unwrap().exists());
         std::fs::remove_dir_all(root).unwrap();
         Ok(())
     }
