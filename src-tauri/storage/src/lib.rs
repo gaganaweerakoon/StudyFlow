@@ -1,3 +1,4 @@
+pub mod account;
 mod legacy;
 #[cfg(feature = "native-note-candidate")]
 pub mod native_note_candidate;
