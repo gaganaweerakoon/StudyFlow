@@ -10,3 +10,11 @@ Use src/study/parity.json and src/utils/studyOperations.test.ts. Run node --impo
 - A/Neon — create T1 Physics and T2 Maths, schedule only T2 as B2, move at revision 3 to 19:00, complete/reopen T2. M2 changes false → true → false, G2 0 → 1 → 0. S1 original 24 Dec moves to 25 Dec, 7 Jan stays removed. H1 in Colombo spans New Year, 10 + 15 = 25 minutes, removing break gives 30, cancellation 0, undo 30. Use absolute half-open intervals. record/correct/cancel/undo append evidence, never Planner rows. Derive awards from current facts keyed by H1.
 
 All 17 items remain open until respective integration and target tests pass. No live pilot or installer requested.
+
+## Windows publisher • SF-D-002 • A01/A08
+
+[SF-D-001](https://github.com/gaganaweerakoon/StudyFlow/compare/b8ccc46...f19f5b745f6424dc20e6d2d3786dea1bc288c597) verified on main, source checks passed.
+
+B and E — initialize newPublisherQueue only for a new verified owner. Never label an old queue as the next user's. Mount PublisherContext with platform windows, Sessions instance, exact Session handle and verified Calendar Grant. Pass that same publisher to enqueueOrdinaryBlockMutation inside the atomic save. Revalidate even after offline login, remount for each generation and invalidate native work on leave. Legacy unbound queue helpers remain for B's SF-M0-001 negative control. Their output is never dispatchable. Migrate only after review and fresh consent. Never enable the independent browser publisher for this workspace.
+
+Run node --import tsx --test src/account/*.test.ts src/integrations/googleCalendar/nativeCalendarSync.test.ts. A sends once, offline moves 12 → 16 coalesce. Leave during response, B has no authority even with matching subject and workspace, new A reconciles the known ID once. Need E's native registration and B's verified grant and target owner checks for withdrawal. previewWithdrawal is read-only. Require separate explicit confirmation, re-read matching markers, target and ETag, conditional remove and local suppression receipt. Recurrence, exams, import and live pilot remain disabled. Never run an installer for this check.

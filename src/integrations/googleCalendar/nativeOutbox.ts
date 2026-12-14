@@ -1,3 +1,6 @@
+import { permitted, type Publisher } from './publisher';
+import { ownerKey, type Session } from '../../account/session';
+import { validDay } from '../../study/intervals';
 import type { StudySession, Subject } from '../../types/studyflow';
 import { projectStudyFlowSchedule, resolveScheduleTimeZone } from './projector';
 import {
@@ -40,6 +43,7 @@ export interface NativeSyncedBlockRecord {
 }
 
 export interface NativePendingCalendarOp {
+  ownerKey?: string;
   opRevision: number;
   workspaceId: string;
   accountSub: string;
@@ -95,6 +99,7 @@ export interface NativeCalendarConsentFeedback {
  * inside the save lock. Never holds OAuth access or refresh tokens.
  */
 export interface NativeCalendarWorkspaceState {
+  ownerKey?: string;
   version: 1;
   workspaceId: string;
   activeAccountSub: string | null;
@@ -135,13 +140,17 @@ export interface NativeCalendarUiStatus {
   syncedCount: number;
 }
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function generateWorkspaceId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
   return `ws-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** Start an empty verified queue. Never stamp a legacy queue with a new owner. */
+export function newPublisherQueue(session: Session): NativeCalendarWorkspaceState {
+  return { ...createDefaultNativeCalendarWorkspaceState(session.workspace), ownerKey: ownerKey(session) };
 }
 
 export function createDefaultNativeCalendarWorkspaceState(
@@ -250,6 +259,7 @@ export function normalizeNativeCalendarWorkspaceState(
   return {
     version: 1,
     workspaceId,
+    ...(raw?.ownerKey && {ownerKey: raw.ownerKey}),
     activeAccountSub: activeAccountSub && accounts[activeAccountSub] ? activeAccountSub : activeAccountSub,
     accounts,
     lastConsentFeedback,
@@ -272,13 +282,13 @@ export function isOrdinaryPlannerBlock(session: StudySession): boolean {
     return false;
   }
   if (
-    session.blockType === 'sleep' ||
-    session.blockType === 'free' ||
+    (session.blockType && session.blockType !== 'study') ||
+    'occurrence' in session || 'removed' in session ||
     session.countsTowardStudy === false
   ) {
     return false;
   }
-  if (!ISO_DATE_RE.test(session.date)) return false;
+  if (!validDay(session.date) || session.startHour < 0 || session.startHour >= 24) return false;
   if (
     !Number.isFinite(session.startHour) ||
     !Number.isFinite(session.durationHours) ||
@@ -313,8 +323,8 @@ export function projectOrdinaryPlannerBlock(input: {
       freeBlocks: false,
       focusLogs: false,
     },
-    subjects: input.subjects,
-    savedSessions: [input.session],
+    subjects: [],
+    savedSessions: [{ ...input.session, title: 'Study session', notes: undefined, location: undefined }],
     exams: [],
     focusHistory: [],
   });
@@ -471,6 +481,7 @@ function updateAccount(
 export function enqueueOrdinaryBlockMutation(
   state: NativeCalendarWorkspaceState | undefined,
   input: {
+    publisher?: Publisher;
     session: StudySession;
     subjects: Subject[];
     timeZone?: string;
@@ -478,6 +489,8 @@ export function enqueueOrdinaryBlockMutation(
   },
 ): NativeCalendarWorkspaceState | undefined {
   if (!state?.activeAccountSub) return state;
+  // Unbound v1 queues are retained for legacy recovery only. They cannot be flushed.
+  if ((state.ownerKey || input.publisher) && !permitted(input.publisher, state, false)) return state;
   const account = state.accounts[state.activeAccountSub];
   if (!account || !account.publishOptIn) {
     return state;
@@ -511,6 +524,7 @@ export function enqueueOrdinaryBlockMutation(
   const nextOpRevision = account.nextOpRevision + 1;
   const queuedAt = input.nowIso ?? new Date().toISOString();
   const op: NativePendingCalendarOp = {
+    ...(state.ownerKey && {ownerKey: state.ownerKey}),
     opRevision: nextOpRevision,
     workspaceId: state.workspaceId,
     accountSub: account.accountSub,
@@ -624,6 +638,7 @@ export function recordNativeCalendarDisconnected(
 export function enableNativeCalendarPublishOptIn(
   state: NativeCalendarWorkspaceState | undefined,
   input: {
+    publisher?: Publisher;
     accountSub: string;
     sessions: StudySession[];
     subjects: Subject[];
@@ -632,6 +647,8 @@ export function enableNativeCalendarPublishOptIn(
   },
 ): NativeCalendarWorkspaceState {
   const base = state ?? createDefaultNativeCalendarWorkspaceState();
+  if ((base.ownerKey || input.publisher) && (!permitted(input.publisher, base) ||
+      input.accountSub !== base.activeAccountSub)) return base;
   const account = base.accounts[input.accountSub];
   if (!account || account.connectionStatus !== 'connected') {
     return base;
@@ -650,6 +667,7 @@ export function enableNativeCalendarPublishOptIn(
   for (const session of input.sessions) {
     next =
       enqueueOrdinaryBlockMutation(next, {
+        publisher: input.publisher,
         session,
         subjects: input.subjects,
         timeZone,

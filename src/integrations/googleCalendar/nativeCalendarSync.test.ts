@@ -1,10 +1,17 @@
+import { Sessions } from '../../account/session';
+import type { Publisher } from './publisher';
+import { newPublisherQueue } from './nativeOutbox';
+
+function fixturePublisher(workspace: string, sessions = new Sessions(), uid = 'A'): Publisher {
+  const session = sessions.open({project:'fixture', uid, workspace, device:'pc', googleSub:TEST_ACCOUNT_SUB});
+  return {platform:'windows', sessions, session, grant:{...session, service:'calendar', subject:session.googleSub, expires:Date.UTC(2099,0)}};
+}
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StudySession, Subject } from '../../types/studyflow';
 import { computeStableCalendarEventId } from './eventId';
 import {
   applyNativeCalendarOpSynced,
-  createDefaultNativeCalendarWorkspaceState,
   deriveNativeCalendarStatus,
   enableNativeCalendarPublishOptIn,
   enqueueOrdinaryBlockMutation,
@@ -407,9 +414,10 @@ test('sign-in/connect alone writes zero Calendar data, denied consent reports De
 
 test('offline create -> restart -> reconnect yields exactly one deterministic event in dedicated StudyFlow calendar', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-offline-1');
   let workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-offline-1'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -417,6 +425,7 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -429,6 +438,7 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
   workspace.saveAtomically(() => {
     workspace.sessions = [...workspace.sessions, block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -437,6 +447,7 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
   }, transport);
 
   const offlineFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -466,6 +477,7 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
   // Reconnect and flush outside save lock.
   transport.offline = false;
   const reconnectFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -493,6 +505,7 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
 
   // Re-flushing again produces zero additional writes and still exactly 1 event.
   const secondFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -503,9 +516,10 @@ test('offline create -> restart -> reconnect yields exactly one deterministic ev
 
 test('lost create acknowledgement (409) reconciles existing event via GET without blindly PUTting', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-lost-ack');
   const workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-lost-ack'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -513,6 +527,7 @@ test('lost create acknowledgement (409) reconciles existing event via GET withou
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -523,6 +538,7 @@ test('lost create acknowledgement (409) reconciles existing event via GET withou
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -532,6 +548,7 @@ test('lost create acknowledgement (409) reconciles existing event via GET withou
   // Google writes the event, then the HTTP response drops before StudyFlow receives ACK.
   transport.failNextCreateAfterRemoteWrite = true;
   const firstAttempt = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -541,6 +558,7 @@ test('lost create acknowledgement (409) reconciles existing event via GET withou
 
   // Retry after reconnect: POST gets 409 already_exists -> GET reconciles without any PUT.
   const retryAttempt = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -567,9 +585,10 @@ test('lost create acknowledgement (409) reconciles existing event via GET withou
 
 test('repeated reschedule updates the single event in place with If-Match etags and exact opRevision ACKs', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-reschedule');
   const workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-reschedule'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -577,6 +596,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -587,6 +607,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -594,6 +615,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
   }, transport);
 
   await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -608,6 +630,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -622,6 +645,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
     block = { ...block, date: '2026-12-11', startHour: 14, durationHours: 1.5 };
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -629,6 +653,7 @@ test('repeated reschedule updates the single event in place with If-Match etags 
   };
 
   const res = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -678,9 +703,10 @@ test('repeated reschedule updates the single event in place with If-Match etags 
 
 test('remote Google-side edit (412) and remote deletion (404/410) pause the event without overwriting or losing local work', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-conflict');
   const workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-conflict'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -688,6 +714,7 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -700,6 +727,7 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
     workspace.sessions = [blockA, blockB];
     for (const s of workspace.sessions) {
       workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+    publisher,
         session: s,
         subjects: TEST_SUBJECTS,
         timeZone: TEST_TIME_ZONE,
@@ -708,6 +736,7 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
   }, transport);
 
   await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -728,6 +757,7 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
     workspace.sessions = [editedA, editedB];
     for (const s of workspace.sessions) {
       workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+    publisher,
         session: s,
         subjects: TEST_SUBJECTS,
         timeZone: TEST_TIME_ZONE,
@@ -737,6 +767,7 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
 
   const createCallsBefore = transport.calls.filter((c) => c.method === 'createEvent').length;
   const conflictFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -777,9 +808,10 @@ test('remote Google-side edit (412) and remote deletion (404/410) pause the even
 
 test('revoked permission halts cleanly without losing local work and resumes after reconnect', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-revoked');
   const workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-revoked'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -787,6 +819,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -797,6 +830,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -804,6 +838,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
   }, transport);
 
   await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -815,6 +850,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -822,6 +858,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
   }, transport);
 
   const revokedFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -845,6 +882,7 @@ test('revoked permission halts cleanly without losing local work and resumes aft
   });
 
   const resumedFlush = await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -860,9 +898,10 @@ test('revoked permission halts cleanly without losing local work and resumes aft
 
 test('local absence does not delete remote events and phone-created Google events are never imported', async () => {
   const transport = new FakeNativeCalendarTransport();
+  const publisher = fixturePublisher('ws-no-delete-no-import');
   const workspace = new SimulatedDurableWorkspace({
     sessions: [],
-    nativeCalendarSync: createDefaultNativeCalendarWorkspaceState('ws-no-delete-no-import'),
+    nativeCalendarSync: newPublisherQueue(publisher.session),
   });
 
   workspace.nativeCalendarSync = recordNativeCalendarConnected(workspace.nativeCalendarSync, {
@@ -870,6 +909,7 @@ test('local absence does not delete remote events and phone-created Google event
     timeZone: TEST_TIME_ZONE,
   });
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: [],
     subjects: TEST_SUBJECTS,
@@ -880,6 +920,7 @@ test('local absence does not delete remote events and phone-created Google event
   workspace.saveAtomically(() => {
     workspace.sessions = [block];
     workspace.nativeCalendarSync = enqueueOrdinaryBlockMutation(workspace.nativeCalendarSync, {
+      publisher,
       session: block,
       subjects: TEST_SUBJECTS,
       timeZone: TEST_TIME_ZONE,
@@ -887,6 +928,7 @@ test('local absence does not delete remote events and phone-created Google event
   }, transport);
 
   await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -910,12 +952,14 @@ test('local absence does not delete remote events and phone-created Google event
 
   // Re-enabling or flushing with the block absent locally must NOT delete the remote event or import the phone event.
   workspace.nativeCalendarSync = enableNativeCalendarPublishOptIn(workspace.nativeCalendarSync, {
+    publisher,
     accountSub: TEST_ACCOUNT_SUB,
     sessions: workspace.sessions,
     subjects: TEST_SUBJECTS,
     timeZone: TEST_TIME_ZONE,
   });
   await flushNativeCalendarOutbox({
+    publisher,
     transport,
     readState: () => workspace.nativeCalendarSync,
     commitState: (u) => workspace.commitState(u),
@@ -924,4 +968,50 @@ test('local absence does not delete remote events and phone-created Google event
   assert.equal(transport.eventsByCalendar.get(calendarId)!.has(eventId), true);
   assert.equal(transport.eventsByCalendar.get(calendarId)!.has('phonecreatedevent12345'), true);
   assert.equal(workspace.sessions.length, 0, 'Phone events must never be imported into local Planner');
+});
+
+test('SF-M0-001 / A08 verified owner only, late reply after two offline moves, restart and replay', async () => {
+  const transport = new FakeNativeCalendarTransport();
+  const a = fixturePublisher('W');
+  const hooks = {stopJobs:async()=>{},clearViews:async()=>{},flush:async()=>{},close:async()=>{}};
+  const block = makeOrdinarySession();
+  const input = {publisher:a,accountSub:TEST_ACCOUNT_SUB, subjects:TEST_SUBJECTS,
+    sessions:[block,makeOrdinarySession({id:'series',recurring:true}),makeOrdinarySession({id:'free',blockType:'free'})],
+    timeZone:TEST_TIME_ZONE};
+  let state = enableNativeCalendarPublishOptIn(recordNativeCalendarConnected(newPublisherQueue(a.session),input),input);
+  const pending = () => Object.values(state.accounts[TEST_ACCOUNT_SUB].pendingOps);
+  assert.equal(pending().length,1);
+  assert.doesNotMatch(JSON.stringify(pending()), /Desk|Gauss|Physics|Electromagnetism/);
+  const flush = (publisher?: Publisher) => flushNativeCalendarOutbox({
+    publisher, transport, readState:()=>state, commitState:async update=>{state=update(state)!;},
+  });
+  for(const bad of [undefined,{...a,grant:{...a.grant,subject:'B'}},{...a,grant:{...a.grant,expires:1}}])
+    assert.equal((await flush(bad)).stoppedReason,'not_ready');
+  assert.equal(transport.calls.length,0);
+  assert.equal((await flush(a)).synced,1);
+  transport.offline=true;
+  for(const startHour of [12,16]) state=enqueueOrdinaryBlockMutation(state,{...input,session:{...block,startHour}})!;
+  state=normalizeNativeCalendarWorkspaceState(JSON.parse(JSON.stringify(state)));
+  assert.equal(pending().length,1);
+  transport.offline=false;
+  let leaving:Promise<void>|undefined;
+  transport.onBeforeUpdate=()=>{leaving=a.sessions.leave(a.session,hooks);};
+  assert.equal((await flush(a)).synced,0);
+  await leaving;
+  assert.equal(pending().length,1);
+  const b=fixturePublisher('W',a.sessions,'B');
+  const count=transport.calls.length;
+  assert.equal(enqueueOrdinaryBlockMutation(state,{publisher:b,subjects:[],session:makeOrdinarySession({id:'B'})}),state);
+  await flush(b);
+  await flush(a);
+  await a.sessions.leave(b.session,hooks);
+  const again=fixturePublisher('W',a.sessions);
+  await flush(a);
+  assert.equal(transport.calls.length,count);
+  assert.equal((await flush(again)).reconciled,1);
+  assert.equal((await flush(again)).processed,0);
+  const events=transport.eventsByCalendar.get(state.accounts[TEST_ACCOUNT_SUB].calendarId!)!;
+  assert.equal(events.size,1);
+  assert.match([...events.values()][0].event.start!.dateTime!,/T16:00/);
+  assert.equal(transport.calls.filter(c=>c.method==='updateEvent').length,1);
 });

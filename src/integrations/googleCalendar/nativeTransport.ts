@@ -1,3 +1,4 @@
+import { permitted, scopedOperation, type Publisher } from './publisher';
 import { invoke } from '@tauri-apps/api/core';
 import { isValidGoogleCalendarEventId } from './eventId';
 import {
@@ -307,7 +308,8 @@ export interface FlushNativeOutboxResult {
  * the native transport with zero lock held, and commits its acknowledgement
  * only if the exact (workspaceId, accountSub, sourceId, opRevision) still matches.
  */
-export async function flushNativeCalendarOutbox(input: {
+interface FlushInput {
+  publisher?: Publisher;
   transport: NativeCalendarTransport;
   readState: () => NativeCalendarWorkspaceState | undefined;
   commitState: (
@@ -317,7 +319,34 @@ export async function flushNativeCalendarOutbox(input: {
   ) => Promise<void>;
   prepareDispatch?: (request: { workspaceId: string; accountSub: string; calendarId: string | null; sourceId?: string; opRevision?: number }) => Promise<boolean>;
   nowIso?: () => string;
-}): Promise<FlushNativeOutboxResult> {
+}
+
+export async function flushNativeCalendarOutbox(input: FlushInput): Promise<FlushNativeOutboxResult> {
+  const { publisher, readState, commitState } = input;
+  const stopped: FlushNativeOutboxResult = {processed:0,synced:0,reconciled:0,pausedConflicts:0,stoppedReason:'not_ready'};
+  const allowed = (state = readState()) => {
+    if (!permitted(publisher, state) || !state) return false;
+    const a = state.accounts[publisher.session.googleSub];
+    return a.publishOptIn && !a.calendarDeletedPaused &&
+      [...Object.values(a.pendingOps), ...Object.values(a.preparedOps ?? {})].every(op => scopedOperation(op,publisher));
+  };
+  if (!allowed()) return stopped;
+  const originalTarget = getActiveNativeCalendarAccount(readState())?.calendarId;
+  const sameTarget = (state: NativeCalendarWorkspaceState | undefined) =>
+    !originalTarget || getActiveNativeCalendarAccount(state)?.calendarId === originalTarget;
+  const result = await drain({
+    ...input,
+    readState: () => { const state = readState(); return state && sameTarget(state) && allowed(state) ? state : undefined; },
+    commitState: update => commitState(state => state && sameTarget(state) && allowed(state) ? update(state) : state),
+    beforeSend: () => {
+      if (!sameTarget(readState()) || !allowed()) throw new Error('Publisher session ended');
+      return input.transport;
+    },
+  });
+  return permitted(publisher,readState()) || result.stoppedReason === 'revoked' ? result : stopped;
+}
+
+async function drain(input: FlushInput & {beforeSend: () => NativeCalendarTransport}): Promise<FlushNativeOutboxResult> {
   const now = input.nowIso ?? (() => new Date().toISOString());
   const initialState = input.readState();
   const initialAccount = getActiveNativeCalendarAccount(initialState);
@@ -385,7 +414,7 @@ export async function flushNativeCalendarOutbox(input: {
       return stop();
     }
     try {
-      const ensured = await input.transport.ensureDedicatedCalendar({
+      const ensured = await input.beforeSend().ensureDedicatedCalendar({
         accountSub,
         existingCalendarId: null,
         timeZone: initialAccount.timeZone,
@@ -469,7 +498,7 @@ export async function flushNativeCalendarOutbox(input: {
       // Inspect that exact payload before considering the newest local edit.
       const old = latestAccount.preparedOps?.[nextOp.sourceId];
       if (old) {
-        const inspected = await input.transport.getEvent({accountSub,calendarId:activeCalendarId,eventId:old.eventId});
+        const inspected = await input.beforeSend().getEvent({accountSub,calendarId:activeCalendarId,eventId:old.eventId});
         const decision = reconcileRemoteEventForCreate(old.payload, inspected.found ? inspected.event : null);
         if (decision.decision === 'reconcile_synced') {
           await input.commitState(st => applyNativeCalendarOpSynced(st, { ...old,etag:decision.etag,syncedAt:now() }));
@@ -487,7 +516,7 @@ export async function flushNativeCalendarOutbox(input: {
       await change(activeCalendarId, a => a.pendingOps[nextOp.sourceId]?.opRevision === nextOp.opRevision && !a.pausedConflicts[nextOp.sourceId] ? {...a,preparedOps:{...a.preparedOps,[nextOp.sourceId]:nextOp}} : a);
       if (!await permit(activeCalendarId,nextOp)) continue;
       if (nextOp.kind === 'create') {
-        const res = await input.transport.createEvent({
+        const res = await input.beforeSend().createEvent({
           accountSub,
           calendarId: activeCalendarId,
           event: nextOp.payload,
@@ -512,7 +541,7 @@ export async function flushNativeCalendarOutbox(input: {
 
         // 409 Conflict (lost create acknowledgement): inspect via GET and reconcile
         // without blindly issuing a PUT.
-        const inspected = await input.transport.getEvent({
+        const inspected = await input.beforeSend().getEvent({
           accountSub,
           calendarId: activeCalendarId,
           eventId: nextOp.eventId,
@@ -578,7 +607,7 @@ export async function flushNativeCalendarOutbox(input: {
         continue;
       }
 
-      const updateRes = await input.transport.updateEvent({
+      const updateRes = await input.beforeSend().updateEvent({
         accountSub,
         calendarId: activeCalendarId,
         eventId: nextOp.eventId,
@@ -630,7 +659,7 @@ export async function flushNativeCalendarOutbox(input: {
         'This event was edited in Google Calendar. StudyFlow paused syncing for this block without overwriting your Google edit or losing your local Planner change.';
       let remoteEtag: string | undefined;
       try {
-        const inspected = await input.transport.getEvent({
+        const inspected = await input.beforeSend().getEvent({
           accountSub,
           calendarId: activeCalendarId,
           eventId: nextOp.eventId,

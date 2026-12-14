@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -17,6 +17,7 @@ import {
   enableNativeCalendarPublishOptIn,
   getActiveNativeCalendarAccount,
   listPendingOpsInOrder,
+  isOrdinaryPlannerBlock,
   recordNativeCalendarConnected,
   recordNativeCalendarDenied,
   recordNativeCalendarDisconnected,
@@ -31,7 +32,12 @@ import {
 } from './nativeTransport';
 import { resolveScheduleTimeZone } from './projector';
 
+import { permitted, type Publisher } from './publisher';
+
+export const PublisherContext = createContext<Publisher | undefined>(undefined);
+
 interface SharedFlushDeps {
+  publisher?: Publisher;
   transport: NativeCalendarTransport;
   prepareDispatch: NonNullable<Parameters<typeof flushNativeCalendarOutbox>[0]['prepareDispatch']>;
   readState: () => NativeCalendarWorkspaceState | undefined;
@@ -66,6 +72,7 @@ export async function runSharedNativeCalendarFlush(
     do {
       pendingFollowUpFlush = false;
       lastResult = await flushNativeCalendarOutbox({
+        publisher: deps.publisher,
         transport: deps.transport,
         prepareDispatch: deps.prepareDispatch,
         readState: deps.readState,
@@ -98,6 +105,7 @@ export function NativeCalendarSyncHost({
 }: {
   transport?: NativeCalendarTransport;
 }) {
+  const publisher = useContext(PublisherContext);
   const {
     nativeCalendarSync,
     readNativeCalendarSync,
@@ -138,6 +146,7 @@ export function NativeCalendarSyncHost({
       return;
     }
     void runSharedNativeCalendarFlush({
+      publisher,
       transport,
       prepareDispatch: prepareNativeCalendarDispatch,
       readState: readNativeCalendarSync,
@@ -145,7 +154,7 @@ export function NativeCalendarSyncHost({
     }).catch(() => {
       // Errors are persisted into nativeCalendarSync.lastError by flushNativeCalendarOutbox.
     });
-  }, [transport, prepareNativeCalendarDispatch, readNativeCalendarSync, commitNativeCalendarSync]);
+  }, [publisher, transport, prepareNativeCalendarDispatch, readNativeCalendarSync, commitNativeCalendarSync]);
 
   useEffect(() => {
     if (!pendingSignature) return;
@@ -174,6 +183,7 @@ export function NativeCalendarSettingsCard({
 }: {
   transport?: NativeCalendarTransport;
 }) {
+  const publisher = useContext(PublisherContext);
   const {
     nativeCalendarSync,
     readNativeCalendarSync,
@@ -255,6 +265,8 @@ export function NativeCalendarSettingsCard({
 
   const isConnected =
     activeAccount?.connectionStatus === 'connected' && credentialConnected !== false;
+  const authorized = permitted(publisher, nativeCalendarSync);
+  const eligible = savedSessions.filter(isOrdinaryPlannerBlock).length;
   const isPublishing = Boolean(isConnected && activeAccount?.publishOptIn);
   const pausedConflicts = useMemo(
     () => (activeAccount ? Object.values(activeAccount.pausedConflicts) : []),
@@ -371,6 +383,7 @@ export function NativeCalendarSettingsCard({
     try {
       await commitNativeCalendarSync((current) =>
         enableNativeCalendarPublishOptIn(current, {
+          publisher,
           accountSub: activeAccountSub,
           sessions: savedSessions,
           subjects,
@@ -379,6 +392,7 @@ export function NativeCalendarSettingsCard({
       );
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         await runSharedNativeCalendarFlush({
+      publisher,
           transport,
           prepareDispatch: prepareNativeCalendarDispatch,
           readState: readNativeCalendarSync,
@@ -400,6 +414,7 @@ export function NativeCalendarSettingsCard({
     setActionError(null);
     try {
       const result = await runSharedNativeCalendarFlush({
+      publisher,
         transport,
         prepareDispatch: prepareNativeCalendarDispatch,
         readState: readNativeCalendarSync,
@@ -521,9 +536,9 @@ export function NativeCalendarSettingsCard({
             </span>
           </div>
           <p role="status" className="mt-0.5 text-[12px] text-[var(--text-secondary)] break-words">
-            <span className={`font-medium ${statusToneClass}`}>{status.label}</span>
+            <span className={`font-medium ${statusToneClass}`}>{isPublishing && !authorized ? 'Paused' : status.label}</span>
             <span className="mx-1.5 text-[var(--text-muted)]" aria-hidden="true">·</span>
-            <span>{status.detail}</span>
+            <span>{isPublishing && !authorized ? 'Pending Windows account verification.' : status.detail}</span>
           </p>
         </div>
 
@@ -636,13 +651,19 @@ export function NativeCalendarSettingsCard({
             <p className="text-[12px] text-[var(--text-muted)]">
               One-way from Windows Planner to your dedicated StudyFlow Google Calendar so you can view your schedule in Google Calendar on Android. Signing in never writes calendar data until you opt in here, and StudyFlow never reads or modifies your primary calendar.
             </p>
+            <p className="text-xs">
+              {eligible} eligible · {savedSessions.length - eligible} excluded saved blocks.
+              Only one-off study times, zone, a generic “Study session” label and tracking IDs are shared.
+              Titles, notes, locations, recurring plans, exams and Focus history stay private.
+            </p>
+            {isConnected && !authorized && <p role="status">Publishing requires a verified Windows workspace and Calendar grant.</p>}
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={isPublishing}
             aria-label="Publish ordinary Planner blocks to dedicated StudyFlow calendar"
-            disabled={!isConnected || anyBusy}
+            disabled={!isConnected || anyBusy || (!isPublishing && !authorized)}
             onClick={() => void handleTogglePublishOptIn()}
             className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ backgroundColor: isPublishing ? 'var(--accent)' : 'var(--border-strong)' }}
@@ -672,7 +693,7 @@ export function NativeCalendarSettingsCard({
             )}
           </div>
 
-          {isPublishing && !activeAccount?.calendarDeletedPaused && (
+          {authorized && isPublishing && !activeAccount?.calendarDeletedPaused && (
             <button
               type="button"
               disabled={anyBusy || offline}
