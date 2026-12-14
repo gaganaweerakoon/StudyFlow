@@ -1,3 +1,4 @@
+pub mod recovery;
 pub mod account;
 mod legacy;
 #[cfg(feature = "native-note-candidate")]
@@ -41,6 +42,8 @@ pub enum StorageError {
     Conflict,
     InvalidDocument,
 }
+
+impl std::error::Error for StorageError {}
 
 impl fmt::Display for StorageError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
