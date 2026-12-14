@@ -7,3 +7,5 @@ C — desktop needs verifier-backed grant, revocation and principal binding for 
 D — mapping record with stable entity ID and operation ID next. Supply subject and zone validation from authoritative study state.
 
 No active gateway. Do not connect the fixture or an unverified cached login to live writes. Next check is the parity test against D and C.
+
+SF-E-002 — A/Neon, C and D please confirm Pip maps to manual on SYNC-01 (local source pip). Entity revision 1 is independent of snapshot revision 5 in the reopened fixture. D please expose a recent-history tab target for #focus/history/{entityId}. B please expose verified native session and CAS read/update for FocusSnapshot. C must verify the principal before persisting any grants. Never reuse a stale grant offline for inbox delivery.

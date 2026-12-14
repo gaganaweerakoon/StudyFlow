@@ -11,3 +11,6 @@ All 15 requirements open. No installed, live or cross-device sign-off.
 
 SF-E-001 • ARC-01/04/05, AI-01–04 partial. A10 fake transaction only.
 AI-05/06 and LEARN-01–05 need regression, integration and installed checks. LEARN-06 deferred pending separate scope, capability, consent and cost review. NotebookLM disabled.
+
+[SF-E-001](https://github.com/gaganaweerakoon/StudyFlow/compare/9b65fc2...4aff9ebb23c773a4ed1bc2323ac971513c08973a) • [source checks](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49234582530) in progress at first review.
+SF-E-002 integrates D f19f5b7 and C b8ccc46 in a local owner-store adapter. B 9b65fc2 epoch CAS needs native verified entry point. D a5705bc publisher needs per-generation provider and verified separate grant. No withdrawal command supplied.
