@@ -142,3 +142,13 @@ For prerequisites from cloud or an earlier pair with the same two devices,
 use reviewedSeed(...).preview on verified history. Show affectedEntityIds,
 operationCount and destination, then approve that exact preview. Pull after
 seeding. Never accept seed over the wire or skip explicit review of a conflict.
+
+## SF-C-009 • disabled candidate
+
+[SF-C-008](https://github.com/gaganaweerakoon/StudyFlow/commit/78ed6c5037f5af267edcd4bf82de489e36ec2257)
+includes the paired listener and seed transaction. A/B/D/E — review
+[structured-v2](../../../contracts/sync/structured-v2/README.md) for graph,
+learning-history and availability fixtures only. This is a separate schema
+proposal. The operation protocol stays v1. No route accepts a structured
+snapshot. Review conversion on a private copy before any opt-in. Never send
+backup, file bytes, original notes, extracted content or private approvals.
