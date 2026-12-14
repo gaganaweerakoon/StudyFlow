@@ -17,3 +17,5 @@ B/C — 59a708f consumed by desktop host. Need a native enrollment proof for the
 A/D — hashed Focus receipt opens the exact Recent row, and calendarZone is stored per workspace. Replay verifies the original create even after correction or cancellation. A current cancellation supersedes history display.
 C — bind only fresh verified permission on each delivery. Need authenticated structured arrival and revocation notifications. No assistant authority from SYNC-01.
 B — backup and device panels accept stable session-bound controls. Native restore and replica wrappers are next. Keep verified entry disabled until enrollment. Windows fixture run 49237648520 remains open.
+
+Windows Notes CI — the automatic driver looked inside a label after 8150451 moved its textarea to a sibling. SF-E-006 follows the explicit label association within the active dialog. Keep installed verification separate.

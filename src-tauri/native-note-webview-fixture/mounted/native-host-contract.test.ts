@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
 import test from 'node:test';
 import {MOUNTED_COMMANDS} from './bridge';
-import {BODY, TITLE, TASK, fixturePdf} from './native-scenario';
+import {BODY, TITLE, TASK, findMountedLabelControl, fixturePdf} from './native-scenario';
 
 const root = (path: string) => new URL(path, import.meta.url);
 const load = (path: string) => readFile(root(path), 'utf8');
@@ -89,6 +89,28 @@ test('renderer and native host use exactly the same synthetic fixture text and l
     assert.equal(pdf.slice(Number(offset), Number(offset)+7), (++object)+' 0 obj');
   }
   assert.equal(object,5);
+});
+
+test('the native scenario finds the exact excerpt through its explicit label association', () => {
+  const textarea = {disabled:false, matches:(selector: string) => selector === 'textarea'};
+  const label = {
+    childNodes:[{nodeType:3, TEXT_NODE:3, textContent:' Exact text to copy '}],
+    control:textarea,
+    querySelector:() => null, // The explicitly associated textarea is a sibling.
+  };
+  let containsField = true;
+  const dialog = {
+    querySelectorAll:() => [label],
+    contains:(node: unknown) => containsField && node === textarea,
+  } as unknown as HTMLDialogElement;
+
+  assert.equal(findMountedLabelControl(dialog,'Exact text to copy','textarea'),textarea);
+  assert.equal(findMountedLabelControl(dialog,'Exact text to copy','input'),undefined);
+  textarea.disabled = true;
+  assert.equal(findMountedLabelControl(dialog,'Exact text to copy','textarea'),undefined);
+  textarea.disabled = false;
+  containsField = false;
+  assert.equal(findMountedLabelControl(dialog,'Exact text to copy','textarea'),undefined);
 });
 
 test('extensionless Notes imports are unambiguous on Windows and load a real default-export editor', async () => {

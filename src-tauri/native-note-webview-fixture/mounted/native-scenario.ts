@@ -64,18 +64,22 @@ async function click(label: string, root: () => ParentNode | null = () => docume
   target.click();
 }
 
-function labelled<T extends HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(label: string, selector: string) {
+type LabelledField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+export function findMountedLabelControl<T extends LabelledField>(dialog: HTMLDialogElement, label: string, selector: string) {
+  for (const node of dialog.querySelectorAll('label')) {
+    const field = node.control as T | null;
+    if (!field || field.disabled || !dialog.contains(field) || !field.matches(selector)) continue;
+    const first = [...node.childNodes].find(child => child.nodeType === child.TEXT_NODE && normalized(child.textContent));
+    if (normalized(first?.textContent) === label) return field;
+  }
+  return undefined;
+}
+
+function labelled<T extends LabelledField>(label: string, selector: string) {
   return waitFor(label, () => {
     const dialog = activeDialog();
-    if (!dialog) return undefined;
-    for (const node of dialog.querySelectorAll('label')) {
-      const first = [...node.childNodes].find(child => child.nodeType === Node.TEXT_NODE && normalized(child.textContent));
-      if (normalized(first?.textContent) === label) {
-        const field = node.querySelector<T>(selector);
-        if (field && !field.disabled) return field;
-      }
-    }
-    return undefined;
+    return dialog ? findMountedLabelControl<T>(dialog, label, selector) : undefined;
   });
 }
 
