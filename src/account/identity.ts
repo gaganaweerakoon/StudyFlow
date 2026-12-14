@@ -23,7 +23,7 @@ export class Accounts {
   private attempt?: AbortController;
   constructor(private project: string, private vault: TrustStore, private remote: AccountPort) {}
   cancel() { this.attempt?.abort(); }
-  private async start(resolve: (signal: AbortSignal) => Promise<Identity>) {
+  private async start(resolve: (signal: AbortSignal) => Promise<Identity>, online = true) {
     if (this.busy || this.active) throw Error('Account busy');
     this.busy = true;
     const attempt = this.attempt = new AbortController();
@@ -31,7 +31,7 @@ export class Accounts {
       const identity = await resolve(attempt.signal);
       attempt.signal.throwIfAborted();
       if (identity.project !== this.project) throw Error('Wrong project');
-      return this.active = this.sessions.open(identity);
+      return this.active = this.sessions.open(identity, online);
     } finally {
       this.busy = false;
       this.attempt = undefined;
@@ -58,7 +58,7 @@ export class Accounts {
       const record = await this.vault.read(key);
       if (!record || ownerKey(record) !== key) throw Error('Online sign-in required');
       return record;
-    });
+    }, false);
   }
   async status(s: Session) {
     this.sessions.check(s);
@@ -75,6 +75,7 @@ export class Accounts {
   }
   async disconnect(s: Session, service: Service) {
     this.sessions.check(s);
+    this.sessions.disconnect(s, service);
     await this.vault.disconnect(ownerKey(s),service);
     this.sessions.check(s);
   }

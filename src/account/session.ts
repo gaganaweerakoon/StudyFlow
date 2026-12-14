@@ -2,7 +2,7 @@ export type Owner = Readonly<{ project: string; uid: string; workspace: string }
 export type Identity = Owner & Readonly<{ device: string; googleSub: string }>;
 export type Session = Identity & Readonly<{ generation: number; signal: AbortSignal }>;
 export type Service = 'calendar' | 'drive';
-export type Grant = Owner & { service: Service; subject: string; expires: number };
+export type Grant = Owner & { service: Service; subject: string; expires: number; device?: string; generation?: number; signal?: AbortSignal };
 
 export function ownerKey({project, uid, workspace}: Owner) {
   if (![project, uid, workspace].every(x => typeof x === 'string' && x.trim().length && x.length <= 512))
@@ -34,19 +34,45 @@ export class Sessions {
   private controller?: AbortController;
   private generation = 0;
   private locked = false;
-  open(identity: Identity): Session {
+  private online = false;
+  private revoked = new Set<Service>();
+  private latest = new Map<Service, Grant>();
+  open(identity: Identity, online = true): Session {
     ownerKey(identity);
     if (this.locked || this.current || !identity.googleSub.trim() || !identity.device.trim())
       throw new Error('Workspace locked');
+    this.online = online;
+    this.revoked.clear();
+    this.latest.clear();
     this.controller = new AbortController();
     return this.current = Object.freeze({...identity, generation: ++this.generation, signal: this.controller.signal});
   }
   check(session: Session) {
     if (!session || session !== this.current || session.signal.aborted) throw new Error('Session expired');
   }
-  authorize(session: Session, grant: Grant, service: Service) {
+  // Bind only direct, freshly verified native responses. Never rebind a cached grant.
+  bind(session: Session, grant: Grant): Grant {
     this.check(session);
-    if (service !== grant.service || grant.subject !== session.googleSub || ownerKey(session) !== ownerKey(grant)
+    if (grant.signal || grant.generation !== undefined || grant.device !== undefined)
+      throw Error('Fresh native grant required');
+    const bound = Object.freeze({...grant, device:session.device, generation:session.generation, signal:session.signal});
+    this.validate(session,bound,grant.service);
+    this.revoked.delete(grant.service);
+    this.latest.set(grant.service, bound);
+    return bound;
+  }
+  disconnect(session: Session, service: Service) {
+    this.check(session);
+    this.revoked.add(service);
+  }
+  authorize(session: Session, grant: Grant, service: Service) {
+    this.validate(session,grant,service);
+    if (this.revoked.has(service) || (this.latest.has(service) && this.latest.get(service) !== grant)) throw Error('Service disconnected');
+  }
+  private validate(session: Session, grant: Grant, service: Service) {
+    this.check(session);
+    if (!this.online || grant.signal !== session.signal || grant.device !== session.device ||
+      grant.generation !== session.generation || service !== grant.service || grant.subject !== session.googleSub || ownerKey(session) !== ownerKey(grant)
       || !Number.isFinite(grant.expires) || grant.expires <= Date.now()) throw new Error('Reauthorize service');
   }
   async leave(session: Session, hooks: Teardown) {

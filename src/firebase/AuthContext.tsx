@@ -335,7 +335,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await current.getIdToken();
         const existingSnap = await getDoc(ref);
-        if (auth.currentUser !== current) return;
+        if (auth.currentUser !== current) throw new Error("Account changed.");
         if (!existingSnap.exists()) {
           await setDoc(ref, {
             ...merged,

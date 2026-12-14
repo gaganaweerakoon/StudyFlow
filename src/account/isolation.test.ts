@@ -58,7 +58,8 @@ test('session switch invalidates listeners and callbacks, scopes replay and lock
   const first = sessions.open(a);
   const queue = calendar();
   const effects = new Set<string>();
-  const grant = {...a, service:'calendar' as const, subject:'A', expires:Date.now()+60000};
+  const raw = {project:a.project,uid:a.uid,workspace:a.workspace,service:'calendar' as const, subject:'A', expires:Date.now()+60000};
+  let grant = sessions.bind(first,raw);
   const replay = (s: typeof first) => {
     sessions.authorize(s, grant, 'calendar');
     for (const op of Object.values(queue.accounts.A.pendingOps)) effects.add(op.eventId);
@@ -77,6 +78,8 @@ test('session switch invalidates listeners and callbacks, scopes replay and lock
   await sessions.leave(second,hooks);
   const returned = sessions.open(a);
   assert.throws(()=>replay(first));
+  assert.throws(()=>replay(returned));
+  grant = sessions.bind(returned,raw);
   replay(returned);
   replay(returned);
   assert.equal(effects.size,1);
