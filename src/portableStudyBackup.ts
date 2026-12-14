@@ -68,7 +68,7 @@ const subtask: Schema = { required: { id, title: text, done: bool } };
 const milestone: Schema = { required: { id, label: text, date: dateOrEmpty, done: bool }, optional: { taskId: id } };
 const alarms: Schema = { required: { advanceNoticeMin: exact(0, 10, 15), ringAtStart: bool, remindAtBedtime: bool, wakeAtEnd: bool } };
 
-function readGraph(value: unknown, importing: boolean): Graph {
+export function readPortableGraph(value: unknown, importing: boolean, version: 1 | 2 = 1): Graph {
   if (!object(value) || (importing && (Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))))) {
     throw new Error(INVALID);
   }
@@ -104,7 +104,8 @@ function readGraph(value: unknown, importing: boolean): Graph {
         startHour: value => range(0, 24)(value) && value !== 24, durationHours: range(1 / 60, 24),
         status: exact('upcoming', 'completed', 'missed') },
       optional: { linkedTaskId: id, countsTowardStudy: bool, blockType: exact('study', 'sleep', 'free'),
-        alarms: object, recurring: exact(false), notes: text, location: text },
+        alarms: object, recurring: version === 1 ? exact(false) : bool, location: text,
+        ...(version === 1 ? { notes: text } : {}) },
     }, importing);
     if (row.dayIndex !== (new Date(row.date + 'T00:00:00Z').getUTCDay() + 6) % 7) throw new Error(INVALID);
     if (row.alarms !== undefined) row.alarms = readRow(row.alarms, alarms, importing);
@@ -130,7 +131,7 @@ function readGraph(value: unknown, importing: boolean): Graph {
   return { subjects, tasks, sessions, goals } as unknown as Graph;
 }
 
-function recordCounts(graph: Graph) {
+export function portableRecordCounts(graph: Graph) {
   return {
     subjects: graph.subjects.length, tasks: graph.tasks.length, sessions: graph.sessions.length, goals: graph.goals.length,
     units: graph.subjects.reduce((n, row) => n + (row.units?.length ?? 0), 0),
@@ -139,7 +140,7 @@ function recordCounts(graph: Graph) {
     milestones: graph.goals.reduce((n, row) => n + row.milestones.length, 0),
   };
 }
-export type PortableCounts = ReturnType<typeof recordCounts>;
+export type PortableCounts = ReturnType<typeof portableRecordCounts>;
 type ReviewedRow = Readonly<{ id: string; label: string; date?: string }>;
 export type PortableReviewedItems = Readonly<Record<(typeof keys)[number], readonly ReviewedRow[]>>;
 export interface PortableRestorePreview {
@@ -168,7 +169,7 @@ function readFileContent(json: string) {
     required: { format: exact(FORMAT), version: exact(1), createdAt: value =>
       Number.isSafeInteger(value) && range(1, 8.64e15)(value), data: object },
   }, true);
-  return { createdAt: head.createdAt as number, data: readGraph(head.data, true) };
+  return { createdAt: head.createdAt as number, data: readPortableGraph(head.data, true) };
 }
 
 function checkOneOff(snapshot: WorkspaceSnapshot) {
@@ -176,7 +177,7 @@ function checkOneOff(snapshot: WorkspaceSnapshot) {
 }
 export function createPortableStudyBackup(snapshot: WorkspaceSnapshot, createdAt: number) {
   checkOneOff(snapshot);
-  const json = JSON.stringify({ format: FORMAT, version: 1, createdAt, data: readGraph(snapshot, false) });
+  const json = JSON.stringify({ format: FORMAT, version: 1, createdAt, data: readPortableGraph(snapshot, false) });
   bounded(json);
   return json;
 }
@@ -196,7 +197,7 @@ export async function readPortableStudyBackup(file: Pick<File, 'size' | 'arrayBu
     sessions: freezeRows(data.sessions.map(row => ({ id: row.id, label: row.title, date: row.date }))),
     goals: freezeRows(data.goals.map(row => ({ id: row.id, label: row.title, date: row.deadline }))),
   });
-  return { json, createdAt, incoming: recordCounts(data), items };
+  return { json, createdAt, incoming: portableRecordCounts(data), items };
 }
 function checkPortableDestination(current: WorkspaceSnapshot) {
   checkOneOff(current);
@@ -210,7 +211,7 @@ function checkPortableDestination(current: WorkspaceSnapshot) {
 }
 export function previewPortableStudyBackup(current: WorkspaceSnapshot) {
   checkPortableDestination(current);
-  return recordCounts(current);
+  return portableRecordCounts(current);
 }
 const PORTABLE_UNDO_PREFIX = 'portable-file-';
 export function isPortableUndoCheckpoint(id: string) {
