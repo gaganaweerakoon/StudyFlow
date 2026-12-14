@@ -1,0 +1,13 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-android-studyflo-ea596e27-c4f1-4eb4-9dcc-4b2afb5ab9c8",
+      "rules": "firestore.rules"
+    }
+  ],
+  "emulators": {
+    "ui": {"enabled": false},
+    "auth": {"host": "127.0.0.1", "port": 9099},
+    "firestore": {"host": "127.0.0.1", "port": 8080}
+  }
+}

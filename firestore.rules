@@ -81,6 +81,23 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Only the trusted transaction service may append workspace changes.
+    // A verified member can confirm a single receipt on their enrolled device.
+    match /users/{uid}/workspaces/{wid}/receipts/{op} {
+      function granted(device) {
+        let member = get(/databases/$(database)/documents/users/$(uid)/workspaces/$(wid)/devices/$(device)).data;
+        return member.enabled == true && member.ownerUid == uid
+          && member.workspaceId == wid && member.deviceId == device
+          && member.epoch == request.auth.token.device_epoch
+          && member.read == true;
+      }
+      allow get: if database == 'ai-studio-android-studyflo-ea596e27-c4f1-4eb4-9dcc-4b2afb5ab9c8'
+        && isVerifiedOwner(uid) && isValidId(uid) && isValidId(wid) && isValidId(op)
+        && isValidId(request.auth.token.device_id)
+        && resource.data.deviceId == request.auth.token.device_id
+        && resource.data.operationId == op && granted(request.auth.token.device_id);
+    }
+
     match /users/{userId} {
       // PII-isolated: only the owner may read their own profile. No listing/enumeration.
       allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
