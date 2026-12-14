@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {submit,digest,validate} from './protocol.ts'
 import {Sessions} from '../account/session.ts'
-import {prepareStudySync} from './study.ts'
+import {tsImport} from 'tsx/esm/api'
+const {prepareStudySync}=await tsImport('./study.ts',import.meta.url)
 import pilot from '../../contracts/sync/v1/pilot.json' with {type:'json'}
 import assistant from '../../contracts/sync/v1/manual-focus.json' with {type:'json'}
 

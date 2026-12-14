@@ -56,3 +56,32 @@ B — project gen-lang-client-0903770013 applies only to the gated pilot.
 Current checks require demo-studyflow with the exact DB-A identifier. No new
 live registration. Quota.observe requires trusted cumulative usage outside this
 process. Provider telemetry and billing remain disconnected.
+
+## SF-C-005 • local replica schema 1
+
+[SF-C-004](https://github.com/gaganaweerakoon/StudyFlow/commit/da25563df029eea17ae81fcbf021c236accdbde1)
+and [source checks](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49237135289) passed.
+B/E — bind desktopStore from src/sync/desktop.ts once to the original verified
+handle. Restrict native calls to Boundary.read(handle,"sync:replica:v1") and
+Boundary.commit with that exact entity, operation sync:{nonce}, expected SQLite
+revision and private value. Set envelope, derived and cursor to None. Use the
+native validation in src-tauri/sync-store before commit. Keep one writer under
+Boundary. The standalone SQLite harness must never open a second app writer.
+Drain callbacks before invalidation. Only sync-approved operations enter Replica.
+Use E's durable study outbox as the source. Mark that local handoff consumed
+after Replica.commit succeeds. Replays use the identical saved envelope.
+
+Construct Replica(sessions,session,store,transport). The transport receives
+route, request and AbortSignal. Bind delivery to this handle and selected route
+only. Use desktopSync.open on startup, reconnect or foreground. Call stop on
+background and leave. Use select after owner confirmation. An independent
+edit stays local until an explicit share(route,operationIds). After denial,
+quota or schema mismatch resolve the cause and resume. A provisional ACK cannot
+remove pending work before a matching ordered entry. Rebaseline preserves
+drafts and refuses to lose previously confirmed history. Never compact v1.
+Use account.status/revoke with B, diagnosticExport with E. No shared UI changed.
+
+A — store each route's ordered entries, cursor, receipts and pending IDs with
+the entity change. A peer route binds both peerId and pairId. Keep review ID
+and drafts, resolve with other or an explicitly reviewed fresh replacement.
+A new route cannot automatically publish another device's prerequisites.
