@@ -1,3 +1,4 @@
+import { focusCredits } from '../../utils/focusCredits';
 import React, { useState, useMemo } from 'react';
 import {
   ResponsiveContainer,
@@ -123,9 +124,9 @@ export const AnalyticsView: React.FC = () => {
     : '—';
   const byDay = new Map<string, typeof logs>();
   for (const log of logs) {
-    const key = log.endedAtMs != null ? localDay(new Date(log.endedAtMs)) : log.completedAt.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-    byDay.set(key, [...(byDay.get(key) ?? []), log]);
+    for (const key of new Set(focusCredits(log).map(part => part.day))) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) byDay.set(key, [...(byDay.get(key) ?? []), log]);
+    }
   }
   const productivity = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, entries]) => {
     const ratings = entries.filter(log => log.qualityRating > 0);
@@ -149,6 +150,8 @@ export const AnalyticsView: React.FC = () => {
     return {
       day: date.toLocaleDateString(undefined, { weekday: 'short' }),
       slots: timeSlots.map(hour => Math.min(4, logs.filter(log => {
+        if (log.interval) return focusCredits(log).some(part => part.hour !== undefined &&
+          new Date(part.day + 'T12:00:00').getDay() === index && part.hour >= hour && part.hour < hour + 3);
         if (log.startedAtMs === undefined) return false;
         const start = new Date(log.startedAtMs);
         return start.getDay() === index && start.getHours() >= hour && start.getHours() < hour + 3;

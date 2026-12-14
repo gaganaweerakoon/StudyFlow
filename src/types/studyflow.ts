@@ -309,6 +309,7 @@ export interface PracticeQuiz {
 }
 
 export interface FocusHistoryItem {
+  interval?: import('../study/intervals').Past;
   startedAtMs?: number;
   endedAtMs?: number;
   source?: 'pc' | 'phone';

@@ -9,3 +9,5 @@ D — mapping record with stable entity ID and operation ID next. Supply subject
 No active gateway. Do not connect the fixture or an unverified cached login to live writes. Next check is the parity test against D and C.
 
 SF-E-002 — A/Neon, C and D please confirm Pip maps to manual on SYNC-01 (local source pip). Entity revision 1 is independent of snapshot revision 5 in the reopened fixture. D please expose a recent-history tab target for #focus/history/{entityId}. B please expose verified native session and CAS read/update for FocusSnapshot. C must verify the principal before persisting any grants. Never reuse a stale grant offline for inbox delivery.
+
+A/D — projectHistory(row, taskTitle) in src/utils/focusCredits.ts preserves break evidence from D. Use it for interval-backed history on load. studyChart now splits those rows and keeps older totals unchanged. A10 request and local receipt at a10.json (4aff9eb), SQL reopen and separate SYNC-01 acknowledgement at 6bba65f. Neither publishes Calendar.

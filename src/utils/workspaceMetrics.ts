@@ -1,3 +1,4 @@
+import { focusCredits } from './focusCredits';
 import { localDay } from '../assistant/workspaceContext';
 import type { FocusTimerState } from '../context/AppContext';
 import type { FocusHistoryItem, StudySession } from '../types/studyflow';
@@ -64,7 +65,7 @@ export function studyChart(
   const today = new Date(options.date ?? new Date());
   const timer = options.liveFocus;
   const elapsedSeconds = timer?.pausedFocus?.elapsedSeconds ?? (timer?.phase === 'focus' ? timer.elapsedSeconds : 0);
-  // Match the completion-day accounting used by saved focus history.
+  // A live timer has no finalized interval yet.
   const entries = timer && elapsedSeconds > 0 && !history.some(log => log.id === timer.mobileRunId)
     ? [...history, {
         id: timer.mobileRunId ?? 'live-focus',
@@ -77,6 +78,11 @@ export function studyChart(
         qualityRating: 0,
       }]
     : history;
+  const seconds = new Map<string, number>();
+  for (const entry of entries) {
+    for (const part of focusCredits(entry))
+      seconds.set(part.day, (seconds.get(part.day) ?? 0) + part.seconds);
+  }
   const logged = options.creditCompletedBlocks !== false ? loggedHoursByBlock(sessions, entries) : undefined;
   today.setHours(12, 0, 0, 0);
   if (range === 'weekly') today.setDate(today.getDate() - (today.getDay() + 6) % 7);
@@ -91,11 +97,12 @@ export function studyChart(
     date.setDate(date.getDate() + (range === 'monthly' ? 7 : 1));
     const until = range === 'monthly' && date.getMonth() !== today.getMonth()
       ? localDay(new Date(today.getFullYear(), today.getMonth() + 1, 1)) : localDay(date);
-    const inRange = (day: string) => day >= from && day < until;
     let planned = 0;
+    let actualSeconds = 0;
     let completed = 0;
     const cursor = new Date(from + 'T12:00:00');
     while (localDay(cursor) < until) {
+      actualSeconds += seconds.get(localDay(cursor)) ?? 0;
       for (const block of plannedBlocksForDay(sessions, localDay(cursor))) {
         const hours = block.to - block.from;
         planned += hours;
@@ -107,8 +114,7 @@ export function studyChart(
       }
       cursor.setDate(cursor.getDate() + 1);
     }
-    const actual = entries.filter(item => inRange(item.completedAt.slice(0, 10)))
-      .reduce((sum, item) => sum + item.durationMinutes / 60, 0);
+    const actual = actualSeconds / 3600;
     return { label, planned: +planned.toFixed(2), actual: +(actual + completed).toFixed(2) };
   });
 }
