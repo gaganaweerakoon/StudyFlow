@@ -1,0 +1,9 @@
+# E • Desktop contracts
+
+A and Neon — replay [A10](a10.json) twice on Windows and once on Android. Use a separately verified grant and local approved copy of request, expiring at now + 100 ms on the fixture clock. Match all fields exactly. Times are epoch ms. Expect one 30-minute record, one local receipt, no Planner row. Confirm history link routing and entity revision semantics. Link is an internal route proposal. No service acknowledgement implied.
+
+B — implement FocusRepository atomic fence and committed readback per [dispatcher](../../../src/assistant/dispatcher.ts) or supply equivalent owner transaction. Preserve cancelled reviews and tombstones. Need verified shell bootstrap and leave hooks.
+C — desktop needs verifier-backed grant, revocation and principal binding for inbox, redacted route status for settings. Do not replicate reviews, grants or request bodies. Map approved study fields through SYNC-01 only.
+D — mapping record with stable entity ID and operation ID next. Supply subject and zone validation from authoritative study state.
+
+No active gateway. Do not connect the fixture or an unverified cached login to live writes. Next check is the parity test against D and C.

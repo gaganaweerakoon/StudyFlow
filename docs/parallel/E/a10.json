@@ -1,0 +1,14 @@
+{
+  "now": 1800000000000,
+  "request": {
+    "version": 1, "operationId": "op-1", "project": "pilot", "uid": "student-a", "workspace": "ws-a",
+    "grantId": "grant-1", "principal": "pip-1", "scope": "focus.past.create",
+    "subjectId": "physics", "entityId": "focus-1", "zone": "Asia/Colombo", "baseRevision": 0,
+    "startMs": 1799996400000, "endMs": 1799998200000
+  },
+  "receipt": {
+    "version": 1, "operationId": "op-1", "project": "pilot", "uid": "student-a", "workspace": "ws-a",
+    "subjectId": "physics", "entityId": "focus-1", "revision": 1, "state": "local",
+    "link": "#focus/history/focus-1"
+  }
+}
