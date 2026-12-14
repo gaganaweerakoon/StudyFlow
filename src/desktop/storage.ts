@@ -29,6 +29,7 @@ export function snapshotWriter<T>(
   document: SnapshotDocument,
   revision: number,
   ops?: SnapshotStorageOps<T>,
+  admit: () => void = () => {},
 ) {
   const loadImpl = ops?.load ?? ((doc: SnapshotDocument) => loadSnapshot<T>(doc));
   const saveImpl = ops?.save ?? ((doc: SnapshotDocument, rev: number, data: T) =>
@@ -37,6 +38,7 @@ export function snapshotWriter<T>(
   // Strictly exclusive to ordinary save(data) / flush(). saveExact never reads, writes, clears, or replaces this slot.
   let pending: { data: T } | undefined;
   let running: Promise<void> | undefined;
+  let failedDuringLeave = false;
   let exactRunning: Promise<void> | undefined;
   let deferredWrites: Promise<void> | undefined;
 
@@ -57,15 +59,22 @@ export function snapshotWriter<T>(
   }
 
   function saveExact(data: T, onCommitted?: () => void): Promise<number> {
+    try { admit(); } catch (error) { return Promise.reject(error); }
     if (pending !== undefined || running !== undefined || exactRunning !== undefined) {
       return Promise.reject(new ExactWriteBlockedError());
     }
     let committedRevision = revision;
     const run = (async () => {
-      const nextRevision = await saveImpl(document, revision, data);
+      let nextRevision: number;
+      try { nextRevision = await saveImpl(document, revision, data); }
+      catch (error) {
+        try { admit(); } catch { failedDuringLeave = true; }
+        throw error;
+      }
       revision = nextRevision;
       committedRevision = nextRevision;
       // Runs inside exactRunning so any waiting ordinary flush() / onCloseRequested sees post-commit state.
+      admit();
       onCommitted?.();
     })();
     let wrapped: Promise<void> | undefined;
@@ -85,8 +94,9 @@ export function snapshotWriter<T>(
   // ordinary save callback or the architecture of its owning desktop window.
   const save = Object.assign(
     (data: T) => {
+      try { admit(); } catch (error) { return Promise.reject(error); }
       pending = { data };
-      return flush();
+      return flush().then(admit);
     },
     {
       saveExact,
@@ -106,6 +116,7 @@ export function snapshotWriter<T>(
         observed = deferredWrites;
         await observed;
         await flush();
+        if (failedDuringLeave) throw new Error("Exact save failed during sign-out");
         // A deferred transaction may be admitted while an older save drains.
       } while (observed !== deferredWrites);
     },
@@ -119,11 +130,15 @@ export function snapshotWriter<T>(
     getRevision() {
       return revision;
     },
-    inspect() {
-      return loadImpl(document);
+    async inspect() {
+      admit();
+      const saved = await loadImpl(document);
+      admit();
+      return saved;
     },
     saveExact,
     adoptCommittedRevision(expectedCurrentRevision: number, nextRevision: number): boolean {
+      admit();
       if (
         revision !== expectedCurrentRevision ||
         nextRevision !== expectedCurrentRevision + 1 ||

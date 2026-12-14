@@ -39,7 +39,7 @@ interface GoogleAccountProps {
 }
 
 export function GoogleAccount({ compact = false, onSignedIn }: GoogleAccountProps) {
-  const { preferences, updatePreferences, pushToast, nativeCalendarSync } = useApp();
+  const { preferences, updatePreferences, pushToast, nativeCalendarSync, leaveDesktop } = useApp();
   const {
     user,
     authReady,
@@ -97,6 +97,12 @@ export function GoogleAccount({ compact = false, onSignedIn }: GoogleAccountProp
     clearAuthError();
 
     if (desktopMode) {
+      if (leaveDesktop) {
+        setTauriWorking(true);
+        try { await leaveDesktop(); }
+        catch { setLocalMessage('Workspace locked. Local changes need recovery before reopening.'); }
+        return;
+      }
       const profile = preferences.googleAccount;
       // Preserve the interlock for profiles created before this release.
       try {

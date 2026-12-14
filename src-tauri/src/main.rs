@@ -144,6 +144,7 @@ fn cancel_assistant_chat(state: State<'_, ActiveChat>, id: String) -> Result<(),
 fn main() {
     tauri::Builder::default()
         .manage(ActiveChat::default())
+        .manage(google::boundary::Boundary::default())
         .manage(companion::LocalCompanion::default())
         .manage(google::GoogleCalendarTokenCache::default())
         .setup(|app| {

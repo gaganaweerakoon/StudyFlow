@@ -350,6 +350,7 @@ interface AppContextValue {
   loadDemoData: () => void;
   // Navigation & Shell
   route: NavRoute;
+  leaveDesktop?: () => Promise<void>;
   setRoute: (r: NavRoute) => void;
   taskDueView: { scope: TaskScope; subjectId?: string; taskId?: string } | null;
   setTaskDueView: (view: { scope: TaskScope; subjectId?: string; taskId?: string } | null) => void;
@@ -586,6 +587,12 @@ export interface ExactDesktopWorkspaceWriter {
 }
 
 export interface WorkspacePersistence {
+  desktopSession?: {
+    session: import('../account/session').Session;
+    publisher?: import('../integrations/googleCalendar/publisher').Publisher;
+    newQueue?: NativeCalendarWorkspaceState;
+    leave: () => Promise<void>;
+  };
   initial: WorkspaceSnapshot | undefined;
   /** Explicit disposable/test host only. Production desktop/browser constructors do not set this. */
   reviewedNoteFixtureTransport?: ReviewedNoteFixtureTransport;
@@ -713,6 +720,7 @@ function useTrackedLinkRows<T>(seed: T[] | (() => T[])) {
 
 export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: WorkspacePersistence; demo?: boolean; browserUserId?: string }> = ({ children, workspace, demo = false, browserUserId }) => {
   const initial = workspace?.initial;
+  const publisher = workspace?.desktopSession?.publisher;
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
   const restoreBrowserWorkspace = reviewedFixture ? undefined : workspace?.writer.restoreBrowserWorkspace;
   const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
@@ -977,7 +985,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [removedOccurrences, setSavedOccurrences] = useState(initial?.removedOccurrences ?? []);
   const [archive, setSavedArchive] = useState(initial?.legacyArchive);
   const [nativeCalendarSync, setNativeCalendarSync] = useState<NativeCalendarWorkspaceState | undefined>(
-    () => (initial?.nativeCalendarSync ? normalizeNativeCalendarWorkspaceState(initial.nativeCalendarSync) : undefined),
+    () => (initial?.nativeCalendarSync ? normalizeNativeCalendarWorkspaceState(initial.nativeCalendarSync) : workspace?.desktopSession?.newQueue),
   );
   const setRemovedOccurrences = useCallback<typeof setSavedOccurrences>(update => {
     setSavedOccurrences(update);
@@ -3146,7 +3154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setSessions(previous => [...previous, previewEntry]);
         if (desktop) {
           setNativeCalendarSync(previous =>
-            enqueueOrdinaryBlockMutation(previous, {
+            enqueueOrdinaryBlockMutation(previous, { publisher,
               session: previewEntry,
               subjects,
             }),
@@ -3162,7 +3170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       );
       return weekdays.length ? undefined : createdId;
     },
-    [desktop, pushToast, sessions, subjects],
+    [desktop, publisher, pushToast, sessions, subjects],
   );
 
   const plannerPlacementAvailable = useCallback(() =>
@@ -3293,7 +3301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         if (previous && !isOrdinaryPlannerBlock(nextBlock)) {
           return dropUnsentNativeBlock(previous, `session:${nextBlock.id}`);
         }
-        return enqueueOrdinaryBlockMutation(previous, {
+        return enqueueOrdinaryBlockMutation(previous, { publisher,
           session: nextBlock,
           subjects,
         });
@@ -3320,7 +3328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         'session-activity',
       );
     }
-  }, [desktop, sessions, subjects, pushToast]);
+  }, [desktop, publisher, sessions, subjects, pushToast]);
 
   const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => {
     const clock = (hours: number) => {
@@ -4204,6 +4212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         exportWorkspace,
         loadDemoData,
         route,
+        leaveDesktop: workspace?.desktopSession?.leave,
         setRoute,
         taskDueView,
         setTaskDueView,

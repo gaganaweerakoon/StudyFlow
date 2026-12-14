@@ -1,5 +1,5 @@
 import { PublishCompanionCalendar } from './companion/DesktopPairing';
-import { NativeCalendarSyncHost } from './integrations/googleCalendar/NativeCalendarSettingsCard';
+import { NativeCalendarSyncHost, PublisherContext } from './integrations/googleCalendar/NativeCalendarSettingsCard';
 import {Onboarding} from './components/shell/Onboarding';
 /**
  * @license
@@ -226,6 +226,12 @@ function DesktopAppGate({ desktopUsage, desktopHistory }: { desktopUsage?: Deskt
 }
 
 export default function App({ workspace, desktopUsage, desktopHistory }: { workspace?: WorkspacePersistence; desktopUsage?: DesktopUsage; desktopHistory?: DesktopHistory }) {
+  const signal = workspace?.desktopSession?.session.signal;
+  const locked = React.useSyncExternalStore(listener => {
+    signal?.addEventListener('abort', listener);
+    return () => signal?.removeEventListener('abort', listener);
+  }, () => signal?.aborted ?? false);
+  if (locked) return <main role="status" className="p-5">Workspace locked. Reopen with the verified account.</main>;
   if (isSitesBuild) return (
     <ErrorBoundary>
       <AppProvider workspace={workspace} browserUserId="private-site">
@@ -239,13 +245,15 @@ export default function App({ workspace, desktopUsage, desktopHistory }: { works
   );
   return (
     <ErrorBoundary>
-      <AppProvider workspace={workspace}>
+      <PublisherContext.Provider value={workspace?.desktopSession?.publisher}>
+      <AppProvider key={workspace?.desktopSession?.session.generation} workspace={workspace}>
         <AuthProvider>
           {isTauri()
             ? <DesktopAppGate desktopUsage={desktopUsage} desktopHistory={desktopHistory} />
             : <AuthenticatedAppGate />}
         </AuthProvider>
       </AppProvider>
+      </PublisherContext.Provider>
     </ErrorBoundary>
   );
 }

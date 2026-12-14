@@ -1,19 +1,25 @@
-# Desktop coordination • 14 Dec 2026
+# Desktop integration • 14 December 2026
 
-All 15 requirements open. No installed, live or cross-device sign-off.
+Reviewed main c5bb5ae9dcc08573d501d55e0201f8323758df53 against baseline e97693c. All six checkpoints open. Windows stays on the existing v1 store. Do not publish to Calendar, activate pilot routes or switch stores using cached profiles.
 
-| Input on main | Requested wiring | Evidence / remaining gate |
-|---|---|---|
-| B 2fe99d2 | session check and leave | SF-E-001 uses check and exercises leave. Need verified unlock, atomic owner store, teardown and migration before mounting. |
-| C b8ccc46 | SYNC-01, delivery states | reference journal only. Await verified gateway and route gates. |
-| D f19f5b7 | ID operations | prepare record inside owner transaction next. Distinguish snapshot and entity revisions. |
-| A | Android parity | no handoff at this base. A owns final qualification. |
+| Lane and latest review | Interfaces and integrated result | Build and test evidence | Gap and next check |
+|---|---|---|---|
+| A eac76d2 | D parity vector projected by E c5bb5ae, A10 JSON at 4aff9eb | frontend pass, 9 chart and domain tests, 600s/900s | A to check installed Android receipt and History parity |
+| B 9a0f7b0 | Sessions 2fe99d2 used by 4aff9eb and 6bba65f. Repository 9b65fc2 and recovery staged separately | frontend pass, synthetic leave and SQL reopen pass | Need verified native owner handle, file barrier and complete inventory. No v1 adoption by email |
+| C 6e9907d | b8ccc46 digest/validate and submit via 6bba65f | frontend pass, lost acknowledgement replay pass | emulator verifier grants no Pip/Calendar rights. Need enrollment, atomic cursor and route gates |
+| D a5705bc | f19f5b7 applyStudy and dailyMinutes in 6bba65f, splitHours in c5bb5ae | frontend pass, 22 combined checks including synthetic publisher | mount publisher per verified generation, use same handle for enqueue and send. Preserve legacy queues. Native withdrawal absent |
+| E c5bb5ae | scoped dispatcher, private Focus adapter, interval-backed charts | all three source checks passed | missing verified shell, gateway, live links and installed evidence. A11 review in progress |
 
-SF-E-001 • ARC-01/04/05, AI-01–04 partial. A10 fake transaction only.
-AI-05/06 and LEARN-01–05 need regression, integration and installed checks. LEARN-06 deferred pending separate scope, capability, consent and cost review. NotebookLM disabled.
+## Changes and evidence
 
-[SF-E-001](https://github.com/gaganaweerakoon/StudyFlow/compare/9b65fc2...4aff9ebb23c773a4ed1bc2323ac971513c08973a) • [source checks](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49234582530) in progress at first review.
-SF-E-002 integrates D f19f5b7 and C b8ccc46 in a local owner-store adapter. B 9b65fc2 epoch CAS needs native verified entry point. D a5705bc publisher needs per-generation provider and verified separate grant. No withdrawal command supplied.
+- [SF-E-001](https://github.com/gaganaweerakoon/StudyFlow/compare/9b65fc2...4aff9ebb23c773a4ed1bc2323ac971513c08973a) • [CI](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49234582530)
+- [SF-E-002](https://github.com/gaganaweerakoon/StudyFlow/compare/9a0f7b0...6bba65f9b0dbd300129e059e4abd8a9b657e9a36) • [CI](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49235118569)
+- [SF-E-003](https://github.com/gaganaweerakoon/StudyFlow/compare/6e9907d...c5bb5ae9dcc08573d501d55e0201f8323758df53) • [CI](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49235398996)
 
-SF-E-001 CI passed. [SF-E-002](https://github.com/gaganaweerakoon/StudyFlow/compare/9a0f7b0...6bba65f9b0dbd300129e059e4abd8a9b657e9a36) [checks](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/49235118569) pending.
-SF-E-003 addresses A eac76d2 with D f19f5b7 parity vectors. C 6e9907d is emulator sync only. B 9a0f7b0 needs verified unlock, protected file inventory and writer barrier before migration.
+All ARC-01/04/05, AI-01–06 and LEARN-01–06 remain open. LEARN-06 stays deferred. No production configuration, billing, public deployment or installer changes.
+
+## SF-E-004 • checkpoints 1 and 6
+
+Reviewed B 59a708f. Registered one native Boundary and integrated B session checks with the desktop workspace, history and usage writers, teardown and D publisher context. Synthetic 37/37, frontend build and tsc passed. Rust storage 9 passed, 1 ignored child fixture. Windows GNU cargo check --locked passed, 16 warnings. No verified entry point until enrollment, migration and per-owner Calendar vault are available. Existing v1 path stays separate.
+B 4796963 offers device UI. C 253ad89 confirmed manual projection. Use prepareStudySync for further eligible commands.
+B f77ae62 now requires an exact session-bound Calendar grant. Opening offline or with a stale grant leaves Calendar inactive.
