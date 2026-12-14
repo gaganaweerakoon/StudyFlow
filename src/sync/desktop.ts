@@ -1,6 +1,6 @@
 import type {Session,Sessions} from '../account/session.ts'
 import type {AccountPort,Device} from '../account/identity.ts'
-import {Replica, type ReplicaStore, type ReplicaState, type Mode, type Trigger} from './replica.ts'
+import type {Replica,ReplicaStore,ReplicaState,Mode,Trigger} from './replica.ts'
 
 const entity='sync:replica:v1'
 type Row={revision:number,data:ReplicaState}
@@ -46,6 +46,7 @@ type Peers={
   list():Promise<{peers:Device[],deviceName:string}>
   revoke(id:string):Promise<void>
 }
+type SyncResult=Awaited<ReturnType<Replica['sync']>>
 type Watch=(mode:Exclude<Mode,'independent'>,changed:()=>void,signal:AbortSignal)=>()=>void
 
 // One foreground subscription per active route. Watch receives invalidations
@@ -55,6 +56,7 @@ export function desktopSync(sessions:Sessions, owner:Session, replica:Replica, p
   let generation=0
   let unsubscribe:(()=>void)|undefined
   let controller:AbortController|undefined
+  let lastRun:Promise<SyncResult>|undefined
   function stop(){
     generation++
     controller?.abort()
@@ -76,15 +78,51 @@ export function desktopSync(sessions:Sessions, owner:Session, replica:Replica, p
     check()
     if (mode==='independent' || current!==generation) return 'stopped'
     const active=controller=new AbortController()
-    const notify=()=>{
-      if (current===generation && !active.signal.aborted && !owner.signal.aborted)
-        void replica.sync('notification').catch(()=>stopIfCurrent())
-    }
+    const live=()=>current===generation && !active.signal.aborted && !owner.signal.aborted
     const stopIfCurrent=()=>{if (current===generation) stop()}
-    const remove=watch(mode,notify,active.signal)
-    if (active.signal.aborted) {remove();return 'stopped'}
+    let ready=false
+    let pending=false
+    let running:Promise<SyncResult>|undefined
+    // A hint carries no data. If a pull is already running, remember the hint
+    // and pull again after it finishes; coalescing into that pull can miss a
+    // change committed after its final page was read.
+    const run=(first:Trigger):Promise<SyncResult>=>{
+      if (running) return running
+      const previous=lastRun
+      running=(async()=>{
+        // Assign the promise before running even with a synchronous watcher.
+        await Promise.resolve()
+        try {
+          // Reopening the same route must not join an older, almost-done pull.
+          if (previous) await previous.catch(()=>undefined)
+          let next=first
+          while (live()) {
+            pending=false
+            const status=await replica.sync(next)
+            if (!live()) return 'stopped'
+            // Respect pause/error states; retry via an explicit resume or a
+            // subsequent connectivity or foreground notification.
+            if (!pending || (status!=='synced' && status!=='conflict')) return status
+            next='notification'
+          }
+          return 'stopped'
+        } finally { running=undefined }
+      })()
+      lastRun=running
+      return running
+    }
+    const notify=()=>{
+      if (!live()) return
+      pending=true
+      if (ready && !running) void run('notification').catch(stopIfCurrent)
+    }
+    let remove:()=>void
+    try { remove=watch(mode,notify,active.signal) }
+    catch (error) { stopIfCurrent();throw error }
+    if (!live()) {remove();return 'stopped'}
     unsubscribe=remove
-    return replica.sync(trigger)
+    ready=true
+    return run(trigger)
   }
   const account:Pick<AccountPort,'status'|'revoke'>={
     async status(session){
