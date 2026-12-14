@@ -1,0 +1,156 @@
+{
+  "operations": {
+    "newer": {
+      "protocolVersion": 2,
+      "ownerUid": "ownerA",
+      "workspaceId": "pilot1",
+      "deviceId": "pc1",
+      "operationId": "subject",
+      "entityType": "subject",
+      "entityId": "S1",
+      "baseRevision": 0,
+      "action": "create",
+      "changedFields": {
+        "title": "ගණිතය"
+      },
+      "origin": "windows",
+      "createdAt": "2026-12-14T01:00:00.000Z",
+      "payloadDigest": "4f20c1b24cc70a4f96899d028285f50c68e7c918975ea70ce84c595f8250dd08"
+    },
+    "newShape": {
+      "protocolVersion": 2,
+      "ownerUid": "ownerA",
+      "workspaceId": "pilot1",
+      "deviceId": "pc1",
+      "operationId": "subject",
+      "entityType": "subject",
+      "entityId": "S1",
+      "baseRevision": 0,
+      "action": "create",
+      "changedFields": {
+        "title": "ගණිතය"
+      },
+      "origin": "windows",
+      "createdAt": "2026-12-14T01:00:00.000Z",
+      "payloadDigest": "215298fcf5b9acde938002799c6f15a98f3cb445e38ec973ed53857f86b2f010",
+      "newField": true
+    },
+    "foreign": {
+      "protocolVersion": 2,
+      "ownerUid": "ownerB",
+      "workspaceId": "pilot1",
+      "deviceId": "pc1",
+      "operationId": "subject",
+      "entityType": "subject",
+      "entityId": "S1",
+      "baseRevision": 0,
+      "action": "create",
+      "changedFields": {
+        "title": "ගණිතය"
+      },
+      "origin": "windows",
+      "createdAt": "2026-12-14T01:00:00.000Z",
+      "payloadDigest": "8becb6360b7cf4953e030dcee9ecb83c0a8a573e3cf7612c14bd2aa9ac4b61fb"
+    },
+    "unexpected": {
+      "protocolVersion": 1,
+      "ownerUid": "ownerA",
+      "workspaceId": "pilot1",
+      "deviceId": "pc1",
+      "operationId": "subject",
+      "entityType": "subject",
+      "entityId": "S1",
+      "baseRevision": 0,
+      "action": "create",
+      "changedFields": {
+        "title": "ගණිතය"
+      },
+      "origin": "windows",
+      "createdAt": "2026-12-14T01:00:00.000Z",
+      "payloadDigest": "ef4a878de47fd745315ef401c2ef385402728d0f4f221efb64ecfbaa891a4c28",
+      "newField": true
+    },
+    "subject": {
+      "protocolVersion": 1,
+      "ownerUid": "ownerA",
+      "workspaceId": "pilot1",
+      "deviceId": "pc1",
+      "operationId": "subject",
+      "entityType": "subject",
+      "entityId": "S1",
+      "baseRevision": 0,
+      "action": "create",
+      "changedFields": {
+        "title": "ගණිතය"
+      },
+      "origin": "windows",
+      "createdAt": "2026-12-14T01:00:00.000Z",
+      "payloadDigest": "c968cc58b885156c2226df886d9035882635e4a3d93e17b7c4050301c3c6a867"
+    }
+  },
+  "steps": [
+    {
+      "operation": "newer",
+      "principal": {
+        "uid": "ownerA",
+        "workspaceId": "pilot1",
+        "deviceId": "pc1"
+      },
+      "expected": {
+        "status": "version"
+      }
+    },
+    {
+      "operation": "newShape",
+      "principal": {
+        "uid": "ownerA",
+        "workspaceId": "pilot1",
+        "deviceId": "pc1"
+      },
+      "expected": {
+        "status": "version"
+      }
+    },
+    {
+      "operation": "foreign",
+      "principal": {
+        "uid": "ownerA",
+        "workspaceId": "pilot1",
+        "deviceId": "pc1"
+      },
+      "expected": {
+        "status": "denied"
+      }
+    },
+    {
+      "operation": "unexpected",
+      "principal": {
+        "uid": "ownerA",
+        "workspaceId": "pilot1",
+        "deviceId": "pc1"
+      },
+      "expected": {
+        "status": "invalid"
+      }
+    },
+    {
+      "operation": "subject",
+      "principal": {
+        "uid": "ownerA",
+        "workspaceId": "pilot1",
+        "deviceId": "pc1"
+      },
+      "loseReply": false,
+      "expected": {
+        "status": "accepted",
+        "operationId": "subject",
+        "payloadDigest": "c968cc58b885156c2226df886d9035882635e4a3d93e17b7c4050301c3c6a867",
+        "sequence": 1,
+        "revision": 1
+      }
+    }
+  ],
+  "final": {
+    "changes": 1
+  }
+}

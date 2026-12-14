@@ -152,3 +152,11 @@ learning-history and availability fixtures only. This is a separate schema
 proposal. The operation protocol stays v1. No route accepts a structured
 snapshot. Review conversion on a private copy before any opt-in. Never send
 backup, file bytes, original notes, extracted content or private approvals.
+
+## SF-C-010 • additive v1 probes for A, Neon and E
+
+Run [compatibility.json](../../../contracts/sync/v1/compatibility.json) on an
+empty journal separately from the frozen 21 responses. SOL-C4 observed the
+Kotlin reference accepting a correctly hashed newer version. A, reject before
+v1 decoding after checking scope and return the five results. Keep unsupported
+operations pending. E, show an upgrade requirement. No wire or schema change.

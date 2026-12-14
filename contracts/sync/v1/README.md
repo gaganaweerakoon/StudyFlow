@@ -46,3 +46,14 @@ adopting these checks scan existing data for ambiguous links and pause for
 review, preserving both records. A local undo of cancellation returns
 local-review with the restored private draft, no outgoing operation. Never
 resurrect a tombstoned ID automatically.
+
+### Compatibility supplement 1.0.1
+
+Start a separate empty journal for compatibility.json. Check verified scope first.
+The first two operations have a newer required version and valid digests.
+Pause the affected route without consuming a sequence or dropping pending data.
+The harness then submits independent probes to the authority. A foreign owner
+gets denied, an unknown v1 field is invalid, and the original v1 subject still
+receives sequence 1. Keep opaque optional metadata in local storage outside the
+wire allowlist. Do not downgrade a future operation. Resume after a compatible
+reader is installed. No migration, change to pilot.json or v2 activation.

@@ -44,3 +44,16 @@ test('no nested or rich local fields, forged links, future time, unknown version
   assert.equal((await submit(j,pilot.steps[6].principal,pilot.operations.past,0)).status,'invalid')
   assert.equal(j.changes.length,1)
 })
+
+import compatibility from '../../contracts/sync/v1/compatibility.json' with {type:'json'}
+test('future or malformed envelopes cannot reserve IDs, advance state or disclose version across owners',async()=>{
+  const journal=fresh()
+  for (const step of compatibility.steps) {
+    const op=compatibility.operations[step.operation]
+    assert.equal(op.payloadDigest,await digest(op))
+    const before=structuredClone(journal)
+    assert.deepEqual(await submit(journal,step.principal,op,now),step.expected)
+    if (step.expected.status!=='accepted') assert.deepEqual(journal,before)
+  }
+  assert.equal(journal.changes.length,compatibility.final.changes)
+})
