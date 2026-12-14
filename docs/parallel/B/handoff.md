@@ -27,3 +27,7 @@ E must close writers and hold the file barrier, supply protected root, known pri
 5. Pause cloud work immediately on revocation or disconnect. Run Sessions.leave with E's cancellation, view cleanup and writer drain. Then Boundary.leave(handle, vault, sign_out) invalidates the epoch. A failed flush or close locks recovery. Prevent re-entry until recovery. Do not register legacy and verified routes concurrently.
 
 Run Node 24 with tsx and fake-indexeddb installed in test tooling, node --import tsx --test src/account/*.test.* src/firebase/*.test.ts src/integrations/googleCalendar/nativeCalendarSync.test.ts src/assistant/{dispatcher,focusRepository}.test.ts. Windows runs cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow google. Verify enrollment and two-user sign-out on an installed client before enabling.
+
+## SF-M1-B-004 · device settings
+[SF-M1-B-003](https://github.com/gaganaweerakoon/StudyFlow/compare/c5bb5ae...59a708f5c22cdf5d65cc13c2d3b412618c99803a) · no runs on first check.
+E mounts DeviceManagementPanel with accounts, verified session, accountLabel and stable actions. The Accounts instance must own the same Sessions object. C supplies verified status, enrollment and peer revocation. E must provide service cancellation before clearing credentials. Bind destructive actions separately, only after implementing private checkpoint and atomic revision recheck. Disable cloud deletion until approved. Recheck after restart and against a second real device. Run node --import tsx --test src/account/*.test.* with fake-indexeddb.
