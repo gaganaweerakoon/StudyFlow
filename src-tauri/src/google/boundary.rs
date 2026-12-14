@@ -7,10 +7,13 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-use studyflow_storage::restore;
 use studyflow_storage::{
     account::{Mutation, Owner, Repository},
     recovery,
+};
+use studyflow_storage::{
+    enrollment::{Enrollment, EnrollmentRegistry},
+    restore,
 };
 use uuid::Uuid;
 
@@ -45,6 +48,7 @@ impl Vault for WindowsVault {
 }
 struct Active {
     owner: Owner,
+    vault_owner: Owner,
     device: String,
     sub: String,
     handle: String,
@@ -88,7 +92,96 @@ impl Boundary {
             }
         }
     }
-    pub fn finish(
+    /// Resolve only after verified_login. An enrollment by itself does not unlock a store.
+    pub fn enroll(
+        &self,
+        attempt: &str,
+        root: &Path,
+        proof: &Verified,
+    ) -> Result<Enrollment, String> {
+        let state = self.0.lock().map_err(|_| LOCKED)?;
+        if !matches!(&*state,State::Opening(k) if k==attempt) || proof.until_ms <= now()? {
+            return Err(LOCKED.into());
+        }
+        EnrollmentRegistry::open(root)
+            .map_err(|_| RECOVER)?
+            .enroll_local(&proof.project, &proof.uid, &proof.google_sub)
+            .map_err(|_| LOCKED.into())
+    }
+    pub fn open_enrolled(
+        &self,
+        attempt: &str,
+        root: &Path,
+        owner: Owner,
+        device: String,
+        proof: Option<&Verified>,
+        vault: &impl Vault,
+    ) -> Result<Value, String> {
+        let result = (|| {
+            let subject = match proof {
+                Some(p) => p.google_sub.clone(),
+                None => vault.trusted(&owner, &device)?.ok_or(LOCKED)?,
+            };
+            EnrollmentRegistry::open(root)
+                .map_err(|_| RECOVER)?
+                .verify_offline(&owner, &device, &subject)
+                .map_err(|_| LOCKED)?;
+            self.finish(attempt, root, owner, device, proof, vault)
+        })();
+        if result.is_err() {
+            self.cancel(attempt)
+        }
+        result
+    }
+    /// Enter a separately restored workspace only from the enrolled owner's
+    /// unlocked device. No new trust record or cloud grant is created.
+    pub fn open_restored(
+        &self,
+        attempt: &str,
+        root: &Path,
+        primary: &Owner,
+        device: &str,
+        id: &str,
+        vault: &impl Vault,
+    ) -> Result<Value, String> {
+        let result = (|| {
+            let subject = vault.trusted(primary, device)?.ok_or(LOCKED)?;
+            EnrollmentRegistry::open(root)
+                .map_err(|_| RECOVER)?
+                .verify_offline(primary, device, &subject)
+                .map_err(|_| LOCKED)?;
+            if !id.starts_with("restore-") || id == primary.workspace {
+                return Err(LOCKED.into());
+            }
+            let owner = Owner {
+                workspace: id.to_string(),
+                ..primary.clone()
+            };
+            if !owner.path(root).map_err(|_| RECOVER)?.is_file() {
+                return Err(RECOVER.into());
+            }
+            let db = Repository::open(root, &owner).map_err(|_| RECOVER)?;
+            if db.read("portable_restore").map_err(|_| RECOVER)?.is_none() {
+                return Err(RECOVER.into());
+            }
+            drop(db);
+            self.finish_with_primary(
+                attempt,
+                root,
+                owner,
+                device.into(),
+                None,
+                vault,
+                Some((primary.clone(), subject)),
+            )
+        })();
+        if result.is_err() {
+            self.cancel(attempt)
+        }
+        result
+    }
+    // Internal final step only. Production callers must use open_enrolled.
+    fn finish(
         &self,
         id: &str,
         root: &Path,
@@ -96,6 +189,18 @@ impl Boundary {
         device: String,
         proof: Option<&Verified>,
         vault: &impl Vault,
+    ) -> Result<Value, String> {
+        self.finish_with_primary(id, root, owner, device, proof, vault, None)
+    }
+    fn finish_with_primary(
+        &self,
+        id: &str,
+        root: &Path,
+        owner: Owner,
+        device: String,
+        proof: Option<&Verified>,
+        vault: &impl Vault,
+        primary: Option<(Owner, String)>,
     ) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| LOCKED)?;
         if !matches!(&*state,State::Opening(k) if k==id) {
@@ -110,7 +215,10 @@ impl Boundary {
                 return Err(LOCKED.into());
             }
         }
-        let trusted = vault.trusted(&owner, &device)?;
+        let (vault_owner, trusted) = match primary {
+            Some((primary, sub)) => (primary, Some(sub)),
+            None => (owner.clone(), vault.trusted(&owner, &device)?),
+        };
         let sub = match proof {
             Some(p)
                 if p.project == owner.project
@@ -139,6 +247,7 @@ impl Boundary {
         let result = json!({"project":owner.project,"uid":owner.uid,"workspace":owner.workspace,"device":device,"googleSub":sub,"handle":handle,"generation":db.generation(),"online":proof.is_some()});
         let database = owner.path(&dir).map_err(|_| RECOVER)?;
         *state = State::Ready(Active {
+            vault_owner,
             root: root.to_owned(),
             database,
             stage: None,
@@ -188,6 +297,59 @@ impl Boundary {
         })
     }
 
+    pub fn document_load(&self, h: &str, document: &str) -> Result<Value, String> {
+        if !matches!(
+            document,
+            "workspace" | "assistant_usage" | "assistant_history"
+        ) {
+            return Err(LOCKED.into());
+        }
+        self.read(h, document)
+    }
+    pub fn document_save(
+        &self,
+        h: &str,
+        document: &str,
+        expected: u64,
+        data: Value,
+        operation: &str,
+    ) -> Result<u64, String> {
+        if !matches!(
+            document,
+            "workspace" | "assistant_usage" | "assistant_history"
+        ) || Uuid::parse_str(operation).is_err()
+        {
+            return Err(LOCKED.into());
+        }
+        if document == "workspace" {
+            let (owner, _, sub) = self.calendar_context(h)?;
+            let account = &data["preferences"]["googleAccount"];
+            let queue = &data["nativeCalendarSync"];
+            let key = json!([owner.project, owner.uid, owner.workspace]).to_string();
+            if (!account.is_null() && account["id"] != sub)
+                || (!queue.is_null()
+                    && (queue["ownerKey"] != key
+                        || queue["workspaceId"] != owner.workspace
+                        || (!queue["activeAccountSub"].is_null()
+                            && queue["activeAccountSub"] != sub)))
+            {
+                return Err(LOCKED.into());
+            }
+        }
+        let receipt = self.commit(
+            h,
+            &Mutation {
+                entity: document.into(),
+                operation: format!("document:{operation}"),
+                expected,
+                value: data,
+                envelope: None,
+                derived: None,
+                cursor: None,
+            },
+        )?;
+        receipt["revision"].as_u64().ok_or_else(|| RECOVER.into())
+    }
     pub fn workspace_current(&self, h: &str) -> Result<Value, String> {
         self.with(h, |a| {
             let row = a.db.read("workspace").map_err(|_| RECOVER)?;
@@ -322,7 +484,7 @@ impl Boundary {
         }
         if let State::Ready(a) = std::mem::replace(&mut *state, State::Recovery) {
             let clear = if sign_out {
-                vault.forget(&a.owner, &a.device)
+                vault.forget(&a.vault_owner, &a.device)
             } else {
                 Ok(())
             };
@@ -461,6 +623,97 @@ mod tests {
         recovery::rollback_with_files(&root, &o, &dir, &[]).unwrap();
         assert!(start("migration", Some(&proof("migration"))).is_err());
         assert!(!o.path(&root).unwrap().exists());
+        let attempt = state.begin()?;
+        let verified = proof("enrolled");
+        let e = state.enroll(&attempt, &root, &verified)?;
+        let opened = state.open_enrolled(
+            &attempt,
+            &root,
+            e.owner.clone(),
+            e.device.clone(),
+            Some(&verified),
+            &vault,
+        )?;
+        let token = opened["handle"].as_str().unwrap();
+        let operation = Uuid::new_v4().to_string();
+        assert!(state
+            .document_save(
+                token,
+                "workspace",
+                0,
+                json!({"preferences":{"googleAccount":{"id":"other"}}}),
+                &operation
+            )
+            .is_err());
+        for _ in 0..2 {
+            assert_eq!(
+                state.document_save(
+                    token,
+                    "assistant_history",
+                    0,
+                    json!({"draft":"only A"}),
+                    &operation
+                )?,
+                1
+            );
+        }
+        state.leave(token, &vault, false)?;
+        let reopened = state.open_enrolled(
+            &state.begin()?,
+            &root,
+            e.owner.clone(),
+            e.device.clone(),
+            None,
+            &vault,
+        )?;
+        let token = reopened["handle"].as_str().unwrap();
+        assert_eq!(
+            state.document_load(token, "assistant_history")?["data"]["draft"],
+            "only A"
+        );
+        state.leave(token, &vault, false)?;
+        let a = state.open_enrolled(
+            &state.begin()?,
+            &root,
+            e.owner.clone(),
+            e.device.clone(),
+            None,
+            &vault,
+        )?;
+        let h = a["handle"].as_str().unwrap();
+        let stage = state.restore_stage(h, sample.clone(), "Asia/Colombo".into())?;
+        state.restore_reopen(h, &stage)?;
+        let copy = state.restore_publish(h, &stage, 0, digest)?;
+        state.leave(h, &vault, false)?;
+        let alternate = state.open_restored(
+            &state.begin()?,
+            &root,
+            &e.owner,
+            &e.device,
+            copy["workspaceId"].as_str().unwrap(),
+            &vault,
+        )?;
+        let token = alternate["handle"].as_str().unwrap();
+        assert_eq!(state.workspace_current(token)?["snapshot"], sample);
+        assert!(state.expected_google_sub(token).is_err());
+        state.leave(token, &vault, true)?;
+        assert!(state
+            .open_enrolled(
+                &state.begin()?,
+                &root,
+                e.owner.clone(),
+                e.device.clone(),
+                None,
+                &vault
+            )
+            .is_err());
+        EnrollmentRegistry::open(&root)
+            .unwrap()
+            .revoke(&e.owner, &e.device)
+            .unwrap();
+        assert!(state
+            .open_enrolled(&state.begin()?, &root, e.owner, e.device, None, &vault)
+            .is_err());
         std::fs::remove_dir_all(root).unwrap();
         Ok(())
     }

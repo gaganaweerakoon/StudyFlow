@@ -1,3 +1,4 @@
+pub mod enrollment;
 pub mod restore;
 pub mod recovery;
 pub mod account;
