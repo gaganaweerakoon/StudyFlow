@@ -85,3 +85,27 @@ A — store each route's ordered entries, cursor, receipts and pending IDs with
 the entity change. A peer route binds both peerId and pairId. Keep review ID
 and drafts, resolve with other or an explicitly reviewed fresh replacement.
 A new route cannot automatically publish another device's prerequisites.
+
+## SF-C-006 • LAN v1 and enrollment
+
+[SF-C-005](https://github.com/gaganaweerakoon/StudyFlow/commit/c51d6efda6f0c889dc80a12a13cdbe2458dbeda0)
+introduced the owner-bound replay tests. A and Neon — implement the separate
+LAN v1 framing and [pair and resume vectors](../../../contracts/sync/lan-v1/vectors.json)
+per [contract](../../../contracts/sync/lan-v1/README.md). Do not import synthetic
+keys outside tests. Keep the same SYNC-01 journal across network addresses.
+
+B/E — server/auth/enrollment.mjs exposes createLanEnrollmentAuthority for the
+demo project. Verify the online identity directly from B's native proof during
+the opening attempt. Resolve device membership, workspace, registered public
+key and generation from trusted enrollment state. The transient attempt owns
+its AbortSignal. begin(handle) issues a 30-second challenge. Sign
+enrollmentChallengeBytes with that device's key. issue(handle,{nonce,signature})
+rechecks the attempt and membership before returning a signed 15-minute
+credential. Verify the signature and pinned key locally before Boundary.finish.
+Never trust a renderer to supply owner, device, epoch or workspace. Keep the
+authority key server-side. A LAN credential grants no Firebase or assistant
+access. An expired credential leaves independent work available.
+
+Protect transactionalLanPeerStore via a generation-fenced platform vault.
+Atomic updates must preserve pending pairing state and revoked key tombstones.
+Stop channels immediately on session leave. Legacy companion has no sync role.
