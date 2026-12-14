@@ -75,29 +75,36 @@ private class Replay(val changes: MutableList<JsonObject> = mutableListOf()) {
     }
 }
 
-private fun dailyMillis(record: JsonObject): Map<LocalDate, Long> {
-    val zone = ZoneId.of(record.str("zone"))
-    val totals = sortedMapOf<LocalDate, Long>()
-    var cursor = Instant.parse(record.str("start"))
-    val end = Instant.parse(record.str("end"))
-    fun credit(until: Instant) {
-        require(until in cursor..end)
-        while (cursor < until) {
-            val day = cursor.atZone(zone).toLocalDate()
-            val next = minOf(until, day.plusDays(1).atStartOfDay(zone).toInstant())
-            totals[day] = (totals[day] ?: 0L) + next.toEpochMilli() - cursor.toEpochMilli()
-            cursor = next
+private fun JsonObject.span() = FocusSpan(Instant.parse(str("start")), Instant.parse(str("end")))
+
+private fun JsonObject.buckets() = focusBuckets(
+    span(), getValue("breaks").jsonArray.map { it.jsonObject.span() }, ZoneId.of(str("zone"))
+)
+
+private fun dailyMillis(record: JsonObject) = record.buckets().entries
+    .groupBy { it.key.day }.mapValues { (_, entries) -> entries.sumOf { it.value } }
+
+private fun checkDesktopCases(path: String) {
+    val cases = Json.parseToJsonElement(File(path).readText()).jsonArray
+    require(cases.isNotEmpty())
+    for (entry in cases) {
+        val input = entry.jsonObject
+        val actual = runCatching { input.getValue("past").jsonObject.buckets() }
+        val expected = input.getValue("expected")
+        if (expected == JsonNull) {
+            check(actual.exceptionOrNull() is IllegalArgumentException) { input.str("name") }
+        } else {
+            val millis = actual.getOrThrow().mapKeys { (key, _) -> "${key.day}/${key.hour}" }
+            check(millis == expected.jsonObject.mapValues { it.value.jsonPrimitive.long }) {
+                "${input.str("name")}: $millis vs $expected"
+            }
         }
     }
-    for (pause in record.getValue("breaks").jsonArray) {
-        credit(Instant.parse(pause.jsonObject.str("start")))
-        cursor = Instant.parse(pause.jsonObject.str("end")).also { require(it > cursor && it <= end) }
-    }
-    credit(end)
-    return totals
+    println("Matched ${cases.size} desktop interval cases")
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    if (args.isNotEmpty()) checkDesktopCases(args.single())
     val fixture = Json.parseToJsonElement(File("contracts/sync/v1/pilot.json").readText()).jsonObject
     val operations = fixture.getValue("operations").jsonObject
     var journal = Replay()
