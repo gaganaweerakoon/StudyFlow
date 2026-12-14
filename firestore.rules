@@ -84,6 +84,16 @@ service cloud.firestore {
     // Only the trusted transaction service may append workspace changes.
     // A verified member can confirm a single receipt on their enrolled device.
     match /users/{uid}/workspaces/{wid}/receipts/{op} {
+      function validReceipt(data) {
+        let result = data.result;
+        return data.keys().hasOnly(['operationId','deviceId','payloadDigest','result'])
+          && data.operationId == op && data.deviceId == request.auth.token.device_id
+          && data.payloadDigest is string && data.payloadDigest.matches('^[a-f0-9]{64}$')
+          && result.keys().hasOnly(['status','operationId','payloadDigest','sequence','revision'])
+          && result.status == 'accepted' && result.operationId == op && result.payloadDigest == data.payloadDigest
+          && result.sequence is int && result.sequence > 0
+          && result.revision is int && result.revision > 0 && result.revision <= result.sequence;
+      }
       function granted(device) {
         let member = get(/databases/$(database)/documents/users/$(uid)/workspaces/$(wid)/devices/$(device)).data;
         return member.enabled == true && member.ownerUid == uid
@@ -93,9 +103,11 @@ service cloud.firestore {
       }
       allow get: if database == 'ai-studio-android-studyflo-ea596e27-c4f1-4eb4-9dcc-4b2afb5ab9c8'
         && isVerifiedOwner(uid) && isValidId(uid) && isValidId(wid) && isValidId(op)
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && !('tenant' in request.auth.token.firebase)
         && isValidId(request.auth.token.device_id)
-        && resource.data.deviceId == request.auth.token.device_id
-        && resource.data.operationId == op && granted(request.auth.token.device_id);
+        && request.auth.token.device_epoch is int && request.auth.token.device_epoch > 0
+        && validReceipt(resource.data) && granted(request.auth.token.device_id);
     }
 
     match /users/{userId} {

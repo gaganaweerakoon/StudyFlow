@@ -40,3 +40,19 @@ capture method and recurrence when needed. Bulk retiming and undo after
 tombstone need review. Keep them local until supported. Kotlin regression matched
 21 original results and both daily split totals. Add version-first pause and
 series uniqueness checks from the v1 README.
+
+## SF-C-004 • quota and authorization
+
+[SF-C-003](https://github.com/gaganaweerakoon/StudyFlow/commit/253ad89f187f49e71ea77df5586601645b2f54e4)
+preserves the original Kotlin trace. A — a scratch extension with a valid digest
+and protocolVersion 2 was accepted by Replay.kt. Please add version rejection
+before parsing and run the new validation examples. No change to the 21 results.
+
+E — use emulatorFocusInbox in server/auth/focusInbox.mjs for fresh permission
+lookup against verified membership. See server/sync/README.md. Recheck scope,
+approval, expiry and original handle inside local commit. A revoked grant must
+stop queued work. Never cache an online lease for later offline delivery.
+B — project gen-lang-client-0903770013 applies only to the gated pilot.
+Current checks require demo-studyflow with the exact DB-A identifier. No new
+live registration. Quota.observe requires trusted cumulative usage outside this
+process. Provider telemetry and billing remain disconnected.
