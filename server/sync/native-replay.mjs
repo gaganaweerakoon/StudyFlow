@@ -13,7 +13,8 @@ import {getFirestore} from 'firebase-admin/firestore'
 import {Sessions} from '../../src/account/session.ts'
 import {Replica} from '../../src/sync/replica.ts'
 import {databaseId,demo} from '../../src/sync/environment.ts'
-import {emulatorExchange} from './exchange.mjs'
+import {emulatorForeground} from './foreground.mjs'
+import {createSharedQuota} from './quota.mjs'
 import pilot from '../../contracts/sync/v1/pilot.json' with {type:'json'}
 
 test('SQLite to named emulator, reply lost three times, reopen and catch up',async t=>{
@@ -21,7 +22,6 @@ test('SQLite to named emulator, reply lost three times, reopen and catch up',asy
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9099')
   const app=initializeApp({projectId:demo}),auth=getAuth(app),db=getFirestore(app,databaseId)
   t.after(async()=>{await db.terminate();await deleteApp(app)})
-  const exchange=emulatorExchange(app,auth,db)
   const uid='ownerA',workspace='pilot1',device='pc1'
   const email='ownerA@example.invalid',password=crypto.randomUUID()
   await auth.createUser({uid,email,password,emailVerified:true})
@@ -45,9 +45,21 @@ test('SQLite to named emulator, reply lost three times, reopen and catch up',asy
   const store={read:()=>rpc({kind:'read'}),save:(expected,nonce,value)=>rpc({kind:'save',expected,nonce,value})}
   const sessions=new Sessions()
   const owner=sessions.open({project:demo,uid,workspace,device,googleSub:'test'})
+  const quota=createSharedQuota()
+  const statuses=[]
+  let wake
+  const bind=(session,sessions)=>emulatorForeground(app,auth,db,{session,sessions,quota,
+    getBearer:async()=>bearer,onStatus:status=>{statuses.push(status);wake?.()}})
+  const {transport,watch}=bind(owner,sessions)
+  const controller=new AbortController()
+  const cloud={kind:'cloud'}
+  const other=new Sessions(), wrong=other.open({project:demo,uid:'ownerB',workspace,device,googleSub:'different'})
+  assert.deepEqual(await bind(wrong,other).transport(cloud,{kind:'pull',cursor:0},controller.signal),{status:'denied'})
+  assert.deepEqual(await transport({kind:'peer'},{kind:'pull',cursor:0},controller.signal),{status:'denied'})
+  assert.throws(()=>watch({kind:'peer'},()=>{},controller.signal))
   let losses=0
   const create=()=>new Replica(sessions,owner,store,async(_,req,signal)=>{
-    const result=await exchange(bearer,workspace,req,{signal})
+    const result=await transport(cloud,req,signal)
     if (req.operation?.operationId==='task') {
       assert.deepEqual(result,pilot.steps[1].expected)
       losses++
@@ -73,4 +85,42 @@ test('SQLite to named emulator, reply lost three times, reopen and catch up',asy
   assert.equal((await root.collection('changes').get()).size,2)
   assert.equal((await root.collection('receipts').get()).size,2)
   assert.equal(losses,3)
+
+  // Only an empty invalidation reaches the desktop, even when the root changes.
+  let hints=0
+  function next(){
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('No foreground event')),8000)
+      wake=()=>{clearTimeout(timer);resolve()}
+    })
+  }
+  let event=next()
+  const stop=watch(cloud,(...args)=>{assert.deepEqual(args,[]);hints++;wake()},controller.signal)
+  t.after(stop)
+  await event
+  assert.equal(hints,1)
+  event=next()
+  await root.update({testGeneration:1})
+  await event
+  assert.equal(hints,2)
+  assert.ok(quota.diagnostic().used.updates>=2)
+  await root.collection('devices').doc(device).update({enabled:false})
+  event=next()
+  await root.update({testGeneration:2})
+  await event
+  assert.deepEqual(statuses,['denied'])
+  assert.equal(hints,2)
+  assert.deepEqual(await transport(cloud,{kind:'pull',cursor:0},controller.signal),{status:'denied'})
+  // Reopen after membership restoration with a depleted budget. The
+  // subscription must not send any invalidation or substitute an empty page.
+  await root.collection('devices').doc(device).update({enabled:true})
+  quota.pause()
+  event=next()
+  watch(cloud,()=>{hints++;wake()},controller.signal)
+  await event
+  assert.deepEqual(statuses,['denied','quota'])
+  assert.equal(hints,2)
+  assert.deepEqual(await transport(cloud,{kind:'pull',cursor:0},controller.signal),{status:'quota'})
+  controller.abort()
+  assert.deepEqual(await transport(cloud,{kind:'pull',cursor:0},controller.signal),{status:'denied'})
 })

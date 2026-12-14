@@ -27,7 +27,7 @@ async function changeAt(doc, sequence, actor) {
   return {sequence,operation:entry.operation,revision:entry.revision}
 }
 
-export function emulatorExchange(app, auth, db, {quota} = {}) {
+export function emulatorExchange(app, auth, db, {quota,owner} = {}) {
   const context = emulatorContext(app, auth, db, quota)
   const exchange = async (bearer, workspaceId, input, {signal} = {}) => {
     const request = prepare(input)
@@ -38,6 +38,8 @@ export function emulatorExchange(app, auth, db, {quota} = {}) {
 
     return await context.authorized(bearer, workspaceId, signal, async (actor, root, tx, charge) => {
       const {uid,deviceId} = actor
+      if (owner && (owner.signal.aborted || owner.project!==app.options.projectId || owner.uid!==uid ||
+          owner.workspace!==workspaceId || owner.device!==deviceId)) return {status:"denied"}
       if (!read && (!op || op.ownerUid !== uid || op.workspaceId !== workspaceId || op.deviceId !== deviceId))
         return {status:'denied'}
       if (!read) {

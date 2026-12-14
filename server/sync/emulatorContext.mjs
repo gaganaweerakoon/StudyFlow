@@ -13,6 +13,7 @@ export function emulatorContext(app, auth, db, quota = emulatorQuota) {
   }
 
   return {
+    chargeSnapshot: () => quota.charge(db.databaseId,{reads:1,updates:1}),
     diagnostic: () => ({environment:'emulator', database:'A', protocolVersion:1, quota:quota.diagnostic()}),
     async authorized(bearer, workspaceId, signal, work) {
       try {

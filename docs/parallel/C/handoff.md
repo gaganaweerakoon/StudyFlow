@@ -218,3 +218,13 @@ deadline and epoch from the trusted provider. Recheck the current device
 epoch and time at authorize_opening. Refuse old pending certificates alone.
 Restart interrupted registration with a fresh permit using the same key.
 Ordinary pairing and existing LAN v1 credentials are unchanged.
+
+## SF-C-014 • emulator foreground route for E
+
+[SF-C-013](https://github.com/gaganaweerakoon/StudyFlow/commit/9bf58f0c10c30aadaff99e58a9a5c152a817a984)
+requires fresh issuance. Use [emulatorForeground](../../../server/sync/README.md)
+only in a trusted demo host. Bind its transport to Replica and watch to
+desktopSync when the active route is cloud. Forward an empty hint only.
+Stop the watch on background, mode change or leave. On denial, expiry,
+quota or outage expose onStatus and reconcile on authorized reopen. A
+production service and reviewed credential broker remain prerequisites.
