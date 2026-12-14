@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {Sessions} from '../../src/account/session.ts'
 import {demo} from '../../src/sync/environment.ts'
 import {signedLanEnrollment} from '../../src/sync/lan/enrollment.ts'
-import {b64,ec,signatureAlgorithm} from '../../src/sync/lan/wire.ts'
-import {createLanEnrollmentAuthority,enrollmentChallengeBytes} from './enrollment.mjs'
+import {b64,ec,fromB64,importPublicKey,signatureAlgorithm} from '../../src/sync/lan/wire.ts'
+import {createLanEnrollmentAuthority,enrollmentChallengeBytes,workspaceIssuanceBytes} from './enrollment.mjs'
 
 async function keyPair() {
   const keys = await crypto.subtle.generateKey(ec('ECDSA'), false, ['sign','verify'])
@@ -44,6 +44,8 @@ test('verified native enrollment and refresh issue C3 credentials after new devi
   const proof = await answer(initial.challenge,f.device.privateKey)
   const first = await f.authority.issue(f.session,proof)
   assert.equal(first.status,'issued')
+  assert.deepEqual(Object.keys(first).sort(),['credential','deviceEpoch','status'])
+  assert.equal(Object.hasOwn(initial.challenge,'membershipNonce'),false)
   assert.equal(first.deviceEpoch,1)
   assert.equal(first.credential.project,demo)
   assert.equal(first.credential.uid,f.session.uid)
@@ -143,4 +145,84 @@ test('unsupported target and unavailable online verifier fail closed with redact
     verifyOnline:async () => ({...f.rows.get(f.session),session:{...f.session,project:'live'}}),
   })
   assert.deepEqual(await unauthorized.begin(f.session),{status:'denied'})
+})
+
+const reservationNonce = value => b64(new Uint8Array(32).fill(value))
+
+test('reserved device issuance signs nonce, membership epoch, credential proof and both expiry bounds',async () => {
+  const f = await setup()
+  const record = f.rows.get(f.session)
+  const membershipNonce = reservationNonce(1)
+  const membershipEpoch = 7
+  Object.assign(record,{membershipNonce,membershipEpoch,epoch:4})
+  const {challenge} = await f.authority.begin(f.session)
+  const challengeWire = ['studyflow-lan',1,'enrollment-challenge',challenge.nonce,challenge.expiresAt,
+    demo,'ownerA','workspace1','pc1','windows','Synthetic PC',f.device.publicKey,4,
+    f.session.generation,membershipNonce,membershipEpoch]
+  assert.deepEqual(enrollmentChallengeBytes(challenge),new TextEncoder().encode(JSON.stringify(challengeWire)))
+  const issued = await f.authority.issue(f.session,await answer(challenge,f.device.privateKey))
+  assert.equal(issued.status,'issued')
+  assert.equal(issued.issuance.deviceEpoch,4)
+  assert.equal(issued.issuance.expiresAt,challenge.expiresAt)
+  assert.ok(issued.issuance.expiresAt < issued.credential.expiresAt)
+  const verifier = signedLanEnrollment(f.signing.publicKey,async () => true)
+  assert.equal(await verifier.verify(issued.credential),true)
+
+  const verifyKey = await importPublicKey(f.signing.publicKey,'ECDSA')
+  const fields = [membershipNonce,membershipEpoch,issued.credential.proof,4,issued.issuance.expiresAt]
+  const bytes = new TextEncoder().encode(JSON.stringify(['studyflow-lan',1,'workspace-issuance',...fields]))
+  assert.deepEqual(workspaceIssuanceBytes(...fields),bytes)
+  const proof = fromB64(issued.issuance.proof,64)
+  assert.equal(await crypto.subtle.verify(signatureAlgorithm,verifyKey,proof,bytes),true)
+  for (const [index,alternate] of [[0,reservationNonce(2)],[1,8],[2,issued.issuance.proof],[3,5],[4,fields[4]+1]]) {
+    const altered = fields.with(index,alternate)
+    assert.equal(await crypto.subtle.verify(signatureAlgorithm,verifyKey,proof,workspaceIssuanceBytes(...altered)),false)
+  }
+
+  record.membershipNonce = reservationNonce(2)
+  const clipped = (await f.authority.begin(f.session)).challenge
+  record.expiresAt = f.start+5000
+  const newer = await f.authority.issue(f.session,await answer(clipped,f.device.privateKey))
+  assert.equal(newer.status,'issued')
+  assert.equal(newer.issuance.expiresAt,newer.credential.expiresAt)
+  assert.ok(newer.issuance.expiresAt < clipped.expiresAt)
+})
+
+test('stale, stripped, malformed and expired reservations never fall back to ordinary enrollment',async () => {
+  const f = await setup()
+  const record = f.rows.get(f.session)
+  const start = async () => (await f.authority.begin(f.session)).challenge
+  for (const patch of [{membershipNonce:reservationNonce(2)},{membershipEpoch:2},
+    {membershipNonce:undefined,membershipEpoch:undefined}]) {
+    Object.assign(record,{membershipNonce:reservationNonce(1),membershipEpoch:1})
+    const challenge = await start()
+    Object.assign(record,patch)
+    assert.deepEqual(await f.authority.issue(f.session,await answer(challenge,f.device.privateKey)),{status:'denied'})
+  }
+  Object.assign(record,{membershipNonce:reservationNonce(1),membershipEpoch:0})
+  assert.deepEqual(await f.authority.begin(f.session),{status:'denied'})
+  Object.assign(record,{membershipNonce:'short',membershipEpoch:1})
+  assert.deepEqual(await f.authority.begin(f.session),{status:'invalid'})
+  Object.assign(record,{membershipNonce:reservationNonce(1),membershipEpoch:1})
+  const challenge = await start()
+  f.setTime(challenge.expiresAt)
+  assert.deepEqual(await f.authority.issue(f.session,await answer(challenge,f.device.privateKey)),{status:'expired'})
+})
+
+test('issuer rechecks workspace membership nonce and epoch after signing the receipt',async () => {
+  const f = await setup()
+  const record = f.rows.get(f.session)
+  for (const patch of [{membershipNonce:reservationNonce(2)},{membershipEpoch:2}]) {
+    Object.assign(record,{membershipNonce:reservationNonce(1),membershipEpoch:1})
+    let checks = 0
+    const authority = createLanEnrollmentAuthority({authoritySigningKey:f.signing.privateKey,
+      now:() => f.start,
+      verifyOnline:async handle => {
+        if (++checks === 3) Object.assign(record,patch)
+        return f.verifyOnline(handle)
+      }})
+    const {challenge} = await authority.begin(f.session)
+    assert.deepEqual(await authority.issue(f.session,await answer(challenge,f.device.privateKey)),{status:'denied'})
+    assert.equal(checks,3)
+  }
 })

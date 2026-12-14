@@ -7,20 +7,28 @@ const credentialLifetime = 15 * 60_000
 const maxPending = 256
 
 export function enrollmentChallengeBytes(challenge) {
-  const {nonce,expiresAt,project,uid,workspace,deviceId,platform,label,publicKey,epoch,generation} = challenge
+  const {nonce,expiresAt,project,uid,workspace,deviceId,platform,label,publicKey,epoch,generation,
+    membershipNonce,membershipEpoch} = challenge
+  const reservation = membershipNonce === undefined ? [] : [membershipNonce,membershipEpoch]
   return domain('enrollment-challenge', nonce, expiresAt, project, uid, workspace,
-    deviceId, platform, label, publicKey, epoch, generation)
+    deviceId, platform, label, publicKey, epoch, generation, ...reservation)
+}
+
+export function workspaceIssuanceBytes(membershipNonce,membershipEpoch,credentialProof,deviceEpoch,expiresAt) {
+  return domain('workspace-issuance',membershipNonce,membershipEpoch,credentialProof,deviceEpoch,expiresAt)
 }
 
 function sameBinding(left, right) {
-  return ['project','uid','workspace','deviceId','platform','label','publicKey','epoch','generation']
-    .every(key => left[key] === right[key])
+  return ['project','uid','workspace','deviceId','platform','label','publicKey','epoch','generation',
+    'membershipNonce','membershipEpoch'].every(key => left[key] === right[key])
 }
 
 // verifyOnline is a trusted native boundary. It must authenticate the opaque
 // session and re-read current enrollment, including device epoch and key.
 // Its result is {session: B Session, publicKey, platform, label, epoch,
 // expiresAt, enabled}. Offline unlock and renderer identity cannot supply it.
+// For a pending workspace reservation, supply both membershipNonce and
+// membershipEpoch from the current verified native reservation state.
 export function createLanEnrollmentAuthority({authoritySigningKey, verifyOnline, now = Date.now}) {
   if (authoritySigningKey?.type !== 'private' || authoritySigningKey.algorithm.name !== 'ECDSA' ||
       authoritySigningKey.algorithm.namedCurve !== 'P-256' || !authoritySigningKey.usages.includes('sign') ||
@@ -47,7 +55,14 @@ export function createLanEnrollmentAuthority({authoritySigningKey, verifyOnline,
     const identity = {project,uid,workspace,deviceId,platform,label,publicKey,expiresAt}
     checkOwner(identity)
     checkCredential({...identity,proof:'AA'}, identity, time())
-    return {identity,generation,epoch,signal:session.signal}
+    const {membershipNonce,membershipEpoch} = record
+    let reservation
+    if (membershipNonce !== undefined || membershipEpoch !== undefined) {
+      requireLan(Number.isSafeInteger(membershipEpoch) && membershipEpoch > 0, 'denied')
+      fromB64(membershipNonce,32)
+      reservation = {membershipNonce,membershipEpoch}
+    }
+    return {identity,generation,epoch,signal:session.signal,reservation}
   }
 
   async function respond(work) {
@@ -57,7 +72,7 @@ export function createLanEnrollmentAuthority({authoritySigningKey, verifyOnline,
     }
   }
 
-  const bindingFields = ({identity,generation,epoch}) => ({...identity,generation,epoch})
+  const bindingFields = ({identity,generation,epoch,reservation}) => ({...identity,generation,epoch,...reservation})
 
   return Object.freeze({
     begin: sessionHandle => respond(async () => {
@@ -95,14 +110,24 @@ export function createLanEnrollmentAuthority({authoritySigningKey, verifyOnline,
       requireLan(!current.signal.aborted && expiresAt > time(), 'expired')
       const identity = {...current.identity,expiresAt}
       const certificate = await crypto.subtle.sign(signatureAlgorithm, authoritySigningKey, enrollmentBytes(identity))
+      const credential = Object.freeze({...identity,proof:b64(new Uint8Array(certificate))})
+      let issuance
+      if (current.reservation) {
+        const {membershipNonce,membershipEpoch} = current.reservation
+        const deadline = Math.min(expiresAt,challenge.expiresAt)
+        requireLan(!current.signal.aborted && deadline > time(), 'expired')
+        const signed = await crypto.subtle.sign(signatureAlgorithm,authoritySigningKey,
+          workspaceIssuanceBytes(membershipNonce,membershipEpoch,credential.proof,current.epoch,deadline))
+        issuance = Object.freeze({deviceEpoch:current.epoch,expiresAt:deadline,proof:b64(new Uint8Array(signed))})
+      }
       const confirmed = await binding(sessionHandle)
       requireLan(current.signal === confirmed.signal && !confirmed.signal.aborted &&
         sameBinding(bindingFields(confirmed),challenge) && confirmed.identity.expiresAt >= expiresAt &&
-        challenge.expiresAt > time(), 'denied')
+        challenge.expiresAt > time() && (!issuance || issuance.expiresAt > time()), 'denied')
       // The epoch is trusted registration metadata. The v1 signed credential
       // remains an offline pairing proof and grants no cloud access.
-      return {status:'issued',credential:Object.freeze({...identity,proof:b64(new Uint8Array(certificate))}),
-        deviceEpoch:confirmed.epoch}
+      const result = {status:'issued',credential,deviceEpoch:confirmed.epoch}
+      return issuance ? {...result,issuance} : result
     }),
   })
 }

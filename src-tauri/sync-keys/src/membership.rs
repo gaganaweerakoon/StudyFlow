@@ -14,6 +14,7 @@ use std::{
 
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const MEMBERSHIP_MS: u64 = 30_000;
+const ISSUANCE_MS: u64 = 30_000;
 const MAX_USED_NONCES: usize = 256;
 
 impl DeviceScope {
@@ -62,6 +63,21 @@ pub struct SignedWorkspaceMembership {
     pub public_key: String,
     pub nonce: String,
     pub epoch: u64,
+    pub expires_at: u64,
+    pub proof: String,
+}
+
+/// Compare these values from the scoped challenge received by the trusted
+/// native provider, independently of the issuance response.
+pub struct DeviceIssuanceChallenge {
+    pub device_epoch: u64,
+    pub expires_at: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceDeviceIssuance {
+    pub device_epoch: u64,
     pub expires_at: u64,
     pub proof: String,
 }
@@ -278,13 +294,22 @@ impl<'a> ReservedWorkspaceMembership<'a> {
         &self.registered
     }
 
-    /// Call only with the response to a fresh device issuance round-trip
-    /// started after reservation. The LAN v1 certificate carries expiration,
-    /// so the trusted native caller associates the response to that exchange.
+    pub fn membership_nonce(&self) -> &str {
+        &self.authorization.0.challenge.nonce
+    }
+
+    pub fn membership_epoch(&self) -> u64 {
+        self.authorization.0.challenge.epoch
+    }
+
+    /// Verify the credential and its short-lived receipt, bound to this exact
+    /// workspace permit and the trusted post-reservation device challenge.
     pub fn verify_issued(
         self,
         opening: &WorkspaceOpening<'_>,
+        challenge: &DeviceIssuanceChallenge,
         credential: LanCredential,
+        issuance: WorkspaceDeviceIssuance,
         now_ms: u64,
     ) -> Result<VerifiedWorkspaceDevice<'a>, KeyError> {
         let now_ms = self.check_opening(opening, now_ms)?;
@@ -292,6 +317,12 @@ impl<'a> ReservedWorkspaceMembership<'a> {
             || credential.uid != self.registered.uid
             || credential.workspace != self.registered.workspace
             || credential.device_id != self.registered.device_id
+            || issuance.device_epoch != challenge.device_epoch
+            || issuance.device_epoch == 0
+            || issuance.device_epoch > MAX_SAFE_INTEGER
+            || issuance.expires_at <= now_ms
+            || issuance.expires_at > now_ms.saturating_add(ISSUANCE_MS).min(MAX_SAFE_INTEGER)
+            || issuance.expires_at > challenge.expires_at.min(credential.expires_at)
         {
             return Err(KeyError::Enrollment);
         }
@@ -302,9 +333,21 @@ impl<'a> ReservedWorkspaceMembership<'a> {
             credential,
             now_ms,
         )?;
+        let signature = Signature::from_slice(&decode::<64>(&issuance.proof)?)
+            .map_err(|_| KeyError::Enrollment)?;
+        authorized
+            .authority
+            .membership_key
+            .verify(
+                &issuance_bytes(&authorized.challenge, enrollment.credential(), &issuance)?,
+                &signature,
+            )
+            .map_err(|_| KeyError::Enrollment)?;
         Ok(VerifiedWorkspaceDevice {
             reservation: self,
             enrollment,
+            issuance_epoch: issuance.device_epoch,
+            issuance_expires_at: issuance.expires_at,
         })
     }
 
@@ -328,6 +371,8 @@ impl<'a> ReservedWorkspaceMembership<'a> {
 pub struct VerifiedWorkspaceDevice<'a> {
     reservation: ReservedWorkspaceMembership<'a>,
     enrollment: VerifiedWindowsEnrollment,
+    issuance_epoch: u64,
+    issuance_expires_at: u64,
 }
 
 impl VerifiedWorkspaceDevice<'_> {
@@ -338,14 +383,38 @@ impl VerifiedWorkspaceDevice<'_> {
     pub fn authorize_opening(
         self,
         opening: &WorkspaceOpening<'_>,
+        current_device_epoch: u64,
         now_ms: u64,
     ) -> Result<VerifiedWindowsEnrollment, KeyError> {
         let now_ms = self.reservation.check_opening(opening, now_ms)?;
-        if now_ms >= self.enrollment.credential().expires_at {
+        if current_device_epoch != self.issuance_epoch
+            || now_ms
+                >= self
+                    .issuance_expires_at
+                    .min(self.enrollment.credential().expires_at)
+        {
             return Err(KeyError::Enrollment);
         }
         Ok(self.enrollment)
     }
+}
+
+fn issuance_bytes(
+    membership: &WorkspaceMembershipChallenge,
+    credential: &LanCredential,
+    issuance: &WorkspaceDeviceIssuance,
+) -> Result<Vec<u8>, KeyError> {
+    serde_json::to_vec(&(
+        "studyflow-lan",
+        1,
+        "workspace-issuance",
+        &membership.nonce,
+        membership.epoch,
+        &credential.proof,
+        issuance.device_epoch,
+        issuance.expires_at,
+    ))
+    .map_err(|_| KeyError::Enrollment)
 }
 
 fn matches_opening(
@@ -464,9 +533,17 @@ mod tests {
     }
 
     fn credential(issuer: &SigningKey, public_key: &[u8; 65], device_id: &str) -> LanCredential {
+        credential_expiring(issuer, public_key, device_id, NOW + 45_000)
+    }
+
+    fn credential_expiring(
+        issuer: &SigningKey,
+        public_key: &[u8; 65],
+        device_id: &str,
+        expires_at: u64,
+    ) -> LanCredential {
         let opening = opening();
         let public_key = URL_SAFE_NO_PAD.encode(public_key);
-        let expires_at = NOW + 45_000;
         let bytes = serde_json::to_vec(&(
             "studyflow-lan",
             1,
@@ -490,6 +567,25 @@ mod tests {
             platform: "windows".into(),
             label: "Study PC".into(),
             public_key,
+            expires_at,
+            proof: URL_SAFE_NO_PAD.encode(signature.to_bytes()),
+        }
+    }
+
+    fn issuance(
+        issuer: &SigningKey,
+        membership: &WorkspaceMembershipChallenge,
+        credential: &LanCredential,
+        device_epoch: u64,
+        expires_at: u64,
+    ) -> WorkspaceDeviceIssuance {
+        let bytes = format!(
+            r#"["studyflow-lan",1,"workspace-issuance","{}",{},"{}",{},{}]"#,
+            membership.nonce, membership.epoch, credential.proof, device_epoch, expires_at,
+        );
+        let signature: Signature = issuer.sign(bytes.as_bytes());
+        WorkspaceDeviceIssuance {
+            device_epoch,
             expires_at,
             proof: URL_SAFE_NO_PAD.encode(signature.to_bytes()),
         }
@@ -535,6 +631,8 @@ mod tests {
             .reserve_with(&opening, NOW + 2, register)
             .unwrap();
         assert_eq!(reserved.registered().device_id, DEVICE_ID);
+        assert_eq!(reserved.membership_nonce(), request.nonce);
+        assert_eq!(reserved.membership_epoch(), request.epoch);
 
         let signer_scope =
             DeviceScope::for_workspace_signer("demo-studyflow", "ownerA", "pilot1").unwrap();
@@ -548,14 +646,26 @@ mod tests {
 
         // The challenge allows the reservation. A fresh, live device proof can
         // complete afterwards, even when the earlier membership grant expires.
+        let response = credential(&issuer, &point, DEVICE_ID);
+        let receipt = issuance(&issuer, &request, &response, 14, NOW + 30_000);
+        let device_challenge = DeviceIssuanceChallenge {
+            device_epoch: 14,
+            expires_at: NOW + 30_000,
+        };
         let verified = reserved
             .verify_issued(
                 &opening,
-                credential(&issuer, &point, DEVICE_ID),
+                &device_challenge,
+                response,
+                receipt,
                 request.expires_at + 1,
             )
             .unwrap()
-            .authorize_opening(&opening, request.expires_at + 2)
+            .authorize_opening(
+                &opening,
+                device_challenge.device_epoch,
+                request.expires_at + 2,
+            )
             .unwrap();
         assert_eq!(verified.credential().device_id, DEVICE_ID);
         assert_eq!(verified.credential().workspace, "pilot1");
@@ -667,6 +777,10 @@ mod tests {
             .is_err());
         assert!(!attempted.get());
 
+        let device_challenge = DeviceIssuanceChallenge {
+            device_epoch: 14,
+            expires_at: NOW + 35_000,
+        };
         for (i, (scope, response)) in [
             (&opening, credential(&issuer, &point, "d_prior")),
             (&opening, credential(&issuer, &[4; 65], DEVICE_ID)),
@@ -686,14 +800,17 @@ mod tests {
                 .unwrap()
                 .reserve_with(&opening, NOW + 20_001, register)
                 .unwrap();
+            let receipt = issuance(&issuer, &bound, &response, 14, NOW + 35_000);
             assert!(reserved
-                .verify_issued(scope, response, NOW + 20_002)
+                .verify_issued(scope, &device_challenge, response, receipt, NOW + 20_002)
                 .is_err());
         }
         let bound = WorkspaceMembershipChallenge {
             expires_at: NOW + 30_000,
             ..challenge(&point, 19)
         };
+        let response = credential(&issuer, &point, DEVICE_ID);
+        let receipt = issuance(&issuer, &bound, &response, 14, NOW + 35_000);
         let verified = authority
             .accept_challenge(&opening, &point, bound.clone(), NOW + 20_002)
             .unwrap()
@@ -701,14 +818,131 @@ mod tests {
             .unwrap()
             .reserve_with(&opening, NOW + 20_003, register)
             .unwrap()
-            .verify_issued(
-                &opening,
-                credential(&issuer, &point, DEVICE_ID),
-                NOW + 20_004,
-            )
+            .verify_issued(&opening, &device_challenge, response, receipt, NOW + 20_004)
             .unwrap();
         assert!(verified
-            .authorize_opening(&next_opening, NOW + 20_005)
+            .authorize_opening(&next_opening, device_challenge.device_epoch, NOW + 20_005)
+            .is_err());
+    }
+
+    #[test]
+    fn rejects_older_unexpired_credentials_and_receipts_from_other_workspace_attempts() {
+        let (authority, issuer, _, point) = fixture();
+        let opening = opening();
+        let challenge = DeviceIssuanceChallenge {
+            device_epoch: 14,
+            expires_at: NOW + 28_000,
+        };
+        let fresh = credential(&issuer, &point, DEVICE_ID);
+        let older = credential_expiring(&issuer, &point, DEVICE_ID, NOW + 40_000);
+        assert_ne!(fresh.proof, older.proof);
+        let prior = self::challenge(&point, 40);
+        let wrong_epoch = WorkspaceMembershipChallenge {
+            epoch: prior.epoch - 1,
+            ..prior.clone()
+        };
+        for (nonce, response, receipt) in [
+            (
+                41,
+                older.clone(),
+                issuance(
+                    &issuer,
+                    &self::challenge(&point, 41),
+                    &fresh,
+                    14,
+                    NOW + 25_000,
+                ),
+            ),
+            (
+                42,
+                older.clone(),
+                issuance(&issuer, &prior, &older, 14, NOW + 25_000),
+            ),
+            (
+                40,
+                fresh.clone(),
+                issuance(&issuer, &wrong_epoch, &fresh, 14, NOW + 25_000),
+            ),
+        ] {
+            let membership = self::challenge(&point, nonce);
+            let reserved = authority
+                .accept_challenge(&opening, &point, membership.clone(), NOW)
+                .unwrap()
+                .authorize(&opening, grant(&issuer, &membership), NOW)
+                .unwrap()
+                .reserve_with(&opening, NOW + 1, register)
+                .unwrap();
+            assert!(reserved
+                .verify_issued(&opening, &challenge, response, receipt, NOW + 2)
+                .is_err());
+        }
+    }
+
+    #[test]
+    fn issuance_epoch_and_deadline_fence_verification_and_opening() {
+        let (authority, issuer, _, point) = fixture();
+        let opening = opening();
+        let response = credential(&issuer, &point, DEVICE_ID);
+        let reserve = |nonce| {
+            let membership = challenge(&point, nonce);
+            let reserved = authority
+                .accept_challenge(&opening, &point, membership.clone(), NOW)
+                .unwrap()
+                .authorize(&opening, grant(&issuer, &membership), NOW)
+                .unwrap()
+                .reserve_with(&opening, NOW + 1, register)
+                .unwrap();
+            (membership, reserved)
+        };
+        for (i, (expected_epoch, signed_epoch, challenge_until, receipt_until)) in [
+            (14, 13, NOW + 25_000, NOW + 25_000),
+            (0, 0, NOW + 25_000, NOW + 25_000),
+            (
+                MAX_SAFE_INTEGER + 1,
+                MAX_SAFE_INTEGER + 1,
+                NOW + 25_000,
+                NOW + 25_000,
+            ),
+            (14, 14, NOW + 25_000, NOW + 25_001),
+            (14, 14, NOW + 31_000, NOW + 31_000),
+            (14, 14, NOW + 25_000, NOW + 2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (membership, reserved) = reserve(50 + i as u8);
+            let receipt = issuance(&issuer, &membership, &response, signed_epoch, receipt_until);
+            let context = DeviceIssuanceChallenge {
+                device_epoch: expected_epoch,
+                expires_at: challenge_until,
+            };
+            assert!(reserved
+                .verify_issued(&opening, &context, response.clone(), receipt, NOW + 2)
+                .is_err());
+        }
+
+        let (membership, reserved) = reserve(56);
+        let earlier = credential_expiring(&issuer, &point, DEVICE_ID, NOW + 15_000);
+        let challenge = DeviceIssuanceChallenge {
+            device_epoch: 14,
+            expires_at: NOW + 25_000,
+        };
+        let receipt = issuance(&issuer, &membership, &earlier, 14, NOW + 15_001);
+        assert!(reserved
+            .verify_issued(&opening, &challenge, earlier, receipt, NOW + 2)
+            .is_err());
+
+        let verify = |nonce| {
+            let (membership, reserved) = reserve(nonce);
+            let receipt = issuance(&issuer, &membership, &response, 14, NOW + 25_000);
+            reserved
+                .verify_issued(&opening, &challenge, response.clone(), receipt, NOW + 2)
+                .unwrap()
+        };
+        assert!(verify(57).authorize_opening(&opening, 15, NOW + 3).is_err());
+        let expiring = verify(58);
+        assert!(expiring
+            .authorize_opening(&opening, 14, NOW + 25_000)
             .is_err());
     }
 }

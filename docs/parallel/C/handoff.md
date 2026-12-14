@@ -204,3 +204,17 @@ authentication. Only exact verified revocation or local revoke sets a marker.
 Provider authorize now distinguishes revoked from denied. The E gateway
 continues returning denied for either. Re-run proposalPort.test.mjs with
 the native bridge, including a delay at the commit boundary.
+
+## SF-C-013 • known workspace enrollment revision 1.1
+
+[SF-C-012](https://github.com/gaganaweerakoon/StudyFlow/commit/78ca406ce4420e8a936232f0750ee0c36893909d)
+delivers the Focus adapter. E/B, supersede the SF-C-011 device step with
+the [current verifier](../../../src-tauri/sync-keys/README.md). Pending
+reservations must bind membershipNonce and membershipEpoch in verifyOnline.
+Sign the extended enrollment challenge with both appended. Verify the
+additional issuance receipt over the membership nonce and epoch, LAN
+credential signature, device epoch and deadline. Supply the challenge
+deadline and epoch from the trusted provider. Recheck the current device
+epoch and time at authorize_opening. Refuse old pending certificates alone.
+Restart interrupted registration with a fresh permit using the same key.
+Ordinary pairing and existing LAN v1 credentials are unchanged.

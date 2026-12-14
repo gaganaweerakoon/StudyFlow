@@ -5,7 +5,7 @@ import {getAuth} from 'firebase-admin/auth'
 import {getFirestore} from 'firebase-admin/firestore'
 import {databaseId,demo} from '../../src/sync/environment.ts'
 import {createEmulatorMembershipAuthority,membershipChallengeBytes,workspaceMembershipBytes} from './membership.mjs'
-import {createLanEnrollmentAuthority,enrollmentChallengeBytes} from './enrollment.mjs'
+import {createLanEnrollmentAuthority,enrollmentChallengeBytes,workspaceIssuanceBytes} from './enrollment.mjs'
 import {signedLanEnrollment} from '../../src/sync/lan/index.ts'
 
 const algorithm={name:'ECDSA',namedCurve:'P-256'}
@@ -55,11 +55,19 @@ test('Auth emulator Google provider to named membership to signed device proof',
     async verifyOnline(handle){
       const record=(await membershipRef.get()).data()
       if (handle!=='test-handle' || record.epoch!==membership.epoch || !record.enabled) return
-      return {session,publicKey,platform:'windows',label:'Synthetic PC',epoch:1,enabled:true,expiresAt}
+      return {session,publicKey,membershipNonce:membership.nonce,membershipEpoch:membership.epoch,platform:'windows',label:'Synthetic PC',epoch:1,enabled:true,expiresAt}
     }})
   const first=await issuer.begin('test-handle')
   const result=await issuer.issue('test-handle',await answer(first.challenge,enrollmentChallengeBytes))
   assert.equal(result.status,'issued')
+  const {issuance,credential}=result
+  assert.equal(issuance.deviceEpoch,1)
+  assert.equal(issuance.expiresAt,Math.min(credential.expiresAt,first.challenge.expiresAt))
+  const validReceipt=nonce=>crypto.subtle.verify(signParams,authority.publicKey,
+    Buffer.from(issuance.proof,'base64url'),workspaceIssuanceBytes(nonce,membership.epoch,
+      credential.proof,issuance.deviceEpoch,issuance.expiresAt))
+  assert.ok(await validReceipt(membership.nonce))
+  assert.equal(await validReceipt(first.challenge.nonce),false)
   const verifier=signedLanEnrollment(await publicPoint(authority),async credential=>
     credential.deviceId===session.device && credential.publicKey===publicKey && (await membershipRef.get()).data().enabled)
   assert.ok(await verifier.verify(result.credential))
