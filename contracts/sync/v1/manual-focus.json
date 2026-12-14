@@ -1,0 +1,37 @@
+{
+  "after": "subject",
+  "operation": {
+    "protocolVersion": 1,
+    "ownerUid": "ownerA",
+    "workspaceId": "pilot1",
+    "deviceId": "pc1",
+    "operationId": "manual1",
+    "entityType": "focus",
+    "entityId": "F1",
+    "baseRevision": 0,
+    "action": "create",
+    "changedFields": {
+      "subjectId": "S1",
+      "source": "manual",
+      "zone": "Asia/Colombo",
+      "start": "2026-12-12T18:20:00.000Z",
+      "end": "2026-12-12T18:50:00.000Z",
+      "breaks": [
+        {
+          "start": "2026-12-12T18:35:00.000Z",
+          "end": "2026-12-12T18:40:00.000Z"
+        }
+      ]
+    },
+    "origin": "windows",
+    "createdAt": "2026-12-14T01:00:00.000Z",
+    "payloadDigest": "89c1f1ad7fcebbd470868dd41e6c41c5147004879d8b91e32b59740589fbf2b1"
+  },
+  "expected": {
+    "operationId": "manual1",
+    "payloadDigest": "89c1f1ad7fcebbd470868dd41e6c41c5147004879d8b91e32b59740589fbf2b1",
+    "status": "accepted",
+    "revision": 1,
+    "sequence": 2
+  }
+}

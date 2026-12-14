@@ -24,3 +24,25 @@ Keep mine sends a fresh ID against the reviewed revision. A tombstone needs
 manual recovery to a new entity. Preserve unrecognized local metadata outside
 the v1 projection. Never forward arbitrary extension maps. Pause newer required
 versions. See src/sync/protocol.ts for exact projection and limits.
+
+## Clarifications for v1 consumers (SF-C-003)
+
+No migration or wire key changes. Keep pilot.json unchanged. Replay the
+additional manual-focus.json after just the subject operation on a fresh
+journal. An approved assistant-entered historical interval is manual on
+the wire. Preserve pip locally. Never send the request, grant, review,
+credentials, source actor or assistant transcript. Timer capture requires
+positive evidence, never infer it from pc or phone.
+
+Check a newer protocolVersion before interpreting fields. Preserve the
+uninterpreted local draft and pause. Each seriesId and originalDate pair
+is reserved by one entity, even after removal. Use link for duplicate keys
+or exception references outside that series. Keep unknown local metadata
+beside the projection. Never serialize a complete study snapshot.
+
+Validation revision 1.0.1 accepts Etc/UTC as UTC and enforces D's single
+ordinary block per linked task. Never attach a task to a series. Before
+adopting these checks scan existing data for ambiguous links and pause for
+review, preserving both records. A local undo of cancellation returns
+local-review with the restored private draft, no outgoing operation. Never
+resurrect a tombstoned ID automatically.

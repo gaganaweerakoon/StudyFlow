@@ -29,7 +29,7 @@ const instant = (x: any) => typeof x === 'string' && x.length === 24 &&
   Number.isFinite(Date.parse(x)) && new Date(x).toISOString() === x
 const date = (x: any) => typeof x === 'string' && instant(x+'T00:00:00.000Z')
 const zone = (x: any) => typeof x === 'string' &&
-  (x === 'UTC' || Intl.supportedValuesOf('timeZone').includes(x))
+  (x === 'UTC' || x === 'Etc/UTC' || Intl.supportedValuesOf('timeZone').includes(x))
 const only = (x: Fields, keys: string[]) => Object.keys(x).every(k => keys.includes(k))
 const schema: Record<string, Record<string,(value: any)=>boolean>> = {
   subject: {title},
@@ -47,6 +47,8 @@ const schema: Record<string, Record<string,(value: any)=>boolean>> = {
 }
 const keys = 'protocolVersion ownerUid workspaceId deviceId operationId entityType entityId baseRevision action changedFields origin createdAt payloadDigest'.split(' ')
 export async function validate(op: Operation) {
+  // Check the required version before interpreting any version-specific key.
+  if (map(op) && Number.isSafeInteger(op.protocolVersion) && op.protocolVersion>1) return 'version'
   if (!map(op) || !only(op,keys) || ![op.ownerUid,op.workspaceId,op.deviceId,op.operationId,op.entityId,op.entityType].every(id)
     || !Object.hasOwn(schema,op.entityType) || !Number.isSafeInteger(op.baseRevision) || op.baseRevision<0
     || !['windows','android'].includes(op.origin) || !instant(op.createdAt)
@@ -115,10 +117,21 @@ export async function submit(j:Journal, actor:Principal|null, input:Operation, n
     if (blockedBy.length) return {status:'linked',blockedBy}
   } else {
     if (!validRecord(op.entityType,f,now)) return {status:'invalid'}
+    if (op.entityType==='planner' && f.seriesId) {
+      // An occurrence keeps its key even when moved or removed.
+      for (const [key,row] of rows) {
+        if (key!==op.entityId && row.fields.seriesId===f.seriesId &&
+            row.fields.originalDate===f.originalDate) return {status:'link'}
+      }
+      if (f.exceptionIds.some((key:string)=>key===op.entityId ||
+          rows.get(key)?.fields.seriesId!==f.seriesId)) return {status:'link'}
+    }
     for (const [key,type] of [['subjectId','subject'],['taskId','task']]) {
       if (f[key] && (rows.get(f[key])?.deleted ||
         j.changes.find(c=>c.entityId===f[key])?.entityType!==type)) return {status:'link'}
     }
+    if (f.taskId && (f.seriesId || Array.from(rows).some(([key,row])=>
+      key!==op.entityId && !row.deleted && row.fields.taskId===f.taskId))) return {status:'link'}
     if (f.taskId && rows.get(f.taskId)?.fields.subjectId!==f.subjectId) return {status:'link'}
     if (op.entityType==='task' && Array.from(rows.values()).some(r=>!r.deleted &&
       r.fields.taskId===op.entityId && r.fields.subjectId!==f.subjectId)) return {status:'link'}
