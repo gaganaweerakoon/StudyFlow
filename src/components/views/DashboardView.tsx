@@ -1,3 +1,4 @@
+import { useCalendarZone } from '../../study/calendarZone';
 import { isChapterArchived } from '../../utils/syllabusHierarchy';
 import React, { useState } from 'react';
 import {
@@ -83,20 +84,23 @@ export const DashboardView: React.FC = () => {
     const interval = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
-  const chartOptions = { date: now, liveFocus: focusTimer, creditCompletedBlocks: false };
+  const {clock,zone} = useCalendarZone();
+  const wallDate = new Date(clock(now.getTime()).replace(' ', 'T'));
+  const chartOptions = { date: wallDate, zone, liveFocus: focusTimer, creditCompletedBlocks: false, precise: true };
   const chartData = studyChart(chartRange, sessions, focusHistory, chartOptions);
   const adherence = calculateStudyAdherence(chartData);
-  const hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
-  const todayIso = localDay(now);
+  const hour = wallDate.getHours() + wallDate.getMinutes() / 60 + wallDate.getSeconds() / 3600;
+  const todayIso = localDay(wallDate);
   const todaySessions = layoutCalendarDay(sessions, todayIso)
-    .filter(block => block.to > hour && block.session.status === 'upcoming' && block.session.countsTowardStudy !== false);
+    .filter(block => block.to > hour && block.session.status === 'upcoming' && block.session.countsTowardStudy !== false &&
+      (!block.session.blockType || block.session.blockType === 'study'));
   const upcomingSessions = (() => {
     const isStudyUpcoming = (s: (typeof sessions)[number]) =>
       s.status === 'upcoming' && s.countsTowardStudy !== false && s.blockType !== 'sleep' && s.blockType !== 'free';
     const seen = new Set<string>();
     const list: { session: (typeof sessions)[number]; date: string; startHour: number; daysAway: number }[] = [];
     for (let offset = 0; offset < 14; offset += 1) {
-      const d = new Date(now);
+      const d = new Date(wallDate);
       d.setHours(12, 0, 0, 0);
       d.setDate(d.getDate() + offset);
       const iso = localDay(d);
@@ -130,9 +134,9 @@ export const DashboardView: React.FC = () => {
 
   const dailyStudyHours = studyChart('daily', sessions, focusHistory, chartOptions)[0].actual;
   const dailyStudyMinutes = Math.round(dailyStudyHours * 60);
-  const dailyPlan = plannedStudyHours(sessions, 'daily', now);
+  const dailyPlan = plannedStudyHours(sessions, 'daily', wallDate);
   const weekly = calculateStudyAdherence(studyChart('weekly', sessions, focusHistory, chartOptions));
-  const weeklyProgress = weekly.totalPlanned > 0 ? Math.min(100, weekly.totalActual / weekly.totalPlanned * 100) : 0;
+  const weeklyProgress = weekly.totalPlanned > 0 ? Math.min(100, weekly.adherencePercent) : 0;
   const dailyGoalPct = plannedProgress(dailyStudyHours, dailyPlan);
 
   const isVisible = (id: string) => dashboardWidgets.find((w) => w.id === id)?.visible ?? true;
@@ -375,7 +379,7 @@ export const DashboardView: React.FC = () => {
                   Today&apos;s Study Schedule
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  {now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {todaySessions.length} sessions remaining
+                  {wallDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {todaySessions.length} sessions remaining
                 </p>
               </div>
               <button
@@ -775,7 +779,7 @@ export const DashboardView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
             <Calendar className="w-3.5 h-3.5" />
-            <span>{now.toLocaleDateString(undefined, { dateStyle: 'full' })}</span>
+            <span>{wallDate.toLocaleDateString(undefined, { dateStyle: 'full' })}</span>
           </div>
           <h1 className="font-display text-[22px] font-semibold tracking-tight text-[var(--text-primary)] mt-0.5">
             {getTimeOfDayGreeting()}, {extractFirstName(preferences.name)}

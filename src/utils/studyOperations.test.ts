@@ -132,3 +132,75 @@ test('A09 replay, correction, cancellation and undo retain original evidence', (
     'invalid',
   );
 });
+
+import { projectHistory } from './focusCredits';
+import { historySlices } from '../study/history';
+import { studyChart } from './workspaceMetrics';
+
+test('A09 measured history, unknown legacy placement and planned versus actual across New Year', () => {
+  const rows = [projectHistory({ id: 'H1', versions: [past] }, 'Review')!];
+  const logs = [...rows, ...rows];
+  const sessions = [
+    {
+      id: 'P',
+      date: '2026-12-31',
+      dayIndex: 3,
+      title: 'Plan',
+      subjectId: 'maths',
+      status: 'completed' as const,
+      startHour: 23.5,
+      durationHours: 1,
+    },
+  ];
+  for (const [date, minutes] of Object.entries(f.minutes)) {
+    const options = { zone: past.zone, date: new Date(date + 'T12:00:00'), creditCompletedBlocks: false };
+    const daily = studyChart('daily', sessions, logs, options)[0];
+    assert.equal(daily.planned, 0.5);
+    assert.equal(daily.actual * 60, minutes);
+    assert.equal(
+      studyChart('monthly', sessions, logs, options).reduce((n, x) => n + x.actual, 0) * 60,
+      minutes,
+    );
+  }
+  assert.equal(
+    historySlices(logs, 'UTC').every((s) => s.day === '2026-12-31'),
+    true,
+  );
+  assert.equal(historySlices([{ ...rows[0], interval: undefined }])[0].from, undefined);
+});
+
+import pilot from '../../contracts/sync/v1/pilot.json';
+test('C/A F1 vector yields 600 and 900 seconds in the desktop chart before rounding', () => {
+  const { changedFields, entityId } = pilot.operations.past;
+  const logs = [projectHistory({ id: entityId, versions: [{ ...changedFields, source: 'pc' }] }, 'Vectors')!];
+  const actual = ['2026-12-12', '2026-12-13'].map(
+    (day) =>
+      studyChart('daily', [], logs, {
+        zone: changedFields.zone,
+        date: new Date(day + 'T12:00:00'),
+        creditCompletedBlocks: false,
+      })[0].actual * 3600,
+  );
+  assert.deepEqual(actual, [600, 900]);
+});
+
+import { activeIntervals } from '../study/intervals';
+test('A09 repeated New York hour preserves both half hours and rejects malformed pauses', () => {
+  const interval = {
+    ...past,
+    zone: 'America/New_York',
+    start: '2026-11-01T05:30:00Z',
+    end: '2026-11-01T06:30:00Z',
+    breaks: [],
+  };
+  const log = projectHistory({ id: 'fall', versions: [interval] }, 'Study')!;
+  assert.deepEqual(
+    historySlices([log]).map((s) => [s.from, s.to]),
+    [
+      [1.5, 2],
+      [1, 1.5],
+    ],
+  );
+  assert.equal(activeIntervals({ ...interval, breaks: [null as never] }), null);
+  assert.equal(historySlices([{ ...log, interval: undefined, durationMinutes: NaN }])[0].ms, 0);
+});

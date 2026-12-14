@@ -1,3 +1,5 @@
+import { useCalendarZone } from '../../study/calendarZone';
+import { dailyHistory, uniqueHistory } from '../../study/history';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -15,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { plannedProgress, plannedStudyHours } from '../../utils/workspaceMetrics';
+import { plannedBlocksForDay, plannedProgress, plannedStudyHours } from '../../utils/workspaceMetrics';
 import { formatHourLabel, formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
 import {
   clampBreakMinutes,
@@ -69,7 +71,7 @@ export const FocusTimerView: React.FC = () => {
     setFocusContext,
     setMiniTimerVisible,
     triggerCompleteFocusSession,
-    focusHistory,
+    focusHistory: rawHistory,
     subjects,
     sessions,
     tasks,
@@ -79,12 +81,29 @@ export const FocusTimerView: React.FC = () => {
     pushToast,
   } = useApp();
 
+  const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
   const initialSplit = splitMinutesToHoursMinutes(Math.round(focusTimer.totalSeconds / 60));
   const [customHours, setCustomHours] = useState(initialSplit.hours);
   const [customMinutes, setCustomMinutes] = useState(initialSplit.minutes);
   const [fullScreenMode, setFullScreenMode] = useState(false);
   const [breakPopupOpen, setBreakPopupOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'schedule' | 'recent'>('schedule');
+  const [historyTarget, setHistoryTarget] = useState('');
+  useEffect(() => {
+    const open = () => {
+      const id = /^#focus\/history\/([a-zA-Z0-9_-]{1,128})$/.exec(window.location.hash)?.[1] ?? '';
+      setHistoryTarget(id);
+      if (id) setRightTab('recent');
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, []);
+  useEffect(() => {
+    if (historyTarget && rightTab === 'recent') {
+      document.getElementById('focus/history/' + historyTarget)?.scrollIntoView({block:'nearest'});
+    }
+  }, [historyTarget, rightTab, focusHistory]);
   const [selectedBreakMin, setSelectedBreakMin] = useState(() =>
     clampBreakMinutes(preferences.pomodoroBreakMin ?? 5),
   );
@@ -180,18 +199,12 @@ export const FocusTimerView: React.FC = () => {
     [focusHistory],
   );
 
-  const dayKey = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const todayKey = dayKey(now);
+  const {zone,clock} = useCalendarZone();
+  const todayKey = clock(now.getTime()).slice(0,10);
 
   const todayHistory = useMemo(
-    () =>
-      focusHistory.filter(
-        (item) =>
-          item.completedAt === todayKey ||
-          (item.endedAtMs && dayKey(new Date(item.endedAtMs)) === todayKey),
-      ),
-    [focusHistory, todayKey],
+    () => Array.from(dailyHistory(focusHistory,zone).get(todayKey)?.values() ?? []),
+    [focusHistory, todayKey, zone],
   );
 
   const todayMinutes = useMemo(
@@ -199,21 +212,12 @@ export const FocusTimerView: React.FC = () => {
     [todayHistory],
   );
 
-  const dailyPlan = plannedStudyHours(sessions, 'daily', now);
+  const dailyPlan = plannedStudyHours(sessions, 'daily', new Date(todayKey+'T12:00:00'));
   const goalMinutes = dailyPlan * 60;
   const dailyGoalPct = plannedProgress(todayMinutes, goalMinutes);
 
   const todaySessions = useMemo(
-    () =>
-      sessions
-        .filter(
-          (s) =>
-            s.date === todayKey &&
-            s.countsTowardStudy !== false &&
-            s.blockType !== 'sleep' &&
-            s.blockType !== 'free',
-        )
-        .sort((a, b) => a.startHour - b.startHour),
+    () => plannedBlocksForDay(sessions, todayKey),
     [sessions, todayKey],
   );
 
@@ -233,7 +237,7 @@ export const FocusTimerView: React.FC = () => {
     setFocusDuration(clamped.hours, clamped.minutes, 'Custom');
   };
 
-  const handleLoadScheduledBlock = (block: (typeof todaySessions)[number]) => {
+  const handleLoadScheduledBlock = (block: (typeof todaySessions)[number]['session']) => {
     if (!isIdle) {
       pushToast('Pause or reset the active timer to switch sessions');
       return;
@@ -1142,10 +1146,10 @@ export const FocusTimerView: React.FC = () => {
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--border-subtle)] overflow-y-auto max-h-[300px] pr-0.5">
-                  {todaySessions.map((session) => {
+                  {todaySessions.map(({session,from,to}) => {
                     const sub = subjects.find((s) => s.id === session.subjectId);
                     const isLiveNow = activeSessionInfo?.session.id === session.id;
-                    const durationMins = Math.round(session.durationHours * 60);
+                    const durationMins = Math.round((to-from) * 60);
                     return (
                       <button
                         key={session.id}
@@ -1180,8 +1184,8 @@ export const FocusTimerView: React.FC = () => {
                               </>
                             )}
                             <span className="font-mono-num">
-                              {formatHourLabel(session.startHour)} –{' '}
-                              {formatHourLabel(session.startHour + session.durationHours)}
+                              {formatHourLabel(from)} –{' '}
+                              {formatHourLabel(to)}
                             </span>
                           </div>
                         </div>
@@ -1202,10 +1206,14 @@ export const FocusTimerView: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)] overflow-y-auto max-h-[300px] pr-0.5">
+                {historyTarget && !focusHistory.some(row => row.id === historyTarget) &&
+                  <p role="status">This session is unavailable in the current workspace.</p>}
                 {focusHistory.map((item) => {
                   const sub = subjects.find((s) => s.id === item.subjectId);
                   return (
-                    <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div key={item.id} id={'focus/history/' + item.id}
+                      aria-current={historyTarget === item.id ? 'true' : undefined}
+                      className="py-2.5 flex items-center justify-between gap-2 aria-current:bg-[var(--bg-surface-hover)]">
                       <div className="min-w-0">
                         <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                           {item.taskTitle}

@@ -9,7 +9,7 @@ import { layoutCalendarDay } from './calendarLayout';
 export function plannedBlocksForDay(sessions: StudySession[], date: string) {
   const seen = new Set<string>();
   return layoutCalendarDay(sessions, date).filter(({ session }) => {
-    if (seen.has(session.id) || session.countsTowardStudy === false || session.blockType === 'sleep' || session.blockType === 'free') return false;
+    if (seen.has(session.id) || session.countsTowardStudy === false || (session.blockType && session.blockType !== 'study')) return false;
     seen.add(session.id);
     return true;
   });
@@ -60,7 +60,7 @@ export function studyChart(
   range: StudyRange,
   sessions: StudySession[],
   history: FocusHistoryItem[],
-  options: { creditCompletedBlocks?: boolean; date?: Date; liveFocus?: LiveFocus } = {},
+  options: { creditCompletedBlocks?: boolean; date?: Date; liveFocus?: LiveFocus; zone?: string; precise?: boolean } = {},
 ) {
   const today = new Date(options.date ?? new Date());
   const timer = options.liveFocus;
@@ -79,8 +79,11 @@ export function studyChart(
       }]
     : history;
   const seconds = new Map<string, number>();
+  const seen = new Set<string>();
   for (const entry of entries) {
-    for (const part of focusCredits(entry))
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    for (const part of focusCredits(entry,options.zone))
       seconds.set(part.day, (seconds.get(part.day) ?? 0) + part.seconds);
   }
   const logged = options.creditCompletedBlocks !== false ? loggedHoursByBlock(sessions, entries) : undefined;
@@ -115,6 +118,7 @@ export function studyChart(
       cursor.setDate(cursor.getDate() + 1);
     }
     const actual = actualSeconds / 3600;
+    if (options.precise || options.zone) return {label,planned,actual:actual+completed};
     return { label, planned: +planned.toFixed(2), actual: +(actual + completed).toFixed(2) };
   });
 }

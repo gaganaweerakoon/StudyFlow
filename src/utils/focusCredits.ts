@@ -1,3 +1,4 @@
+import { durationDisplayMs } from './analyticsDuration';
 import {activeIntervals, localClock, splitHours, type History} from '../study/intervals';
 import type {FocusHistoryItem} from '../types/studyflow';
 
@@ -16,20 +17,25 @@ export function projectHistory(row: History, taskTitle: string): FocusHistoryIte
   };
 }
 
-type Credit = {day: string; seconds: number; hour?: number};
-const cache = new WeakMap<FocusHistoryItem, readonly Credit[]>();
+type Credit = {day: string; seconds: number; hour?: number; from?: number};
+const cache = new WeakMap<FocusHistoryItem, {zone:string; credits:readonly Credit[]}>();
 
 // Timer start/end alone don't identify when a pause occurred. Preserve those
 // legacy totals on their recorded day until a complete interval is available.
-export function focusCredits(log: FocusHistoryItem): readonly Credit[] {
+export function focusCredits(log: FocusHistoryItem, zone = log.interval?.zone): readonly Credit[] {
   const cached = cache.get(log);
-  if (cached) return cached;
+  if (cached && cached.zone === zone) return cached.credits;
   const past = log.interval;
   const spans = past && past.subjectId === log.subjectId && activeIntervals(past);
-  if (!spans || !past) return [{day:log.completedAt.slice(0,10), seconds:log.durationMinutes * 60}];
-  const clock = localClock(past.zone);
+  if (!spans || !past) return [{day:log.completedAt.slice(0,10), seconds:durationDisplayMs(log.durationMinutes)/1000}];
+  const displayZone = zone ?? past.zone;
+  const clock = localClock(displayZone);
   const credits = spans.flatMap(span => splitHours(span,clock))
-    .map(({day,hour,start,end}) => ({day,hour,seconds:(end-start)/1000}));
-  cache.set(log,credits);
+    .map(({day,hour,start,end}) => {
+      const time = clock(start);
+      const from = hour + Number(time.slice(14,16))/60 + Number(time.slice(17,19))/3600 + ((start%1000+1000)%1000)/3600000;
+      return {day,hour,from,seconds:(end-start)/1000};
+    });
+  cache.set(log,{zone:displayZone,credits});
   return credits;
 }

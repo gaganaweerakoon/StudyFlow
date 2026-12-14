@@ -22,16 +22,17 @@ export function validDay(s: string) {
 function instant(s: string) {
   return typeof s === 'string' &&
     validDay(s.slice(0, 10)) &&
-    /T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/.test(s.slice(10))
+    /^T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/.test(s.slice(10))
     ? Date.parse(s)
     : NaN;
 }
 // Half-open ranges. Reject unordered/overlapping breaks instead of silently changing evidence.
 export function activeIntervals(p: Past, now = Infinity): Interval[] | null {
+  if (!p) return null;
   let cursor = instant(p.start);
   const end = instant(p.end);
   if (
-    !(cursor < end && end <= now) ||
+    !(cursor < end && end <= now && end - cursor <= 86400000) ||
     !validZone(p.zone) ||
     !Array.isArray(p.breaks) ||
     !['pc', 'phone', 'pip'].includes(p.source)
@@ -39,6 +40,7 @@ export function activeIntervals(p: Past, now = Infinity): Interval[] | null {
     return null;
   const result: Interval[] = [];
   for (const b of p.breaks) {
+    if (!b) return null;
     const from = instant(b.start),
       to = instant(b.end);
     if (!(cursor <= from && from < to && to <= end)) return null;
@@ -63,19 +65,25 @@ export function localClock(zone: string) {
 }
 // Find the next local hour boundary without assuming a 24-hour day or whole-hour UTC offset.
 export function splitHours(range: Interval, clock: (ms: number) => string) {
+  // During a fall-back, identical hour labels can have different offsets.
+  const key = (ms: number) => {
+    const wall = clock(ms);
+    const offset = Date.parse(wall.replace(' ', 'T') + 'Z') - Math.floor(ms / 1000) * 1000;
+    return wall.slice(0, 13) + '/' + offset;
+  };
   const parts: (Interval & { day: string; hour: number })[] = [];
   for (let start = range.start; start < range.end;) {
-    const label = clock(start).slice(0, 13);
+    const label = key(start);
     let lo = start,
       hi = Math.min(range.end, start + 3600000);
-    if (clock(hi - 1).slice(0, 13) !== label) {
+    if (key(hi - 1) !== label) {
       while (hi - lo > 1) {
         const mid = lo + Math.floor((hi - lo) / 2);
-        if (clock(mid).slice(0, 13) === label) lo = mid;
+        if (key(mid) === label) lo = mid;
         else hi = mid;
       }
     }
-    parts.push({ start, end: hi, day: label.slice(0, 10), hour: Number(label.slice(-2)) });
+    parts.push({ start, end: hi, day: label.slice(0, 10), hour: Number(label.slice(11, 13)) });
     start = hi;
   }
   return parts;

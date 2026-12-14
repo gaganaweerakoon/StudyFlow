@@ -1,4 +1,8 @@
 import { focusCredits } from '../../utils/focusCredits';
+import { DailyTimeline } from './DailyTimeline';
+import { dailyHistory, uniqueHistory } from '../../study/history';
+import { useCalendarZone } from '../../study/calendarZone';
+import { localClock } from '../../study/intervals';
 import React, { useState, useMemo } from 'react';
 import {
   ResponsiveContainer,
@@ -33,12 +37,20 @@ const dayAt = (offset: number) => {
 };
 
 export const AnalyticsView: React.FC = () => {
-  const { subjects, sessions, focusHistory, tasks, decks, flashcards, exams, setRoute } = useApp();
+  const { subjects, sessions, focusHistory: rawHistory, tasks, decks, flashcards, exams, setRoute } = useApp();
   const [dateRange, setDateRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [tableSearch, setTableSearch] = useState('');
 
-  const todayIso = localDay(new Date());
+  const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
+  const calendar = useCalendarZone();
+  const [previewZone,setPreviewZone] = useState('');
+  const zone = calendar.setZone ? calendar.zone : previewZone || calendar.zone;
+  const setZone = calendar.setZone ?? setPreviewZone;
+  const [selected,setSelected]=useState('');
+  const todayIso = localClock(zone)(Date.now()).slice(0,10);
+  const day = dateRange === 'daily' && selected ? selected : todayIso;
+  const chartDate = new Date(day+'T12:00:00');
   const filteredDecks = useMemo(
     () => (subjectFilter === 'all' ? decks : decks.filter((d) => d.subjectId === subjectFilter)),
     [decks, subjectFilter],
@@ -112,7 +124,7 @@ export const AnalyticsView: React.FC = () => {
   };
 
   const liveChart = studyChart(dateRange, sessions.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter),
-    focusHistory.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter), { creditCompletedBlocks: false });
+    focusHistory.filter(item => subjectFilter === 'all' || item.subjectId === subjectFilter), { creditCompletedBlocks: false, date: chartDate, zone });
   const total = liveChart.reduce((sum, row) => sum + row.actual, 0);
   const planned = liveChart.reduce((sum, row) => sum + row.planned, 0);
   const subjectMatches = (item: { subjectId: string }) =>
@@ -122,12 +134,7 @@ export const AnalyticsView: React.FC = () => {
   const avgQuality = rated.length
     ? (rated.reduce((sum, log) => sum + log.qualityRating * 20, 0) / rated.length).toFixed(1)
     : '—';
-  const byDay = new Map<string, typeof logs>();
-  for (const log of logs) {
-    for (const key of new Set(focusCredits(log).map(part => part.day))) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) byDay.set(key, [...(byDay.get(key) ?? []), log]);
-    }
-  }
+  const byDay = new Map(Array.from(dailyHistory(logs,zone), ([date,rows])=>[date,Array.from(rows.values())]));
   const productivity = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, entries]) => {
     const ratings = entries.filter(log => log.qualityRating > 0);
     return ratings.length ? [{
@@ -150,18 +157,16 @@ export const AnalyticsView: React.FC = () => {
     return {
       day: date.toLocaleDateString(undefined, { weekday: 'short' }),
       slots: timeSlots.map(hour => Math.min(4, logs.filter(log => {
-        if (log.interval) return focusCredits(log).some(part => part.hour !== undefined &&
+        if (log.interval) return focusCredits(log,zone).some(part => part.hour !== undefined &&
           new Date(part.day + 'T12:00:00').getDay() === index && part.hour >= hour && part.hour < hour + 3);
-        if (log.startedAtMs === undefined) return false;
-        const start = new Date(log.startedAtMs);
-        return start.getDay() === index && start.getHours() >= hour && start.getHours() < hour + 3;
+        return false;
       }).length)),
     };
   });
   const goalComparison = subjects.filter(subject => subjectFilter === 'all' || subject.id === subjectFilter)
     .map(subject => {
       const rows = studyChart('weekly', sessions.filter(session => session.subjectId === subject.id),
-        logs.filter(log => log.subjectId === subject.id), { creditCompletedBlocks: false });
+        logs.filter(log => log.subjectId === subject.id), { creditCompletedBlocks: false, date: chartDate, zone });
       return { subject: subject.code, target: rows.reduce((sum, row) => sum + row.planned, 0),
         actual: rows.reduce((sum, row) => sum + row.actual, 0) };
     });
@@ -176,7 +181,7 @@ export const AnalyticsView: React.FC = () => {
   const examScores = exams.filter(subjectMatches).flatMap(exam =>
     exam.mockHistory.map(attempt => ({ date: attempt.date, exam: exam.title, score: attempt.score })),
   ).sort((a, b) => a.date.localeCompare(b.date));
-  const totalStatsByRange = { total: total.toFixed(1) + 'h', delta: '', sub: 'Logged Focus sessions only' };
+  const totalStatsByRange = { total: formatAnalyticsDuration(Math.round(total * 3600000)), delta: '', sub: 'Logged Focus sessions only' };
 
   return (
     <div className="space-y-4 pb-8">
@@ -292,7 +297,15 @@ export const AnalyticsView: React.FC = () => {
               </span>
             </div>
           </div>
-          <div className="h-56 w-full">
+          {dateRange === 'daily' ? <>
+            <div className="flex flex-wrap gap-2 mb-3 text-xs">
+              <input type="date" aria-label="Study date" value={day} onChange={e=>setSelected(e.target.value)} />
+              <select title={calendar.setZone ? "Calendar time zone" : "Preview time zone for Analytics only"} aria-label="Calendar time zone" className="max-w-full" value={zone} onChange={e=>setZone(e.target.value)}>
+                {Array.from(new Set([zone,'UTC',...Intl.supportedValuesOf('timeZone')])).map(z=><option key={z}>{z}</option>)}
+              </select>
+            </div>
+            <DailyTimeline date={day} zone={zone} sessions={sessions.filter(subjectMatches)} logs={logs}/>
+          </> : <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={liveChart} margin={{ top: 6, right: 10, left: -18, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
@@ -303,7 +316,7 @@ export const AnalyticsView: React.FC = () => {
                 <Line type="monotone" dataKey="actual" name="Actual (h)" stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 3.5 }} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
         </div>
 
         <div className="lg:col-span-4 rounded-xl p-4 flex flex-col justify-between" style={surfaceStyle}>
@@ -631,8 +644,8 @@ export const AnalyticsView: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-4 text-[var(--text-primary)]">{row.topic}</td>
                     <td className="py-2.5 px-4 text-[var(--text-secondary)]">{row.mode}</td>
-                    <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-muted)]">{row.plannedMin}m</td>
-                    <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-primary)] font-medium">{row.actualMin}m</td>
+                    <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-muted)]">{row.plannedMin ? formatAnalyticsDuration(durationDisplayMs(row.plannedMin)) : '—'}</td>
+                    <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-primary)] font-medium">{formatAnalyticsDuration(durationDisplayMs(row.actualMin))}</td>
                     <td className="py-2.5 px-4 font-mono-num text-right font-semibold text-emerald-600 dark:text-emerald-400">
                       {row.focusScore}%
                     </td>

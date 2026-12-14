@@ -116,10 +116,12 @@ export function gradePracticeTest(
 export function calculateStudyAdherence(
   points: { planned: number; actual: number }[]
 ): { totalPlanned: number; totalActual: number; adherencePercent: number; deltaHours: number } {
-  const totalPlanned = Number(points.reduce((acc, p) => acc + p.planned, 0).toFixed(1));
-  const totalActual = Number(points.reduce((acc, p) => acc + p.actual, 0).toFixed(1));
+  const planned = points.reduce((acc, p) => acc + p.planned, 0);
+  const totalPlanned = Number(planned.toFixed(1));
+  const actual = points.reduce((acc, p) => acc + p.actual, 0);
+  const totalActual = Number(actual.toFixed(1));
   const adherencePercent =
-    totalPlanned === 0 ? 100 : Math.round((totalActual / totalPlanned) * 100);
+    planned === 0 ? 100 : Math.round((actual / planned) * 100);
   const deltaHours = Number((totalActual - totalPlanned).toFixed(1));
   return { totalPlanned, totalActual, adherencePercent, deltaHours };
 }
