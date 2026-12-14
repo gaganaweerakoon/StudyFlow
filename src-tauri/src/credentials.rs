@@ -45,7 +45,7 @@ mod vault {
         Ok(format!("StudyFlow/API/{provider}").encode_utf16().chain([0]).collect())
     }
 
-    fn calendar_target(account_sub: &str) -> Result<Vec<u16>, String> {
+    fn calendar_target(account_sub: &str, scoped: bool) -> Result<Vec<u16>, String> {
         if account_sub.is_empty()
             || account_sub.len() > 256
             || !account_sub.bytes().all(|byte| byte.is_ascii_graphic())
@@ -58,7 +58,8 @@ mod vault {
             use std::fmt::Write;
             let _ = write!(&mut suffix, "{byte:02x}");
         }
-        Ok(format!("StudyFlow/GoogleCalendar/v1/{suffix}")
+        let prefix = if scoped { "StudyFlow/Owner/v2" } else { "StudyFlow/GoogleCalendar/v1" };
+        Ok(format!("{prefix}/{suffix}")
             .encode_utf16()
             .chain([0])
             .collect())
@@ -121,7 +122,11 @@ mod vault {
     }
 
     pub fn read_google_calendar(account_sub: &str) -> Result<Option<(String, String)>, String> {
-        let target = calendar_target(account_sub)?;
+        read_slot(account_sub, false)
+    }
+
+    pub(super) fn read_slot(account_sub: &str, scoped: bool) -> Result<Option<(String, String)>, String> {
+        let target = calendar_target(account_sub, scoped)?;
         let mut credential = std::ptr::null_mut();
         unsafe {
             match CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut credential) {
@@ -168,7 +173,16 @@ mod vault {
         refresh_token: &str,
         scope: &str,
     ) -> Result<(), String> {
-        let mut target = calendar_target(account_sub)?;
+        write_slot(account_sub, refresh_token, scope, false)
+    }
+
+    pub(super) fn write_slot(
+        account_sub: &str,
+        refresh_token: &str,
+        scope: &str,
+        scoped: bool,
+    ) -> Result<(), String> {
+        let mut target = calendar_target(account_sub, scoped)?;
         if refresh_token.is_empty()
             || refresh_token.len() > 1536
             || !refresh_token.bytes().all(|byte| byte.is_ascii_graphic())
@@ -204,13 +218,51 @@ mod vault {
     }
 
     pub fn delete_google_calendar(account_sub: &str) -> Result<(), String> {
-        let target = calendar_target(account_sub)?;
+        delete_slot(account_sub, false)
+    }
+
+    pub(super) fn delete_slot(account_sub: &str, scoped: bool) -> Result<(), String> {
+        let target = calendar_target(account_sub, scoped)?;
         match unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) } {
             Ok(()) => Ok(()),
             Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
             Err(_) => {
                 Err("StudyFlow could not remove the Google Calendar credential from Windows Credential Manager.".into())
             }
+        }
+    }
+}
+
+// Device-local credential slots. Service, enrollment and immutable workspace
+// identity are separate dimensions. Never use an email or a caller's path.
+#[cfg(windows)]
+pub(crate) mod scoped {
+    use super::vault;
+    use studyflow_storage::account::Owner;
+    pub enum Slot { Unlock, Firebase, Drive, Calendar }
+    impl Slot {
+        fn binding(&self, owner: &Owner, device: &str) -> Result<String,String> {
+            use sha2::{Digest,Sha256};
+            if device.trim().is_empty() { return Err("Missing enrollment.".into()); }
+            let kind = match self {
+                Self::Unlock => "unlock", Self::Firebase => "firebase",
+                Self::Drive => "drive", Self::Calendar => "calendar",
+            };
+            let key = owner.key().map_err(|_| "Missing owner.")?;
+            Ok(format!("sf2:{kind}:{key}:{:x}", Sha256::digest(device.as_bytes())))
+        }
+        pub fn store(&self, owner: &Owner, device: &str, secret: &str) -> Result<(),String> {
+            vault::write_slot(&self.binding(owner,device)?,secret,"private-v2",true)
+        }
+        pub fn load(&self, owner: &Owner, device: &str) -> Result<Option<String>,String> {
+            match vault::read_slot(&self.binding(owner,device)?,true)? {
+                None => Ok(None),
+                Some((secret,scope)) if scope=="private-v2" => Ok(Some(secret)),
+                _ => Err("Credential scope mismatch.".into())
+            }
+        }
+        pub fn forget(&self, owner: &Owner, device: &str) -> Result<(),String> {
+            vault::delete_slot(&self.binding(owner,device)?,true)
         }
     }
 }

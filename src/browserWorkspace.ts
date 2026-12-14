@@ -11,6 +11,7 @@ const DATABASE = 'studyflow-browser-workspaces';
 const STORE = 'account-workspaces';
 
 export async function openBrowserWorkspace(uid: string): Promise<WorkspacePersistence & { close: () => void }> {
+  if (!uid?.trim()) throw new Error('Sign in to open a workspace.');
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE);

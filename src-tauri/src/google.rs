@@ -617,6 +617,22 @@ where
 
 #[tauri::command]
 pub async fn google_sign_in() -> Result<Value, String> {
+    google_profile().await.map(|(profile, _)| profile)
+}
+
+pub(crate) mod identity;
+pub(crate) mod boundary;
+
+// Called only by the verified bootstrap. Never serialize refresh material to IPC.
+pub(crate) async fn verified_login() -> Result<identity::Verified, String> {
+    let project = option_env!("STUDYFLOW_FIREBASE_PROJECT_ID").ok_or("Configure the Firebase project.")?;
+    let key = option_env!("STUDYFLOW_FIREBASE_API_KEY").ok_or("Configure the Firebase client.")?;
+    let (profile, access) = google_profile().await?;
+    let sub = profile["id"].as_str().ok_or("Google identity missing.")?;
+    identity::exchange(&https_client()?, &access, sub, project, key).await
+}
+
+async fn google_profile() -> Result<(Value, String), String> {
     let (client_id, client_secret) = desktop_oauth_client()?;
     let (outcome, verifier, redirect) = run_pkce_loopback_oauth(
         &client_id,
@@ -672,7 +688,7 @@ pub async fn google_sign_in() -> Result<Value, String> {
     if profile["email_verified"] != true || profile["sub"].as_str().is_none() {
         return Err("Google did not verify this account.".into());
     }
-    Ok(json!({"id":profile["sub"],"name":profile["name"].as_str().unwrap_or(email),"email":email}))
+    Ok((json!({"id":profile["sub"],"name":profile["name"].as_str().unwrap_or(email),"email":email}), access_token.to_owned()))
 }
 
 #[tauri::command]
@@ -880,6 +896,7 @@ pub async fn google_calendar_connect(
     Ok(json!({
         "accountSub": sub,
         "grantedScopes": [CALENDAR_APP_CREATED_SCOPE],
+        "expiresAtMs": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 + expires_in.min(3600).saturating_sub(60) * 1000,
     }))
 }
 

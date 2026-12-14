@@ -118,7 +118,7 @@ export const AuthProfileBridge: React.FC = () => {
 
   // Debounce preference edits back to Firestore when signed in
   useEffect(() => {
-    if (isTauri() || !user || !user.emailVerified || !cloudProfile) return;
+    if (isTauri() || !user || !user.emailVerified || cloudProfile?.uid !== user.uid || preferences.googleAccount?.id !== user.uid) return;
 
     const resolvedDisplayName = isPlaceholderStudentName(preferences.name)
       ? resolveSyncedDisplayName({
@@ -143,7 +143,7 @@ export const AuthProfileBridge: React.FC = () => {
     const timer = window.setTimeout(() => {
       lastSavedSignatureRef.current = signature;
       void saveCloudProfilePatch(nextPayload).catch((err) => {
-        console.error('Failed to sync profile preferences:', err);
+        console.error('Profile preferences could not be synced.');
       });
     }, 900);
 
@@ -151,6 +151,7 @@ export const AuthProfileBridge: React.FC = () => {
   }, [
     user,
     cloudProfile,
+    preferences.googleAccount?.id,
     preferences.name,
     preferences.major,
     preferences.dailyGoalHours,

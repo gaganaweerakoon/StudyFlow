@@ -1,0 +1,332 @@
+//! Native session boundary. E owns command registration. One instance per app.
+//! Only trusted native code supplies the enrollment, root, and OAuth result.
+use super::identity::Verified;
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use studyflow_storage::{
+    account::{Mutation, Owner, Repository},
+    recovery,
+};
+use uuid::Uuid;
+
+const LOCKED: &str = "Session locked. Reopen with the verified owner.";
+const RECOVER: &str = "Local store unavailable. Keep the recovery copy.";
+pub trait Vault {
+    fn remember(&self, o: &Owner, device: &str, proof: &Verified) -> Result<(), String>;
+    fn trusted(&self, o: &Owner, device: &str) -> Result<Option<String>, String>;
+    fn forget(&self, o: &Owner, device: &str) -> Result<(), String>;
+}
+#[cfg(windows)]
+pub struct WindowsVault;
+#[cfg(windows)]
+impl Vault for WindowsVault {
+    fn remember(&self, o: &Owner, d: &str, p: &Verified) -> Result<(), String> {
+        use crate::credentials::scoped::Slot;
+        Slot::Firebase.store(o, d, &p.refresh)?;
+        if let Err(err) = Slot::Unlock.store(o, d, &p.google_sub) {
+            Slot::Firebase.forget(o, d)?;
+            return Err(err);
+        }
+        Ok(())
+    }
+    fn trusted(&self, o: &Owner, d: &str) -> Result<Option<String>, String> {
+        crate::credentials::scoped::Slot::Unlock.load(o, d)
+    }
+    fn forget(&self, o: &Owner, d: &str) -> Result<(), String> {
+        use crate::credentials::scoped::Slot;
+        let first = Slot::Unlock.forget(o, d);
+        first.and(Slot::Firebase.forget(o, d))
+    }
+}
+struct Active {
+    owner: Owner,
+    device: String,
+    sub: String,
+    handle: String,
+    db: Repository,
+    online_until: u64,
+    calendar_until: u64,
+}
+#[derive(Default)]
+enum State {
+    #[default]
+    Closed,
+    Opening(String),
+    Ready(Active),
+    Recovery,
+}
+#[derive(Default)]
+pub struct Boundary(Mutex<State>);
+fn now() -> Result<u64, String> {
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| LOCKED)?
+        .as_millis() as u64)
+}
+impl Boundary {
+    pub fn begin(&self) -> Result<String, String> {
+        let mut state = self.0.lock().map_err(|_| LOCKED)?;
+        if !matches!(*state, State::Closed) {
+            return Err(LOCKED.into());
+        }
+        let id = Uuid::new_v4().to_string();
+        *state = State::Opening(id.clone());
+        Ok(id)
+    }
+    pub fn cancel(&self, id: &str) {
+        if let Ok(mut state) = self.0.lock() {
+            if matches!(&*state,State::Opening(k) if k==id) {
+                *state = State::Closed;
+            }
+        }
+    }
+    pub fn finish(
+        &self,
+        id: &str,
+        root: &Path,
+        owner: Owner,
+        device: String,
+        proof: Option<&Verified>,
+        vault: &impl Vault,
+    ) -> Result<Value, String> {
+        let mut state = self.0.lock().map_err(|_| LOCKED)?;
+        if !matches!(&*state,State::Opening(k) if k==id) {
+            return Err(LOCKED.into());
+        }
+        *state = State::Closed;
+        if device.trim().is_empty() {
+            return Err(LOCKED.into());
+        }
+        if let Some(p) = proof {
+            if p.until_ms <= now()? {
+                return Err(LOCKED.into());
+            }
+        }
+        let trusted = vault.trusted(&owner, &device)?;
+        let sub = match proof {
+            Some(p)
+                if p.project == owner.project
+                    && p.uid == owner.uid
+                    && !p.google_sub.is_empty()
+                    && trusted.as_ref().is_none_or(|t| t == &p.google_sub) =>
+            {
+                p.google_sub.clone()
+            }
+            None => trusted.filter(|s| !s.is_empty()).ok_or(LOCKED)?,
+            _ => return Err(LOCKED.into()),
+        };
+        let dir = recovery::selected(root, &owner)
+            .map_err(|_| RECOVER)?
+            .unwrap_or_else(|| root.to_owned());
+        if proof.is_none() && !owner.path(&dir).map_err(|_| LOCKED)?.is_file() {
+            return Err(RECOVER.into());
+        }
+        let db = Repository::open(&dir, &owner).map_err(|_| RECOVER)?;
+        if let Some(p) = proof {
+            vault.remember(&owner, &device, p)?;
+        }
+        let handle = Uuid::new_v4().to_string();
+        let result = json!({"project":owner.project,"uid":owner.uid,"workspace":owner.workspace,"device":device,"googleSub":sub,"handle":handle,"generation":db.generation(),"online":proof.is_some()});
+        *state = State::Ready(Active {
+            owner,
+            device,
+            sub,
+            handle,
+            db,
+            online_until: proof.map_or(0, |p| p.until_ms),
+            calendar_until: 0,
+        });
+        Ok(result)
+    }
+    fn with<T>(
+        &self,
+        handle: &str,
+        f: impl FnOnce(&mut Active) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut state = self.0.lock().map_err(|_| LOCKED)?;
+        match &mut *state {
+            State::Ready(a) if a.handle == handle => f(a),
+            _ => Err(LOCKED.into()),
+        }
+    }
+    pub fn read(&self, h: &str, entity: &str) -> Result<Value, String> {
+        self.with(h, |a| Ok(json!(a.db.read(entity).map_err(|_| RECOVER)?)))
+    }
+    // E prepares the mutation in native code. Do not expose unrestricted outbox IPC.
+    pub fn commit(&self, h: &str, m: &Mutation) -> Result<Value, String> {
+        self.with(h, |a| {
+            if let Some(op) = &m.envelope {
+                if op["ownerUid"] != a.owner.uid
+                    || op["workspaceId"] != a.owner.workspace
+                    || op["deviceId"] != a.device
+                    || op["operationId"] != m.operation
+                {
+                    return Err(LOCKED.into());
+                }
+            }
+            let r =
+                a.db.commit(m)
+                    .map_err(|_| "Write rejected. Check revision and storage.")?;
+            if a.db.receipt(&r.operation).map_err(|_| RECOVER)?.as_ref() != Some(&r) {
+                return Err(RECOVER.into());
+            }
+            Ok(json!(r))
+        })
+    }
+    pub fn expected_google_sub(&self, h: &str) -> Result<String, String> {
+        self.with(h, |a| {
+            if a.online_until > now()? {
+                Ok(a.sub.clone())
+            } else {
+                Err(LOCKED.into())
+            }
+        })
+    }
+    // Pass the direct response of google_calendar_connect, never renderer input.
+    pub fn bind_calendar(&self, h: &str, result: &Value) -> Result<Value, String> {
+        self.with(h,|a|{
+ a.calendar_until=0;
+ if a.online_until<=now()?||result["accountSub"]!=a.sub||result["grantedScopes"]!=json!([super::CALENDAR_APP_CREATED_SCOPE]){return Err(LOCKED.into())}
+ let expires=result["expiresAtMs"].as_u64().ok_or(LOCKED)?.min(a.online_until);
+ if expires<=now()?{return Err(LOCKED.into())}
+ a.calendar_until=expires;
+ Ok(json!({"project":a.owner.project,"uid":a.owner.uid,"workspace":a.owner.workspace,"service":"calendar","subject":a.sub,"expires":expires}))
+ })
+    }
+    pub fn check_calendar(&self, h: &str, sub: &str) -> Result<(), String> {
+        self.with(h, |a| {
+            if a.online_until > now()? && a.sub == sub && a.calendar_until > now()? {
+                Ok(())
+            } else {
+                Err(LOCKED.into())
+            }
+        })
+    }
+    pub fn pause(&self, h: &str) -> Result<(), String> {
+        self.with(h, |a| {
+            a.online_until = 0;
+            a.calendar_until = 0;
+            Ok(())
+        })
+    }
+    pub fn leave(&self, h: &str, vault: &impl Vault, sign_out: bool) -> Result<(), String> {
+        let mut state = self.0.lock().map_err(|_| LOCKED)?;
+        if !matches!(&*state,State::Ready(a) if a.handle==h) {
+            return Err(LOCKED.into());
+        }
+        if let State::Ready(a) = std::mem::replace(&mut *state, State::Recovery) {
+            let clear = if sign_out {
+                vault.forget(&a.owner, &a.device)
+            } else {
+                Ok(())
+            };
+            a.db.invalidate().map_err(|_| RECOVER)?;
+            clear?;
+            *state = State::Closed;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, collections::HashMap};
+    #[derive(Default)]
+    struct Memory(RefCell<HashMap<(String, String), String>>);
+    impl Vault for Memory {
+        fn remember(&self, o: &Owner, d: &str, p: &Verified) -> Result<(), String> {
+            self.0
+                .borrow_mut()
+                .insert((o.key().unwrap(), d.into()), p.google_sub.clone());
+            Ok(())
+        }
+        fn trusted(&self, o: &Owner, d: &str) -> Result<Option<String>, String> {
+            Ok(self.0.borrow().get(&(o.key().unwrap(), d.into())).cloned())
+        }
+        fn forget(&self, o: &Owner, d: &str) -> Result<(), String> {
+            self.0.borrow_mut().remove(&(o.key().unwrap(), d.into()));
+            Ok(())
+        }
+    }
+    #[test]
+    fn switch_with_private_sqlite() -> Result<(), String> {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let vault = Memory::default();
+        let state = Boundary::default();
+        let owner = |uid: &str| Owner {
+            project: "demo".into(),
+            uid: uid.into(),
+            workspace: "one".into(),
+        };
+        let proof = |uid: &str| Verified {
+            until_ms: now().unwrap() + 60_000,
+            project: "demo".into(),
+            uid: uid.into(),
+            google_sub: format!("sub-{uid}"),
+            refresh: "unused".into(),
+        };
+        let start = |uid: &str, verified: Option<&Verified>| {
+            state.finish(
+                &state.begin()?,
+                &root,
+                owner(uid),
+                "pc".into(),
+                verified,
+                &vault,
+            )
+        };
+        let cancelled = state.begin()?;
+        state.cancel(&cancelled);
+        assert!(state
+            .finish(
+                &cancelled,
+                &root,
+                owner("a"),
+                "pc".into(),
+                Some(&proof("a")),
+                &vault
+            )
+            .is_err());
+        assert!(start("a", Some(&proof("b"))).is_err());
+        let a = start("a", Some(&proof("a")))?;
+        let h = a["handle"].as_str().unwrap();
+        let op = Mutation {
+            entity: "focus".into(),
+            operation: "one".into(),
+            value: json!({"draft":"a"}),
+            expected: 0,
+            envelope: None,
+            derived: None,
+            cursor: None,
+        };
+        assert_eq!(state.commit(h, &op)?, state.commit(h, &op)?);
+        let grant = |sub: &str| json!({"accountSub":sub,"grantedScopes":[super::super::CALENDAR_APP_CREATED_SCOPE],"expiresAtMs":now().unwrap()+5000});
+        assert!(state.bind_calendar(h, &grant("sub-b")).is_err());
+        state.bind_calendar(h, &grant("sub-a"))?;
+        state.check_calendar(h, "sub-a")?;
+        state.leave(h, &vault, false)?;
+        let b = start("b", Some(&proof("b")))?;
+        let hb = b["handle"].as_str().unwrap();
+        assert!(state.read(hb, "focus")?.is_null());
+        assert!(state.commit(h, &op).is_err());
+        assert!(state.check_calendar(h, "sub-a").is_err());
+        state.leave(hb, &vault, true)?;
+        assert!(start("b", None).is_err());
+        let again = start("a", None)?;
+        let new = again["handle"].as_str().unwrap();
+        assert_ne!(h, new);
+        assert_eq!(again["generation"], 2);
+        assert_eq!(state.read(new, "focus")?["data"]["draft"], "a");
+        assert!(state.bind_calendar(new, &grant("sub-a")).is_err());
+        state.leave(new, &vault, true)?;
+        assert!(start("a", None).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+        Ok(())
+    }
+}

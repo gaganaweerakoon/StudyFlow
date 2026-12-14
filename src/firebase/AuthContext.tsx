@@ -78,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState('');
 
   // Prevent race condition where signInWithGoogle and onAuthStateChanged both call setDoc concurrently
-  const inFlightProfileRef = React.useRef<Map<string, Promise<CloudUserProfile | null>>>(new Map());
+  const inFlightProfileRef = React.useRef<Map<User, Promise<CloudUserProfile | null>>>(new Map());
   const pendingSeedRef = React.useRef<Partial<CloudUserProfileInput> | undefined>(undefined);
 
   const clearAuthError = useCallback(() => setAuthError(''), []);
@@ -89,11 +89,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
-      const existingPromise = inFlightProfileRef.current.get(firebaseUser.uid);
+      const existingPromise = inFlightProfileRef.current.get(firebaseUser);
       if (existingPromise) {
         return existingPromise;
       }
 
+      if (auth.currentUser !== firebaseUser) return null;
       const effectiveSeed = seed ?? pendingSeedRef.current;
       pendingSeedRef.current = undefined;
 
@@ -104,10 +105,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           // Ensure fresh Firebase Auth ID token is minted before first Firestore request
           await firebaseUser.getIdToken();
+          if (auth.currentUser !== firebaseUser) return null;
 
           let snap;
           try {
             snap = await getDoc(ref);
+            if (auth.currentUser !== firebaseUser) return null;
           } catch (err) {
             if (isFirestoreOfflineError(err)) {
               // Keep the Google Auth session active in local mode while Firestore reconnects.
@@ -150,6 +153,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
               }
             }
+            if (auth.currentUser !== firebaseUser) return null;
             setCloudProfile(sanitized);
             return sanitized;
           }
@@ -186,15 +190,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             handleFirestoreError(err, OperationType.CREATE, path);
           }
 
+          if (auth.currentUser !== firebaseUser) return null;
           setCloudProfile(created);
           return created;
         } finally {
-          inFlightProfileRef.current.delete(firebaseUser.uid);
-          setSyncingProfile(false);
+          inFlightProfileRef.current.delete(firebaseUser);
+          if (auth.currentUser === firebaseUser) setSyncingProfile(false);
         }
       })();
 
-      inFlightProfileRef.current.set(firebaseUser.uid, task);
+      inFlightProfileRef.current.set(firebaseUser, task);
       return task;
     },
     [],
@@ -202,6 +207,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setCloudProfile(null);
+      setSyncingProfile(false);
+      setAuthError('');
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
@@ -209,6 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       void ensureUserProfileDoc(nextUser).catch((err) => {
+        if (auth.currentUser !== nextUser) return;
         setAuthError(formatGoogleAuthError(err));
       });
     });
@@ -220,6 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user || cloudProfile) return;
     const handleOnline = () => {
       void ensureUserProfileDoc(user).catch((err) => {
+        if (auth.currentUser !== user) return;
         setAuthError(formatGoogleAuthError(err));
       });
     };
@@ -231,25 +241,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (seed?: Partial<CloudUserProfileInput>) => {
       setSigningIn(true);
       setAuthError('');
-      const candidateSeedName = seed?.displayName ?? preferences.name;
+      // Preferences belong to the old workspace until Firebase returns an owner.
+      const candidateSeedName = seed?.displayName ?? '';
       pendingSeedRef.current = {
         displayName: isPlaceholderStudentName(candidateSeedName) ? undefined : candidateSeedName,
-        major: seed?.major ?? preferences.major,
+        major: seed?.major,
         theme: seed?.theme ?? theme,
         accentColor: seed?.accentColor ?? accentColor,
         density: seed?.density ?? density,
-        dailyGoalHours: seed?.dailyGoalHours ?? preferences.dailyGoalHours,
-        weeklyGoalHours: seed?.weeklyGoalHours ?? preferences.weeklyGoalHours,
+        dailyGoalHours: seed?.dailyGoalHours,
+        weeklyGoalHours: seed?.weeklyGoalHours,
       };
       try {
         const result = await signInWithPopup(auth, googleProvider);
+        if (auth.currentUser !== result.user) return null;
         setUser(result.user);
         try {
           const synced = await ensureUserProfileDoc(result.user, pendingSeedRef.current);
+          if (auth.currentUser !== result.user) return null;
           const welcomeName =
             synced?.displayName || result.user.displayName || result.user.email || 'your Google account';
           pushToast(`Welcome, ${welcomeName}`);
         } catch (syncErr) {
+          if (auth.currentUser !== result.user) return null;
           const friendlySync = formatGoogleAuthError(syncErr);
           setAuthError(friendlySync);
           pushToast(friendlySync);
@@ -298,6 +312,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const saveCloudProfilePatch = useCallback(
     async (patch: Partial<CloudUserProfileInput>) => {
       const current = auth.currentUser;
+      if (current !== user) throw new Error("Account changed.");
       if (!current || !current.emailVerified || !current.email) return;
 
       const profile = cloudProfile?.uid === current.uid ? cloudProfile : null;
@@ -320,6 +335,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await current.getIdToken();
         const existingSnap = await getDoc(ref);
+        if (auth.currentUser !== current) return;
         if (!existingSnap.exists()) {
           await setDoc(ref, {
             ...merged,
@@ -340,17 +356,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: serverTimestamp(),
           });
         }
-        setCloudProfile(merged);
+        if (auth.currentUser === current) setCloudProfile(merged);
       } catch (err) {
         if (isFirestoreOfflineError(err)) {
           throw new Error('unavailable: Cloud profile sync is temporarily offline.');
         }
         handleFirestoreError(err, OperationType.WRITE, path);
       } finally {
-        setSyncingProfile(false);
+        if (auth.currentUser === current) setSyncingProfile(false);
       }
     },
-    [cloudProfile],
+    [cloudProfile, user],
   );
 
   const syncProfileToCloud: FirebaseAuthContextValue['syncProfileToCloud'] = useCallback(async (profile) => {
@@ -364,8 +380,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : profile.displayName?.trim();
 
       await saveCloudProfilePatch({ ...profile, displayName: displayNameToSync });
+      if (auth.currentUser !== user) return;
       pushToast('Profile saved and synced to your Google account');
     } catch (err) {
+      if (auth.currentUser !== user) return;
       const friendly = formatGoogleAuthError(err);
       setAuthError(friendly);
       pushToast(friendly);

@@ -328,8 +328,6 @@ export function formatGoogleAuthError(error: unknown): string {
       if (message.toLowerCase().includes('missing or insufficient permissions')) {
         return 'Signed in with Google, but cloud profile sync was blocked by database permissions. Please try again in a moment.';
       }
-      return message
-        ? `Google Sign-In failed: ${message.replace(/^Firebase:\s*/i, '')}`
-        : 'Could not complete Google Sign-In. Please try again.';
+      return 'Could not complete Google Sign-In. Please try again.';
   }
 }
