@@ -7,6 +7,7 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
+use studyflow_storage::restore;
 use studyflow_storage::{
     account::{Mutation, Owner, Repository},
     recovery,
@@ -48,6 +49,9 @@ struct Active {
     sub: String,
     handle: String,
     db: Repository,
+    root: std::path::PathBuf,
+    database: std::path::PathBuf,
+    stage: Option<(String, restore::Staged, bool)>,
     online_until: u64,
     calendar_until: u64,
 }
@@ -133,7 +137,11 @@ impl Boundary {
         }
         let handle = Uuid::new_v4().to_string();
         let result = json!({"project":owner.project,"uid":owner.uid,"workspace":owner.workspace,"device":device,"googleSub":sub,"handle":handle,"generation":db.generation(),"online":proof.is_some()});
+        let database = owner.path(&dir).map_err(|_| RECOVER)?;
         *state = State::Ready(Active {
+            root: root.to_owned(),
+            database,
+            stage: None,
             owner,
             device,
             sub,
@@ -177,6 +185,98 @@ impl Boundary {
                 return Err(RECOVER.into());
             }
             Ok(json!(r))
+        })
+    }
+
+    pub fn workspace_current(&self, h: &str) -> Result<Value, String> {
+        self.with(h, |a| {
+            let row = a.db.read("workspace").map_err(|_| RECOVER)?;
+            let (revision, snapshot) = row.map(|v| (v.revision, v.data)).unwrap_or((0, json!({})));
+            let hash = restore::snapshot_hash(&snapshot).map_err(|_| RECOVER)?;
+            Ok(json!({"snapshot":snapshot,"revision":revision,"snapshotHash":hash}))
+        })
+    }
+    pub fn restore_stage(
+        &self,
+        h: &str,
+        snapshot: Value,
+        time_zone: String,
+    ) -> Result<String, String> {
+        self.with(h, |a| {
+            if a.stage.is_some() {
+                return Err("Finish the existing restore first.".into());
+            }
+            let staged =
+                restore::stage(&a.root, &a.owner, snapshot, time_zone).map_err(|_| RECOVER)?;
+            let id = Uuid::new_v4().to_string();
+            a.stage = Some((id.clone(), staged, false));
+            Ok(id)
+        })
+    }
+    pub fn restore_reopen(&self, h: &str, id: &str) -> Result<Value, String> {
+        self.with(h, |a| {
+            let (_, stage, verified) = a
+                .stage
+                .as_mut()
+                .filter(|(key, _, _)| key == id)
+                .ok_or(LOCKED)?;
+            let row = stage.reopen().map_err(|_| RECOVER)?;
+            *verified = true;
+            Ok(json!(row))
+        })
+    }
+    pub fn restore_publish(
+        &self,
+        h: &str,
+        id: &str,
+        revision: u64,
+        snapshot_hash: &str,
+    ) -> Result<Value, String> {
+        self.with(h, |a| {
+            if !a
+                .stage
+                .as_ref()
+                .is_some_and(|(key, _, verified)| key == id && *verified)
+            {
+                return Err(LOCKED.into());
+            }
+            let (_, stage, _) = a.stage.take().ok_or(LOCKED)?;
+            let result = stage
+                .publish(
+                    &a.database,
+                    &a.owner,
+                    a.db.generation(),
+                    revision,
+                    snapshot_hash,
+                )
+                .map_err(|_| RECOVER)?;
+            Ok(json!(result))
+        })
+    }
+    pub fn restore_discard(&self, h: &str, id: &str) -> Result<(), String> {
+        self.with(h, |a| {
+            if a.stage.as_ref().is_some_and(|(key, _, _)| key == id) {
+                a.stage = None;
+            }
+            Ok(())
+        })
+    }
+    pub fn with_calendar_context<T>(
+        &self,
+        h: &str,
+        f: impl FnOnce(&Owner, &str, &str) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.with(h, |a| f(&a.owner, &a.device, &a.sub))
+    }
+    pub fn calendar_context(&self, h: &str) -> Result<(Owner, String, String), String> {
+        self.with(h, |a| {
+            Ok((a.owner.clone(), a.device.clone(), a.sub.clone()))
+        })
+    }
+    pub fn clear_calendar(&self, h: &str) -> Result<(), String> {
+        self.with(h, |a| {
+            a.calendar_until = 0;
+            Ok(())
         })
     }
     pub fn expected_google_sub(&self, h: &str) -> Result<String, String> {
@@ -312,6 +412,20 @@ mod tests {
         assert!(state.bind_calendar(h, &grant("sub-b")).is_err());
         state.bind_calendar(h, &grant("sub-a"))?;
         state.check_calendar(h, "sub-a")?;
+        let current = state.workspace_current(h)?;
+        assert_eq!(current["revision"], 0);
+        let sample =
+            json!({"subjects":[],"tasks":[],"sessions":[],"goals":[],"removedOccurrences":[]});
+        let stage = state.restore_stage(h, sample.clone(), "Asia/Colombo".into())?;
+        let digest = current["snapshotHash"].as_str().unwrap();
+        assert!(state.restore_publish(h, &stage, 0, digest).is_err());
+        assert_eq!(state.restore_reopen(h, &stage)?["snapshot"], sample);
+        let published = state.restore_publish(h, &stage, 0, digest)?;
+        assert_ne!(published["workspaceId"], "one");
+        assert_eq!(state.workspace_current(h)?, current);
+        assert!(state.restore_publish(h, &stage, 0, digest).is_err());
+        state.clear_calendar(h)?;
+        assert!(state.check_calendar(h, "sub-a").is_err());
         state.leave(h, &vault, false)?;
         let b = start("b", Some(&proof("b")))?;
         let hb = b["handle"].as_str().unwrap();
