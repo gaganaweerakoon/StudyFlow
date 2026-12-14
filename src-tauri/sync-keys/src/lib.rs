@@ -8,6 +8,13 @@ use std::fmt;
 
 mod enrollment;
 pub use enrollment::{EnrollmentAuthority, LanCredential, VerifiedWindowsEnrollment};
+mod membership;
+pub use membership::{
+    PendingWorkspaceMembership, RegisteredWorkspaceDevice, ReservedWorkspaceMembership,
+    SignedWorkspaceMembership, VerifiedWorkspaceDevice, VerifiedWorkspaceMembership,
+    WorkspaceMembershipAuthority, WorkspaceMembershipChallenge, WorkspaceOpening,
+    WorkspaceReservationFence,
+};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

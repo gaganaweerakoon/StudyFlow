@@ -160,3 +160,22 @@ empty journal separately from the frozen 21 responses. SOL-C4 observed the
 Kotlin reference accepting a correctly hashed newer version. A, reject before
 v1 decoding after checking scope and return the five results. Keep unsupported
 operations pending. E, show an upgrade requirement. No wire or schema change.
+
+## SF-C-011 • opening a known workspace
+
+[SF-C-010](https://github.com/gaganaweerakoon/StudyFlow/commit/3dfac6861affa28f34904397bde1a9a74c177f9e)
+adds five refusal and recovery probes. B and E, follow the
+[native enrollment sequence](../../../src-tauri/sync-keys/README.md).
+Before a device ID exists, server/auth/membership.mjs takes a verified
+Google Firebase bearer and {workspace,publicKey}. Sign membershipChallengeBytes
+with the provisional native key, send {nonce,signature} once to issue and pin
+the authority. Use only the loopback emulator. A workspace permit expires
+within 30 seconds and authorizes reservation only.
+
+B, check current opening, membership epoch and WorkspaceReservationFence::allows
+inside register_known_workspace before committing. E, require a fresh issuance
+from the trusted opening handle after reservation. Consume VerifiedWorkspaceDevice
+at every known-workspace open, including recovery through generic enroll.
+Never open from a reservation alone or take a certificate from the renderer.
+Preserve the provisional CNG locator. Keep this path disabled until both
+transaction and open gates are enforced. Test interruption at each boundary.
