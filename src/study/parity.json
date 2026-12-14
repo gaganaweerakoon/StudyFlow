@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "owner": {"project":"fixture","ownerUid":"A","workspaceId":"W"},
+  "title":"Review • පාඩම",
+  "physics":"T1","maths":"T2","block":"B2","goal":"G2","milestone":"M2",
+  "move":{"date":"2026-12-31","startHour":19,"durationHours":1,"zone":"Asia/Colombo"},
+  "occurrence":{"seriesId":"S1","originalDate":"2026-12-24"},
+  "past":{"subjectId":"maths","zone":"Asia/Colombo","source":"pc",
+    "start":"2026-12-31T23:50:00+05:30","end":"2027-01-01T00:20:00+05:30",
+    "breaks":[{"start":"2027-01-01T00:05:00+05:30","end":"2027-01-01T00:10:00+05:30"}]},
+  "minutes":{"2026-12-31":10,"2027-01-01":15},
+  "total":25
+}
