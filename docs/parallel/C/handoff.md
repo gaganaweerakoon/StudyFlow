@@ -121,3 +121,24 @@ pinned enrollment authority and the exact local WindowsDeviceSigner public
 point. Require current membership and generation separately. Never expose
 general signing or unprotection over IPC. A missing authority or lost key
 requires authenticated enrollment. No pilot authority exists in this change.
+
+## SF-C-008 • paired endpoint
+
+[SF-C-007](https://github.com/gaganaweerakoon/StudyFlow/commit/535a99a737662e3972919cc86adb6cb053267afc)
+supplies the Windows enrollment verifier. A — follow the [TCP message
+contract](../../../contracts/sync/lan-v1/transport.md). JVM 21 independently
+matched initial and resume vectors. Please exercise actual Android Keystore,
+lock, airplane mode with Wi-Fi, address change, replay and unpair with work pending.
+
+E — server/paired/endpoint.mjs exposes listenPaired for an explicit private
+interface. This is a Node host with no automatic startup. Map storeFor to
+boundPairStore, onChannel to the current pair transport, confirm to independent
+UI confirmation observing its AbortSignal. Use the same B CAS row and
+Replica::validate_owned. No pair secrets in the replica. Stop the listener
+synchronously before switching modes or owners. listener.revoke also closes
+the network route. Keep live routes disabled until native runtime integration.
+
+For prerequisites from cloud or an earlier pair with the same two devices,
+use reviewedSeed(...).preview on verified history. Show affectedEntityIds,
+operationCount and destination, then approve that exact preview. Pull after
+seeding. Never accept seed over the wire or skip explicit review of a conflict.

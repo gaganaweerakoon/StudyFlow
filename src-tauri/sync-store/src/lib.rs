@@ -23,14 +23,13 @@ impl Replica {
 
     // Content validation also runs in the shared protocol. Enforce the tenant
     // independently in native code, including pending and remote operations.
-    fn validate(&self, state: &Value) -> Result<(), StorageError> {
-        let scope =
-            |v: &Value| v["ownerUid"] == self.owner.uid && v["workspaceId"] == self.owner.workspace;
+    pub fn validate_owned(owner: &Owner, state: &Value) -> Result<(), StorageError> {
+        let scope = |v: &Value| v["ownerUid"] == owner.uid && v["workspaceId"] == owner.workspace;
         fn array(v: &Value) -> Result<&Vec<Value>, StorageError> {
             v.as_array().ok_or(StorageError::InvalidDocument)
         }
         let journal = &state["journal"];
-        if state["project"] != self.owner.project
+        if state["project"] != owner.project
             || state["version"] != 1
             || !scope(journal)
             || !array(&journal["changes"])?.iter().all(scope)
@@ -51,6 +50,33 @@ impl Replica {
                 return Err(StorageError::InvalidDocument);
             }
         }
+        if let Some(logs) = state.get("pairJournals") {
+            let mut pairs = std::collections::HashSet::new();
+            for log in array(logs)? {
+                let bound = &log["data"];
+                let pair = bound["pairId"]
+                    .as_str()
+                    .ok_or(StorageError::InvalidDocument)?;
+                let entries = array(&bound["entries"])?;
+                if !scope(bound)
+                    || bound["project"] != owner.project
+                    || bound["version"] != 1
+                    || pair.is_empty()
+                    || !pairs.insert(pair)
+                    || entries.len() > 128
+                    || !entries.iter().enumerate().all(|(i, e)| {
+                        let op = &e["operation"];
+                        e["sequence"] == i + 1
+                            && scope(op)
+                            && op["deviceId"].is_string()
+                            && (op["deviceId"] == bound["hostDevice"]
+                                || op["deviceId"] == bound["peerDevice"])
+                    })
+                {
+                    return Err(StorageError::InvalidDocument);
+                }
+            }
+        }
         for review in array(&state["reviews"])? {
             if !array(&review["drafts"])?.iter().all(scope) {
                 return Err(StorageError::InvalidDocument);
@@ -62,7 +88,7 @@ impl Replica {
     pub fn read(&self) -> Result<Option<Snapshot>, StorageError> {
         let result = self.store.read(KEY)?;
         if let Some(snapshot) = &result {
-            self.validate(&snapshot.data)?;
+            Self::validate_owned(&self.owner, &snapshot.data)?;
         }
         Ok(result)
     }
@@ -71,7 +97,7 @@ impl Replica {
         if nonce.is_empty() || nonce.len() > 128 {
             return Err(StorageError::InvalidDocument);
         }
-        self.validate(&value)?;
+        Self::validate_owned(&self.owner, &value)?;
         let receipt = self.store.commit(&Mutation {
             operation: format!("sync:{nonce}"),
             entity: KEY.into(),
@@ -104,6 +130,13 @@ fn replay_restart_switch() {
     let state = json!({"version":1,"project":owner.project,"journal":{"ownerUid":owner.uid,"workspaceId":owner.workspace,
         "changes":[ops["subject"],ops["task"]]},"local":[{"operation":ops["task"]}],"reviews":[],
         "routes":[{"cursor":1,"entries":[{"sequence":1,"operation":ops["subject"]}],"pending":["task"]}]});
+    let mut nested = state.clone();
+    nested["pairJournals"] = json!([{"revision":1,"data":{"version":1,"project":owner.project,
+        "ownerUid":owner.uid,"workspaceId":owner.workspace,"pairId":"pair1","hostDevice":"pc1","peerDevice":"phone1",
+        "entries":[{"sequence":1,"operation":ops["subject"]}]}}]);
+    Replica::validate_owned(&owner, &nested).unwrap();
+    nested["pairJournals"][0]["data"]["entries"][0]["operation"]["ownerUid"] = json!("ownerB");
+    assert!(Replica::validate_owned(&owner, &nested).is_err());
     let mut a = Replica::open(dir.path(), &owner).unwrap();
     for pointer in [
         "/journal/ownerUid",
