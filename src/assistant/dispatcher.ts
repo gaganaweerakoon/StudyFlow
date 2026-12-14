@@ -35,7 +35,7 @@ export interface FocusRepository {
 
 const fields = ['version','operationId','project','uid','workspace','grantId','principal','scope',
   'subjectId','entityId','zone','baseRevision','startMs','endMs'] as const;
-function same(a: PastFocus, b: PastFocus) {
+export function sameFocusRequest(a: PastFocus, b: PastFocus) {
   return Object.keys(a).length === fields.length && fields.every(k => Object.hasOwn(a,k) && a[k] === b[k]);
 }
 function id(value: unknown) {
@@ -46,34 +46,43 @@ function receipt(c: PastFocus): FocusReceipt {
   return {version, operationId, project, uid, workspace, subjectId, entityId,
     revision: 1, state: 'local', link: '#focus/history/' + entityId};
 }
-function verify(effect: Applied, c: PastFocus) {
+export function verifyFocusEffect(effect: Applied, c: PastFocus) {
   const expected = receipt(c);
-  if (!same(effect.request,c) || Object.keys(effect.receipt).length !== Object.keys(expected).length ||
+  if (!sameFocusRequest(effect.request,c) || Object.keys(effect.receipt).length !== Object.keys(expected).length ||
       (Object.keys(expected) as (keyof FocusReceipt)[]).some(k => effect.receipt[k] !== expected[k]))
     throw new Error('Receipt mismatch');
+}
+
+export function checkedFocusRequest(session: Session, input: PastFocus) {
+  const c = Object.freeze(structuredClone(input));
+  if (!sameFocusRequest(c,c) || !validZone(c.zone) || c.version !== 1 || c.scope !== 'focus.past.create' || c.baseRevision !== 0 ||
+      ownerKey(c) !== ownerKey(session) || ![c.operationId,c.grantId,c.principal,c.subjectId,c.entityId].every(id) ||
+      !Number.isSafeInteger(c.startMs) || !Number.isSafeInteger(c.endMs) || c.startMs < 0 || c.startMs >= c.endMs || c.endMs-c.startMs > 86400000)
+    throw new Error('Invalid command');
+  return c;
+}
+
+export function checkFocusGrant(session: Session,c: PastFocus,grant: Permission | undefined,t: number) {
+    if (!Number.isSafeInteger(t) || c.endMs > t || !grant || grant.revoked !== false ||
+        grant.grantId !== c.grantId || grant.principal !== c.principal || grant.scope !== c.scope ||
+        grant.subjectId !== c.subjectId || ownerKey(grant) !== ownerKey(session) ||
+        !Number.isSafeInteger(grant.expires) || grant.expires <= t) throw new Error('Unauthorized');
 }
 
 export async function dispatchPastFocus(sessions: Pick<Sessions,'check'>, session: Session,
   repo: FocusRepository, input: PastFocus, now = Date.now): Promise<FocusReceipt> {
   sessions.check(session);
-  const c = Object.freeze(structuredClone(input));
-  if (!same(c,c) || !validZone(c.zone) || c.version !== 1 || c.scope !== 'focus.past.create' || c.baseRevision !== 0 ||
-      ownerKey(c) !== ownerKey(session) || ![c.operationId,c.grantId,c.principal,c.subjectId,c.entityId].every(id) ||
-      !Number.isSafeInteger(c.startMs) || !Number.isSafeInteger(c.endMs) || c.startMs < 0 || c.startMs >= c.endMs)
-    throw new Error('Invalid command');
+  const c = checkedFocusRequest(session,input);
   await repo.atomic(session, tx => {
     sessions.check(session);
     const t = now();
     const grant = tx.grant(c.grantId);
-    if (!Number.isSafeInteger(t) || c.endMs > t || !grant || grant.revoked !== false ||
-        grant.grantId !== c.grantId || grant.principal !== c.principal || grant.scope !== c.scope ||
-        grant.subjectId !== c.subjectId || ownerKey(grant) !== ownerKey(session) ||
-        !Number.isSafeInteger(grant.expires) || grant.expires <= t) throw new Error('Unauthorized');
+    checkFocusGrant(session,c,grant,t);
     const previous = tx.applied(c.operationId);
-    if (previous) return verify(previous,c);
+    if (previous) return verifyFocusEffect(previous,c);
     const review = tx.review(c.operationId);
     if (review?.state !== 'approved' || !Number.isSafeInteger(review.expires) ||
-        review.expires <= t || !same(review.request,c)) throw new Error('Approval required');
+        review.expires <= t || !sameFocusRequest(review.request,c)) throw new Error('Approval required');
     if (!tx.hasSubject(c.subjectId) || tx.revision(c.entityId) !== c.baseRevision) throw new Error('Stale target');
     tx.createPast(c);
     tx.save({request:c, receipt:receipt(c)});
@@ -82,7 +91,7 @@ export async function dispatchPastFocus(sessions: Pick<Sessions,'check'>, sessio
   sessions.check(session);
   const {effect,record} = await repo.committed(session,c.operationId);
   sessions.check(session);
-  verify(effect,c);
+  verifyFocusEffect(effect,c);
   if (ownerKey(record) !== ownerKey(session) || record.revision !== 1 ||
       record.entityId !== c.entityId || record.operationId !== c.operationId ||
       record.zone !== c.zone || record.subjectId !== c.subjectId || record.startMs !== c.startMs || record.endMs !== c.endMs)

@@ -1,3 +1,6 @@
+import {CalendarZoneContext} from './study/calendarZone';
+import {validZone} from './study/intervals';
+import {getDeviceTimeZone} from './utils/timezones';
 import { PublishCompanionCalendar } from './companion/DesktopPairing';
 import { NativeCalendarSyncHost, PublisherContext } from './integrations/googleCalendar/NativeCalendarSettingsCard';
 import {Onboarding} from './components/shell/Onboarding';
@@ -40,7 +43,23 @@ import { openBrowserWorkspace } from './browserWorkspace';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
 
 const StudyFlowShell: React.FC = () => {
-  const { route, preferences } = useApp();
+  const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
+  const calendar = React.useMemo(() => ({
+    zone: preferences.calendarZone ?? getDeviceTimeZone(),
+    setZone: (zone:string) => { if (validZone(zone)) updatePreferences({calendarZone:zone}); },
+  }), [preferences.calendarZone,updatePreferences]);
+  React.useEffect(() => {
+    const open = () => {
+      if (/^#focus\/history\/[a-zA-Z0-9_-]{1,128}$/.test(window.location.hash)) setRoute('focus');
+    };
+    open();
+    window.addEventListener('hashchange',open);
+    return () => {
+      window.removeEventListener('hashchange',open);
+      if (window.location.hash.startsWith('#focus/history/'))
+        window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
+    };
+  },[setRoute,desktopSession]);
 
   const renderView = () => {
     switch (route) {
@@ -76,6 +95,7 @@ const StudyFlowShell: React.FC = () => {
   };
 
   return (
+    <CalendarZoneContext.Provider value={calendar}>
     <div
       className="flex h-screen w-screen overflow-hidden"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
@@ -112,6 +132,7 @@ const StudyFlowShell: React.FC = () => {
       <QuickModals />
       <Onboarding/>
     </div>
+    </CalendarZoneContext.Provider>
   );
 };
 

@@ -1,3 +1,8 @@
+import {bindFocusInbox, type InboxGateway} from './focusInbox';
+import type {FocusPort} from '../account/nativeStore';
+import type {Accounts} from '../account/identity';
+import type {DeviceActions} from '../account/deviceLifecycle';
+import type {BackupPanelControls} from '../account/BackupPanel';
 import { ownerKey, type Session, type Sessions, type Teardown, type Grant } from '../account/session';
 import type { WorkspacePersistence, WorkspaceSnapshot } from '../context/AppContext';
 import type { DesktopUsage } from '../assistant/AssistantContext';
@@ -15,6 +20,9 @@ export interface DesktopBinding extends Omit<Teardown,'flush'> {
   session: Session;
   /** Only the exact result of Sessions.bind following fresh native consent. */
   calendar?: Grant;
+  inbox?: {handle:string; port:FocusPort; gateway:InboxGateway};
+  devices?: {accounts:Accounts; accountLabel:string; actions:Pick<DeviceActions,'serviceStatus'|'stopServiceJobs'>};
+  backups?: Omit<BackupPanelControls, "drive">;
   storage: {
     session: Session;
     workspace: SnapshotStorageOps<WorkspaceSnapshot>;
@@ -67,12 +75,18 @@ export async function openDesktopWorkspace(binding?: DesktopBinding) {
   if (binding) {
     const {sessions}=binding;
     const session=sessionHandle!;
-    workspace.desktopSession = {session, publisher,
+    if (binding.devices && binding.devices.accounts.sessions !== sessions) throw Error('Inactive account');
+    const inbox = binding.inbox && bindFocusInbox(sessions,session,binding.inbox.handle,binding.inbox.port,binding.inbox.gateway);
+    workspace.desktopSession = {session, publisher, inbox, devices:binding.devices, backups:binding.backups,
       newQueue: !saved ? newPublisherQueue(session) : undefined,
-      leave: () => sessions.leave(session,{
+      leave: () => {
+        const hooks = {
         stopJobs:()=>binding.stopJobs(), clearViews:()=>binding.clearViews(),
         flush, close:()=>binding.close(),
-      })};
+        };
+        return binding.devices ? binding.devices.accounts.signOut(session,hooks) : sessions.leave(session,hooks);
+      }};
+
   }
   return {workspace, desktopHistory:assistant.history, desktopUsage:assistant.usage, flush};
 }

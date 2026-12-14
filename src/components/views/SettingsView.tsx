@@ -1,3 +1,6 @@
+import {DeviceManagementPanel} from '../../account/DeviceManagementPanel';
+import {BackupPanel} from '../../account/BackupPanel';
+import {FocusInboxPanel} from '../../desktop/FocusInboxPanel';
 import { DesktopPairing } from '../../companion/DesktopPairing';
 import { isTauri } from '@tauri-apps/api/core';
 import { WIPE_OPTIONS, type WipeSection } from '../../desktop/wipeWorkspace';
@@ -82,7 +85,7 @@ export const SettingsView: React.FC = () => {
     updatePreferences,
     exportWorkspace,
     localRecovery,
-    portableBackup,
+    portableBackup, desktopSession,
     wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
     legacyCalendar,
     demo,
@@ -703,14 +706,12 @@ export const SettingsView: React.FC = () => {
                 Privacy & Workspace Isolation
               </h2>
               <p className="text-[13px] text-[var(--text-secondary)]">
-                All notes, flashcards, focus logs, and exam schedules stay local to your study workspace session.
+                Notes, files and conversations stay on this device. Sending selected material to Gemini is a separate action.
               </p>
-              <ToggleRow
-                label="Keep study history private"
-                description="Disable public profile sharing and anonymous usage analytics."
-                checked={true}
-                onChange={() => pushToast('Privacy preference updated')}
-              />
+              {desktopSession?.devices && <DeviceManagementPanel {...desktopSession.devices} session={desktopSession.session}/>}
+              {desktopSession?.inbox ? <FocusInboxPanel inbox={desktopSession.inbox} subjects={subjects}/> :
+                <p className="text-sm">Pip requests are unavailable without a verified workspace and gateway.</p>}
+              <p className="text-sm">Study sync is off. Online sync and local pairing require verified device enrollment.</p>
             </div>
           )}
 
@@ -725,7 +726,8 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
 
-              {integrationsMode && (
+              {desktopSession?.backups && <BackupPanel controls={desktopSession.backups} session={desktopSession.session}/>}
+              {!desktopSession && integrationsMode && (
                 <div className="[&>section]:border-t-0 [&>section]:pt-0">
                   <GoogleWorkspaceSettingsCard mode={integrationsMode} />
                 </div>

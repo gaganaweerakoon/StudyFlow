@@ -1,6 +1,6 @@
 import type { Session } from '../account/session';
 import { applyStudy, type StudyState } from '../study/operations';
-import { digest, validate, type Operation } from '../sync/protocol';
+import { canonical, digest, validate, type Operation } from '../sync/protocol';
 import type { Applied, FocusRepository, PastFocus, Permission, Review } from './dispatcher';
 
 // Private owner snapshot. Only projected Operation rows can enter a delivery queue.
@@ -10,6 +10,7 @@ export interface FocusSnapshot {
   reviews: Review[];
   effects: Applied[];
   outbox: Operation[];
+  outcomes?: {operationId:string; state:'failed'|'conflicted'}[];
 }
 export interface OwnerStore {
   // Supply an isolated draft, CAS on success with the original owner epoch.
@@ -72,16 +73,7 @@ function focusRepository(store: OwnerStore, now = Date.now, envelope?: Operation
     },
     async committed(s,id) {
       const {study,effects}=await store.read(s);
-      checkOwner(s,study);
-      const effect=one(effects,e=>e.request.operationId===id);
-      const op=one(study.receipts,r=>r.operationId===id);
-      const row=op && one(study.history,h=>h.id===op.entityId);
-      const past=row?.versions.at(-1);
-      if (!effect || !op || !row || !past || past.source!=='pip' || past.breaks.length)
-        throw new Error('Missing committed effect');
-      return {effect,record:{project:study.project,uid:study.ownerUid,workspace:study.workspaceId,
-        entityId:row.id,operationId:op.operationId,revision:row.versions.length,subjectId:past.subjectId,
-        startMs:Date.parse(past.start),endMs:Date.parse(past.end),zone:past.zone}};
+      return readFocusEvidence(s,id,{study,effects});
     }
   };
 }
@@ -96,4 +88,20 @@ export async function recordApprovedFocus(sessions: Sessions, session: Session, 
   const projection=route==='outbox'
     ? await focusProjection(session,command,new Date(now()).toISOString()) : undefined;
   return dispatchPastFocus(sessions,session,focusRepository(store,now,projection),command,now);
+}
+
+export function readFocusEvidence(s:Session,id:string,{study,effects}:Pick<FocusSnapshot,'study'|'effects'>) {
+  checkOwner(s,study);
+  const effect=one(effects,e=>e.request.operationId===id);
+  const op=one(study.receipts,r=>r.operationId===id);
+  const row=op && one(study.history,h=>h.id===op.entityId);
+  // A later correction or cancellation changes the current row, not the
+  // immutable evidence backing the original creation receipt.
+  const past=row?.versions[0];
+  if (!effect || !op || !row || !past || past.source!=='pip' || past.breaks.length ||
+      canonical(JSON.parse(op.request)) !== canonical([op.revision-1,{kind:'record',id:row.id,past}]))
+    throw new Error('Missing committed effect');
+  return {effect,record:{project:study.project,uid:study.ownerUid,workspace:study.workspaceId,
+    entityId:row.id,operationId:op.operationId,revision:1,subjectId:past.subjectId,
+    startMs:Date.parse(past.start),endMs:Date.parse(past.end),zone:past.zone}};
 }

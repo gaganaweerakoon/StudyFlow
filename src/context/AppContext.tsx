@@ -1,3 +1,4 @@
+import {projectHistory} from '../utils/focusCredits';
 import { completedTaskReviewMatches, type ApprovedCompletedTaskReview, type CompletedTaskResult } from '../assistant/completedTaskReview';
 import { patchMemoryField, type ExplicitMemoryCommit, type ExplicitMemoryOutcome } from '../assistant/studyPreferences';
 import {
@@ -185,6 +186,7 @@ export type PhoneFocusAction = {
 };
 
 export interface UserPreferences {
+  calendarZone?: string;
   offlineFocusReceipts?: OfflineReceipts;
   onboarding?: 'open'|'later'|'complete';
   focusScene?: string;
@@ -350,6 +352,7 @@ interface AppContextValue {
   loadDemoData: () => void;
   // Navigation & Shell
   route: NavRoute;
+  desktopSession?: WorkspacePersistence['desktopSession'];
   leaveDesktop?: () => Promise<void>;
   setRoute: (r: NavRoute) => void;
   taskDueView: { scope: TaskScope; subjectId?: string; taskId?: string } | null;
@@ -589,6 +592,9 @@ export interface ExactDesktopWorkspaceWriter {
 export interface WorkspacePersistence {
   desktopSession?: {
     session: import('../account/session').Session;
+    inbox?: ReturnType<typeof import('../desktop/focusInbox').bindFocusInbox>;
+    devices?: import('../desktop/workspaceHost').DesktopBinding['devices'];
+    backups?: import('../desktop/workspaceHost').DesktopBinding['backups'];
     publisher?: import('../integrations/googleCalendar/publisher').Publisher;
     newQueue?: NativeCalendarWorkspaceState;
     leave: () => Promise<void>;
@@ -4164,6 +4170,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     pushToast('Loaded sample study workspace data');
   };
 
+  // Keep the verified Focus store authoritative. Project into consumers,
+  // never copy its rows into the legacy snapshot writer.
+  const inbox = workspace?.desktopSession?.inbox;
+  const [approvedHistory, setApprovedHistory] = useState<{ids:Set<string>;rows:FocusHistoryItem[]}>();
+  useEffect(() => {
+    if (!inbox) return;
+    let serial=0;
+    const refresh = () => {
+      const ticket=++serial;
+      void inbox.read().then(({study,effects}) => {
+        if (ticket!==serial) return;
+        const ids = new Set(effects.map(effect => effect.receipt.entityId));
+        const rows = study.history.filter(row => ids.has(row.id))
+          .map(row => projectHistory(row, 'Reviewed Focus')).filter((row):row is FocusHistoryItem => !!row);
+        setApprovedHistory({ids,rows});
+      }).catch(() => { if (ticket===serial) pushToast('Could not refresh Focus history. Reopen this workspace.'); });
+    };
+    const unsubscribe = inbox.subscribe(refresh);
+    refresh();
+    return () => {serial++; unsubscribe();};
+  }, [inbox,pushToast]);
+  const visibleHistory = useMemo(() => {
+    if (!inbox || !approvedHistory) return focusHistory;
+    return [...approvedHistory.rows,...focusHistory.filter(row=>!approvedHistory.ids.has(row.id))];
+  },[inbox,approvedHistory,focusHistory]);
+
   return (
     <AppContext.Provider
       value={{
@@ -4212,6 +4244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         exportWorkspace,
         loadDemoData,
         route,
+        desktopSession: workspace?.desktopSession,
         leaveDesktop: workspace?.desktopSession?.leave,
         setRoute,
         taskDueView,
@@ -4350,7 +4383,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         pendingSessionPrompt,
         switchToPendingSession,
         dismissPendingSessionPrompt,
-        focusHistory,
+        focusHistory: visibleHistory,
         xpPoints: xpPoints + ledgerPoints,
         notifications,
         addPipNotification: item => setNotifications(prev => prev.some(n => n.id === item.id) ? prev : [item, ...prev]),

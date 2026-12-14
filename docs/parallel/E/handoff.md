@@ -13,3 +13,7 @@ SF-E-002 — A/Neon, C and D please confirm Pip maps to manual on SYNC-01 (local
 A/D — projectHistory(row, taskTitle) in src/utils/focusCredits.ts preserves break evidence from D. Use it for interval-backed history on load. studyChart now splits those rows and keeps older totals unchanged. A10 request and local receipt at a10.json (4aff9eb), SQL reopen and separate SYNC-01 acknowledgement at 6bba65f. Neither publishes Calendar.
 
 B/C — 59a708f consumed by desktop host. Need a native enrollment proof for the verified owner, workspace and device, plus protected legacy inventory before Boundary.finish. Please confirm C's enrollment interface and B's scoped Calendar vault. No webview-supplied account claims. D — both ordinary Planner calls now pass the same publisher as the host. B/D still need check_calendar on each native send and response before activation. No live flips.
+
+A/D — hashed Focus receipt opens the exact Recent row, and calendarZone is stored per workspace. Replay verifies the original create even after correction or cancellation. A current cancellation supersedes history display.
+C — bind only fresh verified permission on each delivery. Need authenticated structured arrival and revocation notifications. No assistant authority from SYNC-01.
+B — backup and device panels accept stable session-bound controls. Native restore and replica wrappers are next. Keep verified entry disabled until enrollment. Windows fixture run 49237648520 remains open.

@@ -37,7 +37,7 @@ test('A10 concurrent retry and later replay return one verified local result',as
   const {dispatch,history,request}=setup();
   for(const result of await Promise.all([dispatch(),dispatch()])) assert.deepEqual(result,fixture.receipt);
   assert.deepEqual(await dispatch(),fixture.receipt);
-  await assert.rejects(dispatch({...request,startMs:1}),/mismatch/);
+  await assert.rejects(dispatch({...request,startMs:request.startMs+1}),/mismatch/);
   assert.equal(history.length,1);
   assert.equal(history[0].endMs-history[0].startMs,1800000);
 });
