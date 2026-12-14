@@ -1,3 +1,4 @@
+import { guardLegacyLogin } from '../account/session';
 import React, { useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CheckCircle2, Cloud, Loader2, LogOut } from 'lucide-react';
@@ -38,7 +39,7 @@ interface GoogleAccountProps {
 }
 
 export function GoogleAccount({ compact = false, onSignedIn }: GoogleAccountProps) {
-  const { preferences, updatePreferences, pushToast } = useApp();
+  const { preferences, updatePreferences, pushToast, nativeCalendarSync } = useApp();
   const {
     user,
     authReady,
@@ -75,6 +76,7 @@ export function GoogleAccount({ compact = false, onSignedIn }: GoogleAccountProp
       setTauriWorking(true);
       try {
         const profile = await invoke<GoogleProfile>('google_sign_in');
+        guardLegacyLogin(profile.id, nativeCalendarSync?.activeAccountSub, localStorage);
         updatePreferences({ googleAccount: profile, name: profile.name, email: profile.email });
         pushToast(`Signed in as ${profile.email}`);
         onSignedIn?.();
@@ -96,6 +98,14 @@ export function GoogleAccount({ compact = false, onSignedIn }: GoogleAccountProp
 
     if (desktopMode) {
       const profile = preferences.googleAccount;
+      // Preserve the interlock for profiles created before this release.
+      try {
+        if (profile && !localStorage.getItem('studyflow.legacy.google-sub'))
+          localStorage.setItem('studyflow.legacy.google-sub', profile.id);
+      } catch {
+        setLocalMessage('Local account storage unavailable. Close StudyFlow to lock this device.');
+        return;
+      }
       updatePreferences({
         googleAccount: undefined,
         ...(preferences.name === profile?.name ? { name: 'Student' } : {}),

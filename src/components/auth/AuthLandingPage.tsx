@@ -1,3 +1,4 @@
+import { guardLegacyLogin } from '../../account/session';
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -43,7 +44,7 @@ export const AuthLoadingScreen: React.FC = () => {
 };
 
 export const AuthLandingPage: React.FC<{ onEnterDemo?: () => void }> = ({ onEnterDemo }) => {
-  const { theme, setTheme, updatePreferences, pushToast } = useApp();
+  const { theme, setTheme, updatePreferences, pushToast, nativeCalendarSync } = useApp();
   const { signingIn, authError, clearAuthError, signInWithGoogle } = useAuth();
   const prefersReduced = useReducedMotion();
 
@@ -84,6 +85,7 @@ export const AuthLandingPage: React.FC<{ onEnterDemo?: () => void }> = ({ onEnte
       setDesktopBusy(true);
       try {
         const profile = await invoke<GoogleProfile>('google_sign_in');
+        guardLegacyLogin(profile.id, nativeCalendarSync?.activeAccountSub, localStorage);
         updatePreferences({
           googleAccount: profile,
           name: profile.name,
