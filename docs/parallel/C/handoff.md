@@ -228,3 +228,11 @@ desktopSync when the active route is cloud. Forward an empty hint only.
 Stop the watch on background, mode change or leave. On denial, expiry,
 quota or outage expose onStatus and reconcile on authorized reopen. A
 production service and reviewed credential broker remain prerequisites.
+
+## SF-C-015 • repeatable JVM evidence
+
+[SF-C-014](https://github.com/gaganaweerakoon/StudyFlow/commit/2f55512dd6623187fd621eb94cdb880cd4422c03)
+implements demo foreground hints. A and Neon, run the [independent JVM
+checks](../../../contracts/sync/lan-v1/README.md#independent-jvm-verification)
+on the frozen LAN vectors and Node-generated reverse frames before repeating
+them through Android Keystore. No application or fixture migration.

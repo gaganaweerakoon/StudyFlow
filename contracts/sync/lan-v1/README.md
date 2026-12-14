@@ -87,3 +87,24 @@ Use this transport only for the new paired-local SYNC-01 route. Legacy calendar 
 [vectors.json](vectors.json) contains synthetic initial and resume transcripts, deterministic test ECDH keys, signed credentials, encrypted controls and an application frame. The expected bytes were generated with Node’s OpenSSL-backed primitives and are verified by the Web Crypto port. Import the ephemeral JWKs or use their raw scalars and public coordinates in a native test. Run `node --test src/sync/lan/*.test.mjs` from the repository root. Installed Windows and Android, native key providers, endpoint behavior and physical hotspot scenarios require separate verification.
 
 The primitive references are [Web Cryptography API](https://www.w3.org/TR/webcrypto-1/) and [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869).
+
+## Independent JVM verification
+
+Use a disposable directory with Node 24, Kotlin 2.1.20 and JDK 21. Set
+SERIALIZATION_CP to the JVM core and JSON jars for kotlinx.serialization
+1.8.1, separated by the platform classpath delimiter. From the repository
+root on Linux run the following.
+
+```sh
+out=$(mktemp -d)
+dir=contracts/sync/lan-v1
+node "$dir/client-frames.mjs" > "$out/reverse.json"
+kotlinc "$dir/LanJvmVectorReview.kt" -cp "$SERIALIZATION_CP" -d "$out/check.jar"
+kotlin -cp "$out/check.jar:$SERIALIZATION_CP" LanJvmVectorReviewKt "$dir/vectors.json" "$out/reverse.json"
+```
+
+Both handshakes must pass, including matching host and client plaintext,
+different keys after resumption, and rejection across sessions. Synthetic
+test keys are public. Never use the test key material in any installation.
+This checker is test-only JVM code. Android Keystore and Windows CNG require
+separate device runs.
