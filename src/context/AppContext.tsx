@@ -593,6 +593,7 @@ export interface ExactDesktopWorkspaceWriter {
 
 export interface WorkspacePersistence {
   desktopSession?: {
+    sync?: import('../desktop/workspaceHost').DesktopBinding['sync'];
     session: import('../account/session').Session;
     inbox?: ReturnType<typeof import('../desktop/focusInbox').bindFocusInbox>;
     devices?: import('../desktop/workspaceHost').DesktopBinding['devices'];

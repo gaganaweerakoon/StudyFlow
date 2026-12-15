@@ -471,11 +471,11 @@ export class Replica {
     return queue.pending.length ? 'unavailable' as const : 'synced' as const
   }
 
-  async sync(trigger: Trigger = 'manual') { return this.start(trigger) }
+  async sync(trigger: Trigger = 'manual', lifecycle?: AbortSignal) { return this.start(trigger, lifecycle) }
 
-  private async start(trigger: Trigger | 'rebaseline'): Promise<SyncStatus> {
+  private async start(trigger: Trigger | 'rebaseline', lifecycle?: AbortSignal): Promise<SyncStatus> {
     const {mode, activation} = await this.snapshot()
-    if (mode === 'independent') return 'stopped' as const
+    if (lifecycle?.aborted || mode === 'independent') return 'stopped' as const
     if (this.job?.activation === activation) {
       if (trigger !== 'rebaseline' || this.job.trigger === trigger) return this.job.result
       await this.job.result
@@ -483,7 +483,7 @@ export class Replica {
       return this.start(trigger)
     }
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, this.session.signal])
+    const signal = AbortSignal.any([controller.signal, this.session.signal, ...(lifecycle ? [lifecycle] : [])])
     const run = async () => {
       try {
         const status = trigger === 'rebaseline' ? await this.resetBaseline(mode, activation, signal) :

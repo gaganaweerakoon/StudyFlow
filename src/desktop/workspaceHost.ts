@@ -20,6 +20,7 @@ export interface DesktopBinding extends Omit<Teardown,'flush'> {
   session: Session;
   /** Only the exact result of Sessions.bind following fresh native consent. */
   calendar?: Grant;
+  sync?: ReturnType<typeof import('../sync/runtime').bindSync>;
   inbox?: {handle:string; port:FocusPort; gateway:InboxGateway};
   devices?: {accounts:Accounts; accountLabel:string; actions:Pick<DeviceActions,'serviceStatus'|'stopServiceJobs'>};
   backups?: Omit<BackupPanelControls, "drive">;
@@ -77,7 +78,7 @@ export async function openDesktopWorkspace(binding?: DesktopBinding) {
     const session=sessionHandle!;
     if (binding.devices && binding.devices.accounts.sessions !== sessions) throw Error('Inactive account');
     const inbox = binding.inbox && bindFocusInbox(sessions,session,binding.inbox.handle,binding.inbox.port,binding.inbox.gateway);
-    workspace.desktopSession = {session, publisher, inbox, devices:binding.devices, backups:binding.backups,
+    workspace.desktopSession = {session, sync:binding.sync, publisher, inbox, devices:binding.devices, backups:binding.backups,
       newQueue: !saved ? newPublisherQueue(session) : undefined,
       leave: () => {
         const hooks = {
@@ -88,5 +89,6 @@ export async function openDesktopWorkspace(binding?: DesktopBinding) {
       }};
 
   }
+  binding?.sync?.start();
   return {workspace, desktopHistory:assistant.history, desktopUsage:assistant.usage, flush};
 }

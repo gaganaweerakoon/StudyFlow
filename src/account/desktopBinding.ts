@@ -1,3 +1,4 @@
+import {bindSync, type VerifiedSync} from '../sync/runtime';
 import type { DesktopBinding } from '../desktop/workspaceHost';
 import type { SnapshotDocument, SnapshotStorageOps, StoredSnapshot } from '../desktop/storage';
 import type { Grant, Identity, Sessions } from './session';
@@ -14,7 +15,7 @@ export interface DocumentCommands {
 // E's snapshotWriter admits new work only while session is live. Its previously
 // admitted saves can still drain to this handle between pause and close.
 export function desktopBinding(sessions:Sessions, opened:NativeOpen, commands:DocumentCommands,
-  teardown:Pick<DesktopBinding,'clearViews'|'stopJobs'>, nativeGrant?:Grant):DesktopBinding {
+  teardown:Pick<DesktopBinding,'clearViews'|'stopJobs'>, nativeGrant?:Grant, sync?:VerifiedSync):DesktopBinding {
   const {project,uid,workspace,device,googleSub,handle,generation,online}=opened;
   if (!handle?.trim() || !Number.isSafeInteger(generation) || generation<1 || typeof online!=='boolean')
     throw Error('Invalid native workspace receipt');
@@ -42,6 +43,7 @@ export function desktopBinding(sessions:Sessions, opened:NativeOpen, commands:Do
     try { calendar=sessions.bind(session,nativeGrant); } catch { /* optional consent stays inactive */ }
   }
   return {sessions,session,calendar,
+    sync:sync && bindSync(sessions,session,handle,sync),
     storage:{session,workspace:ops('workspace'),assistant_history:ops('assistant_history'),assistant_usage:ops('assistant_usage')},
     async stopJobs(){await Promise.all([commands.pause(handle),teardown.stopJobs()]);},
     clearViews:()=>teardown.clearViews(),

@@ -98,7 +98,7 @@ export function desktopSync(sessions:Sessions, owner:Session, replica:Replica, p
           let next=first
           while (live()) {
             pending=false
-            const status=await replica.sync(next)
+            const status=await replica.sync(next, active.signal)
             if (!live()) return 'stopped'
             // Respect pause/error states; retry via an explicit resume or a
             // subsequent connectivity or foreground notification.
