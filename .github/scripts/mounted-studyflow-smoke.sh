@@ -86,3 +86,4 @@ run_suite 'Planner to Focus and durable completion' tests/planner-focus/acceptan
 run_suite 'Android Companion to desktop Focus handoff' tests/companion-switch/linked.cjs
 run_suite 'Android Calendar acknowledgements and pair isolation' tests/companion-manual-calendar-sync/acceptance.cjs
 run_suite 'Android reconnect during an outstanding pull' tests/companion-manual-calendar-sync/reconnect.cjs
+run_suite 'Shared Tasks on desktop and Android with encrypted peer frames' tests/shared-study/acceptance.cjs

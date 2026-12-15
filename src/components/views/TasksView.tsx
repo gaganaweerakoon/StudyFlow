@@ -1,3 +1,4 @@
+import {SharedStudy} from '../../sync/SharedStudy';
 import { localDay } from '../../assistant/workspaceContext';
 import React, { startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -44,6 +45,7 @@ const PRIORITY_STYLE: Record<Priority, { label: string; color: string }> = {
 export const TasksView: React.FC = () => {
   const {
     tasks,
+    desktopSession,
     taskDueView,
     setTaskDueView,
     subjects,
@@ -219,6 +221,7 @@ export const TasksView: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-6 relative">
+      {desktopSession?.sync && <SharedStudy client={desktopSession.sync.study}/>}
       {deletionNotice && <p role="status" className="rounded-lg px-3 py-2 text-[12.5px] text-[var(--text-primary)] bg-[var(--bg-surface-subtle)]">
         {deletionNotice}
       </p>}

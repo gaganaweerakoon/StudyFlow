@@ -1,3 +1,4 @@
+import {studyWorkspace} from './workspace.ts'
 import type {Session, Sessions} from '../account/session.ts'
 import {desktopStore, desktopSync, type DesktopPort} from './desktop.ts'
 import {Replica, type Transport, type Trigger} from './replica.ts'
@@ -15,14 +16,19 @@ export interface VerifiedSync {
 
 // Only the enrolled host supplies these capabilities. No browser profile,
 // Calendar pairing token or saved credential can construct an owner here.
-export function bindSync(sessions: Sessions, owner: Session, handle: string, verified: VerifiedSync) {
+export function bindSync(sessions: Sessions, owner: Session, handle: string, verified: VerifiedSync, platform:'windows'|'android'='windows') {
   const {port, transport, peers, watch, lifecycle: {events, page}, status} = verified
   const store = desktopStore(sessions, owner, handle, port)
+  const changes = new EventTarget()
+  let lastStatus: Status | undefined
+  const changed = () => changes.dispatchEvent(new Event('change'))
   let started = false
   let generation = 0
   const visible = () => started && !owner.signal.aborted && page.visibilityState === 'visible'
   const report = (value: Status) => {
     if (visible()) {
+      lastStatus = value
+      changed()
       try { status(value) } catch { /* UI delivery cannot affect a committed exchange. */ }
     }
   }
@@ -60,5 +66,14 @@ export function bindSync(sessions: Sessions, owner: Session, handle: string, ver
     page.addEventListener('visibilitychange', () => run('foreground'), options)
     run('startup')
   }
-  return {start, account:host.account, diagnostics: () => replica.diagnostics()}
+  const study = studyWorkspace(owner,replica,platform,()=>{changed();run('manual')})
+  const account: typeof host.account = {
+    status:host.account.status,
+    async revoke(session,id) {
+      try { await host.account.revoke(session,id) }
+      finally { changed() }
+    },
+  }
+  return {start, study:{...study,changes,retry:()=>run('manual'),status:()=>lastStatus},
+    account, diagnostics: () => replica.diagnostics()}
 }

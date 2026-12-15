@@ -200,10 +200,12 @@ export class Replica {
     if (this.job && this.job.activation < activation) this.job.controller.abort()
   }
 
-  async commit(value: Operation) {
+  async commit(value: Operation, activation?: number) {
     const operation = structuredClone(value)
     return this.mutate(async data => {
       const {uid, workspace, device} = this.session
+      if (activation !== undefined && (data.activation !== activation || data.mode === 'independent'))
+        return [{status: 'stopped'}, false]
       if (operation?.ownerUid !== uid || operation.workspaceId !== workspace || operation.deviceId !== device)
         return [{status: 'denied'}, false]
       const error = await validate(operation)
@@ -578,11 +580,12 @@ export class Replica {
   }
 
   // The caller supplies a new reviewed v1 command for Keep mine. Tombstones can recover only under a new ID.
-  async resolve(reviewId: string, decision: 'mine' | 'other', value?: Operation) {
+  async resolve(reviewId: string, decision: 'mine' | 'other', value?: Operation, activation?: number) {
     const replacement = structuredClone(value)
     return this.mutate(async data => {
       const review = data.reviews.find(current => current.id === reviewId)
-      if (!review) return ['stale' as const, false]
+      if (!review || (activation !== undefined && (data.activation !== activation || key(data.mode) !== key(review.route))))
+        return ['stale' as const, false]
       const route = this.ensureRoute(data, review.route)
       const other = records(this.routeJournal(data, route)).get(review.entityId)
       if (!same(other, review.other)) return ['stale' as const, false]

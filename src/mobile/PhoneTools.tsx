@@ -1,3 +1,4 @@
+import {SharedStudy} from '../sync/SharedStudy';
 import React, {useEffect, useState} from 'react';
 import {Check, Play, Plus, X, CalendarClock, CircleCheck, Pause, Timer, ChevronRight} from 'lucide-react';
 import {useCompanion} from './CompanionContext';
@@ -14,7 +15,7 @@ export function saverStyle(){
   return styles[0];
 }
 export function LocalBoard({date,calendar=false}:{date:string;calendar?:boolean}){
-  const {focus,startCustomFocus,setActiveTab,connection}=useCompanion();
+  const {study,focus,startCustomFocus,setActiveTab,connection}=useCompanion();
   const [plan,setPlan]=useState<PhoneEntry[]|null>(()=>{try{return readPlan(localStorage.getItem(PLAN_KEY))}catch{return null}});
   const [draft,edit]=useState<PhoneEntry|null>(null);
   const [task,input]=useState('');
@@ -41,6 +42,7 @@ export function LocalBoard({date,calendar=false}:{date:string;calendar?:boolean}
     </div>
   }
   return <div className="sf-board">
+    {!calendar&&study&&<SharedStudy client={study}/>}
     {!calendar&&idle&&<section className="sf-panel sf-quick">
       <div className="sf-row"><Timer size={17}/><strong>Quick focus</strong></div>
 

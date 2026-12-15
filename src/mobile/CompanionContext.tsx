@@ -56,6 +56,7 @@ export type ManualCalendarSyncStatus = 'pending' | 'already-in-progress' | 'sync
 export type PcScheduledSwitchState = 'idle' | 'engaged' | 'offline' | 'unavailable';
 
 export interface LiveCompanionData {
+  study?: import('../sync/SharedStudy').StudyClient;
   focusOwner: OfflineFocusOwner;
   pcName: string;
   profileName?: string;
@@ -148,6 +149,7 @@ interface SnoozedWakeUp {
 }
 
 interface CompanionContextValue {
+  study?: LiveCompanionData['study'];
   // Navigation & overlays
   liveMode: boolean;
   manualCalendarSyncStatus?: ManualCalendarSyncStatus;
@@ -1700,6 +1702,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   }, [showPhoneToast]);
 
   const value: CompanionContextValue = {
+    study: live?.study,
     liveMode: Boolean(live),
     manualCalendarSyncStatus: live?.manualCalendarSyncStatus,
     calendarWeekStartMs,
