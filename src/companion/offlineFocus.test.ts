@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord } from './offlineFocus';
+import { focusCredits } from '../utils/focusCredits';
+import { completedPhoneHistory, resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord } from './offlineFocus';
 import type { FocusTimerState } from '../context/AppContext';
 import type { FocusHistoryItem } from '../types/studyflow';
 
@@ -28,4 +29,17 @@ test('active PC wins over an active phone session; otherwise phone is adopted', 
 });
 test('same calendar session is not duplicated', () => {
   assert.equal(resolveOfflineFocus({...record,calendarSessionId:'class'},idle,[{...history,calendarSessionId:'class',startedAtMs:90000,endedAtMs:150000}],160000),'pc-wins');
+});
+
+test('phone replay credits actual seconds once without inventing pause times or a minimum minute', () => {
+  const day = '2026-12-15';
+  for (const elapsedSeconds of [1, 29, 31, 59, 61, 1501]) {
+    const entry = completedPhoneHistory({...record, elapsedSeconds, endedAt:2000000, calendarSessionId:'plan'}, 'chem', day)!;
+    assert.equal(entry.id,record.id);
+    assert.equal(entry.calendarSessionId,'plan');
+    assert.deepEqual(focusCredits(entry),[{day,seconds:elapsedSeconds}]);
+    assert.equal(resolveOfflineFocus(record,idle,[entry],3000000),'imported');
+  }
+  assert.equal(completedPhoneHistory({...record,elapsedSeconds:0}, 'chem', day),undefined);
+  assert.equal(completedPhoneHistory({...record,state:'paused'}, 'chem', day),undefined);
 });

@@ -146,3 +146,15 @@ export function readActiveOfflineRecord(owner: PairingFocusBinding): OfflineFocu
     return phoneRecord(f, f.phase === 'focus' ? 'running' : f.phase === 'completed' ? 'completed' : 'paused', saved.at);
   } catch { return; }
 }
+
+// The companion reports active seconds separately from the wall-clock span.
+// Without individual pause timestamps, keep the legacy day attribution.
+export function completedPhoneHistory(record: OfflineFocusRecord, subjectId: string, completedAt: string): FocusHistoryItem | undefined {
+  if (record.state !== 'completed' || !validOfflineRecord(record) || record.elapsedSeconds === 0) return;
+  return {
+    id: record.id, subjectId, taskTitle: record.title,
+    calendarSessionId: record.calendarSessionId ?? null, mode: 'Custom',
+    durationMinutes: record.elapsedSeconds / 60, completedAt, qualityRating: 0,
+    startedAtMs: record.startedAt, endedAtMs: record.endedAt, source: 'phone',
+  };
+}

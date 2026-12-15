@@ -111,7 +111,7 @@ import {
   createPortableStudyBackup, isPortableUndoCheckpoint, previewPortableStudyBackup, readPortableStudyBackup,
   type PortableBackupControls, type PortableRestorePreview,
 } from '../portableStudyBackup';
-import { resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
+import { completedPhoneHistory, resolveOfflineFocus, validOfflineRecord, type OfflineFocusRecord, type OfflineReceipts } from '../companion/offlineFocus';
 import { applyExactFlashcardReview, type FlashcardReviewData } from '../utils/flashcardReviewHistory';
 import { type TaskScope, type ReviewRating } from '../utils/studyLogic';
 import { removeLegacySubject, unassignSubject } from '../utils/subjectReferences';
@@ -2304,13 +2304,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         subjects.find(s => s.name.toLowerCase() === record.subjectName.toLowerCase() ||
           s.code.toLowerCase() === record.subjectName.toLowerCase());
       if (decision === 'imported' && record.state === 'completed') {
-        setFocusHistory(prev => prev.some(h => h.id === record.id) ? prev : [{
-          id: record.id, subjectId: subject?.id ?? '', taskTitle: record.title,
-          calendarSessionId: record.calendarSessionId ?? null, mode: 'Custom',
-          durationMinutes: Math.max(1, Math.round(record.elapsedSeconds / 60)),
-          completedAt: localDay(new Date(record.endedAt)), qualityRating: 0,
-          startedAtMs: record.startedAt, endedAtMs: record.endedAt, source: 'phone',
-        }, ...prev]);
+        const entry = completedPhoneHistory(record, subject?.id ?? '', localDay(new Date(record.endedAt)));
+        if (!entry) return;
+        setFocusHistory(prev => prev.some(h => h.id === entry.id) ? prev : [entry, ...prev]);
         setFocusTimer(prev => prev.mobileRunId !== record.id ? prev : {
           ...prev, running: false, elapsedSeconds: 0, secondsLeft: prev.totalSeconds,
           pausedFocus: undefined, completionModalOpen: false, startedAtMs: undefined, mobileRunId: undefined,
