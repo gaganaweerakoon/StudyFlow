@@ -1,3 +1,4 @@
+import { confirmPublication } from '../companion/publication';
 import {projectHistory} from '../utils/focusCredits';
 import { completedTaskReviewMatches, type ApprovedCompletedTaskReview, type CompletedTaskResult } from '../assistant/completedTaskReview';
 import { patchMemoryField, type ExplicitMemoryCommit, type ExplicitMemoryOutcome } from '../assistant/studyPreferences';
@@ -299,6 +300,7 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
   hasPendingCalendarWrites: () => boolean;
   applyReviewedCalendarMove: (plan:CalendarMovePlan) => boolean;
@@ -1135,6 +1137,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (savedSnapshot.current === snapshot && !workspace.writer.hasPending?.()) return;
     return saveLatestOrdinaryWorkspace();
   }, [workspace, snapshot, saveLatestOrdinaryWorkspace, reviewedFixture, queueExclusiveWorkspaceWrite]);
+
+  const confirmCompanionSnapshot = useCallback(() => confirmPublication(snapshot, saveWorkspace,
+    () => workspace && mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+      !workspace.desktopSession?.session.signal.aborted && !workspaceReplacementRef.current &&
+      !taskWorkspaceReplacingRef.current && !reviewedAttempt.current ? latestSnapshotRef.current : undefined,
+    () => workspace?.writer.hasPending?.() ? undefined : savedSnapshot.current,
+  ), [workspace, snapshot, saveWorkspace]);
 
   const sameReviewedRecordOwner = (plan:Pick<CalendarMovePlan,'epoch'|'stillAuthorized'>) => Boolean(workspace) && mountedWorkspaceRef.current &&
     liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === plan.epoch &&
@@ -4207,6 +4216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
           workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || Boolean(reviewedAttempt.current) ||

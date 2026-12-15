@@ -32,7 +32,7 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
 }
 
 export function PublishCompanionCalendar() {
-  const { sessions, subjects, focusClock, preferences, applyPhoneFocusAction, saveWorkspace,
+  const { sessions, subjects, focusClock, preferences, applyPhoneFocusAction, confirmCompanionSnapshot,
     canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, commitPhoneFocusSwitch, companionSwitchReceipts } = useApp();
   const commandHandler = useRef(applyPhoneFocusAction);
   commandHandler.current = applyPhoneFocusAction;
@@ -49,7 +49,7 @@ export function PublishCompanionCalendar() {
     const publish = async () => {
       try {
         // Only acknowledge offline records after the corresponding workspace is saved.
-        await saveWorkspace();
+        await confirmCompanionSnapshot();
         if (!active) return;
         await invoke('local_companion', {
           action: 'publish', events: calendarEvents(sessions),
@@ -63,7 +63,7 @@ export function PublishCompanionCalendar() {
     void publish();
     const interval = window.setInterval(() => void publish(), 30_000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [sessions, subjects, focusClock, preferences.name, preferences.offlineFocusReceipts, saveWorkspace, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts]);
+  }, [sessions, subjects, focusClock, preferences.name, preferences.offlineFocusReceipts, confirmCompanionSnapshot, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts]);
 
   // Phone commands are authenticated and queued by the TLS companion service.
   // Drain them on the desktop UI thread so the real React timer state changes.
@@ -128,7 +128,7 @@ interface LinkStatus { pc: string; phone: string | null; lastSync: number | null
 interface Invitation { qr: string; seconds: number }
 
 export function DesktopPairing() {
-  const { sessions, subjects, focusClock, preferences, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts } = useApp();
+  const { sessions, subjects, focusClock, preferences, confirmCompanionSnapshot, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts } = useApp();
   const [link, setLink] = useState<LinkStatus>();
   const [qr, setQr] = useState<Invitation>();
   const [busy, setBusy] = useState(false);
@@ -159,6 +159,7 @@ export function DesktopPairing() {
     setStatus('');
     try {
       if (action === 'invite') {
+        await confirmCompanionSnapshot();
         setQr(await invoke<Invitation>('local_companion', { action, events: calendarEvents(sessions), focus: { ...focusClock, profileName: preferences.name, offlineSyncVersion: 1, offlineReceipts: preferences.offlineFocusReceipts, ...(canCommitPhoneFocusSwitch ? {focusSwitchVersion:1, focusSwitchAuthority:phoneFocusSwitchAuthority, focusSwitchReceipts:companionSwitchReceipts} : {}), subjects: subjects.filter(s => !s.archived).slice(0, 100).map(({ id, code, name, color }) => ({ id, code, name, color })) } }));
       } else if (action === 'test') {
         const result = await invoke<{ pc: string; addresses: string[]; port: number }>('local_companion', { action });
