@@ -1,3 +1,4 @@
+import {activeIntervals,localClock,splitHours,type Interval} from '../study/intervals.ts'
 import type {Session} from '../account/session.ts'
 import {canonical,digest,records,type Operation} from './protocol.ts'
 import type {Replica,ReplicaState} from './replica.ts'
@@ -8,15 +9,38 @@ type Edit =
   | {kind:'rename'; title:string}
   | {kind:'complete'; completed:boolean}
   | {kind:'delete'}
+  | {kind:'schedule'; title:string; subjectId:string; date:string; wallTime:string; durationMinutes:number; zone:string}
   | {kind:'move'; date:string; wallTime:string}
 
 function project(data:ReplicaState) {
   const types=new Map(data.journal.changes.map(op=>[op.entityId,op.entityType]))
   const rows=Array.from(records(data.journal),([id,row])=>({id,type:types.get(id),...row}))
     .filter(row=>!row.deleted)
+  // Use the recorded time zone on both clients, even when travelling. A
+  // concurrent timer overlap needs review before displaying a daily total.
+  const origins=new Map(data.journal.changes.filter(op=>op.action==='create').map(op=>[op.entityId,op.origin]))
+  const actual=new Map<string,number>()
+  const spans:Interval[]=[]
+  let reviewTime=false
+  for(const row of rows.filter(row=>row.type==='focus')){
+    const {start,end,breaks,zone,subjectId}=row.fields
+    const intervals=activeIntervals({start,end,breaks,zone,subjectId,source:origins.get(row.id)==='android'?'phone':'pc'})
+    if(!intervals){reviewTime=true;continue}
+    const clock=localClock(zone)
+    for(const span of intervals){
+      spans.push(span)
+      for(const part of splitHours(span,clock)){
+        const key=part.day+' · '+zone
+        actual.set(key,(actual.get(key)??0)+part.end-part.start)
+      }
+    }
+  }
+  spans.sort((a,b)=>a.start-b.start)
+  if(spans.some((span,i)=>i>0 && spans[i-1].end>span.start)) reviewTime=true
   const active=canonical(data.mode)
   const route=data.routes.find(item=>canonical(item.route)===active)
   return {
+    actual:reviewTime?null:Array.from(actual,([day,ms])=>({day,seconds:ms/1000})).sort((a,b)=>a.day.localeCompare(b.day)),
     activation:data.activation,
     mode:data.mode==='independent'?'independent':data.mode.kind,
     pending:route?.pending.length ?? 0,
@@ -46,7 +70,11 @@ export function studyWorkspace(owner:Session,replica:Replica,origin:Operation['o
     async view(){return project(await replica.snapshot())},
     async edit(activation:number,change:Edit,target?:Target) {
       let op:Operation
-      if(change.kind==='subject' || change.kind==='task') {
+      if(change.kind==='schedule'){
+        const {title,subjectId,date,wallTime,durationMinutes,zone}=change
+        op=await operation('planner',crypto.randomUUID(),0,'create',{title:title.trim(),subjectId,date,wallTime,
+          durationMinutes,zone,taskId:null,seriesId:null,originalDate:null,recurrence:'none',exceptionIds:[]})
+      } else if(change.kind==='subject' || change.kind==='task') {
         const fields=change.kind==='subject'?{title:change.title.trim()}:
           {title:change.title.trim(),subjectId:change.subjectId,completed:false}
         op=await operation(change.kind,crypto.randomUUID(),0,'create',fields)

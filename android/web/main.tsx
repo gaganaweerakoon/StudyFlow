@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import type { bindSync } from '../../src/sync/runtime';
 import { relayRequest, type CompanionCalendar, type CompanionFocusUpdate, type CompanionFocusSnapshot, type CompanionFocusCommand, type CompanionControlScope } from '../../src/companion/client';
 import { readCompanionSwitchRequest, type CompanionSwitchRequest } from '../../src/companion/focusSwitch';
 import { receiptMatches } from '../../src/companion/focusSwitchCommit';
@@ -94,7 +94,10 @@ function loadPairing(): PhonePair | null {
 
 const pairSyncKey = (binding: PairingFocusBinding) => 'studyflow.phone.lastSync:v2:pair:' + binding;
 
-function AndroidCompanion() {
+// Only an enrolled native workspace may supply this runtime. The optional
+// Calendar pairing and the standalone board never grant workspace access.
+export function AndroidCompanion({workspace}: {workspace?:ReturnType<typeof bindSync>}) {
+  useEffect(()=>{workspace?.start()},[workspace]);
   const [offline, setOffline] = useState(true);
   const [pair, setPair] = useState<PhonePair | null>(loadPairing);
   const [busy, setBusy] = useState(false);
@@ -613,6 +616,7 @@ ${diagnostic}`).then(
   const { epoch: renderedLinkEpoch, focusEpoch: renderedFocusEpoch } = link.current;
   return (
     <MobileCompanionApp key={pair?.focusBinding ?? STANDALONE_FOCUS_OWNER} installed live={{
+      study: workspace?.study,
       focusOwner: pair?.focusBinding ?? STANDALONE_FOCUS_OWNER,
       isPaired: Boolean(pair),
       connected,
@@ -673,5 +677,3 @@ ${diagnostic}`).then(
     }} />
   );
 }
-
-createRoot(document.getElementById('root')!).render(<AndroidCompanion />);

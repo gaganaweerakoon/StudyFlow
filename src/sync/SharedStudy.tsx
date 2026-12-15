@@ -89,12 +89,34 @@ function SharedRows({client,view}:{client:StudyClient;view:StudyView}) {
         </form>
       </details>
     </div>)}
+    {view.subjects.length>0 && <details>
+      <summary>Plan a shared session</summary>
+      <form className="flex flex-wrap gap-2" onSubmit={e=>{
+        e.preventDefault()
+        const fields=new FormData(e.currentTarget)
+        edit({kind:'schedule',title:title(e.currentTarget),subjectId:String(fields.get('subject')),
+          date:String(fields.get('date')),wallTime:String(fields.get('time')),
+          zone:Intl.DateTimeFormat().resolvedOptions().timeZone,durationMinutes:Number(fields.get('duration'))},
+          undefined,e.currentTarget)
+      }}>
+        <select name="subject" aria-label="Session subject" required>
+          {view.subjects.map(s=><option key={s.id} value={s.id}>{s.fields.title}</option>)}
+        </select>
+        <input name="title" aria-label="Session title" placeholder="Session title" required maxLength={120}/>
+        <input name="date" aria-label="Planned date" type="date" required/>
+        <input name="time" aria-label="Planned time" type="time" required/>
+        <input name="duration" aria-label="Planned minutes" type="number" min={1} max={1440} required defaultValue={25}/>
+        <button>Schedule session</button>
+      </form>
+    </details>}
+    {view.actual===null ? <p role="alert">Recorded time needs review for overlapping or invalid intervals.</p> :
+      view.actual.map(({day,seconds})=><p key={day}>{day} · {Math.floor(seconds/60)}m {Math.floor(seconds%60)}s recorded</p>)}
     {view.planner.map(row=><form key={row.id+':'+row.revision} onSubmit={e=>{
       e.preventDefault()
       const fields=new FormData(e.currentTarget)
       edit({kind:'move',date:String(fields.get('date')),wallTime:String(fields.get('time'))},row)
     }}>
-      <p>{row.fields.title} · {row.fields.zone}</p>
+      <p>{row.fields.title} · {row.fields.durationMinutes}m planned · {row.fields.zone}</p>
       <input aria-label="Session date" type="date" required name="date" defaultValue={row.fields.date}/>
       <input aria-label="Session time" type="time" required name="time" defaultValue={row.fields.wallTime}/>
       <button>Move this occurrence</button>

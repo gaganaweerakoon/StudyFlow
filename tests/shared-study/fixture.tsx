@@ -4,7 +4,7 @@ import {desktopBinding} from '../../src/account/desktopBinding'
 import {openDesktopWorkspace} from '../../src/desktop/workspaceHost'
 import {AppProvider} from '../../src/context/AppContext'
 import {TasksView} from '../../src/components/views/TasksView'
-import {MobileCompanionApp} from '../../src/mobile/MobileCompanionApp'
+import {AndroidCompanion} from '../../android/web/main'
 import {bindSync,type VerifiedSync} from '../../src/sync/runtime'
 import '../../src/index.css'
 
@@ -33,10 +33,7 @@ async function mount(){
   const noop=async()=>{}
   if(phone){
     const runtime=bindSync(sessions,sessions.open(opened),opened.handle,sync,'android')
-    runtime.start()
-    root.render(<MobileCompanionApp installed live={{study:runtime.study,focusOwner:'standalone',
-      isPaired:false,pcName:'',busy:false,pcScheduledSwitchState:()=>'offline',
-      onSync:noop,onReconnect:noop,onPair:noop,onForget:noop}}/>)
+    root.render(<AndroidCompanion workspace={runtime}/>)
   }else{
     const binding=desktopBinding(sessions,opened,{
       async load(){return null},async save(_h,_name,revision){return revision+1},pause:noop,close:noop,
