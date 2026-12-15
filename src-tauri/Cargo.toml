@@ -19,12 +19,13 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "for
 base64 = "0.23"
 studyflow-assistant = { path = "assistant" }
 tokio = { version = "1", features = ["macros", "sync"] }
+studyflow-sync-keys = { path = "sync-keys" }
 studyflow-sync-store = { path = "sync-store" }
 studyflow-storage = { path = "storage" }
 studyflow-local-companion = { path = "local-companion" }
 
 [workspace]
-exclude = ["sync-store"]
+exclude = ["sync-store", "sync-keys"]
 members = ["assistant", "storage", "local-companion", "native-note-webview-fixture"]
 resolver = "2"
 

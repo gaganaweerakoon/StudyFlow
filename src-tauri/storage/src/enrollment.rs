@@ -66,7 +66,7 @@ impl EnrollmentRegistry {
         uid: &str,
         google_sub: &str,
     ) -> Result<Enrollment> {
-        self.enroll(project, uid, google_sub, None)
+        self.enroll(project, uid, google_sub, None, || true)
     }
 
     /// Register a workspace whose ownership the native caller already verified
@@ -77,12 +77,24 @@ impl EnrollmentRegistry {
         owner: &Owner,
         google_sub: &str,
     ) -> Result<Enrollment> {
+        self.reserve_known_workspace(owner, google_sub, || true)
+    }
+
+    /// Check current native membership under the write lock, including retries.
+    /// A reservation only assigns an ID. Opening requires a separate issuance.
+    pub fn reserve_known_workspace(
+        &mut self,
+        owner: &Owner,
+        google_sub: &str,
+        authorized: impl Fn() -> bool,
+    ) -> Result<Enrollment> {
         owner.key()?;
         self.enroll(
             &owner.project,
             &owner.uid,
             google_sub,
             Some(&owner.workspace),
+            authorized,
         )
     }
 
@@ -92,11 +104,15 @@ impl EnrollmentRegistry {
         uid: &str,
         google_sub: &str,
         known: Option<&str>,
+        authorized: impl Fn() -> bool,
     ) -> Result<Enrollment> {
         let (identity, subject) = claims(project, uid, google_sub)?;
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !authorized() {
+            return Err(StorageError::Conflict.into());
+        }
         let prior = tx
             .query_row(
                 "SELECT workspace,device,known,revoked,subject FROM profiles WHERE identity=?",
@@ -112,39 +128,33 @@ impl EnrollmentRegistry {
                 },
             )
             .optional()?;
-        let (workspace, device, kind) = if let Some((
-            workspace,
-            device,
-            is_known,
-            revoked,
-            verified_subject,
-        )) = prior
-        {
-            if revoked
-                || subject != verified_subject
-                || known.is_some_and(|requested| !is_known || requested != workspace)
-            {
-                return Err(StorageError::Conflict.into());
-            }
-            let kind = if is_known {
-                EnrollmentKind::VerifiedWorkspace
+        let (workspace, device, kind) =
+            if let Some((workspace, device, is_known, revoked, verified_subject)) = prior {
+                if revoked
+                    || subject != verified_subject
+                    || known.is_some_and(|requested| !is_known || requested != workspace)
+                {
+                    return Err(StorageError::Conflict.into());
+                }
+                let kind = if is_known {
+                    EnrollmentKind::VerifiedWorkspace
+                } else {
+                    EnrollmentKind::Local
+                };
+                (workspace, device, kind)
             } else {
-                EnrollmentKind::Local
-            };
-            (workspace, device, kind)
-        } else {
-            if tx
-                .prepare("SELECT 1 FROM profiles WHERE subject=?")?
-                .exists([&subject])?
-            {
-                return Err(StorageError::Conflict.into());
-            }
-            let (workspace, kind) = match known {
-                Some(workspace) => (workspace.to_owned(), EnrollmentKind::VerifiedWorkspace),
-                None => (random_id(&tx, "w_")?, EnrollmentKind::Local),
-            };
-            let device = random_id(&tx, "d_")?;
-            tx.execute(
+                if tx
+                    .prepare("SELECT 1 FROM profiles WHERE subject=?")?
+                    .exists([&subject])?
+                {
+                    return Err(StorageError::Conflict.into());
+                }
+                let (workspace, kind) = match known {
+                    Some(workspace) => (workspace.to_owned(), EnrollmentKind::VerifiedWorkspace),
+                    None => (random_id(&tx, "w_")?, EnrollmentKind::Local),
+                };
+                let device = random_id(&tx, "d_")?;
+                tx.execute(
                 "INSERT INTO profiles(identity,subject,workspace,device,known) VALUES(?,?,?,?,?)",
                 params![
                     identity,
@@ -154,8 +164,11 @@ impl EnrollmentRegistry {
                     kind == EnrollmentKind::VerifiedWorkspace
                 ],
             )?;
-            (workspace, device, kind)
-        };
+                (workspace, device, kind)
+            };
+        if !authorized() {
+            return Err(StorageError::Conflict.into());
+        }
         tx.commit()?;
         Ok(Enrollment {
             owner: Owner {
@@ -171,11 +184,21 @@ impl EnrollmentRegistry {
     /// Check only the exact trusted-vault binding. A missing, mismatched, or
     /// revoked binding has the same result and never returns personal data.
     pub fn verify_offline(&self, owner: &Owner, device: &str, google_sub: &str) -> Result<()> {
+        self.verify_kind(owner, device, google_sub, EnrollmentKind::Local)
+    }
+
+    pub fn verify_kind(
+        &self,
+        owner: &Owner,
+        device: &str,
+        google_sub: &str,
+        kind: EnrollmentKind,
+    ) -> Result<()> {
         owner.key()?;
         let (identity, subject) = claims(&owner.project, &owner.uid, google_sub)?;
         let exists = self.0.prepare(
-            "SELECT 1 FROM profiles WHERE identity=? AND workspace=? AND device=? AND subject=? AND revoked=0",
-        )?.exists(params![identity, owner.workspace, device, subject])?;
+            "SELECT 1 FROM profiles WHERE identity=? AND workspace=? AND device=? AND subject=? AND revoked=0 AND known=?",
+        )?.exists(params![identity, owner.workspace, device, subject,kind==EnrollmentKind::VerifiedWorkspace])?;
         if !exists {
             return Err(StorageError::Conflict.into());
         }
@@ -277,6 +300,35 @@ mod tests {
                 && !text.contains("synthetic-a")
                 && !text.contains("test-project")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_registration_rolls_back_and_never_unlocks_as_local() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut registry = EnrollmentRegistry::open(root.path())?;
+        let owner = Owner {
+            project: "demo".into(),
+            uid: "fixture".into(),
+            workspace: "space".into(),
+        };
+        let valid = std::cell::Cell::new(true);
+        assert!(registry
+            .reserve_known_workspace(&owner, "sub", || valid.replace(false))
+            .is_err());
+        assert!(!registry.0.prepare("SELECT 1 FROM profiles")?.exists([])?);
+        let device = registry
+            .reserve_known_workspace(&owner, "sub", || true)?
+            .device;
+        assert!(registry
+            .reserve_known_workspace(&owner, "sub", || false)
+            .is_err());
+        assert!(registry.verify_offline(&owner, &device, "sub").is_err());
+        registry.verify_kind(&owner, &device, "sub", EnrollmentKind::VerifiedWorkspace)?;
+        registry.revoke(&owner, &device)?;
+        assert!(registry
+            .verify_kind(&owner, &device, "sub", EnrollmentKind::VerifiedWorkspace)
+            .is_err());
         Ok(())
     }
 

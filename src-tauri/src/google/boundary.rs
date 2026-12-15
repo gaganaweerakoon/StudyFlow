@@ -15,6 +15,11 @@ use studyflow_storage::{
     enrollment::{Enrollment, EnrollmentRegistry},
     restore,
 };
+use studyflow_sync_keys::{
+    KeyError, RegisteredWorkspaceDevice, ReservedWorkspaceMembership, VerifiedWindowsEnrollment,
+    VerifiedWorkspaceDevice, VerifiedWorkspaceMembership, WorkspaceOpening,
+};
+use studyflow_storage::enrollment::EnrollmentKind;
 use uuid::Uuid;
 
 const LOCKED: &str = "Session locked. Reopen with the verified owner.";
@@ -56,6 +61,7 @@ struct Active {
     root: std::path::PathBuf,
     database: std::path::PathBuf,
     stage: Option<(String, restore::Staged, bool)>,
+    enrollment: Option<VerifiedWindowsEnrollment>,
     paused: bool,
     online_until: u64,
     calendar_until: u64,
@@ -109,6 +115,81 @@ impl Boundary {
             .enroll_local(&proof.project, &proof.uid, &proof.google_sub)
             .map_err(|_| LOCKED.into())
     }
+    // These typed capabilities come from the native authority verifier only.
+    // Epoch readers must inspect current trusted state without making network calls.
+    pub fn reserve_workspace<'a>(
+        &self,
+        attempt: &str,
+        root: &Path,
+        proof: &Verified,
+        workspace: &str,
+        membership: VerifiedWorkspaceMembership<'a>,
+        current_epoch: impl Fn() -> Option<u64>,
+    ) -> Result<ReservedWorkspaceMembership<'a>, String> {
+        let state = self.0.lock().map_err(|_| LOCKED)?;
+        if !matches!(&*state, State::Opening(id) if id == attempt) {
+            return Err(LOCKED.into());
+        }
+        let opening = WorkspaceOpening {
+            attempt, project: &proof.project, uid: &proof.uid, workspace,
+            google_sub: &proof.google_sub, login_until_ms: proof.until_ms,
+        };
+        let mut registry = EnrollmentRegistry::open(root).map_err(|_| RECOVER)?;
+        membership.reserve_with(&opening, now()?, |verified, fence| {
+            let owner = Owner {
+                project: verified.project.into(), uid: verified.uid.into(),
+                workspace: verified.workspace.into(),
+            };
+            let row = registry.reserve_known_workspace(&owner, verified.google_sub, || {
+                matches!(&*state, State::Opening(id) if id == verified.attempt)
+                    && current_epoch().is_some_and(|epoch|
+                        now().is_ok_and(|time| fence.allows(epoch, time)))
+            }).map_err(|_| KeyError::Enrollment)?;
+            if row.kind != EnrollmentKind::VerifiedWorkspace {
+                return Err(KeyError::Enrollment);
+            }
+            Ok(RegisteredWorkspaceDevice {
+                project: row.owner.project, uid: row.owner.uid, workspace: row.owner.workspace,
+                device_id: row.device,
+            })
+        }).map_err(|_| LOCKED.into())
+    }
+
+    pub fn open_issued(
+        &self,
+        attempt: &str,
+        root: &Path,
+        proof: &Verified,
+        issued: VerifiedWorkspaceDevice<'_>,
+        current_epoch: impl FnOnce() -> Option<u64>,
+        vault: &impl Vault,
+    ) -> Result<Value, String> {
+        let registered = issued.registered();
+        let owner = Owner {
+            project: registered.project.clone(), uid: registered.uid.clone(),
+            workspace: registered.workspace.clone(),
+        };
+        let device = registered.device_id.clone();
+        let result = self.finish_with_primary(
+            attempt, root, owner, device, Some(proof), vault, None,
+            |owner, device| {
+                EnrollmentRegistry::open(root).map_err(|_| RECOVER)?
+                    .verify_kind(owner, device, &proof.google_sub, EnrollmentKind::VerifiedWorkspace)
+                    .map_err(|_| LOCKED)?;
+                let opening = WorkspaceOpening {
+                    attempt, project: &proof.project, uid: &proof.uid, workspace: &owner.workspace,
+                    google_sub: &proof.google_sub, login_until_ms: proof.until_ms,
+                };
+                issued.authorize_opening(&opening, current_epoch().ok_or(LOCKED)?, now()?)
+                    .map(Some).map_err(|_| LOCKED.into())
+            },
+        );
+        if result.is_err() {
+            self.cancel(attempt);
+        }
+        result
+    }
+
     pub fn open_enrolled(
         &self,
         attempt: &str,
@@ -174,6 +255,7 @@ impl Boundary {
                 None,
                 vault,
                 Some((primary.clone(), subject)),
+                |_, _| Ok(None),
             )
         })();
         if result.is_err() {
@@ -191,7 +273,7 @@ impl Boundary {
         proof: Option<&Verified>,
         vault: &impl Vault,
     ) -> Result<Value, String> {
-        self.finish_with_primary(id, root, owner, device, proof, vault, None)
+        self.finish_with_primary(id, root, owner, device, proof, vault, None, |_, _| Ok(None))
     }
     fn finish_with_primary(
         &self,
@@ -202,6 +284,7 @@ impl Boundary {
         proof: Option<&Verified>,
         vault: &impl Vault,
         primary: Option<(Owner, String)>,
+        authorize: impl FnOnce(&Owner, &str) -> Result<Option<VerifiedWindowsEnrollment>, String>,
     ) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| LOCKED)?;
         if !matches!(&*state,State::Opening(k) if k==id) {
@@ -240,6 +323,7 @@ impl Boundary {
         if proof.is_none() && !owner.path(&dir).map_err(|_| LOCKED)?.is_file() {
             return Err(RECOVER.into());
         }
+        let enrollment = authorize(&owner, &device)?;
         let db = Repository::open(&dir, &owner).map_err(|_| RECOVER)?;
         if let Some(p) = proof {
             vault.remember(&owner, &device, p)?;
@@ -257,6 +341,7 @@ impl Boundary {
             sub,
             handle,
             db,
+            enrollment,
             paused: false,
             online_until: proof.map_or(0, |p| p.until_ms),
             calendar_until: 0,
@@ -301,7 +386,8 @@ impl Boundary {
 
     pub fn replica_read(&self, h: &str) -> Result<Value, String> {
         self.with(h, |a| {
-            if a.paused || a.stage.is_some() {
+            let enrolled = a.enrollment.as_ref().ok_or(LOCKED)?;
+            if a.paused || a.stage.is_some() || enrolled.credential().expires_at <= now()? {
                 return Err(LOCKED.into());
             }
             let row = studyflow_sync_store::read_bound(&a.db, &a.owner, &a.device)
@@ -314,7 +400,8 @@ impl Boundary {
         &self, h: &str, expected: u64, operation: String, value: Value,
     ) -> Result<Value, String> {
         self.with(h, |a| {
-            if a.paused || a.stage.is_some() {
+            let enrolled = a.enrollment.as_ref().ok_or(LOCKED)?;
+            if a.paused || a.stage.is_some() || enrolled.credential().expires_at <= now()? {
                 return Err(LOCKED.into());
             }
             let receipt = studyflow_sync_store::commit_bound(
@@ -588,6 +675,8 @@ mod tests {
         assert!(start("a", Some(&proof("b"))).is_err());
         let a = start("a", Some(&proof("a")))?;
         let h = a["handle"].as_str().unwrap();
+        assert!(state.replica_read(h).is_err());
+        assert!(state.replica_commit(h, 0, "sync:local".into(), json!({})).is_err());
         let op = Mutation {
             entity: "focus".into(),
             operation: "one".into(),
