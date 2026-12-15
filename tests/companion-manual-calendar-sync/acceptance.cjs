@@ -56,6 +56,11 @@ async function sheet(p){
   await button(p,/^PC connection status:/u).click();
   await dialog(p).waitFor();
 }
+async function pairingSettings(p){
+  await button(nav(p),'Settings').click();
+  await p.locator('summary').filter({hasText:'PC sync'}).click();
+  await button(p,'Pair a Windows PC').waitFor();
+}
 async function mount(browser,fn,expectedUploads=[]){
   const profile=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Colombo',serviceWorkers:'block'});
   const blocked=[];
@@ -75,8 +80,11 @@ async function mount(browser,fn,expectedUploads=[]){
     window.fixturePc.timer('A',{calendarSessionId:'old-exact-pc-run',taskTitle:title,phase:'focus',mode:'Custom',
       running:true,secondsLeft:900,totalSeconds:1500,elapsedSeconds:600,startedAtMs:Date.now()-600000});
   },timerTitle);
-  await button(p,'Scan QR code').click();
+  await pairingSettings(p);
+  await p.locator('summary').filter({hasText:'Permissions'}).click();
+  await button(p,'Open permission setup').click();
   await button(p.getByRole('dialog',{name:'StudyFlow permission setup',exact:true}),'Continue for now').click();
+  await button(p,'Pair a Windows PC').click();
   const paired=await until(()=>pair(p),v=>v?.userName==='Fixture PC A','authorized fake PC pair A');
   await until(()=>widget(p),w=>w?.focus.title===timerTitle,'current Windows timer shown');
   // Pairing can cause an immediate pull. Wait for it before holding a test reply.
@@ -204,11 +212,11 @@ async function forgetWhilePending(br){
     await notice(p,'Syncing calendar…').waitFor();
     await button(dialog(p),'Forget this PC').click();
     await button(dialog(p),'Forget pairing').click();
-    await button(p,'Scan QR code').waitFor();
+    await pairingSettings(p);
     // Complete the old FIFO request before starting the next pairing.
     await p.evaluate(()=>window.fixturePc.releaseCalendar());
     await p.evaluate(()=>window.fixturePc.select('B'));
-    await button(p,'Scan QR code').click();
+    await button(p,'Pair a Windows PC').click();
     const b=await until(()=>pair(p),v=>v?.userName==='Fixture PC B','different authorized fake PC');
     assert.notEqual(b.focusBinding,paired.focusBinding);
     await sheet(p);
@@ -245,11 +253,11 @@ async function calendarAcceptedBeforeOptionalUpload(br,forget=false){
     if(forget){
       await button(dialog(p),'Forget this PC').click();
       await button(dialog(p),'Forget pairing').click();
-      await button(p,'Scan QR code').waitFor();
+      await pairingSettings(p);
       await p.evaluate(()=>window.fixturePc.release('A'));
       await clock(p,2);
       await p.evaluate(()=>window.fixturePc.select('B'));
-      await button(p,'Scan QR code').click();
+      await button(p,'Pair a Windows PC').click();
       const b=await until(()=>pair(p),v=>v?.userName==='Fixture PC B','different PC after accepted A calendar');
       await sheet(p);
       await dialog(p).getByText('Last calendar sync: 15:32',{exact:true}).waitFor();
@@ -281,7 +289,7 @@ async function calendarAcceptedBeforeOptionalUpload(br,forget=false){
 
 async function main(){
   assert.match(origin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
-  const br=await chromium.launch({args:['--no-sandbox']});
+  const br=await chromium.launch({executablePath:process.env.PIP_CHROMIUM,args:['--no-sandbox']});
   try{
     if(partialRed) await calendarAcceptedBeforeOptionalUpload(br);
     else { await sequential(br);await contention(br);if(!red){await linkLoss(br);await forgetWhilePending(br);await calendarAcceptedBeforeOptionalUpload(br);await calendarAcceptedBeforeOptionalUpload(br,true);} }

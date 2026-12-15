@@ -64,7 +64,7 @@ wait_for_fixture companion "$phone/" "${servers[1]}"
 
 test_env=("${env_base[@]}" "PIP_DRIVER=$driver"
   "ASSISTANT_REMOUNT_ORIGIN=$desktop" "PLANNER_FOCUS_ORIGIN=$desktop"
-  "COMPANION_COMMIT_ORIGIN=$desktop" "COMPANION_SWITCH_ORIGIN=$phone")
+  "COMPANION_COMMIT_ORIGIN=$desktop" "COMPANION_SWITCH_ORIGIN=$phone" "COMPANION_MANUAL_SYNC_ORIGIN=$phone")
 if [[ -n ${PLAYWRIGHT_BROWSERS_PATH:-} ]]; then test_env+=("PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH"); fi
 if [[ -n ${PIP_CHROMIUM:-} ]]; then test_env+=("PIP_CHROMIUM=$PIP_CHROMIUM"); fi
 if [[ -n ${FONTCONFIG_FILE:-} ]]; then test_env+=("FONTCONFIG_FILE=$FONTCONFIG_FILE"); fi
@@ -84,3 +84,5 @@ run_suite() {
 run_suite 'Pip history after desktop sign-out and remount' tests/assistant-remount/acceptance.cjs
 run_suite 'Planner to Focus and durable completion' tests/planner-focus/acceptance.cjs
 run_suite 'Android Companion to desktop Focus handoff' tests/companion-switch/linked.cjs
+run_suite 'Android Calendar acknowledgements and pair isolation' tests/companion-manual-calendar-sync/acceptance.cjs
+run_suite 'Android reconnect during an outstanding pull' tests/companion-manual-calendar-sync/reconnect.cjs
