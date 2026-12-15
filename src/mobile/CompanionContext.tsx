@@ -3,7 +3,7 @@ import type { ThemeId } from '../types/studyflow';
 import type { CompanionSwitchRequest } from '../companion/focusSwitch';
 import type { CompanionCalendar, CompanionFocusCommand, CompanionFocusUpdate } from '../companion/client';
 import {
-  ownOfflineReceipt, phoneRecord, queueOfflineRecord, readStoredLocalFocus, STANDALONE_FOCUS_OWNER,
+  ownOfflineReceipt, phoneRecord, queueOfflineRecord, restoreOfflineFocus, STANDALONE_FOCUS_OWNER,
   writeStoredLocalFocus, type OfflineFocusOwner,
 } from '../companion/offlineFocus';
 import {
@@ -332,7 +332,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
   const [focus, setFocus] = useState<CompanionFocusState>(() => {
     if (!live) return makeInitialFocus();
     try {
-      const saved = readStoredLocalFocus(focusOwner);
+      const saved = restoreOfflineFocus(focusOwner);
       if (saved?.focus?.origin === 'phone' && saved.focus.pendingSyncWhenOnline) {
         const f = saved.focus as CompanionFocusState;
         const passed = f.phase === 'focus' || f.phase === 'break'
@@ -1144,15 +1144,15 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
     const effectiveElapsed = outgoing.pausedFocus?.elapsedActiveSeconds ?? outgoing.elapsedActiveSeconds;
     const loggedMinutes = Math.floor(Math.max(0, effectiveElapsed) / 60);
     let logged = !live;
-    if (live && outgoing.origin === 'phone' && loggedMinutes >= 1) {
+    if (live && outgoing.origin === 'phone' && effectiveElapsed > 0) {
       try {
         const record = phoneRecord(outgoing, 'completed', Date.now());
-        if (record) {
-          queueOfflineRecord(focusOwner, record);
-          logged = true;
-        }
+        if (!record) throw new Error('Missing session identity');
+        queueOfflineRecord(focusOwner, record);
+        logged = true;
       } catch {
-        // Starting the next session is still possible if local logging failed.
+        showPhoneToast('Could not save this session. The current timer is still open.');
+        return;
       }
     }
 

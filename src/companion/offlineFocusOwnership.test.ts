@@ -65,3 +65,46 @@ test('offline timers, completions and terminal receipts are isolated by exact pa
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('completion survives a crash before active cleanup and interrupted receipt cleanup', async () => {
+  const {restoreOfflineFocus, nextOfflineUpload} = await import('./offlineFocus');
+  const owner = newPairingFocusBinding();
+  const id = 'phone-' + crypto.randomUUID();
+  const record: OfflineFocusRecord = {id, subjectId:'s', subjectName:'Test', title:'Short run',
+    startedAt:1000, endedAt:6000, elapsedSeconds:5, totalSeconds:120, remainingSeconds:115, state:'completed'};
+  const db = new Map<string,string>();
+  let full = false;
+  const before = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(key:string)=>db.get(key) ?? null, removeItem:(key:string)=>db.delete(key),
+    setItem:(key:string,value:string)=>{if (full) throw Error('Quota');db.set(key,value)},
+  }});
+  try {
+    writeStoredLocalFocus(owner,{at:6000,focus:{origin:'phone',pendingSyncWhenOnline:true,phase:'focus',
+      localRunId:id,startedAtMs:1000,sessionTitle:'Short run',sessionId:'local-focus',subjectId:'s',
+      elapsedActiveSeconds:5,totalSeconds:120,secondsLeft:115} as SavedOfflineFocus['focus']});
+    full=true;
+    assert.throws(()=>queueOfflineRecord(owner,record),/Quota/);
+    assert.equal(restoreOfflineFocus(owner)?.focus.localRunId,id);
+    full=false;
+    queueOfflineRecord(owner,record);
+    queueOfflineRecord(owner,{...record,endedAt:15000});
+    assert.equal(restoreOfflineFocus(owner),undefined);
+    assert.deepEqual(nextOfflineUpload(owner),record);
+    assert.deepEqual(nextOfflineUpload(owner,{[id]:'adopted'}),record);
+    full=true;
+    assert.throws(()=>removeAcknowledgedOfflineRecords(owner,{[id]:'imported'}),/Quota/);
+    assert.equal(readStoredLocalFocus(owner),undefined);
+    assert.deepEqual(readOfflineQueue(owner),[record]);
+    full=false;
+    removeAcknowledgedOfflineRecords(owner,{[id]:'imported'});
+    assert.equal(nextOfflineUpload(owner),undefined);
+    const key=[...db.keys()][0];
+    db.set(key,'[invalid');
+    assert.throws(()=>queueOfflineRecord(owner,record));
+    assert.equal(db.get(key),'[invalid');
+  } finally {
+    if(before) Object.defineProperty(globalThis,'localStorage',before);
+    else Reflect.deleteProperty(globalThis,'localStorage');
+  }
+});

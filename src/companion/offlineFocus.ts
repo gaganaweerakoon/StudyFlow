@@ -90,6 +90,34 @@ export function writeStoredLocalFocus(owner: OfflineFocusOwner, saved: SavedOffl
   else localStorage.removeItem(key);
 }
 
+// Mutations must never overwrite unreadable pending work with an empty queue.
+function storedQueue(key: string): OfflineFocusRecord[] {
+  const raw = localStorage.getItem(key);
+  const records = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(records) || !records.every(validOfflineRecord)) throw new Error('Unreadable Focus queue');
+  return records;
+}
+
+// Finishing writes the queue before clearing the active timer. Recover even
+// when the process was killed between those two writes.
+export function restoreOfflineFocus(owner: OfflineFocusOwner) {
+  const saved = readStoredLocalFocus(owner);
+  if (saved && readOfflineQueue(owner).some(r =>
+      r.id === saved.focus.localRunId && r.state === 'completed')) return;
+  return saved;
+}
+
+export function nextOfflineUpload(owner: PairingFocusBinding, receipts?: OfflineReceipts) {
+  if (!isPairingFocusBinding(owner)) return;
+  const queue = storedQueue(ownerKey(QUEUE_KEY, owner));
+  const active = readActiveOfflineRecord(owner);
+  if (active && !ownOfflineReceipt(receipts, active.id) && !queue.some(r => r.id === active.id)) return active;
+  return queue.find(r => {
+    const receipt = ownOfflineReceipt(receipts, r.id);
+    return receipt !== 'imported' && receipt !== 'pc-wins';
+  });
+}
+
 export function readOfflineQueue(owner: OfflineFocusOwner): OfflineFocusRecord[] {
   try {
     const q = JSON.parse(localStorage.getItem(ownerKey(QUEUE_KEY, owner)) || '[]');
@@ -97,8 +125,13 @@ export function readOfflineQueue(owner: OfflineFocusOwner): OfflineFocusRecord[]
   } catch { return []; }
 }
 export function queueOfflineRecord(owner: OfflineFocusOwner, record: OfflineFocusRecord) {
-  const q = readOfflineQueue(owner).filter(r => r.id !== record.id);
-  localStorage.setItem(ownerKey(QUEUE_KEY, owner), JSON.stringify([...q, record]));
+  if (!validOfflineRecord(record) || record.state !== 'completed' || record.elapsedSeconds < 1)
+    throw new Error('Invalid Focus completion');
+  const key = ownerKey(QUEUE_KEY, owner);
+  const q = storedQueue(key);
+  // A second render must not replace the first durable ending with a later timestamp.
+  if (q.some(item => item.id === record.id)) return;
+  localStorage.setItem(key, JSON.stringify([...q, record]));
 }
 export function ownOfflineReceipt(receipts: OfflineReceipts | undefined, recordId: string): OfflineReceipt | undefined {
   const value = receipts && Object.hasOwn(receipts, recordId) ? receipts[recordId] : undefined;
@@ -106,12 +139,18 @@ export function ownOfflineReceipt(receipts: OfflineReceipts | undefined, recordI
 }
 export function removeAcknowledgedOfflineRecords(owner: PairingFocusBinding, receipts: OfflineReceipts) {
   if (!isPairingFocusBinding(owner)) return;
-  const q = readOfflineQueue(owner);
+  const q = storedQueue(ownerKey(QUEUE_KEY, owner));
   const remaining = q.filter(r => {
     const outcome = ownOfflineReceipt(receipts, r.id);
     return outcome !== 'imported' && outcome !== 'pc-wins';
   });
-  if (remaining.length !== q.length) localStorage.setItem(ownerKey(QUEUE_KEY, owner), JSON.stringify(remaining));
+  if (remaining.length === q.length) return;
+  // Retire a stale active copy first. Losing power after this step still leaves
+  // the completed entry available for an idempotent retry.
+  const activeKey = ownerKey(ACTIVE_KEY, owner);
+  const activeId = JSON.parse(localStorage.getItem(activeKey) ?? 'null')?.focus?.localRunId;
+  if (q.some(r => r.id === activeId && !remaining.includes(r))) localStorage.removeItem(activeKey);
+  localStorage.setItem(ownerKey(QUEUE_KEY, owner), JSON.stringify(remaining));
 }
 export function phoneRecord(f: CompanionFocusState, state: OfflineFocusRecord['state'], at: number, now = Date.now()): OfflineFocusRecord | undefined {
   if (!f.localRunId || !f.startedAtMs || f.origin !== 'phone') return;

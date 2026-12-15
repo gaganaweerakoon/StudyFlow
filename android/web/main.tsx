@@ -7,7 +7,7 @@ import { MobileCompanionApp } from '../../src/mobile/MobileCompanionApp';
 import type { ManualCalendarSyncStatus, PcScheduledSwitchState } from '../../src/mobile/CompanionContext';
 import { deviceAlerts } from '../../src/companion/alarms';
 import {
-  isPairingFocusBinding, newPairingFocusBinding, ownOfflineReceipt, readOfflineQueue, readActiveOfflineRecord,
+  isPairingFocusBinding, newPairingFocusBinding, nextOfflineUpload,
   removeAcknowledgedOfflineRecords, STANDALONE_FOCUS_OWNER, type OfflineFocusRecord, type PairingFocusBinding,
 } from '../../src/companion/offlineFocus';
 import { QrCode } from 'lucide-react';
@@ -406,8 +406,7 @@ function AndroidCompanion() {
       if (result) captureFocus(result, binding, epoch);
       if (credentials.endpoint && result?.focus?.offlineSyncVersion === 1) {
         const receipts = result.focus.offlineReceipts;
-        const active = readActiveOfflineRecord(binding);
-        const record = active && !ownOfflineReceipt(receipts, active.id) ? active : readOfflineQueue(binding)[0];
+        const record = nextOfflineUpload(binding, receipts);
         if (record) {
           try { await localRequest(credentials.endpoint, credentials.token, undefined, '', record); }
           catch { /* Keep the record locally until this paired Windows PC acknowledges it. */ }
