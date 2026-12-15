@@ -392,3 +392,28 @@ test('rebaseline supports more than sixteen short peer pages and rejects invalid
   await assert.rejects(open({...db, read: staleRead}, remote.transport).replica.snapshot(), /cursor/)
   await assert.rejects(open(db, remote.transport, {}, {...identity, uid: 'ownerB'}).replica.snapshot(), /binding/)
 })
+
+test('reopen refuses foreign drafts, dangling outbox IDs and fabricated durable receipts before transport', async () => {
+  const {replica, db, server} = await seeded()
+  await local(replica, fixture.mine)
+  await server.add(fixture.theirs)
+  assert.equal(await replica.sync('foreground'), 'conflict')
+  const original = await db.read()
+  const calls = server.calls.length
+  for (const damage of [
+    data => { data.reviews[0].drafts[0].ownerUid = 'other' },
+    data => { data.reviews[0].entityId = 'different' },
+    data => { data.reviews[0].route = peer },
+    data => { data.routes[0].pending.push('missing') },
+    data => { data.routes[0].pending.push(fixture.mine.operationId) },
+    data => { data.routes[0].acks[0].sequence = 99 },
+    data => { data.routes[0].provisional.push(data.routes[0].acks[0]) },
+  ]) {
+    const row = structuredClone(original)
+    damage(row.data)
+    const reopened = open({read: async () => row, save: assert.fail}, server.transport)
+    await assert.rejects(reopened.replica.snapshot(), /Invalid replica/)
+  }
+  assert.equal(server.calls.length, calls)
+  assert.deepEqual(await db.read(), original)
+})

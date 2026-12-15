@@ -109,6 +109,8 @@ export class Replica {
         !data.local.every(item => owned(item.operation) && item.operation.deviceId === this.session.device &&
           Array.isArray(item.base) && Number.isFinite(item.at)))
       throw new Error('Replica binding or version mismatch')
+    const local = new Map(data.local.map(({operation}) => [operation.operationId, operation]))
+    if (local.size !== data.local.length) throw Error('Invalid replica local history')
     const keys = new Set<string>()
     for (const route of data.routes) {
       const routeKey = key(this.checkedRoute(route.route))
@@ -117,7 +119,24 @@ export class Replica {
             owned(entry.operation) && this.authorizedDevice(route.route, entry.operation)) ||
           !Array.isArray(route.pending) || !Array.isArray(route.acks) || !Array.isArray(route.provisional) || !integer(route.failedAcks) ||
           (route.paused !== undefined && !failures.includes(route.paused))) throw new Error('Invalid replica cursor')
+      // A restored receipt must match its exact accepted entry. A provisional
+      // receipt never authorizes dropping the still-pending local operation.
+      const pending = new Set(route.pending)
+      if (pending.size !== route.pending.length || route.pending.some(op => !local.has(op)) ||
+          route.acks.some(ack => {
+            const entry = route.entries[ack?.sequence - 1]
+            return !entry || pending.has(ack.operationId) || !same(ack, ackFor(entry))
+          }) || route.provisional.some(ack => !pending.has(ack?.operationId) ||
+            ack.status !== 'accepted' || !integer(ack.sequence) || ack.sequence <= route.cursor ||
+            ack.payloadDigest !== local.get(ack.operationId)?.payloadDigest))
+        throw Error('Invalid replica outbox')
       keys.add(routeKey)
+    }
+    for (const review of data.reviews) {
+      if (!review || !id(review.id) || !id(review.entityId) || !keys.has(key(this.checkedRoute(review.route))) ||
+          !Array.isArray(review.drafts) || !review.drafts.length ||
+          review.drafts.some(op => !owned(op) || op.entityId !== review.entityId))
+        throw Error('Invalid replica review')
     }
     if (data.mode !== 'independent' && !keys.has(key(this.checkedRoute(data.mode)))) throw new Error('Invalid replica mode')
     return structuredClone(stored)
