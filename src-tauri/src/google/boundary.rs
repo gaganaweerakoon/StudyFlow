@@ -56,6 +56,7 @@ struct Active {
     root: std::path::PathBuf,
     database: std::path::PathBuf,
     stage: Option<(String, restore::Staged, bool)>,
+    paused: bool,
     online_until: u64,
     calendar_until: u64,
 }
@@ -256,6 +257,7 @@ impl Boundary {
             sub,
             handle,
             db,
+            paused: false,
             online_until: proof.map_or(0, |p| p.until_ms),
             calendar_until: 0,
         });
@@ -294,6 +296,31 @@ impl Boundary {
                 return Err(RECOVER.into());
             }
             Ok(json!(r))
+        })
+    }
+
+    pub fn replica_read(&self, h: &str) -> Result<Value, String> {
+        self.with(h, |a| {
+            if a.paused || a.stage.is_some() {
+                return Err(LOCKED.into());
+            }
+            let row = studyflow_sync_store::read_bound(&a.db, &a.owner, &a.device)
+                .map_err(|_| RECOVER)?;
+            Ok(json!(row))
+        })
+    }
+
+    pub fn replica_commit(
+        &self, h: &str, expected: u64, operation: String, value: Value,
+    ) -> Result<Value, String> {
+        self.with(h, |a| {
+            if a.paused || a.stage.is_some() {
+                return Err(LOCKED.into());
+            }
+            let receipt = studyflow_sync_store::commit_bound(
+                &mut a.db, &a.owner, &a.device, expected, operation, value,
+            ).map_err(|_| "Replica write rejected. Check owner, revision and storage.")?;
+            Ok(json!(receipt))
         })
     }
 
@@ -472,6 +499,7 @@ impl Boundary {
     }
     pub fn pause(&self, h: &str) -> Result<(), String> {
         self.with(h, |a| {
+            a.paused = true;
             a.online_until = 0;
             a.calendar_until = 0;
             Ok(())

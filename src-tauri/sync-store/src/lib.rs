@@ -3,7 +3,7 @@
 use serde_json::Value;
 use std::path::Path;
 use studyflow_storage::{
-    account::{Mutation, Owner, Repository},
+    account::{Mutation, Owner, Receipt, Repository},
     Snapshot, StorageError,
 };
 
@@ -113,6 +113,105 @@ impl Replica {
     pub fn close(self) -> Result<(), StorageError> {
         self.store.invalidate()
     }
+}
+
+// Share the verified workspace handle and its invalidation boundary.
+fn check_device(owner: &Owner, device: &str, state: &Value) -> Result<(), StorageError> {
+    Replica::validate_owned(owner, state)?;
+    if device.is_empty()
+        || state["local"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["operation"]["deviceId"] != device)
+        || state["pairJournals"]
+            .as_array()
+            .is_some_and(|logs| logs.iter().any(|log| log["data"]["hostDevice"] != device))
+    {
+        return Err(StorageError::InvalidDocument);
+    }
+    Ok(())
+}
+
+pub fn read_bound(
+    db: &Repository,
+    owner: &Owner,
+    device: &str,
+) -> Result<Option<Snapshot>, StorageError> {
+    let row = db.read(KEY)?;
+    if let Some(snapshot) = &row {
+        check_device(owner, device, &snapshot.data)?;
+    }
+    Ok(row)
+}
+
+pub fn commit_bound(
+    db: &mut Repository,
+    owner: &Owner,
+    device: &str,
+    expected: u64,
+    operation: String,
+    value: Value,
+) -> Result<Receipt, StorageError> {
+    check_device(owner, device, &value)?;
+    let nonce = operation
+        .strip_prefix("sync:")
+        .ok_or(StorageError::InvalidDocument)?;
+    if nonce.is_empty()
+        || nonce.len() > 128
+        || !nonce
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    {
+        return Err(StorageError::InvalidDocument);
+    }
+    let receipt = db.commit(&Mutation {
+        operation,
+        entity: KEY.into(),
+        expected,
+        value,
+        envelope: None,
+        derived: None,
+        cursor: None,
+    })?;
+    if db.receipt(&receipt.operation)?.as_ref() != Some(&receipt) {
+        return Err(StorageError::InvalidDocument);
+    }
+    Ok(receipt)
+}
+
+#[test]
+fn bound_replica_uses_live_workspace_and_fences_device_and_generation() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Owner {
+        project: "project".into(),
+        uid: "user".into(),
+        workspace: "space".into(),
+    };
+    let mut db = Repository::open(dir.path(), &owner).unwrap();
+    let data = json!({"version":1,"project":"project","journal":{"ownerUid":"user","workspaceId":"space","changes":[]},
+        "local":[{"operation":{"ownerUid":"user","workspaceId":"space","deviceId":"pc"}}],"routes":[],"reviews":[]});
+    let save = |db: &mut Repository, device, op: &str, expected| {
+        commit_bound(db, &owner, device, expected, op.into(), data.clone())
+    };
+    assert!(save(&mut db, "phone", "sync:one", 0).is_err());
+    assert!(save(&mut db, "pc", "workspace", 0).is_err());
+    assert!(read_bound(&db, &owner, "pc").unwrap().is_none());
+    let first = save(&mut db, "pc", "sync:one", 0).unwrap();
+    assert_eq!(first, save(&mut db, "pc", "sync:one", 0).unwrap());
+    assert!(save(&mut db, "pc", "sync:two", 0).is_err());
+    assert!(read_bound(&db, &owner, "phone").is_err());
+    Repository::open(dir.path(), &owner)
+        .unwrap()
+        .invalidate()
+        .unwrap();
+    let reopened = Repository::open(dir.path(), &owner).unwrap();
+    assert!(save(&mut db, "pc", "sync:two", 1).is_err());
+    assert_eq!(
+        read_bound(&reopened, &owner, "pc").unwrap().unwrap().data,
+        data
+    );
 }
 
 #[test]

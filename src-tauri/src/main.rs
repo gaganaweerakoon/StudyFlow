@@ -141,6 +141,25 @@ fn cancel_assistant_chat(state: State<'_, ActiveChat>, id: String) -> Result<(),
     Ok(())
 }
 
+#[tauri::command]
+async fn sync_replica_read(
+    boundary: State<'_, google::boundary::Boundary>,
+    handle: String,
+) -> Result<Value, String> {
+    boundary.replica_read(&handle)
+}
+
+#[tauri::command]
+async fn sync_replica_commit(
+    boundary: State<'_, google::boundary::Boundary>,
+    handle: String,
+    expected: u64,
+    operation: String,
+    value: Value,
+) -> Result<Value, String> {
+    boundary.replica_commit(&handle, expected, operation, value)
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(ActiveChat::default())
@@ -154,6 +173,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sync_replica_read,
+            sync_replica_commit,
             load_snapshot,
             save_snapshot,
             inspect_legacy_backup,

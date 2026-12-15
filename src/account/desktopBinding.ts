@@ -1,7 +1,14 @@
+import {invoke} from '@tauri-apps/api/core';
+import type {DesktopPort} from '../sync/desktop';
 import {bindSync, type VerifiedSync} from '../sync/runtime';
 import type { DesktopBinding } from '../desktop/workspaceHost';
 import type { SnapshotDocument, SnapshotStorageOps, StoredSnapshot } from '../desktop/storage';
 import type { Grant, Identity, Sessions } from './session';
+
+const nativeReplica: DesktopPort = {
+  read: handle => invoke('sync_replica_read', {handle}),
+  commit: (handle,expected,operation,value) => invoke('sync_replica_commit', {handle,expected,operation,value}),
+};
 
 export interface NativeOpen extends Identity { handle:string; online:boolean; generation:number }
 export interface DocumentCommands {
@@ -15,7 +22,7 @@ export interface DocumentCommands {
 // E's snapshotWriter admits new work only while session is live. Its previously
 // admitted saves can still drain to this handle between pause and close.
 export function desktopBinding(sessions:Sessions, opened:NativeOpen, commands:DocumentCommands,
-  teardown:Pick<DesktopBinding,'clearViews'|'stopJobs'>, nativeGrant?:Grant, sync?:VerifiedSync):DesktopBinding {
+  teardown:Pick<DesktopBinding,'clearViews'|'stopJobs'>, nativeGrant?:Grant, sync?:Omit<VerifiedSync,'port'> & {port?:DesktopPort}):DesktopBinding {
   const {project,uid,workspace,device,googleSub,handle,generation,online}=opened;
   if (!handle?.trim() || !Number.isSafeInteger(generation) || generation<1 || typeof online!=='boolean')
     throw Error('Invalid native workspace receipt');
@@ -43,7 +50,7 @@ export function desktopBinding(sessions:Sessions, opened:NativeOpen, commands:Do
     try { calendar=sessions.bind(session,nativeGrant); } catch { /* optional consent stays inactive */ }
   }
   return {sessions,session,calendar,
-    sync:sync && bindSync(sessions,session,handle,sync),
+    sync:sync && bindSync(sessions,session,handle,{...sync,port:sync.port ?? nativeReplica}),
     storage:{session,workspace:ops('workspace'),assistant_history:ops('assistant_history'),assistant_usage:ops('assistant_usage')},
     async stopJobs(){await Promise.all([commands.pause(handle),teardown.stopJobs()]);},
     clearViews:()=>teardown.clearViews(),
