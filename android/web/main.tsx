@@ -147,6 +147,19 @@ function AndroidCompanion() {
 
   const pairingEpoch = useRef(0);
   const syncing = useRef<symbol | null>(null);
+  // A lifecycle wakeup may arrive while the pre-disconnect request still
+  // owns the native FIFO. Keep one follow-up tied to that exact ticket.
+  const wakeAfter = useRef<symbol | null>(null);
+  function finishPull(ticket: symbol) {
+    syncing.current = null;
+    if (wakeAfter.current !== ticket) return;
+    wakeAfter.current = null;
+    const owner = latestPair.current?.focusBinding;
+    const epoch = pairingEpoch.current;
+    queueMicrotask(() => {
+      if (owner && stillPaired(owner, epoch) && document.visibilityState === 'visible') void pull(true);
+    });
+  }
   useEffect(() => () => {
     pairingEpoch.current += 1;
     syncing.current = null;
@@ -411,7 +424,7 @@ function AndroidCompanion() {
       }
     } finally {
       if (syncing.current === ticket) {
-        syncing.current = null;
+        finishPull(ticket);
         if (stillPaired(binding, epoch)) {
           if (!silent) {
             setBusy(false);
@@ -481,7 +494,7 @@ function AndroidCompanion() {
           setDiagnostic(result.diagnostic ?? '');
           setConnected(true, true);
           markSynced(next.focusBinding, epoch);
-          setStatus('Calendar and focus synced.');
+          setStatus(link.current.focusReady ? 'Calendar and focus synced.' : 'Calendar synced.');
         } catch (failure) {
           if (pairingEpoch.current === epoch && link.current.epoch === linkEpoch) {
             setStatus(failure instanceof Error ? failure.message : String(failure));
@@ -489,7 +502,7 @@ function AndroidCompanion() {
           }
         } finally {
           if (syncing.current === ticket) {
-            syncing.current = null;
+            finishPull(ticket);
             if (pairingEpoch.current === epoch) {
               setBusy(false);
               setManualCalendarSync(previous => previous?.ticket === ticket &&
@@ -508,16 +521,21 @@ function AndroidCompanion() {
     const refresh = () => {
       if (document.visibilityState === 'visible') void pull(true);
     };
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (syncing.current) wakeAfter.current = syncing.current;
+      else refresh();
+    };
     refresh();
     const timer = autoSync ? window.setInterval(refresh, syncIntervalSeconds * 1000) : undefined;
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
     return () => {
       if (timer) window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
     };
   }, [pair?.focusBinding, pair?.token, autoSync, syncIntervalSeconds]);
 
