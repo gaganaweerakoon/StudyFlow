@@ -23,7 +23,7 @@ async function main(){
   const desktop=storage('phone1'),mobile=storage('pc1')
   const service=pairExchange(owner,h,boundPairStore(desktop,owner,h.pairId,h.peer))
   const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM,args:['--no-sandbox']})
-  let offline=false
+  let offline=false,loseReply=false,lost=0
   try{
     async function open(phone,store){
       const page=await browser.newPage({viewport:phone?{width:390,height:844}:{width:1280,height:900}})
@@ -37,7 +37,12 @@ async function main(){
       await page.exposeFunction('exchange',async req=>{
         if(offline)return {status:'unavailable'}
         if(!phone)return service.local({kind:'peer',peerId:'phone1',pairId:h.pairId},req,owner.signal)
-        return c.openJson(await service.receive(await c.sealJson(req)))
+        const reply=await c.openJson(await service.receive(await c.sealJson(req)))
+        if(loseReply && req.kind==='push' && reply.status==='accepted'){
+          lost++
+          throw Error('Dropped after authenticated host commit')
+        }
+        return reply
       })
       await page.goto(origin+'/tests/shared-study/fixture.html'+(phone?'?phone':''))
       await page.getByLabel('Shared subject',{exact:true}).waitFor()
@@ -100,7 +105,47 @@ async function main(){
     assert.equal(await task(pc,'Renamed').count(),0)
     assert.equal((await desktop.read()).data.journal.changes.length,7)
     assert.deepEqual((await desktop.read()).data.journal,(await mobile.read()).data.journal)
-    console.log('Mounted shared study passed with encrypted frames and seven operations')
+    async function rename(p,title){
+      const row=task(p,'From Windows').locator('../..')
+      await row.getByText('Edit',{exact:true}).click()
+      await row.getByLabel('New task title').fill(title)
+      await button(row,'Save title')
+      await task(p,title).waitFor()
+      await p.getByText(/^1 pending/).waitFor()
+    }
+    offline=true
+    await rename(pc,'Desktop draft')
+    await rename(phone,'Phone draft')
+    await pc.reload()
+    await task(pc,'Desktop draft').waitFor()
+    await pc.getByText(/^1 pending/).waitFor()
+    offline=false
+    await tick(pc)
+    await settled(pc)
+    await tick(phone)
+    await phone.getByText('This device · Phone draft · open · Algebra').waitFor()
+    await phone.getByText('Shared · Desktop draft · open · Algebra').waitFor()
+    await phone.reload()
+    await button(phone,'Discard local draft and use shared version')
+    await task(phone,'Desktop draft').waitFor()
+    await settled(phone)
+    loseReply=true
+    await task(phone,'Desktop draft').click()
+    await phone.getByRole('checkbox',{name:'Desktop draft',checked:true}).waitFor()
+    await phone.getByText(/Connection unavailable/).waitFor()
+    assert.equal(lost,3)
+    assert.equal((await mobile.read()).data.routes[0].pending.length,1)
+    loseReply=false
+    await phone.reload()
+    await settled(phone)
+    await tick(pc)
+    await pc.getByRole('checkbox',{name:'Desktop draft',checked:true}).waitFor()
+    const final=(await desktop.read()).data.journal
+    assert.equal(final.changes.length,9)
+    assert.deepEqual(final,(await mobile.read()).data.journal)
+    assert.equal(new Set(final.changes.map(op=>op.operationId)).size,9)
+    assert.equal(await task(phone,'Renamed').count(),0)
+    console.log('Mounted encrypted exchange passed with nine changes, a reviewed conflict and three lost acknowledgements')
   }finally{await browser.close();host.close();client.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
