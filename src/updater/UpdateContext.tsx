@@ -66,7 +66,7 @@ export interface UpdateContextValue {
 const UpdateContext = createContext<UpdateContextValue | null>(null);
 
 export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { preferences, updatePreferences, addPipNotification, pushToast } = useApp();
+  const { focusTimer, saveWorkspace, preferences, updatePreferences, addPipNotification, pushToast } = useApp();
   const [status, setStatus] = useState<UpdateStatus>('idle');
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
@@ -77,6 +77,8 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [preUpdateBackupPath, setPreUpdateBackupPath] = useState<string | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
+  const currentStatus = useRef(status);
+  currentStatus.current = status;
   const failuresRef = useRef(0);
   const checkingRef = useRef(false);
   const notifiedVersionsRef = useRef<Set<string>>(new Set());
@@ -124,7 +126,7 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const checkForUpdates = useCallback(
     async (manual = false) => {
-      if (checkingRef.current) return;
+      if (checkingRef.current || ['ready','downloading','installing'].includes(currentStatus.current)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         if (manual) {
           setErrorMessage('You are offline. StudyFlow will check again when back online.');
@@ -244,11 +246,16 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const restartAndInstallUpdate = useCallback(async () => {
     if (!isTauri() || !availableUpdate) return;
+    if (focusTimer.running || focusTimer.pausedFocus || focusTimer.completionModalOpen) {
+      pushToast('Finish or pause your focus session before restarting.');
+      return;
+    }
     setStatus('installing');
     setErrorMessage(null);
     try {
       // 1. Flush any pending frontend workspace/note/assistant writes
       const host = (window as unknown as { offlineHost?: { flush?: () => Promise<void> } }).offlineHost;
+      await saveWorkspace();
       if (host?.flush) {
         await host.flush();
       }
@@ -264,7 +271,7 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setErrorMessage(error instanceof Error ? error.message : String(error));
       setStatus('error');
     }
-  }, [availableUpdate]);
+  }, [availableUpdate, focusTimer, pushToast, saveWorkspace]);
 
   const openExternalGitHubUrl = useCallback(
     async (url: string) => {

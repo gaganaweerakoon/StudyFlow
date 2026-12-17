@@ -134,7 +134,11 @@ async function main() {
     await button(page,'Fixture focus').click();
     await button(page,'Resume').click();
     const resumed = await state(page);
-    assert.deepEqual(resumed.timer,started.timer,'same event and start time through zero-second pause/resume');
+    assert.deepEqual(resumed.timer,{
+      ...started.timer,
+      phaseStartedAtMs:resumeAt.getTime(),
+      lastReconciledAtMs:resumeAt.getTime(),
+    },'same event and run start, with the active segment anchored at resume');
     await page.clock.setFixedTime(end);
     await until(()=>state(page),s=>s.timer.elapsedSeconds===120,'two minutes of actual timer progress');
     await button(page,'Complete session and rate focus').click();

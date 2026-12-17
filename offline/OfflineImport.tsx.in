@@ -4,7 +4,7 @@ import { DatabaseImportModal } from './desktop/DatabaseImportModal';
 import { useApp } from './context/AppContext';
 
 export function OfflineImport() {
-  const { subjects, sessions, tasks, goals, notes, flashcards, exams, focusHistory } = useApp();
+  const { commitImportedWorkspace, saveWorkspace, focusTimer, subjects, sessions, tasks, goals, notes, flashcards, exams, focusHistory } = useApp();
 
   const host = (window as unknown as {
     offlineHost?: {
@@ -21,9 +21,13 @@ export function OfflineImport() {
     };
   }).offlineHost;
 
+  let baseline = -1;
   const adapter = {
     flush: async () => {
+      if (focusTimer.running || focusTimer.pausedFocus) throw new Error('Finish your focus session before replacing the workspace.');
+      await saveWorkspace();
       if (host?.flush) await host.flush();
+      baseline = host?.workspace.writer.getRevision() ?? -1;
     },
     getRevision: () => host?.workspace.writer.getRevision() ?? 0,
     hasPending: () => host?.workspace.writer.hasPending() ?? false,
@@ -32,7 +36,7 @@ export function OfflineImport() {
       if (!host?.workspace.writer.saveExact) {
         throw new Error('Desktop SQLite host is not ready.');
       }
-      return host.workspace.writer.saveExact(data);
+      return commitImportedWorkspace(data as Parameters<typeof commitImportedWorkspace>[0], baseline);
     },
     inspect: host?.workspace.writer.inspect as
       | (() => Promise<{ revision: number; data: never } | null>)

@@ -323,6 +323,7 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
   hasPendingCalendarWrites: () => boolean;
@@ -1895,6 +1896,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     },
     [exactWriter],
   );
+
+  const addPipNotification = useCallback((item: NotificationItem) => {
+    setNotifications(prev => prev.some(n => n.id === item.id) ? prev : [item, ...prev]);
+  }, []);
 
   const toastTimerRef = useRef<Map<string, number>>(new Map());
 
@@ -3901,6 +3906,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   // Whole-snapshot actions share the A04 lane. Derive replacement only AFTER any exact note
   // ACK and ordinary flush, and do not let an old render's autosave overwrite the replacement.
+  // Hold the replacement fence until reload, so the old renderer cannot autosave over the import.
+  const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
+    queueExclusiveWorkspaceWrite(async () => {
+      if (!exactWriter || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current)
+        throw new Error('Workspace is busy. Try again after saving.');
+      await saveLatestOrdinaryWorkspace();
+      if (exactWriter.getRevision() !== revision || exactWriter.hasPending?.() || latestSnapshotRef.current !== savedSnapshot.current)
+        throw new Error('Workspace changed during import. Review the current data before retrying.');
+      workspaceReplacementRef.current = true;
+      taskWorkspaceReplacingRef.current = true;
+      taskWorkspaceEpochRef.current += 1;
+      try {
+        return await exactWriter.saveExact(next);
+      } catch (error) {
+        taskWorkspaceReplacingRef.current = false;
+        workspaceReplacementRef.current = false;
+        throw error;
+      }
+    });
+
   const replaceWholeWorkspace = (transform: (current: WorkspaceSnapshot) => WorkspaceSnapshot | null) =>
     queueExclusiveWorkspaceWrite(async () => {
       if (!workspace) return;
@@ -4471,6 +4496,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        commitImportedWorkspace,
         confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
@@ -4654,7 +4680,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         focusHistory: visibleHistory,
         xpPoints: xpPoints + ledgerPoints,
         notifications,
-        addPipNotification: item => setNotifications(prev => prev.some(n => n.id === item.id) ? prev : [item, ...prev]),
+        addPipNotification,
         markAllNotificationsRead,
         markNotificationRead,
         companionOutreachLedger,

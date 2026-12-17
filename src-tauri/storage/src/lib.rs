@@ -165,6 +165,28 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn updater_backup_preserves_all_documents_and_revisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&dir.path().join("active.sqlite")).unwrap();
+        let backup = dir.path().join("rollback.sqlite");
+        let docs = [Document::Workspace, Document::AssistantUsage, Document::AssistantHistory];
+        for doc in docs {
+            db.save(doc, 0, &json!({"doc":doc.key()})).unwrap();
+            db.save(doc, 1, &json!({"saved":doc.key()})).unwrap();
+        }
+        db.backup_verified(&backup).unwrap();
+        db.save(Document::Workspace, 2, &json!({"other":true})).unwrap();
+        assert!(db.backup_verified(&backup).is_err());
+        let restored = Storage::open(&backup).unwrap();
+        for doc in docs {
+            let snapshot = restored.load(doc).unwrap().unwrap();
+            assert_eq!(snapshot.revision, 2);
+            assert_eq!(snapshot.data, json!({"saved":doc.key()}));
+        }
+    }
+
+
+    #[test]
     fn workspace_survives_reopen_and_rejects_a_stale_writer() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("workspace.sqlite");

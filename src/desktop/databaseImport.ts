@@ -379,17 +379,12 @@ export async function executeSafeDatabaseImport(params: {
 }): Promise<DatabaseImportExecutionResult> {
   const { inspected, host, createRollbackBackup, onStage } = params;
   let rollbackBackupPath: string | null = null;
-  let previousSnapshot: WorkspaceSnapshot | null = null;
+  let baselineRevision: number | undefined;
 
   try {
     onStage?.('backing_up', 'Flushing pending writes and creating a restorable rollback backup…');
     await host.flush();
-    const baselineRevision = host.getRevision();
-    if (host.inspect) {
-      const currentStored = await host.inspect();
-      if (currentStored) previousSnapshot = currentStored.data;
-    }
-
+    baselineRevision = host.getRevision();
     rollbackBackupPath = baselineRevision > 0 ? await createRollbackBackup(baselineRevision) : null;
 
     onStage?.('staging', 'Verifying workspace lock before atomic switch…');
@@ -413,18 +408,13 @@ export async function executeSafeDatabaseImport(params: {
       rolledBack: false,
     };
   } catch (error) {
-    let rolledBack = true;
-    // If commit partially mutated storage and we captured a pre-import snapshot, attempt automatic restoration
-    if (previousSnapshot && host.inspect) {
+    // saveExact is an atomic compare-and-swap. Never overwrite a newer edit on conflict.
+    let rolledBack = baselineRevision === undefined;
+    if (baselineRevision !== undefined && host.inspect) {
       try {
         const after = await host.inspect();
-        if (after && after.data !== previousSnapshot) {
-          await host.saveExact(previousSnapshot);
-          rolledBack = true;
-        }
-      } catch {
-        rolledBack = Boolean(rollbackBackupPath);
-      }
+        rolledBack = (after?.revision ?? 0) === baselineRevision;
+      } catch { rolledBack = false; }
     }
     const message = error instanceof Error ? error.message : String(error);
     onStage?.('error', message);

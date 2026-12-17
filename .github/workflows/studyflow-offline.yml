@@ -1,15 +1,6 @@
 name: StudyFlow Offline Windows
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*.*.*']
-    paths:
-      - 'src/**'
-      - 'src-tauri/**'
-      - 'offline/**'
-      - 'package.json'
-      - '.github/workflows/studyflow-offline.yml'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -42,6 +33,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
 
       - name: Install dependencies
         run: bun install
@@ -77,6 +69,7 @@ jobs:
           }
 
           if ($hasPub -and $hasPriv) {
+            if ($cfg.plugins.updater.pubkey -cne $env:TAURI_SIGNING_PUBLIC_KEY.Trim()) { throw "Signing key must match the pinned StudyFlow public key" }
             $cfg.bundle.createUpdaterArtifacts = $true
             $cfg.plugins.updater.pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
             "SIGNED_BUILD=true" | Out-File -FilePath $env:GITHUB_ENV -Append
@@ -89,6 +82,9 @@ jobs:
 
           $cfg | ConvertTo-Json -Depth 12 | Set-Content $confPath -Encoding UTF8
           "APP_VERSION=$($cfg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build offline frontend for Tauri context
+        run: bun run build
 
       - name: Run Rust unit tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --release

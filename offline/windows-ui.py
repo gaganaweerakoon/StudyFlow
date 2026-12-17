@@ -1,6 +1,7 @@
 """Windows release check using the desktop accessibility tree on a disposable VM."""
 import os, time, sqlite3, subprocess, json
 from pathlib import Path
+from datetime import date
 
 assert os.name == 'nt' and os.getenv('GITHUB_ACTIONS') == 'true'
 from pywinauto import Desktop
@@ -67,8 +68,8 @@ try:
         preferences=dict(name='Test'),
         sessions=[
             dict(
-                date='2026-12-17',
-                dayIndex=3,
+                date=date.today().isoformat(),
+                dayIndex=date.today().weekday(),
                 title='Sleep',
                 status='upcoming',
                 startHour=h,
@@ -88,9 +89,11 @@ try:
 
     # Navigate to Settings -> Data & Backup -> Branded SQLite Import modal
     click('Settings')
-    click('Data & Backup')
+    backup = wait_for(lambda: next((x for x in win.descendants(control_type='Button')
+                                     if x.window_text().startswith('Data & Backup')), None))
+    backup.invoke()
     click('Import SQLite Database')
-    click('Choose SQLite file')
+    # The import button already opens the native picker.
     time.sleep(1)
     send_keys(str(path), with_spaces=True, pause=0.05)
     send_keys('{ENTER}')
@@ -102,7 +105,7 @@ try:
             (
                 x
                 for x in win.descendants()
-                if 'understand this replaces' in x.window_text().lower()
+                if x.element_info.control_type == 'CheckBox' and 'understand this replaces' in x.window_text().lower()
             ),
             None,
         )
@@ -112,7 +115,7 @@ try:
     except Exception:
         confirm_box.click_input()
     time.sleep(0.5)
-    click('Replace Database')
+    click('Replace Workspace')
     wait_for(lambda: find('Reload StudyFlow'), timeout=20)
     click('Reload StudyFlow')
     time.sleep(4)

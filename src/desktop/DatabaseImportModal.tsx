@@ -85,11 +85,11 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) setOpen(false);
+      if (e.key === 'Escape' && !busy && stage !== 'complete') setOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, busy]);
+  }, [open, busy, stage]);
 
   const resetModal = () => {
     setStage('idle');
@@ -170,7 +170,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
           className="fixed inset-0 z-[70] flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(10, 15, 28, 0.72)', backdropFilter: 'blur(4px)' }}
           onClick={() => {
-            if (!busy) setOpen(false);
+            if (!busy && stage !== 'complete') setOpen(false);
           }}
         >
           <div
@@ -206,7 +206,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                   </p>
                 </div>
               </div>
-              {!busy && (
+              {!busy && stage !== 'complete' && (
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
