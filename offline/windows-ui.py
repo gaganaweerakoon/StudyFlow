@@ -97,9 +97,12 @@ try:
                                             if x.window_text().strip() == 'Import SQLite Database'), None))
     import_button.invoke()
     # The import button already opens the native picker.
-    picker = wait_for(lambda: next((w for w in desktop.windows() if w.class_name() == '#32770'
-                                   and w.window_text().lower() == 'open'), None))
-    picker.set_focus()
+    # WebView2 exposes the file picker under the app in the UIA tree.
+    # Wait for its filename control, leaving keyboard focus in the picker.
+    wait_for(lambda: any(x.window_text().startswith('File name') for x in win.descendants())
+             or any(w.window_text() == 'Open' for w in desktop.windows()))
+    time.sleep(0.5)
+    send_keys('^a')
     send_keys(str(path), with_spaces=True, pause=0.05)
     send_keys('{ENTER}')
     time.sleep(2.5)
