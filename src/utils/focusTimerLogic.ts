@@ -292,11 +292,11 @@ export function advanceFocusTimerState(
       // A rated Pomodoro stores the break duration in totalSeconds. Restore
       // idle Focus exactly as Skip does, without beginning a new cycle.
       if (timer.mode === 'Pomodoro') return endFocusBreakState(timer, configuredPomodoroFocusSeconds);
+      const { runId: _breakId, ...idle } = timer;
       return {
-        ...timer,
+        ...idle,
         phase: 'focus',
         startedAtMs: undefined,
-        runId: undefined,
         secondsLeft: timer.mode === 'Stopwatch' ? 0 : timer.totalSeconds,
         running: false,
         completionModalOpen: false,
