@@ -47,7 +47,7 @@ jobs:
         run: bun install
 
       - name: Type-check source TypeScript
-        run: npx tsc --noEmit
+        run: node node_modules/typescript/bin/tsc --noEmit
 
       - name: Prepare offline desktop checkout
         run: node offline/prepare.mjs
@@ -56,7 +56,7 @@ jobs:
         run: node offline/pip-check.mjs
 
       - name: Run automated release test suite on prepared checkout
-        run: npx tsx --test tests/studyflow-release.test.ts
+        run: node --import tsx --test tests/studyflow-release.test.ts
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -91,7 +91,7 @@ jobs:
           "APP_VERSION=$($cfg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --release
 
       - name: Build Windows x64 NSIS installer and updater artifacts
         env:

@@ -288,19 +288,7 @@ export function advanceFocusTimerState(
 
   if (timer.phase === 'break') {
     if (seconds >= timer.secondsLeft) {
-      if (timer.pausedFocus) {
-        return {
-          ...timer,
-          phase: 'focus',
-          mode: timer.pausedFocus.mode,
-          secondsLeft: timer.pausedFocus.secondsLeft,
-          totalSeconds: timer.pausedFocus.totalSeconds,
-          elapsedSeconds: timer.pausedFocus.elapsedSeconds,
-          pausedFocus: undefined,
-          running: false,
-          completionModalOpen: false,
-        };
-      }
+      if (timer.pausedFocus) return endFocusBreakState(timer, configuredPomodoroFocusSeconds);
       // A rated Pomodoro stores the break duration in totalSeconds. Restore
       // idle Focus exactly as Skip does, without beginning a new cycle.
       if (timer.mode === 'Pomodoro') return endFocusBreakState(timer, configuredPomodoroFocusSeconds);
@@ -453,7 +441,8 @@ export function takeFocusBreakState(
   nowMs = Date.now(),
 ): FocusTimerState {
   if (timer.phase !== 'focus') return timer;
-  const reconciled = timer.running ? reconcileFocusTimer(timer, nowMs) : timer;
+  // Legacy snapshots contain a run start, but no baseline for the current active segment.
+  const reconciled = timer.running && timer.phaseStartedAtMs != null ? reconcileFocusTimer(timer, nowMs) : timer;
   const hasActiveSession = reconciled.running || reconciled.elapsedSeconds > 0;
   if (!hasActiveSession) return timer;
   const clampedBreakMin = clampBreakMinutes(breakMinutes);
@@ -486,7 +475,7 @@ export function takeFocusBreakState(
 export function endFocusBreakState(
   timer: FocusTimerState,
   fallbackFocusSeconds?: number,
-  nowMs = Date.now(),
+  nowMs = timer.lastReconciledAtMs,
 ): FocusTimerState {
   if (timer.phase !== 'break') return timer;
   if (timer.pausedFocus) {
