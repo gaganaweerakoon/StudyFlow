@@ -1,0 +1,75 @@
+.sf-local {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+}
+.sf-local-card {
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 18%);
+  overflow: auto;
+}
+.sf-local-settings {
+  border-radius: 12px;
+}
+.sf-local-settings legend,
+.sf-local summary {
+  font-weight: 600;
+}
+.sf-local summary,
+.sf-local label {
+  cursor: pointer;
+}
+.sf-local label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+}
+.sf-local input {
+  accent-color: var(--accent);
+}
+.sf-local-agenda {
+  max-height: 42%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.sf-local p,
+.sf-local-block {
+  color: var(--text-secondary);
+  margin: 6px 0;
+}
+.sf-local-block strong {
+  color: var(--text-primary);
+}
+.sf-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0 3px;
+}
+.sf-local-actions button {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: var(--bg-surface-subtle);
+  cursor: pointer;
+}
+.sf-local-actions button:first-child {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.sf-local-actions button:hover {
+  text-decoration: underline;
+}
+.sf-local-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sf-local :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

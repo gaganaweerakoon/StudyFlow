@@ -82,3 +82,11 @@ assert(!/google::|companion::|sync_replica_/.test(native))
 edit('src/assistant/AssistantContext.tsx',s=>splice(s,'  const welcomeVisible =','  const activityStarters = useMemo('))
 await import('./pip-ui.mjs')
 await import('./pip-engine.mjs')
+
+// The guard above restricts preparation to CI or an explicitly disposable checkout.
+// Install consent controls first, then local actions and the companion UI.
+process.env.STUDYFLOW_DISPOSABLE = '1'
+await import('./features/context/apply.mjs')
+await import('./features/today/apply.mjs')
+await import('./features/recovery/apply.mjs')
+await import('./features/companion/apply.mjs')
