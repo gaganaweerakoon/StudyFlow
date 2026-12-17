@@ -17,7 +17,7 @@
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^3.6.1",
     "@tailwindcss/vite": "^4.3.3",
-    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/api": "2.13.0",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
