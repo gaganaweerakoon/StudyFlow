@@ -175,9 +175,8 @@ jobs:
           $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
           $installed = Join-Path $dest "studyflow.exe"
-          if ((Get-FileHash $installed).Hash -ne (Get-FileHash ./StudyFlow-Offline-Pip.exe).Hash) {
-            throw "Installed binary differs from the tested build"
-          }
+          python offline/check-installed.py $installed ./StudyFlow-Offline-Pip.exe
+          if ($LASTEXITCODE -ne 0) { throw "Unexpected installed binary" }
           "TEST_APP=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Smoke-test built Windows executable startup
