@@ -1,0 +1,45 @@
+// Run against the prepared checkout. Static integration checks plus a synthetic
+// overnight import test. Does not start the provider or access real user files.
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {normalize} from '../src/sleep.mjs'
+const read = p => readFileSync(p,'utf8').replaceAll('\r\n','\n')
+const shell=read('src/App.tsx'), native=read('src-tauri/src/main.rs')
+const settings=read('src/assistant/AssistantSettings.tsx')
+const config=JSON.parse(read('src-tauri/tauri.conf.json'))
+const auth=read('src/firebase/AuthContext.tsx')
+const importer=read('src/OfflineImport.tsx')
+const gemini=read('src-tauri/assistant/src/lib.rs')
+assert.equal(config.identifier,'io.github.gaganaweerakoon.studyflowoffline')
+const connect=config.app.security.csp.split(';').map(s=>s.trim()).find(s=>s.startsWith('connect-src '))
+assert.equal(connect,"connect-src 'self' ipc: http://ipc.localhost")
+assert.match(auth,/user:\s*null/)
+assert.doesNotMatch(auth,/firebase\/auth|signInWithPopup|onAuthStateChanged/)
+assert.match(read('src/main.tsx'),/await openDesktopWorkspace\(\)/)
+assert.match(shell,/<AssistantProvider[^>]*desktopUsage=\{desktopUsage\}[^>]*desktopHistory=\{desktopHistory\}/)
+assert.doesNotMatch(shell,/<(?:AuthenticatedAppGate|DesktopAppGate|AuthLandingPage|PublishCompanionCalendar|NativeCalendarSyncHost)\b/)
+assert.match(read('src/components/shell/Sidebar.tsx'),/id:\s*'assistant'/)
+assert.match(read('src/components/shell/TopBar.tsx'),/<OfflineImport\b/)
+assert.match(settings,/<ProviderSettings\b/)
+assert.doesNotMatch(settings,/<PhoneDeliverySettings\b/)
+assert.match(native,/\.manage\(ActiveChat::default\(\)\)/)
+assert.match(native,/studyflow_assistant::stream\(/)
+assert.match(read('src-tauri/src/credentials.rs'),/StudyFlowOffline\/API\//)
+assert.match(gemini,/https:\/\/generativelanguage\.googleapis\.com\//)
+assert.match(gemini,/\.https_only\(true\)/)
+assert.match(gemini,/\.redirect\(Policy::none\(\)\)/)
+assert.match(gemini,/\.header\("x-goog-api-key", key\)/)
+assert.match(importer,/delete w\.preferences\.googleAccount/)
+assert.match(importer,/delete w\.nativeCalendarSync/)
+assert.match(importer,/phoneDelivery:\s*false/)
+assert.match(importer,/offline_copy[\s\S]+writer\.saveExact\(w\)/)
+const day='2026-12-31'
+const sleep=(id,h,d)=>({id,date:day,title:'Sleep',blockType:'sleep',startHour:h,durationHours:d,countsTowardStudy:false})
+const study={id:'chem',date:day,title:'Kinetics',blockType:'study',startHour:9,durationHours:3,linkedTaskId:'lesson-1'}
+const legacy=[sleep('am',0,5),study,sleep('pm',23,1)]
+const result=normalize(legacy)
+assert.deepEqual(result,[study,sleep('pm',23,6)])
+assert.deepEqual(normalize(result),result)
+assert.deepEqual(normalize([legacy[0],study]),[legacy[0],study])
+assert.equal(legacy[2].durationHours,1)
+console.log('StudyFlow Offline + Pip source boundary and overnight migration checks passed')

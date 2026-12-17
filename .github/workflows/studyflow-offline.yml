@@ -23,18 +23,23 @@ jobs:
           workspaces: src-tauri
       - run: bun install
       - run: node offline/prepare.mjs
+      - run: node offline/pip-check.mjs
+      - run: cargo test --manifest-path src-tauri/Cargo.toml -p studyflow-assistant --release --lib
       - run: bun run tauri build --no-bundle
       - shell: pwsh
         run: |
           $bin = Get-ChildItem src-tauri/target/release/*.exe | Where-Object { $_.BaseName -like 'StudyFlow*' } | Select-Object -First 1
-          Copy-Item $bin.FullName StudyFlow-Offline.exe
-          $app = Start-Process ./StudyFlow-Offline.exe -PassThru
+          Copy-Item $bin.FullName StudyFlow-Offline-Pip.exe
+          $app = Start-Process ./StudyFlow-Offline-Pip.exe -PassThru
           Start-Sleep 8
           if ($app.HasExited) {throw "Startup failed"}
           Stop-Process -Id $app.Id
-          Get-FileHash StudyFlow-Offline.exe
+          Get-FileHash StudyFlow-Offline-Pip.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: StudyFlow-Offline-Windows-x64
-          path: StudyFlow-Offline.exe
+          name: StudyFlow-Offline-Pip-Windows-x64
+          path: StudyFlow-Offline-Pip.exe
           if-no-files-found: error
+      - run: npm install --prefix offline --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node offline/windows-smoke.mjs
+        timeout-minutes: 3
