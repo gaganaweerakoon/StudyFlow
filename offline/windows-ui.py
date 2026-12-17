@@ -7,7 +7,7 @@ assert os.name == 'nt' and os.getenv('GITHUB_ACTIONS') == 'true'
 from pywinauto import Desktop
 from pywinauto.keyboard import send_keys
 
-app = subprocess.Popen([str(Path('StudyFlow-Offline-Pip.exe').resolve())])
+app = subprocess.Popen([os.environ['TEST_APP']])
 desktop = Desktop(backend='uia')
 
 
@@ -92,9 +92,14 @@ try:
     backup = wait_for(lambda: next((x for x in win.descendants(control_type='Button')
                                      if x.window_text().startswith('Data & Backup')), None))
     backup.invoke()
-    click('Import SQLite Database')
+    # The section and heading have the same accessible name as the button.
+    import_button = wait_for(lambda: next((x for x in win.descendants(control_type='Button')
+                                            if x.window_text().strip() == 'Import SQLite Database'), None))
+    import_button.invoke()
     # The import button already opens the native picker.
-    time.sleep(1)
+    picker = wait_for(lambda: next((w for w in desktop.windows() if w.class_name() == '#32770'
+                                   and w.window_text().lower() == 'open'), None))
+    picker.set_focus()
     send_keys(str(path), with_spaces=True, pause=0.05)
     send_keys('{ENTER}')
     time.sleep(2.5)

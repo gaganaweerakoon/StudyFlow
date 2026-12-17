@@ -166,10 +166,24 @@ jobs:
           $checksumLines | Set-Content (Join-Path 'release-assets' 'SHA256SUMS.txt') -Encoding UTF8
           Get-ChildItem release-assets | Format-Table Name, Length
 
+      - name: Install on the clean Windows runner and compare the installed app
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $setup = Get-ChildItem release-assets -Filter '*-setup.exe' | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP "StudyFlowInstall"
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
+          $installed = Join-Path $dest "studyflow.exe"
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash ./StudyFlow-Offline-Pip.exe).Hash) {
+            throw "Installed binary differs from the tested build"
+          }
+          "TEST_APP=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Smoke-test built Windows executable startup
         shell: pwsh
         run: |
-          $app = Start-Process ./StudyFlow-Offline-Pip.exe -PassThru
+          $app = Start-Process -FilePath $env:TEST_APP -PassThru
           Start-Sleep 8
           if ($app.HasExited) { throw 'Startup failed' }
           Stop-Process -Id $app.Id
