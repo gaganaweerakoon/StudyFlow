@@ -333,29 +333,148 @@ export function advanceFocusTimerState(
   };
 }
 
+export function createFocusRunId(nowMs = Date.now()): string {
+  return `run-${nowMs}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Stamps or clears authoritative wall-clock anchor fields when a timer starts,
+ * resumes, pauses, or changes phase. Never relies on JS interval tick counts.
+ */
+export function stampRunningWallClock(timer: FocusTimerState, nowMs = Date.now()): FocusTimerState {
+  if (!timer.running) {
+    return {
+      ...timer,
+      phaseStartedAtMs: undefined,
+      phaseBaseSecondsLeft: undefined,
+      phaseBaseElapsedSeconds: undefined,
+      lastReconciledAtMs: nowMs,
+    };
+  }
+  return {
+    ...timer,
+    runId: timer.runId || timer.mobileRunId || createFocusRunId(nowMs),
+    startedAtMs: timer.startedAtMs ?? nowMs,
+    phaseStartedAtMs: nowMs,
+    phaseBaseSecondsLeft: timer.secondsLeft,
+    phaseBaseElapsedSeconds: timer.elapsedSeconds,
+    lastReconciledAtMs: nowMs,
+  };
+}
+
+/**
+ * Reconciles a running focus/break timer strictly from wall-clock timestamps
+ * (`nowMs - phaseStartedAtMs`) against the segment baseline (`phaseBaseSecondsLeft`,
+ * `phaseBaseElapsedSeconds`). Safe across sleep/resume, minimize, reload, and restart.
+ */
+export function reconcileFocusTimer(
+  timer: FocusTimerState,
+  nowMs = Date.now(),
+  configuredPomodoroFocusSeconds?: number,
+): FocusTimerState {
+  if (!timer.running) return timer;
+  const anchorMs = timer.phaseStartedAtMs ?? timer.lastReconciledAtMs ?? timer.startedAtMs ?? nowMs;
+  const baseSecondsLeft = timer.phaseBaseSecondsLeft ?? timer.secondsLeft;
+  const baseElapsedSeconds = timer.phaseBaseElapsedSeconds ?? timer.elapsedSeconds;
+  const deltaSec = Math.max(0, Math.floor((nowMs - anchorMs) / 1000));
+
+  const advanced = advanceFocusTimerState(
+    {
+      ...timer,
+      secondsLeft: baseSecondsLeft,
+      elapsedSeconds: baseElapsedSeconds,
+    },
+    deltaSec,
+    configuredPomodoroFocusSeconds,
+  );
+
+  // Phase completed or stopwatch hit cap and stopped running
+  if (!advanced.running || advanced.phase !== timer.phase) {
+    return {
+      ...advanced,
+      phaseStartedAtMs: undefined,
+      phaseBaseSecondsLeft: undefined,
+      phaseBaseElapsedSeconds: undefined,
+      lastReconciledAtMs: nowMs,
+    };
+  }
+
+  const unchanged =
+    advanced.secondsLeft === timer.secondsLeft &&
+    advanced.elapsedSeconds === timer.elapsedSeconds &&
+    timer.phaseStartedAtMs === anchorMs &&
+    timer.phaseBaseSecondsLeft === baseSecondsLeft &&
+    timer.phaseBaseElapsedSeconds === baseElapsedSeconds;
+
+  if (unchanged) return timer;
+
+  return {
+    ...advanced,
+    runId: timer.runId || timer.mobileRunId || createFocusRunId(anchorMs),
+    phaseStartedAtMs: anchorMs,
+    phaseBaseSecondsLeft: baseSecondsLeft,
+    phaseBaseElapsedSeconds: baseElapsedSeconds,
+    lastReconciledAtMs: nowMs,
+  };
+}
+
+/**
+ * Records a completed focus session strictly once per authoritative run ID,
+ * preventing duplicate history entries across restarts, sleep recovery, or double clicks.
+ */
+export function recordFocusCompletionOnce<T extends { id: string }>(
+  history: T[],
+  timer: Pick<FocusTimerState, 'runId' | 'mobileRunId' | 'completedRunIds'>,
+  item: T,
+): { recorded: boolean; history: T[]; completedRunIds: string[] } {
+  const existingIds = timer.completedRunIds ?? [];
+  const runKey = timer.mobileRunId || timer.runId || item.id;
+  if (
+    existingIds.includes(runKey) ||
+    history.some((entry) => entry.id === item.id || entry.id === runKey)
+  ) {
+    return { recorded: false, history, completedRunIds: existingIds };
+  }
+  const normalizedItem = { ...item, id: timer.mobileRunId || runKey };
+  return {
+    recorded: true,
+    history: [normalizedItem, ...history],
+    completedRunIds: [...existingIds, runKey].slice(-64),
+  };
+}
+
 /**
  * Takes a break from an active (running or paused) focus session WITHOUT ending it.
  * Pauses and snapshots the current focus state into `pausedFocus` and enters `phase: 'break'`.
  */
-export function takeFocusBreakState(timer: FocusTimerState, breakMinutes = DEFAULT_BREAK_MINUTES): FocusTimerState {
+export function takeFocusBreakState(
+  timer: FocusTimerState,
+  breakMinutes = DEFAULT_BREAK_MINUTES,
+  nowMs = Date.now(),
+): FocusTimerState {
   if (timer.phase !== 'focus') return timer;
-  const hasActiveSession = timer.running || timer.elapsedSeconds > 0;
+  const reconciled = timer.running ? reconcileFocusTimer(timer, nowMs) : timer;
+  const hasActiveSession = reconciled.running || reconciled.elapsedSeconds > 0;
   if (!hasActiveSession) return timer;
   const clampedBreakMin = clampBreakMinutes(breakMinutes);
   const breakSec = clampedBreakMin * 60;
   return {
-    ...timer,
+    ...reconciled,
     phase: 'break',
     running: true,
     pausedFocus: {
-      mode: timer.mode,
-      secondsLeft: timer.secondsLeft,
-      totalSeconds: timer.totalSeconds,
-      elapsedSeconds: timer.elapsedSeconds,
+      mode: reconciled.mode,
+      secondsLeft: reconciled.secondsLeft,
+      totalSeconds: reconciled.totalSeconds,
+      elapsedSeconds: reconciled.elapsedSeconds,
     },
     breakDurationMin: clampedBreakMin,
     totalSeconds: breakSec,
     secondsLeft: breakSec,
+    phaseStartedAtMs: nowMs,
+    phaseBaseSecondsLeft: breakSec,
+    phaseBaseElapsedSeconds: reconciled.elapsedSeconds,
+    lastReconciledAtMs: nowMs,
     completionModalOpen: false,
   };
 }
@@ -364,7 +483,11 @@ export function takeFocusBreakState(timer: FocusTimerState, breakMinutes = DEFAU
  * Ends an active or paused break and returns to the focus session in PAUSED (`running: false`) state.
  * Never auto-starts focus unless the user explicitly clicks Resume / Start.
  */
-export function endFocusBreakState(timer: FocusTimerState, fallbackFocusSeconds?: number): FocusTimerState {
+export function endFocusBreakState(
+  timer: FocusTimerState,
+  fallbackFocusSeconds?: number,
+  nowMs = Date.now(),
+): FocusTimerState {
   if (timer.phase !== 'break') return timer;
   if (timer.pausedFocus) {
     return {
@@ -376,6 +499,10 @@ export function endFocusBreakState(timer: FocusTimerState, fallbackFocusSeconds?
       elapsedSeconds: timer.pausedFocus.elapsedSeconds,
       pausedFocus: undefined,
       running: false,
+      phaseStartedAtMs: undefined,
+      phaseBaseSecondsLeft: undefined,
+      phaseBaseElapsedSeconds: undefined,
+      lastReconciledAtMs: nowMs,
       completionModalOpen: false,
     };
   }
@@ -387,6 +514,10 @@ export function endFocusBreakState(timer: FocusTimerState, fallbackFocusSeconds?
     totalSeconds: nextTotal,
     secondsLeft: timer.mode === 'Stopwatch' ? 0 : nextTotal,
     elapsedSeconds: 0,
+    phaseStartedAtMs: undefined,
+    phaseBaseSecondsLeft: undefined,
+    phaseBaseElapsedSeconds: undefined,
+    lastReconciledAtMs: nowMs,
     completionModalOpen: false,
   };
 }

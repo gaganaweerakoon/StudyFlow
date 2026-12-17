@@ -13,9 +13,11 @@ import {
   PictureInPicture2,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react';
+import { isTauri } from '../../desktop/storage';
 import { useApp } from '../../context/AppContext';
 import { plannedBlocksForDay, plannedProgress, plannedStudyHours } from '../../utils/workspaceMetrics';
 import { formatHourLabel, formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
@@ -70,6 +72,9 @@ export const FocusTimerView: React.FC = () => {
     resetFocusTimer,
     setFocusContext,
     setMiniTimerVisible,
+    focusOverlayOpen,
+    openFocusOverlay,
+    hideFocusOverlay,
     triggerCompleteFocusSession,
     focusHistory: rawHistory,
     subjects,
@@ -87,6 +92,7 @@ export const FocusTimerView: React.FC = () => {
   const [customMinutes, setCustomMinutes] = useState(initialSplit.minutes);
   const [fullScreenMode, setFullScreenMode] = useState(false);
   const [breakPopupOpen, setBreakPopupOpen] = useState(false);
+  const [timerPrefsOpen, setTimerPrefsOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'schedule' | 'recent'>('schedule');
   const [historyTarget, setHistoryTarget] = useState('');
   useEffect(() => {
@@ -860,26 +866,146 @@ export const FocusTimerView: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setTimerPrefsOpen((v) => !v)}
+            aria-expanded={timerPrefsOpen}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
+            style={
+              timerPrefsOpen
+                ? {
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    border: '1px solid var(--accent-border)',
+                  }
+                : { ...surfaceStyle, color: 'var(--text-secondary)' }
+            }
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Timer Settings
+          </button>
+          <button
+            type="button"
             onClick={() => {
-              setMiniTimerVisible(true);
-              setRoute('dashboard');
-              pushToast('Floating mini-timer docked');
+              if (isTauri()) {
+                if (focusOverlayOpen) {
+                  void hideFocusOverlay();
+                  pushToast('Floating timer window hidden (timer keeps running)');
+                } else {
+                  void openFocusOverlay();
+                  pushToast('Always-on-top focus window opened');
+                }
+              } else {
+                setMiniTimerVisible(true);
+                setRoute('dashboard');
+                pushToast('Floating mini-timer docked');
+              }
             }}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
             style={surfaceStyle}
           >
-            <PictureInPicture2 className="w-3.5 h-3.5" /> Mini-Timer
+            <PictureInPicture2 className="w-3.5 h-3.5" />{' '}
+            {isTauri() ? (focusOverlayOpen ? 'Hide Float' : 'Always on Top') : 'Mini-Timer'}
           </button>
           <button
             type="button"
             onClick={() => setFullScreenMode(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
             style={surfaceStyle}
           >
             <Maximize2 className="w-3.5 h-3.5" /> Full-Screen
           </button>
         </div>
       </div>
+
+      {/* Relocated Focus Timer Settings Drawer (moved from Settings for focused workflow) */}
+      {timerPrefsOpen && (
+        <div
+          className="rounded-2xl p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
+          style={surfaceStyle}
+          aria-label="Focus Timer Settings"
+        >
+          <div className="space-y-1.5">
+            <label htmlFor="focus-pref-pomo" className="block text-[12px] font-medium text-[var(--text-secondary)]">
+              Pomodoro Focus (min)
+            </label>
+            <input
+              id="focus-pref-pomo"
+              type="number"
+              min={5}
+              max={180}
+              value={preferences.pomodoroFocusMin || 25}
+              onChange={(e) => {
+                const next = Math.max(5, Math.min(180, Number(e.target.value) || 25));
+                updatePreferences({ pomodoroFocusMin: next });
+                if (isIdle && focusTimer.mode === 'Pomodoro') {
+                  setFocusMode('Pomodoro', next);
+                }
+              }}
+              className="w-full h-9 px-3 rounded-lg font-mono-num text-[13px]"
+              style={inputStyle}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="focus-pref-break" className="block text-[12px] font-medium text-[var(--text-secondary)]">
+              Default Break (min)
+            </label>
+            <input
+              id="focus-pref-break"
+              type="number"
+              min={MIN_BREAK_MINUTES}
+              max={MAX_BREAK_MINUTES}
+              value={preferences.pomodoroBreakMin || 5}
+              onChange={(e) => {
+                const next = clampBreakMinutes(Number(e.target.value) || 5);
+                updatePreferences({ pomodoroBreakMin: next });
+              }}
+              className="w-full h-9 px-3 rounded-lg font-mono-num text-[13px]"
+              style={inputStyle}
+            />
+          </div>
+
+          <div className="flex flex-col justify-center gap-2">
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={preferences.breaksEnabled !== false}
+                onChange={(e) => updatePreferences({ breaksEnabled: e.target.checked })}
+                className="rounded accent-[var(--accent)]"
+              />
+              <span>Offer breaks after focus</span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(preferences.autoStartBreaks)}
+                onChange={(e) => updatePreferences({ autoStartBreaks: e.target.checked })}
+                className="rounded accent-[var(--accent)]"
+              />
+              <span>Auto-start break timer</span>
+            </label>
+          </div>
+
+          <div className="flex flex-col justify-center gap-2">
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={preferences.focusAlwaysOnTop !== false}
+                onChange={(e) => updatePreferences({ focusAlwaysOnTop: e.target.checked })}
+                className="rounded accent-[var(--accent)]"
+              />
+              <span>Always-on-top floating window</span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={preferences.soundAlerts !== false}
+                onChange={(e) => updatePreferences({ soundAlerts: e.target.checked })}
+                className="rounded accent-[var(--accent)]"
+              />
+              <span>Play focus phase chimes</span>
+            </label>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-Column Single-Viewport Studio Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

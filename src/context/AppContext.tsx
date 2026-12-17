@@ -120,6 +120,7 @@ import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/
 import { agendaSessionsOnDate, planCalendarOccupancyOnDate, type PlanCalendarOccupancy } from '../utils/agendaDate';
 import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srsIntelligence';
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
+import { isTauri } from '../desktop/storage';
 import {
   advanceFocusTimerState,
   clampBreakMinutes,
@@ -133,8 +134,11 @@ import {
   hasStartedLocalScheduledFocus,
   pendingFocusElapsedSeconds,
   prepareFocusCompletion,
+  reconcileFocusTimer,
+  recordFocusCompletionOnce,
   restoreFocusCompletion,
   settleFocusTimerDispatch,
+  stampRunningWallClock,
   type FocusTimerDispatchOrder,
   resolvePlannerFocusStart,
   studySessionRemainingSeconds,
@@ -160,6 +164,18 @@ export interface ToastMessage {
 
 export interface FocusTimerState {
   startedAtMs?: number;
+  /** Unique run identifier for idempotent completion logging. */
+  runId?: string;
+  /** Authoritative wall-clock timestamp when the current running phase began/resumed. */
+  phaseStartedAtMs?: number;
+  /** Remaining seconds at phaseStartedAtMs (for countdown/pomodoro/custom/break). */
+  phaseBaseSecondsLeft?: number;
+  /** Elapsed seconds at phaseStartedAtMs. */
+  phaseBaseElapsedSeconds?: number;
+  /** Last timestamp when wall-clock reconciliation ran. */
+  lastReconciledAtMs?: number;
+  /** Run IDs already recorded in focusHistory so a session can never be logged twice. */
+  completedRunIds?: string[];
   mobileRunId?: string;
   calendarSessionId?: string | null;
   mode: 'Pomodoro' | 'Countdown' | 'Stopwatch' | 'Custom';
@@ -204,19 +220,26 @@ export interface UserPreferences {
   pomodoroBreakMin: number;
   breaksEnabled?: boolean;
   autoStartBreaks: boolean;
+  focusAlwaysOnTop?: boolean;
   ambientSound: 'None' | 'Soft Rain' | 'Library Hum' | 'Brown Noise';
   desktopNotifications: boolean;
+  soundAlerts?: boolean;
   examReminders: boolean;
   weeklyDigest: boolean;
   reducedMotion: boolean;
   highContrastText: boolean;
   showFocusStreak: boolean;
   localBackupAuto: boolean;
+  launchOnStartup?: boolean;
+  reopenLastView?: boolean;
   appLanguage?: string;
+  pipPrivacy?: import('../types/studyflow').PipPrivacySettings;
   pipCheckIns?: import('../assistant/checkIns').CheckInSettings;
   pipMemoryEnabled?: boolean;
   pipMemory?: import('../assistant/studyPreferences').StudyPreferences;
   goalsPrefs?: GoalViewPreferences;
+  autoCheckUpdates?: boolean;
+  lastSeenReleaseVersion?: string;
   googleCalendarSync?: import('../integrations/googleCalendar/types').CalendarSyncLedger;
   googleCalendarSyncByAccount?: Record<string, import('../integrations/googleCalendar/types').CalendarSyncLedger>;
 }
@@ -500,6 +523,9 @@ interface AppContextValue {
   resetFocusTimer: () => void;
   setFocusContext: (subjectId: string, taskTitle: string, calendarSessionId?: string) => void;
   setMiniTimerVisible: (visible: boolean) => void;
+  focusOverlayOpen: boolean;
+  openFocusOverlay: (expanded?: boolean) => Promise<void>;
+  hideFocusOverlay: () => Promise<void>;
   triggerCompleteFocusSession: () => void;
   submitFocusCompletion: (rating: number) => void;
   dismissFocusCompletion: () => void;
@@ -927,11 +953,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
     xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
     timer: initial?.focusClock
-      ? advanceFocusTimerState(
-          restoreFocusCompletion(initial.focusClock.timer),
-          Math.floor((Date.now() - initial.focusClock.at) / 1000),
-          clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60,
-        )
+      ? (() => {
+          const restored = restoreFocusCompletion(initial.focusClock.timer);
+          const withAnchor: FocusTimerState = restored.running
+            ? {
+                ...restored,
+                phaseStartedAtMs: restored.phaseStartedAtMs ?? initial.focusClock.at,
+                phaseBaseSecondsLeft: restored.phaseBaseSecondsLeft ?? restored.secondsLeft,
+                phaseBaseElapsedSeconds: restored.phaseBaseElapsedSeconds ?? restored.elapsedSeconds,
+              }
+            : restored;
+          return reconcileFocusTimer(
+            withAnchor,
+            Date.now(),
+            clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60,
+          );
+        })()
       : {
           mode: 'Pomodoro',
           phase: 'focus',
@@ -1920,35 +1957,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Live focus timer ticker
+  // Authoritative wall-clock focus timer reconciliation (never relies on JS tick counts)
+  const reconcileNow = useCallback(() => {
+    if (phoneSwitchWrite.current) return;
+    setFocusTimer((current) => {
+      if (!current.running) return current;
+      const now = Date.now();
+      const configuredFocusSec = clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60;
+      const pairedStart = companionStartedAt.current;
+      const prepared: FocusTimerState =
+        pairedStart !== undefined && current.startedAtMs === pairedStart && !current.phaseStartedAtMs
+          ? {
+              ...current,
+              phaseStartedAtMs: pairedStart,
+              phaseBaseSecondsLeft: current.secondsLeft,
+              phaseBaseElapsedSeconds: current.elapsedSeconds,
+            }
+          : current;
+      if (pairedStart !== undefined && current.startedAtMs === pairedStart) {
+        companionStartedAt.current = undefined;
+      }
+      return reconcileFocusTimer(prepared, now, configuredFocusSec);
+    });
+  }, [setFocusTimer]);
+
   useEffect(() => {
     if (!focusTimer.running) return;
-    const pairedStart = companionStartedAt.current;
-    const usePairedAnchor = pairedStart !== undefined && focusTimer.startedAtMs === pairedStart;
-    focusTickAnchor.current = usePairedAnchor ? pairedStart : Date.now();
-    if (usePairedAnchor) companionStartedAt.current = undefined;
-    const interval = window.setInterval(() => {
-      // While awaiting a paired write, keep the original time anchor. A
-      // denied/no-write switch must not silently consume elapsed seconds.
-      if (phoneSwitchWrite.current) return;
-      const seconds = Math.floor((Date.now() - focusTickAnchor.current) / 1000);
-      if (seconds <= 0) return;
-      focusTickAnchor.current += seconds * 1000;
-      setFocusTimer(current => advanceFocusTimerState(
-        current, seconds, clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60,
-      ));
-    }, 250);
-    return () => window.clearInterval(interval);
-  }, [focusTimer.running, focusTimer.startedAtMs]);
+    focusTickAnchor.current = Date.now();
+    reconcileNow();
+    const interval = window.setInterval(reconcileNow, 250);
+    const onWake = () => reconcileNow();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
+    };
+  }, [focusTimer.running, focusTimer.startedAtMs, reconcileNow]);
 
   const actionPhase = focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
   const lastActionPhase = useRef(actionPhase);
   useEffect(() => {
     if (lastActionPhase.current !== actionPhase) {
-      playSessionStartChime();
+      if (preferences.soundAlerts !== false) playSessionStartChime();
       lastActionPhase.current = actionPhase;
     }
-  }, [actionPhase]);
+  }, [actionPhase, preferences.soundAlerts]);
 
   const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.phase === 'focus' &&
     focusTimer.secondsLeft === 0 && focusTimer.elapsedSeconds >= focusTimer.totalSeconds;
@@ -1957,10 +2014,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (!focusTimer.startedAtMs) { overtimeNotified.current = undefined; return; }
     if (overtimeReached && overtimeNotified.current !== focusTimer.startedAtMs) {
       overtimeNotified.current = focusTimer.startedAtMs;
-      playSessionStartChime();
+      if (preferences.soundAlerts !== false) playSessionStartChime();
       if (preferences.desktopNotifications) showBrowserSessionNotification('Planned focus time reached', 'Your session is continuing in overtime. Finish when ready.');
     }
-  }, [overtimeReached, focusTimer.startedAtMs, preferences.desktopNotifications]);
+  }, [overtimeReached, focusTimer.startedAtMs, preferences.desktopNotifications, preferences.soundAlerts]);
 
   // Planned-session interruption watcher: chimes & prompts when a scheduled session starts during another timer
   const [pendingSessionPrompt, setPendingSessionPrompt] = useState<PendingSessionPrompt | null>(null);
@@ -2037,45 +2094,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
     if (outgoingMinutes >= 1) {
       const outgoingMode = focusTimer.pausedFocus?.mode ?? focusTimer.mode;
-      setFocusHistory((prev) => [
-        {
-          id: focusTimer.mobileRunId || `fh-${Date.now()}`,
-          startedAtMs: focusTimer.startedAtMs ?? Date.now() - outgoingMinutes * 60000,
-          endedAtMs: Date.now(),
-          source: focusTimer.mobileRunId ? 'phone' : 'pc',
-          subjectId: focusTimer.subjectId,
-          taskTitle: focusTimer.taskTitle,
-          calendarSessionId: focusTimer.calendarSessionId ?? null,
-          mode: outgoingMode,
-          durationMinutes: outgoingMinutes,
-          completedAt: localDay(),
-          qualityRating: 0,
-        },
-        ...prev,
-      ]);
-      setXpPoints((x) => x + 60);
+      const endedAt = Date.now();
+      const outgoingEntry: FocusHistoryItem = {
+        id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
+        startedAtMs: focusTimer.startedAtMs ?? endedAt - outgoingMinutes * 60000,
+        endedAtMs: endedAt,
+        source: focusTimer.mobileRunId ? 'phone' : 'pc',
+        subjectId: focusTimer.subjectId,
+        taskTitle: focusTimer.taskTitle,
+        calendarSessionId: focusTimer.calendarSessionId ?? null,
+        mode: outgoingMode,
+        durationMinutes: outgoingMinutes,
+        completedAt: localDay(),
+        qualityRating: 0,
+      };
+      setFocusLedger((current) => {
+        const result = recordFocusCompletionOnce(current.focusHistory, current.timer, outgoingEntry);
+        if (!result.recorded) return current;
+        return {
+          ...current,
+          focusHistory: result.history,
+          xpPoints: current.xpPoints + 60,
+          timer: { ...current.timer, completedRunIds: result.completedRunIds },
+        };
+      });
     }
 
     const freshRemaining =
       studySessionRemainingSeconds(target, new Date()) ?? pendingSessionPrompt.remainingSeconds;
+    const now = Date.now();
 
-    setFocusTimer((prev) => ({
-      ...prev,
-      mode: 'Custom',
-      phase: 'focus',
-      running: true,
-      pausedFocus: undefined,
-      manualDurationOverride: false,
-      completionModalOpen: false,
-      startedAtMs: Date.now(),
-      mobileRunId: undefined,
-      calendarSessionId: target.id,
-      subjectId: target.subjectId,
-      taskTitle: target.title,
-      totalSeconds: freshRemaining,
-      secondsLeft: freshRemaining,
-      elapsedSeconds: 0,
-    }));
+    setFocusTimer((prev) =>
+      stampRunningWallClock(
+        {
+          ...prev,
+          mode: 'Custom',
+          phase: 'focus',
+          running: true,
+          pausedFocus: undefined,
+          manualDurationOverride: false,
+          completionModalOpen: false,
+          startedAtMs: now,
+          runId: undefined,
+          mobileRunId: undefined,
+          calendarSessionId: target.id,
+          subjectId: target.subjectId,
+          taskTitle: target.title,
+          totalSeconds: freshRemaining,
+          secondsLeft: freshRemaining,
+          elapsedSeconds: 0,
+        },
+        now,
+      ),
+    );
 
     setPendingSessionPrompt(null);
     pushToast(
@@ -2187,34 +2258,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer((prev) => {
       if (prev.completionModalOpen) return prev;
-      if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
-        return { ...prev, running: !prev.running };
+      const now = Date.now();
+      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      if (base.phase === 'break' || hasStartedLocalScheduledFocus(base)) {
+        return stampRunningWallClock({ ...base, running: !base.running }, now);
       }
-      const isIdle = !prev.running && prev.elapsedSeconds === 0 && !prev.pausedFocus &&
-        (prev.mode === 'Stopwatch' || prev.secondsLeft === prev.totalSeconds);
+      const isIdle = !base.running && base.elapsedSeconds === 0 && !base.pausedFocus &&
+        (base.mode === 'Stopwatch' || base.secondsLeft === base.totalSeconds);
       if (isIdle && active) {
-        return {
-          ...prev,
-          mode: 'Custom',
-          phase: 'focus',
-          running: true,
-          pausedFocus: undefined,
-          manualDurationOverride: false,
-          startedAtMs: Date.now(),
-          mobileRunId: undefined,
-          calendarSessionId: active.session.id,
-          subjectId: active.session.subjectId,
-          taskTitle: active.session.title,
-          totalSeconds: active.remainingSeconds,
-          secondsLeft: active.remainingSeconds,
-          elapsedSeconds: 0,
-        };
+        return stampRunningWallClock(
+          {
+            ...base,
+            mode: 'Custom',
+            phase: 'focus',
+            running: true,
+            pausedFocus: undefined,
+            manualDurationOverride: false,
+            startedAtMs: now,
+            runId: undefined,
+            mobileRunId: undefined,
+            calendarSessionId: active.session.id,
+            subjectId: active.session.subjectId,
+            taskTitle: active.session.title,
+            totalSeconds: active.remainingSeconds,
+            secondsLeft: active.remainingSeconds,
+            elapsedSeconds: 0,
+          },
+          now,
+        );
       }
-      return {
-        ...prev,
-        running: !prev.running,
-        startedAtMs: !prev.running && prev.elapsedSeconds === 0 ? Date.now() : prev.startedAtMs,
-      };
+      return stampRunningWallClock(
+        {
+          ...base,
+          running: !base.running,
+          startedAtMs: !base.running && base.elapsedSeconds === 0 ? now : base.startedAtMs,
+        },
+        now,
+      );
     });
   }, [sessions]);
 
@@ -2222,44 +2302,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
       if (prev.completionModalOpen) return prev;
-      if (prev.phase === 'break' || hasStartedLocalScheduledFocus(prev)) {
-        return { ...prev, running: !prev.running };
+      const now = Date.now();
+      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      if (base.phase === 'break' || hasStartedLocalScheduledFocus(base)) {
+        return stampRunningWallClock({ ...base, running: !base.running }, now);
       }
-      if (prev.manualDurationOverride && !prev.running && prev.elapsedSeconds === 0 && !prev.pausedFocus) {
-        return { ...prev, running: true, startedAtMs: Date.now(), calendarSessionId: null, mobileRunId: undefined };
+      if (base.manualDurationOverride && !base.running && base.elapsedSeconds === 0 && !base.pausedFocus) {
+        return stampRunningWallClock(
+          { ...base, running: true, startedAtMs: now, runId: undefined, calendarSessionId: null, mobileRunId: undefined },
+          now,
+        );
       }
-      const isFreshIdle = !prev.running && prev.phase === 'focus' && prev.elapsedSeconds === 0 && !prev.pausedFocus &&
-        (prev.mode === 'Stopwatch' || prev.secondsLeft === prev.totalSeconds) && prev.calendarSessionId !== null;
+      const isFreshIdle = !base.running && base.phase === 'focus' && base.elapsedSeconds === 0 && !base.pausedFocus &&
+        (base.mode === 'Stopwatch' || base.secondsLeft === base.totalSeconds) && base.calendarSessionId !== null;
       if (!isFreshIdle) {
-        return {
-          ...prev,
-          running: !prev.running,
-          startedAtMs: !prev.running && prev.elapsedSeconds === 0 ? Date.now() : prev.startedAtMs,
-        };
+        return stampRunningWallClock(
+          {
+            ...base,
+            running: !base.running,
+            startedAtMs: !base.running && base.elapsedSeconds === 0 ? now : base.startedAtMs,
+          },
+          now,
+        );
       }
-      if (active && !prev.manualDurationOverride) {
-        return {
-          ...prev,
-          mode: prev.mode === 'Stopwatch' ? 'Stopwatch' : 'Custom',
+      if (active && !base.manualDurationOverride) {
+        return stampRunningWallClock(
+          {
+            ...base,
+            mode: base.mode === 'Stopwatch' ? 'Stopwatch' : 'Custom',
+            running: true,
+            startedAtMs: now,
+            runId: undefined,
+            mobileRunId: undefined,
+            calendarSessionId: active.session.id,
+            subjectId: active.session.subjectId,
+            taskTitle: active.session.title,
+            totalSeconds: active.remainingSeconds,
+            secondsLeft: base.mode === 'Stopwatch' ? 0 : active.remainingSeconds,
+          },
+          now,
+        );
+      }
+      return stampRunningWallClock(
+        {
+          ...base,
           running: true,
-          startedAtMs: Date.now(),
+          startedAtMs: now,
+          runId: undefined,
           mobileRunId: undefined,
-          calendarSessionId: active.session.id,
-          subjectId: active.session.subjectId,
-          taskTitle: active.session.title,
-          totalSeconds: active.remainingSeconds,
-          secondsLeft: prev.mode === 'Stopwatch' ? 0 : active.remainingSeconds,
-        };
-      }
-      return {
-        ...prev,
-        running: true,
-        startedAtMs: Date.now(),
-        mobileRunId: undefined,
-        calendarSessionId: prev.manualDurationOverride ? null : active?.session.id,
-        subjectId: prev.manualDurationOverride ? prev.subjectId : active?.session.subjectId ?? prev.subjectId,
-        taskTitle: prev.manualDurationOverride ? prev.taskTitle : active?.session.title ?? prev.taskTitle,
-      };
+          calendarSessionId: base.manualDurationOverride ? null : active?.session.id,
+          subjectId: base.manualDurationOverride ? base.subjectId : active?.session.subjectId ?? base.subjectId,
+          taskTitle: base.manualDurationOverride ? base.taskTitle : active?.session.title ?? base.taskTitle,
+        },
+        now,
+      );
     });
   }, [sessions]);
 
@@ -2574,7 +2670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       };
       const endedAt = Date.now();
       const entry: FocusHistoryItem = {
-        id: focusTimer.mobileRunId || `fh-${endedAt}`,
+        id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
         startedAtMs: focusTimer.startedAtMs ?? endedAt - elapsed * 1000,
         endedAtMs: endedAt,
         source: focusTimer.mobileRunId ? 'phone' : 'pc',
@@ -2587,21 +2683,183 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         qualityRating: rating,
       };
 
-      // Only the currently displayed pending run may be consumed. The prior
-      // timer, history and XP either all survive, or all three change together.
+      // Only the currently displayed pending run may be consumed, and never twice.
       pipFocusTimerEpoch.current++;
       const sequence = ++issuedFocusTimerDispatch.current;
+      let logged = false;
       flushSync(() => setFocusLedger(current => {
         const order = settleFocusTimerDispatch(current.timerOrder, sequence);
-        return current.timer === focusTimer && current.timerOrder.through === through
-          ? { ...current, timer: next, focusHistory: [entry, ...current.focusHistory], xpPoints: current.xpPoints + 60, timerOrder: order }
-          : { ...current, timerOrder: order };
+        if (current.timer !== focusTimer || current.timerOrder.through !== through) {
+          return { ...current, timerOrder: order };
+        }
+        const once = recordFocusCompletionOnce(current.focusHistory, current.timer, entry);
+        logged = once.recorded;
+        const nextWithLedger: FocusTimerState = {
+          ...next,
+          runId: undefined,
+          phaseStartedAtMs: undefined,
+          phaseBaseSecondsLeft: undefined,
+          phaseBaseElapsedSeconds: undefined,
+          lastReconciledAtMs: endedAt,
+          completedRunIds: once.completedRunIds,
+        };
+        return {
+          ...current,
+          timer: nextWithLedger,
+          focusHistory: once.history,
+          xpPoints: once.recorded ? current.xpPoints + 60 : current.xpPoints,
+          timerOrder: order,
+        };
       }));
-      if (latestPlannerFocusTimer.current !== next) return;
-      pushToast('Focus session logged');
+      if (logged) pushToast('Focus session logged');
     },
     [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
   );
+
+  // Native Tauri Always-On-Top Focus Timer Window orchestration
+  const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
+  const focusOverlayHiddenByUserRef = useRef(false);
+
+  const openFocusOverlay = useCallback(async (expanded?: boolean) => {
+    focusOverlayHiddenByUserRef.current = false;
+    if (!isTauri()) {
+      setFocusTimer((prev) => ({ ...prev, miniVisible: true }));
+      return;
+    }
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_focus_overlay', { expanded: expanded ?? null });
+      setFocusOverlayOpen(true);
+    } catch {
+      setFocusTimer((prev) => ({ ...prev, miniVisible: true }));
+    }
+  }, [setFocusTimer]);
+
+  const hideFocusOverlay = useCallback(async () => {
+    focusOverlayHiddenByUserRef.current = true;
+    setFocusOverlayOpen(false);
+    if (!isTauri()) {
+      setFocusTimer((prev) => ({ ...prev, miniVisible: false }));
+      return;
+    }
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('close_focus_overlay');
+    } catch {
+      // ignore
+    }
+  }, [setFocusTimer]);
+
+  // Reset user-hidden flag when a fresh run starts
+  useEffect(() => {
+    if (!focusTimer.running && focusTimer.elapsedSeconds === 0 && !focusTimer.pausedFocus) {
+      focusOverlayHiddenByUserRef.current = false;
+    }
+  }, [focusTimer.running, focusTimer.elapsedSeconds, focusTimer.pausedFocus]);
+
+  // Push authoritative timer state into the native overlay window whenever state updates
+  useEffect(() => {
+    if (!isTauri()) return;
+    const sub = subjects.find((s) => s.id === focusTimer.subjectId);
+    const payload = {
+      running: focusTimer.running,
+      phase: focusTimer.phase,
+      mode: focusTimer.mode,
+      secondsLeft: focusTimer.secondsLeft,
+      totalSeconds: focusTimer.totalSeconds,
+      elapsedSeconds: focusTimer.elapsedSeconds,
+      phaseStartedAtMs: focusTimer.phaseStartedAtMs,
+      phaseBaseSecondsLeft: focusTimer.phaseBaseSecondsLeft,
+      phaseBaseElapsedSeconds: focusTimer.phaseBaseElapsedSeconds,
+      subjectName: sub?.name ?? 'Focus Session',
+      subjectCode: sub?.code ?? 'FOCUS',
+      subjectColor: sub?.color ?? accentColor,
+      taskTitle: focusTimer.taskTitle || 'Deep focus block',
+      theme,
+      accentColor,
+    };
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke('sync_focus_overlay_state', { payload }))
+      .catch(() => {});
+  }, [focusTimer, subjects, theme, accentColor]);
+
+  // Automatically show the native always-on-top overlay when running (away from Focus view or when minimized)
+  useEffect(() => {
+    if (!isTauri()) return;
+    if (preferences.focusAlwaysOnTop === false) {
+      if (focusOverlayOpen) void hideFocusOverlay();
+      return;
+    }
+    const active = focusTimer.running || Boolean(focusTimer.pausedFocus);
+    if (active && route !== 'focus' && !focusOverlayHiddenByUserRef.current && !focusOverlayOpen) {
+      void openFocusOverlay();
+    } else if (!active && focusOverlayOpen && !focusTimer.miniVisible) {
+      void import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke('close_focus_overlay'))
+        .then(() => setFocusOverlayOpen(false))
+        .catch(() => {});
+    }
+  }, [
+    focusTimer.running,
+    focusTimer.pausedFocus,
+    focusTimer.miniVisible,
+    route,
+    preferences.focusAlwaysOnTop,
+    focusOverlayOpen,
+    openFocusOverlay,
+    hideFocusOverlay,
+  ]);
+
+  // Also pop out the native overlay if the main window minimizes/hides while timer is running
+  useEffect(() => {
+    if (!isTauri()) return;
+    const onVisibility = () => {
+      if (
+        document.hidden &&
+        focusTimer.running &&
+        preferences.focusAlwaysOnTop !== false &&
+        !focusOverlayHiddenByUserRef.current
+      ) {
+        void openFocusOverlay();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [focusTimer.running, preferences.focusAlwaysOnTop, openFocusOverlay]);
+
+  // Listen for control commands from the independent native overlay window
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      const fn = await listen<string>('focus-timer-command', (event) => {
+        const cmd = event.payload;
+        if (cmd === 'toggle') {
+          toggleFocusRunning();
+        } else if (cmd === 'finish') {
+          triggerCompleteFocusSession();
+          setRoute('focus');
+          void import('@tauri-apps/api/core').then(({ invoke }) => invoke('focus_main_window')).catch(() => {});
+        } else if (cmd === 'hide') {
+          focusOverlayHiddenByUserRef.current = true;
+          setFocusOverlayOpen(false);
+        } else if (cmd === 'return_to_app') {
+          setRoute('focus');
+        } else if (cmd === 'take_break') {
+          takeFocusBreak(preferences.pomodoroBreakMin);
+        } else if (cmd === 'end_break') {
+          endFocusBreak();
+        }
+      });
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [toggleFocusRunning, triggerCompleteFocusSession, takeFocusBreak, endFocusBreak, preferences.pomodoroBreakMin]);
 
   const dismissFocusCompletion = useCallback(() => {
     setFocusTimer((prev) => ({ ...prev, completionModalOpen: false }));
@@ -4384,6 +4642,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         resetFocusTimer,
         setFocusContext,
         setMiniTimerVisible,
+        focusOverlayOpen,
+        openFocusOverlay,
+        hideFocusOverlay,
         triggerCompleteFocusSession,
         submitFocusCompletion,
         dismissFocusCompletion,

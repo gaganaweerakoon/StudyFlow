@@ -186,6 +186,70 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
   return <pre>{children}</pre>;
 }
 
+const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const INLINE_RICH_TOKEN_RE = /(\[color=#[0-9a-fA-F]{6}\][\s\S]*?\[\/color\]|\[hl=#[0-9a-fA-F]{6}\][\s\S]*?\[\/hl\]|\+\+[^\n+]+?\+\+)/g;
+
+function renderSafeRichText(text: string): ReactNode {
+  if (!text.includes('[color=') && !text.includes('[hl=') && !text.includes('++')) {
+    return text;
+  }
+  const parts = text.split(INLINE_RICH_TOKEN_RE);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) => {
+    const colorMatch = /^\[color=(#[0-9a-fA-F]{6})\]([\s\S]*)\[\/color\]$/.exec(part);
+    if (colorMatch && SAFE_HEX_RE.test(colorMatch[1])) {
+      return (
+        <span key={idx} style={{ color: colorMatch[1] }}>
+          {renderSafeRichText(colorMatch[2])}
+        </span>
+      );
+    }
+    const hlMatch = /^\[hl=(#[0-9a-fA-F]{6})\]([\s\S]*)\[\/hl\]$/.exec(part);
+    if (hlMatch && SAFE_HEX_RE.test(hlMatch[1])) {
+      return (
+        <mark
+          key={idx}
+          className="rounded px-1 py-0.5 text-slate-950"
+          style={{ backgroundColor: hlMatch[1] }}
+        >
+          {renderSafeRichText(hlMatch[2])}
+        </mark>
+      );
+    }
+    const uMatch = /^\+\+([^\n+]+?)\+\+$/.exec(part);
+    if (uMatch) {
+      return <u key={idx}>{uMatch[1]}</u>;
+    }
+    return part;
+  });
+}
+
+function enhanceRichChildren(children: ReactNode): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child === 'string') return renderSafeRichText(child);
+    return child;
+  });
+}
+
+function extractAlignedParagraph(children: ReactNode): {
+  align?: 'left' | 'center' | 'right' | 'justify';
+  nodes: ReactNode;
+} {
+  const arr = Children.toArray(children);
+  if (typeof arr[0] === 'string') {
+    const match = /^\[align=(left|center|right|justify)\]\s*/.exec(arr[0]);
+    if (match) {
+      const restFirst = arr[0].slice(match[0].length);
+      const next = [restFirst, ...arr.slice(1)];
+      return {
+        align: match[1] as 'left' | 'center' | 'right' | 'justify',
+        nodes: enhanceRichChildren(next),
+      };
+    }
+  }
+  return { nodes: enhanceRichChildren(children) };
+}
+
 export default memo(function AssistantMarkdown({
   text,
   messageId,
@@ -225,20 +289,27 @@ export default memo(function AssistantMarkdown({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, { trust: false, strict: 'ignore', throwOnError: false }]]}
         components={{
-          h1: ({ children }) => <h1 {...dirProp}>{children}</h1>,
-          h2: ({ children }) => <h2 {...dirProp}>{children}</h2>,
-          h3: ({ children }) => <h3 {...dirProp}>{children}</h3>,
-          h4: ({ children }) => <h4 {...dirProp}>{children}</h4>,
-          p: ({ children }) => <p {...dirProp}>{children}</p>,
-          li: ({ children }) => <li {...dirProp}>{children}</li>,
-          blockquote: ({ children }) => <blockquote {...dirProp}>{children}</blockquote>,
+          h1: ({ children }) => <h1 {...dirProp}>{enhanceRichChildren(children)}</h1>,
+          h2: ({ children }) => <h2 {...dirProp}>{enhanceRichChildren(children)}</h2>,
+          h3: ({ children }) => <h3 {...dirProp}>{enhanceRichChildren(children)}</h3>,
+          h4: ({ children }) => <h4 {...dirProp}>{enhanceRichChildren(children)}</h4>,
+          p: ({ children }) => {
+            const aligned = extractAlignedParagraph(children);
+            return (
+              <p {...dirProp} style={aligned.align ? { textAlign: aligned.align } : undefined}>
+                {aligned.nodes}
+              </p>
+            );
+          },
+          li: ({ children }) => <li {...dirProp}>{enhanceRichChildren(children)}</li>,
+          blockquote: ({ children }) => <blockquote {...dirProp}>{enhanceRichChildren(children)}</blockquote>,
           table: ({ children }) => (
             <div className="note-table-wrap">
               <table>{children}</table>
             </div>
           ),
-          td: ({ children }) => <td {...dirProp}>{children}</td>,
-          th: ({ children }) => <th {...dirProp}>{children}</th>,
+          td: ({ children }) => <td {...dirProp}>{enhanceRichChildren(children)}</td>,
+          th: ({ children }) => <th {...dirProp}>{enhanceRichChildren(children)}</th>,
           pre: AssistantCodeBlock,
           img: ({ src, alt }) => {
             if (src && figures?.length) {

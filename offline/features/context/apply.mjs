@@ -36,7 +36,8 @@ replace('export interface ChatMessage extends ChatTurn {', "export interface Cha
 before('    const finishCommand = (replyFields:', '    let usedGemini = false;\n');
 replace("state: 'complete', text: '', ...replyFields,", "state: 'complete', text: '', pipRoute: usedGemini ? 'gemini' : 'local', ...replyFields,");
 before("          text: SCOPE_CLEARED_REPLY,", "          pipRoute: 'gemini',\n");
-replace("role: 'assistant', text: '', state: 'streaming' }]", "role: 'assistant', text: '', state: 'streaming', pipRoute: 'gemini' }]");
+replace("{ id: optimisticAssistantId, role: 'assistant', text: '', state: 'streaming' }]", "{ id: optimisticAssistantId, role: 'assistant', text: '', state: 'streaming', pipRoute: 'gemini' }]");
+replace("{ id: assistantId, role: 'assistant', text: '', state: 'streaming' }]", "{ id: assistantId, role: 'assistant', text: '', state: 'streaming', pipRoute: 'gemini' }]");
 // Preserve an explicit source. Don't infer a private note merely because Notes was the last page.
 replace("useNoteSources && currentPage === 'notes' && !selection?.scope.subjectId",
   "useNoteSources && currentPage === 'notes' && (command || /\\b(?:my|this|selected) note\\b/i.test(typed)) && !selection?.scope.subjectId");
@@ -112,13 +113,22 @@ const prompt = `    const selectedId = explicitSourceId ?? (notesAllowed && expl
     let reviewed = snapshot(materials);
     const canClassify = !taskDate && !seriesSubject && !resolvedBoundTask && !!typed &&
       shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly });
-    const accepted = await review(reviewed, control.signal, options?.turnContext?.disclosure,
-      canClassify ? 'classify' : 'chat', Boolean(isolated || pendingSource || focusIntent));
+    const persistentChoice: Choice = {
+      study: activePrivacy.study,
+      notes: activePrivacy.notes,
+      files: activePrivacy.files,
+      memory: activePrivacy.memory,
+      history: activePrivacy.history,
+    };
+    const accepted = activePrivacy.confirmBeforeSend
+      ? await review(reviewed, control.signal, options?.turnContext?.disclosure ?? persistentChoice,
+          canClassify ? 'classify' : 'chat', Boolean(isolated || pendingSource || focusIntent))
+      : (options?.turnContext?.disclosure ?? persistentChoice);
     if (!accepted || !stillCurrent()) return cancelReview(accepted ? 'Context changed. Review your question again.' : '');
     turnContext.disclosure = accepted;
     const partial = !groups.every(key => accepted[key]);
     if (partial && (isolated || pendingSource || focusIntent))
-      return cancelReview('This action needs the excluded material. No request sent. Ask a separate question or review the action again.');
+      return cancelReview('This action needs the excluded material. No request sent. Adjust your privacy controls in the composer or ask a separate question.');
     if (!accepted.files) currentAttachments = [];
     if (!accepted.files && !typed) return cancelReview('Add a question to send without the attached material.');
     if (options?.turnContext) {
@@ -152,7 +162,9 @@ between('    const requestContext = taskDate','    const clientContextParts = se
           target ? JSON.stringify({ destination: { subjectId:target, syllabusLinks } }) : '',
         files: bound ? [] : currentAttachments,
       });
-      const permission = await review(extra, control.signal, accepted, usedGemini ? 'additional' : 'chat');
+      const permission = activePrivacy.confirmBeforeSend
+        ? await review(extra, control.signal, accepted, usedGemini ? 'additional' : 'chat')
+        : accepted;
       if (!permission || !groups.every(key => permission[key]) || !stillCurrent())
         return cancelReview('Follow-up skipped.');
       reviewed = extra;
@@ -204,29 +216,35 @@ replace('            request => sendChat(request, key, control.signal),\n       
 
 // Always keep the original local title. No outbound title or chat digest.
 between('        if (status === \'complete\' && !taskDate && !sendsPracticeContext && shouldAutoTitle', '      }\n\n      const updated = mergeUsage([\n        ...records,\n        {\n          id: assistantId,');
-between('    const shouldAutoTitle =','    const previousTitle = active.title;');
+between('    const shouldAutoTitle =','    const previousTitle = preTitle;');
 between('  async function generateAiChatTitle(', '  const isCalendarRemoval =');
 replace('              // The existing automatic title request sees the same snippet as before.\n              interactiveTitleText = replacement;\n','');
 replace('    let interactiveTitleText: string | undefined;\n','');
-// Manual suggestion refresh has its own consent. Keep other chats and note titles out of the digest.
+// Manual suggestion refresh respects persistent privacy controls without a recurring modal.
 replace('      buildActivityDigest({\n        conversations,\n        subjects: app.subjects,\n        notes: app.notes,',
   '      buildActivityDigest({\n        conversations: [],\n        subjects: app.subjects,\n        notes: [],');
 before('      let rawText = \'\';\n      try {\n        for await (const event of sendChat(', `      const suggestion = snapshot({ prompt: 'Suggest study activities.', study: activitySummary.digest });
-      const permission = await review(suggestion, control.signal);
+      const activePrefPrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
+      const permission = activePrefPrivacy.confirmBeforeSend
+        ? await review(suggestion, control.signal, activePrefPrivacy)
+        : activePrefPrivacy;
       if (!permission || !isTauri() || control.signal.aborted) { setStartersLoading(false); return; }
 `);
 replace("            context: '',\n            history: [],\n            prompt: buildStarterPrompt(activitySummary.digest),",
   "            context: permission.study ? suggestion.study : '',\n            history: [],\n            prompt: suggestion.prompt,\n            clientContext: buildStarterPrompt(''),");
-// A separate explicit progress-card review must never bypass consent.
+// Progress-card review respects persistent privacy controls (study group required).
 between('    let body = \'\';\n    try {\n      for await (const event of sendChat({\n        provider: \'gemini\', model, maxOutput: settings.maxOutput,', '      }, keys.current.gemini, control.signal)) {',`    let body = '';
     const progress = snapshot({
       prompt: instructions.trim().slice(0, 500) || 'Review my selected study progress.',
       study: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
     });
-    const consent = await review(progress, control.signal, undefined, 'progress');
+    const activePrefPrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
+    const consent = activePrefPrivacy.confirmBeforeSend
+      ? await review(progress, control.signal, activePrefPrivacy, 'progress')
+      : activePrefPrivacy;
     if (!consent?.study || !isTauri() || control.signal.aborted || activeRequest.current !== control) {
       if (activeRequest.current === control) { activeRequest.current = null; setBusy(false); }
-      throw new Error('Review cancelled. Nothing sent.');
+      throw new Error('Study data sharing is disabled in Pip privacy controls.');
     }
     try {
       for await (const event of sendChat(outbound(progress, consent, {
@@ -240,8 +258,8 @@ const controller = src;
 src = load(dir + 'AssistantChat.tsx');
 replace('<span className="pip-message-name">Pip</span>',`<span className="pip-message-name">Pip{message.pipRoute === 'local' ? ' · Local only' :
                           message.pipRoute === 'gemini' ? ' · Gemini online' : ''}</span>`);
-between('                        {assistant.context.text && assistant.includeContext &&','                      </div>\n                    </details>\n                    {configured',`                        <p>Local commands such as /tasks stay on this PC. Review what Pip will send before each online request.</p>
-`);
+replace('<p>Control what StudyFlow shares with Gemini. Changes save automatically and never expand excluded data.</p>',
+  '<p>Local commands such as /tasks stay on this PC. Control what StudyFlow shares with Gemini online; excluded groups are never sent.</p>');
 
 const outputs = ['outbound.ts','review.ts','review.css'].map(name => {
   const path = dir + name;

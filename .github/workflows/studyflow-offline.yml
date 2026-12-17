@@ -1,89 +1,227 @@
 name: StudyFlow Offline Windows
+
 on:
   push:
-    branches: [offline-windows]
-    paths: ['offline/**', '.github/workflows/studyflow-offline.yml']
+    branches: [main]
+    tags: ['v*.*.*']
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'offline/**'
+      - 'package.json'
+      - '.github/workflows/studyflow-offline.yml'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish signed NSIS installer, signature, latest.json, and checksums to GitHub Releases'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Optional release tag (e.g. v2.0.0; defaults to v<version> from tauri.conf.json)'
+        type: string
+        default: ''
+
 permissions:
-  contents: read
+  contents: write
+
 jobs:
   windows:
-    if: "!startsWith(github.event.head_commit.message, 'Retest Pip binary:')"
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - uses: oven-sh/setup-bun@v2
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: bun install
-      - run: node offline/prepare.mjs
-      - run: node offline/pip-check.mjs
-      - run: cargo test --manifest-path src-tauri/Cargo.toml -p studyflow-assistant --release --lib
-      - run: bun run tauri build --no-bundle
-      - shell: pwsh
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Type-check source TypeScript
+        run: npx tsc --noEmit
+
+      - name: Prepare offline desktop checkout
+        run: node offline/prepare.mjs
+
+      - name: Run offline boundary and migration checks
+        run: node offline/pip-check.mjs
+
+      - name: Run automated release test suite on prepared checkout
+        run: npx tsx --test tests/studyflow-release.test.ts
+
+      - name: Configure signed Tauri v2 updater public key
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release == true }}
         run: |
+          $confPath = 'src-tauri/tauri.conf.json'
+          $cfg = Get-Content $confPath -Raw | ConvertFrom-Json
+          $isRelease = ($env:IS_TAG -eq 'true') -or ($env:PUBLISH_RELEASE -eq 'true')
+          $hasPub = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY)
+          $hasPriv = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)
+
+          if ($isRelease -and (-not $hasPub -or -not $hasPriv)) {
+            throw 'Signed release build requires TAURI_SIGNING_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY repository secrets.'
+          }
+
+          if ($hasPub -and $hasPriv) {
+            $cfg.bundle.createUpdaterArtifacts = $true
+            $cfg.plugins.updater.pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
+            "SIGNED_BUILD=true" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } else {
+            Write-Warning 'TAURI_SIGNING_PUBLIC_KEY / TAURI_SIGNING_PRIVATE_KEY secrets not configured; disabling updater artifact signing for non-release CI verification.'
+            $cfg.bundle.createUpdaterArtifacts = $false
+            $cfg.plugins.updater.pubkey = ''
+            "SIGNED_BUILD=false" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
+          $cfg | ConvertTo-Json -Depth 12 | Set-Content $confPath -Encoding UTF8
+          "APP_VERSION=$($cfg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release
+
+      - name: Build Windows x64 NSIS installer and updater artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bun run tauri build --bundles nsis
+
+      - name: Package installer, updater latest.json, and SHA-256 checksums
+        shell: pwsh
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+
           $bin = Get-ChildItem src-tauri/target/release/*.exe | Where-Object { $_.BaseName -like 'StudyFlow*' } | Select-Object -First 1
+          if (-not $bin) { throw 'Built StudyFlow executable not found' }
           Copy-Item $bin.FullName StudyFlow-Offline-Pip.exe
+
+          $nsisDir = 'src-tauri/target/release/bundle/nsis'
+          $installer = Get-ChildItem $nsisDir -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer (*-setup.exe) was not produced' }
+
+          $version = $env:APP_VERSION
+          $tag = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_RELEASE_TAG)) {
+            $env:INPUT_RELEASE_TAG.Trim()
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME
+          } else {
+            "v$version"
+          }
+          if ($tag -cne "v$version") { throw 'Tag and installer version must match' }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          $installerAssetName = "StudyFlow-Offline_${version}_x64-setup.exe"
+          $installerDest = Join-Path 'release-assets' $installerAssetName
+          Copy-Item $installer.FullName $installerDest
+
+          $checksumLines = @()
+          $installerHash = (Get-FileHash $installerDest -Algorithm SHA256).Hash.ToLower()
+          $checksumLines += "$installerHash  $installerAssetName"
+
+          if ($env:SIGNED_BUILD -eq 'true') {
+            $sig = Get-ChildItem $nsisDir -Filter '*-setup.exe.sig' | Select-Object -First 1
+            if (-not $sig) { throw 'Signed updater signature (*.sig) was not produced' }
+            $sigAssetName = "${installerAssetName}.sig"
+            $sigDest = Join-Path 'release-assets' $sigAssetName
+            Copy-Item $sig.FullName $sigDest
+
+            $sigHash = (Get-FileHash $sigDest -Algorithm SHA256).Hash.ToLower()
+            $checksumLines += "$sigHash  $sigAssetName"
+
+            $sigContent = (Get-Content $sig.FullName -Raw).Trim()
+            $downloadUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/$installerAssetName"
+            $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            $latestManifest = [ordered]@{
+              version = $version
+              notes = "StudyFlow v$version — Instant Pip composer with inline privacy controls, reclaimed sidebar layout, native always-on-top Focus timer window, collapsible Office-style Notes ribbon, consolidated Settings, branded safe SQLite import, and signed auto-updates."
+              pub_date = $pubDate
+              platforms = [ordered]@{
+                'windows-x86_64' = [ordered]@{
+                  signature = $sigContent
+                  url = $downloadUrl
+                  size = [int64]$installer.Length
+                }
+              }
+            }
+            $latestPath = Join-Path 'release-assets' 'latest.json'
+            $latestManifest | ConvertTo-Json -Depth 6 | Set-Content $latestPath -Encoding UTF8
+            $latestHash = (Get-FileHash $latestPath -Algorithm SHA256).Hash.ToLower()
+            $checksumLines += "$latestHash  latest.json"
+          }
+
+          $checksumLines | Set-Content (Join-Path 'release-assets' 'SHA256SUMS.txt') -Encoding UTF8
+          Get-ChildItem release-assets | Format-Table Name, Length
+
+      - name: Smoke-test built Windows executable startup
+        shell: pwsh
+        run: |
           $app = Start-Process ./StudyFlow-Offline-Pip.exe -PassThru
           Start-Sleep 8
-          if ($app.HasExited) {throw "Startup failed"}
+          if ($app.HasExited) { throw 'Startup failed' }
           Stop-Process -Id $app.Id
-          Get-FileHash StudyFlow-Offline-Pip.exe
-      - uses: actions/upload-artifact@v4
+
+      - name: Ensure WebView2 runtime and run Windows UI accessibility smoke test
+        shell: pwsh
+        run: |
+          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$wv) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
+            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') { throw 'Invalid runtime installer signature' }
+            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          }
+          python -m pip install pywinauto==0.6.9
+          python offline/windows-ui.py
+        timeout-minutes: 5
+
+      - name: Upload Windows x64 installer and release artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: StudyFlow-Offline-Pip-Windows-x64
-          path: StudyFlow-Offline-Pip.exe
+          name: StudyFlow-Offline-Windows-x64-Installer
+          path: |
+            release-assets/*
+            StudyFlow-Offline-Pip.exe
           if-no-files-found: error
-      - shell: pwsh
+
+      - name: Publish signed GitHub Release
+        if: (github.ref_type == 'tag' || inputs.publish_release == true) && env.SIGNED_BUILD == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
-          if (!$wv) {
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
-            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') {throw 'Invalid runtime installer signature'}
-            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          $tag = $env:RELEASE_TAG
+          $version = $env:APP_VERSION
+          $notes = @"
+          ## StudyFlow Offline v$version (Windows x64)
+
+          - **Instant Pip composer & inline privacy**: Synchronous draft capture and immediate outgoing bubble, animated reduced-motion-aware processing state, non-destructive failed-message editing, and inline context preview/privacy toggles without recurring send modals.
+          - **Reclaimed workspace shell**: Navigation, Ctrl+K search, quick actions, appearance, notifications, and profile consolidated in the collapsible left sidebar; Database Import moved exclusively to Settings -> Data & Backup.
+          - **Independent always-on-top Focus timer**: Native Tauri always-on-top overlay window (compact & expanded) with remembered position, multi-monitor/DPI clamping, and wall-clock reconciliation across sleep/resume and restarts.
+          - **Collapsible Office-style Notes ribbon**: Home, Insert, Draw (pen/highlighter/eraser/select), and View tabs with undo/redo, rich formatting, tables, KaTeX equations, callouts, and distraction-free mode.
+          - **Consolidated Settings & branded SQLite import**: 6 clean settings categories plus branded in-app database validation, diff preview, automatic rollback backup, and atomic replacement.
+          - **Signed automatic updates**: Tauri v2 Ed25519-verified updates from GitHub Releases with pre-update SQLite backup and restart handoff.
+          "@
+
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Refusing to overwrite an existing release"
+          } else {
+            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow v$version" --notes $notes
           }
-          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
-      - run: python -m pip install pywinauto==0.6.9
-      - run: python offline/windows-ui.py
-        timeout-minutes: 3
-  retest:
-    if: "startsWith(github.event.head_commit.message, 'Retest Pip binary:')"
-    runs-on: windows-latest
-    timeout-minutes: 8
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v4
-        with:
-          name: StudyFlow-Offline-Pip-Windows-x64
-          run-id: 50026188005
-          github-token: ${{ github.token }}
-      - shell: pwsh
-        run: |
-          if ((Get-FileHash ./StudyFlow-Offline-Pip.exe).Hash -ne 'EF66801F977A1FE93E5C5518FEF8FADFACBA281F7067BEB450D8B665F1967332') {throw 'Unexpected executable'}
-      - shell: pwsh
-        run: |
-          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
-          if (!$wv) {
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
-            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') {throw 'Invalid runtime installer signature'}
-            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
-          }
-          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
-      - run: python -m pip install pywinauto==0.6.9
-      - run: python offline/windows-ui.py
-        timeout-minutes: 3

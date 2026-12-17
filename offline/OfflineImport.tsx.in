@@ -1,47 +1,61 @@
-import React from 'react'
-import {invoke} from '@tauri-apps/api/core'
-import {normalize} from './sleep.mjs'
-async function readFile(file:File){
- if(file.size>128*1024*1024)throw Error('Please choose a database under 128 MB.')
- const {default:sql}=await import('sql.js')
- const {default:wasm}=await import('sql.js/dist/sql-wasm.wasm?url')
- const SQL=await sql({locateFile:()=>wasm})
- const db=new SQL.Database(new Uint8Array(await file.arrayBuffer()))
- try{
- db.run('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON')
- if(db.exec('PRAGMA quick_check')[0]?.values[0][0]!=='ok')throw Error('SQLite integrity check failed.')
- const rows=db.exec("SELECT data FROM documents WHERE name='workspace' LIMIT 2")[0]?.values
- if(rows?.length!==1)throw Error('No StudyFlow workspace found.')
- const w=JSON.parse(String(rows[0][0]))
- for(const key of ['subjects','sessions','goals','tasks','notes']){
- const items=w[key]
- if(!Array.isArray(items)||items.some(r=>!r||typeof r.id!=='string')||new Set(items.map(r=>r.id)).size!==items.length)throw Error('Invalid '+key)
- }
- if(!w.preferences||typeof w.preferences!=='object'||w.sessions.some(r=>typeof r.date!=='string'||!Number.isFinite(r.startHour)||!Number.isFinite(r.durationHours)||r.durationHours<=0||r.durationHours>24||r.startHour<0||r.startHour>=24))throw Error('Invalid workspace')
- delete w.preferences.googleAccount
- delete w.nativeCalendarSync
- w.sessions=normalize(w.sessions)
- return w
- }finally{db.close()}
-}
-export function OfflineImport(){
- const ref=React.useRef<HTMLInputElement>(null)
- const [busy,setBusy]=React.useState(false)
- async function run(file:File){
- setBusy(true)
- try{
- const w=await readFile(file)
- if(!confirm('Import '+file.name+'? '+w.sessions.length+' blocks, '+w.tasks.length+' tasks. This replaces this offline workspace after saving a local rollback copy.'))return
- const host=window.offlineHost
- await host.flush()
- const writer=host.workspace.writer
- const revision=writer.getRevision()
- const copy=revision?await invoke('offline_copy',{revision}):null
- if(writer.getRevision()!==revision||writer.hasPending()||writer.isBusy())throw Error('Workspace changed. Please try again.')
- await writer.saveExact(w)
- alert('Imported. Reopening StudyFlow.'+(copy?' Previous workspace saved at '+copy:''))
- window.location.reload()
- }catch(error){alert('Cannot import database. '+String(error))}finally{setBusy(false)}
- }
- return <><button type="button" disabled={busy} className="shrink-0 px-3 py-2 text-xs rounded-lg bg-[var(--accent-soft)] text-[var(--text-primary)]" onClick={()=>ref.current?.click()}>{busy?'Checking…':'Import database'}</button><input hidden ref={ref} type="file" accept=".sqlite,.db,.sqlite3" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(f)}}/></>
+import React from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { DatabaseImportModal } from './desktop/DatabaseImportModal';
+import { useApp } from './context/AppContext';
+
+export function OfflineImport() {
+  const { subjects, sessions, tasks, goals, notes, flashcards, exams, focusHistory } = useApp();
+
+  const host = (window as unknown as {
+    offlineHost?: {
+      flush: () => Promise<void>;
+      workspace: {
+        writer: {
+          getRevision: () => number;
+          hasPending: () => boolean;
+          isBusy: () => boolean;
+          saveExact: (data: unknown) => Promise<number>;
+          inspect?: () => Promise<unknown>;
+        };
+      };
+    };
+  }).offlineHost;
+
+  const adapter = {
+    flush: async () => {
+      if (host?.flush) await host.flush();
+    },
+    getRevision: () => host?.workspace.writer.getRevision() ?? 0,
+    hasPending: () => host?.workspace.writer.hasPending() ?? false,
+    isBusy: () => host?.workspace.writer.isBusy() ?? false,
+    saveExact: async (data: unknown) => {
+      if (!host?.workspace.writer.saveExact) {
+        throw new Error('Desktop SQLite host is not ready.');
+      }
+      return host.workspace.writer.saveExact(data);
+    },
+    inspect: host?.workspace.writer.inspect as
+      | (() => Promise<{ revision: number; data: never } | null>)
+      | undefined,
+  };
+
+  return (
+    <DatabaseImportModal
+      currentWorkspace={{
+        subjects,
+        sessions,
+        tasks,
+        goals,
+        notes,
+        flashcards,
+        exams,
+        focusHistory,
+      }}
+      host={adapter}
+      createRollbackBackup={async (revision) =>
+        revision > 0 ? invoke<string>('offline_copy', { revision }) : null
+      }
+      buttonLabel="Import SQLite Database"
+    />
+  );
 }

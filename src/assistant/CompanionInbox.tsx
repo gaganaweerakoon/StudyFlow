@@ -22,6 +22,7 @@ import {
   type CompanionMessage,
   type CompanionSuggestion,
 } from './companion';
+import { isImeComposingEvent } from './pipComposerLogic';
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
@@ -62,6 +63,8 @@ export function CompanionInbox({
   const assistant = useAssistant();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [editingFailed, setEditingFailed] = useState(false);
+  const [editingFailedDraft, setEditingFailedDraft] = useState('');
   const { clock } = getEffectiveClock(assistant.settings.timezone);
   const messages = assistant.companionThread.messages;
 
@@ -227,9 +230,16 @@ export function CompanionInbox({
                       }
                     >
                       {isStreamingEmpty ? (
-                        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-muted)]">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Pip is typing…
+                        <span className="pip-thinking-row text-[12.5px] text-[var(--text-muted)]" role="status">
+                          <span
+                            className={`pip-thinking-dots${app.preferences.reducedMotion ? ' pip-thinking-dots-static' : ''}`}
+                            aria-hidden="true"
+                          >
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                          <span>Pip is thinking…</span>
                         </span>
                       ) : isUser ? (
                         <div className="whitespace-pre-wrap break-words">{msg.text}</div>
@@ -373,46 +383,96 @@ export function CompanionInbox({
                 border: '1px solid var(--border-subtle)',
               }}
             >
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>Unsent reply saved</span>
                 </div>
-                <p className="text-[var(--text-secondary)] truncate">
-                  “{assistant.companionFailedReply.text}”
-                </p>
-                <p className="text-[11.5px] text-[var(--text-muted)]">
-                  {assistant.companionFailedReply.errorMessage}
-                </p>
+                {editingFailed ? (
+                  <div className="space-y-1.5">
+                    <textarea
+                      value={editingFailedDraft}
+                      onChange={(e) => setEditingFailedDraft(e.target.value)}
+                      rows={2}
+                      aria-label="Edit failed Companion message"
+                      className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-1.5 text-[12.5px] text-[var(--text-primary)] outline-none"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={assistant.companionBusy || !editingFailedDraft.trim()}
+                        onClick={() => {
+                          if (assistant.resendEditedCompanionFailedReply(editingFailedDraft)) {
+                            setEditingFailed(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-md text-[12px] font-medium"
+                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                      >
+                        Resend
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingFailed(false)}
+                        className="px-2 py-1 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-[var(--text-secondary)] truncate">
+                      “{assistant.companionFailedReply.text}”
+                    </p>
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      {assistant.companionFailedReply.errorMessage}
+                    </p>
+                  </>
+                )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={assistant.retryCompanionFailedReply}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  onClick={assistant.editCompanionFailedReply}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-                  style={{ border: '1px solid var(--border-subtle)' }}
-                >
-                  <Pencil className="w-3 h-3" />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={assistant.dismissCompanionFailedReply}
-                  className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  aria-label="Discard failed reply"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {!editingFailed && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={assistant.companionBusy}
+                    onClick={assistant.retryCompanionFailedReply}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mode = assistant.editCompanionFailedReply();
+                      if (mode === 'inline' && assistant.companionFailedReply) {
+                        setEditingFailedDraft(assistant.companionFailedReply.text);
+                        setEditingFailed(true);
+                      } else {
+                        textareaRef.current?.focus();
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
+                    style={{ border: '1px solid var(--border-subtle)' }}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingFailed(false);
+                      assistant.dismissCompanionFailedReply();
+                    }}
+                    className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    aria-label="Discard failed reply"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -437,14 +497,14 @@ export function CompanionInbox({
             value={assistant.companionDraft}
             onChange={(e) => assistant.setCompanionDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeComposingEvent(e)) return;
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                handleSubmit();
+                if (!assistant.companionBusy) handleSubmit();
               }
             }}
             placeholder="Say hi to Pip, or reply to a check-in…"
             aria-label="Message Pip Companion"
-            disabled={assistant.companionBusy}
             className="flex-1 resize-none bg-transparent text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none max-h-32"
           />
           {assistant.companionBusy ? (

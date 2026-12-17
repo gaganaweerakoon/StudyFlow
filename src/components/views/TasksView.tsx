@@ -422,7 +422,7 @@ export const TasksView: React.FC = () => {
 
       {/* LIST VIEW */}
       {layout === 'list' && (
-        <div className="rounded-xl max-h-[max(12rem,calc(100dvh-16rem))] overflow-y-auto overscroll-contain" style={surfaceStyle}>
+        <div className="rounded-xl max-h-[max(12rem,calc(100dvh-12.5rem))] overflow-y-auto overscroll-contain" style={surfaceStyle}>
           {visibleTasks.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <CheckSquare className="w-7 h-7 mx-auto text-[var(--text-muted)] opacity-50" />
@@ -537,7 +537,7 @@ export const TasksView: React.FC = () => {
                     setDraggedTaskId(null);
                   }
                 }}
-                className="rounded-xl p-3 flex flex-col gap-2.5 h-[clamp(15rem,calc(100dvh-16rem),48rem)]"
+                className="rounded-xl p-3 flex flex-col gap-2.5 h-[clamp(15rem,calc(100dvh-12.5rem),52rem)]"
                 style={{
                   backgroundColor: 'var(--bg-surface-subtle)',
                   border: '1px solid var(--border-subtle)',
@@ -610,7 +610,7 @@ export const TasksView: React.FC = () => {
               return (
                 <div
                   key={dayIso}
-                  className="rounded-lg p-3 flex flex-col gap-2 h-[clamp(12rem,calc(100dvh-17rem),46rem)]"
+                  className="rounded-lg p-3 flex flex-col gap-2 h-[clamp(12rem,calc(100dvh-13.5rem),50rem)]"
                   style={{
                     backgroundColor: isToday ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
                     border: isToday ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',

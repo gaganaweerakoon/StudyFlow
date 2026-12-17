@@ -1,76 +1,71 @@
-import {DeviceManagementPanel} from '../../account/DeviceManagementPanel';
-import {BackupPanel} from '../../account/BackupPanel';
-import {FocusInboxPanel} from '../../desktop/FocusInboxPanel';
-import { DesktopPairing } from '../../companion/DesktopPairing';
-import { isTauri } from '@tauri-apps/api/core';
-import { WIPE_OPTIONS, type WipeSection } from '../../desktop/wipeWorkspace';
-import { GoogleAccount } from '../../desktop/GoogleAccount';
 import React, { useEffect, useState } from 'react';
 import {
-  User,
-  Monitor,
-  Palette,
-  BookOpen,
-  Timer,
-  Bell,
-  Shield,
-  Database,
-  Keyboard,
-  Accessibility,
-  Check,
-  FileJson,
-  Sparkles,
-  Smartphone,
-  RefreshCw,
-  Globe,
-  Trash2,
   AlertTriangle,
+  Bell,
+  Check,
+  CheckCircle2,
+  Database,
+  Download,
+  ExternalLink,
+  FileJson,
+  Info,
+  Loader2,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
+import { isTauri } from '@tauri-apps/api/core';
+import { BackupPanel } from '../../account/BackupPanel';
+import { useAssistant } from '../../assistant/AssistantContext';
+import { AssistantSettings } from '../../assistant/AssistantSettings';
+import { APP_LANGUAGES, ASSISTANT_LANGUAGE_OPTIONS } from '../../assistant/companion';
+import { useApp } from '../../context/AppContext';
+import { ACCENT_PRESETS, THEME_OPTIONS } from '../../data/mockData';
+import { WIPE_OPTIONS, type WipeSection } from '../../desktop/wipeWorkspace';
 import {
   GoogleWorkspaceSettingsCard,
   type GoogleWorkspaceCardMode,
 } from '../../integrations/GoogleWorkspaceSettingsCard';
-import { useApp } from '../../context/AppContext';
-import { LocalRecoverySettings } from './LocalRecoverySettings';
 import { isSitesBuild } from '../../siteMode';
-import { useAuth } from '../../firebase/AuthContext';
-import { useAssistant } from '../../assistant/AssistantContext';
-import { AssistantSettings } from '../../assistant/AssistantSettings';
-import { APP_LANGUAGES, ASSISTANT_LANGUAGE_OPTIONS } from '../../assistant/companion';
+import { useUpdate } from '../../updater/UpdateContext';
+import {
+  formatBytes,
+  formatDownloadSpeed,
+  GITHUB_RELEASES_URL,
+  GITHUB_REPO_URL,
+  RELEASE_CHANGELOG,
+} from '../../updater/updateLogic';
+import { playSessionStartChime } from '../../utils/soundAlert';
 import { LanguageSelector } from '../ui/LanguageSelector';
 import { TimezonePicker } from '../ui/TimezonePicker';
-import { ACCENT_PRESETS, THEME_OPTIONS, USER_AVATAR_URL } from '../../data/mockData';
+import { LocalRecoverySettings } from './LocalRecoverySettings';
 
 type SettingsSection =
-  | 'profile'
-  | 'language'
+  | 'general'
   | 'appearance'
-  | 'themes'
-  | 'study'
-  | 'timer'
   | 'notifications'
-  | 'companion'
-  | 'privacy'
-  | 'backup'
   | 'assistant'
-  | 'shortcuts'
-  | 'accessibility';
+  | 'backup'
+  | 'updates';
 
-const SECTIONS: { id: SettingsSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'profile', label: 'Profile', icon: User },
-  { id: 'language', label: 'Language & Region', icon: Globe },
-  { id: 'appearance', label: 'Appearance', icon: Monitor },
-  { id: 'themes', label: 'Themes', icon: Palette },
-  { id: 'study', label: 'Study Preferences', icon: BookOpen },
-  { id: 'timer', label: 'Focus Timer', icon: Timer },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'companion', label: 'Mobile companion', icon: Smartphone },
-  { id: 'privacy', label: 'Privacy', icon: Shield },
-  { id: 'assistant', label: 'AI & Usage', icon: Sparkles },
-  { id: 'backup', label: 'Data & Backup', icon: Database },
-  { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: Keyboard },
-  { id: 'accessibility', label: 'Accessibility', icon: Accessibility },
+const SECTIONS: {
+  id: SettingsSection;
+  label: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'general', label: 'General', description: 'Language, startup & accessibility', icon: SettingsIcon },
+  { id: 'appearance', label: 'Appearance', description: 'Themes, accents & density', icon: Palette },
+  { id: 'notifications', label: 'Notifications', description: 'Reminders, alerts & sounds', icon: Bell },
+  { id: 'assistant', label: 'Pip', description: 'Model, keys, context & privacy', icon: Sparkles },
+  { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
+  { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
 
 export const SettingsView: React.FC = () => {
@@ -85,9 +80,18 @@ export const SettingsView: React.FC = () => {
     updatePreferences,
     exportWorkspace,
     localRecovery,
-    portableBackup, desktopSession,
-    wipeData, subjects, tasks, sessions, notes, goals, focusHistory, quizzes, exams, flashcards,
-    legacyCalendar,
+    portableBackup,
+    desktopSession,
+    wipeData,
+    subjects,
+    tasks,
+    sessions,
+    notes,
+    goals,
+    focusHistory,
+    quizzes,
+    exams,
+    flashcards,
     demo,
     durableWorkspace,
     pushToast,
@@ -98,8 +102,12 @@ export const SettingsView: React.FC = () => {
     setSettingsRequested,
     settings: assistantSettings,
     updateSettings: updateAssistantSettings,
+    pipPrivacy,
+    updatePipPrivacy,
   } = useAssistant();
-  const { user, syncing, syncProfileToCloud, saveCloudProfilePatch } = useAuth();
+
+  const update = useUpdate();
+
   const integrationsMode: GoogleWorkspaceCardMode | null = isTauri()
     ? 'tauri_native'
     : demo && !durableWorkspace
@@ -107,12 +115,28 @@ export const SettingsView: React.FC = () => {
       : !demo && !isSitesBuild
         ? 'live'
         : null;
-  const profileAvatarSrc = user?.photoURL || preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
+
   const resetDialog = React.useRef<HTMLDialogElement>(null);
-  const [selected,setSelected]=useState<WipeSection[]>([]);
-  const categories=Object.keys(WIPE_OPTIONS) as WipeSection[];
-  const counts={subjects:subjects.length,tasks:tasks.length,calendar:sessions.length,study:notes.length+goals.length+focusHistory.length+quizzes.length+exams.length+flashcards.length};
-  const [section, setSection] = useState<SettingsSection>(settingsRequested ? 'assistant' : 'themes');
+  const [selected, setSelected] = useState<WipeSection[]>([]);
+  const categories = Object.keys(WIPE_OPTIONS) as WipeSection[];
+  const counts = {
+    subjects: subjects.length,
+    tasks: tasks.length,
+    calendar: sessions.length,
+    study:
+      notes.length +
+      goals.length +
+      focusHistory.length +
+      quizzes.length +
+      exams.length +
+      flashcards.length,
+  };
+
+  const [section, setSection] = useState<SettingsSection>(() => {
+    if (settingsRequested) return 'assistant';
+    if (update.availableUpdate) return 'updates';
+    return 'general';
+  });
 
   useEffect(() => {
     if (settingsRequested) {
@@ -139,9 +163,9 @@ export const SettingsView: React.FC = () => {
     onChange: (next: boolean) => void;
   }> = ({ label, description, checked, onChange }) => (
     <div className="py-3 flex items-center justify-between gap-4">
-      <div>
+      <div className="min-w-0">
         <div className="text-[13px] font-medium text-[var(--text-primary)]">{label}</div>
-        <div className="text-[12px] text-[var(--text-muted)]">{description}</div>
+        <div className="text-[12px] text-[var(--text-muted)] mt-0.5">{description}</div>
       </div>
       <button
         type="button"
@@ -149,7 +173,7 @@ export const SettingsView: React.FC = () => {
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative"
+        className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative cursor-pointer"
         style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)' }}
       >
         <span
@@ -161,361 +185,303 @@ export const SettingsView: React.FC = () => {
   );
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-8 max-w-6xl mx-auto">
       <div>
         <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
           Settings
         </h1>
         <p className="text-[12.5px] text-[var(--text-muted)]">
-          Customize workspace themes, density, study cadence, timer defaults, and shortcuts
+          Configure workspace preferences, appearance, notifications, Pip privacy, local backups, and signed updates.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Settings Left Navigation */}
+        {/* Consolidated 6-Category Navigation */}
         <nav
-          aria-label="Settings sections"
-          className="lg:col-span-3 rounded-xl p-2 space-y-0.5"
+          aria-label="Settings categories"
+          className="lg:col-span-3 rounded-xl p-2 space-y-1"
           style={surfaceStyle}
         >
-          {SECTIONS.filter(item => item.id !== 'companion' || isTauri()).map((s) => {
+          {SECTIONS.map((s) => {
             const Icon = s.icon;
             const active = section === s.id;
+            const showUpdateDot = s.id === 'updates' && Boolean(update.availableUpdate);
             return (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setSection(s.id)}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors text-left"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                   color: active ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{s.label}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium truncate flex items-center gap-1.5">
+                    <span>{s.label}</span>
+                    {showUpdateDot && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white">
+                        New
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] truncate">{s.description}</div>
+                </div>
               </button>
             );
           })}
         </nav>
 
-        {/* Settings Main Panel */}
-        <div className="lg:col-span-9 rounded-xl p-5 space-y-5" style={surfaceStyle}>
-          {section === 'companion' && <DesktopPairing />}
-          {section === 'assistant' && <AssistantSettings />}
-          {section === 'language' && (
+        {/* Settings Main Content */}
+        <div className="lg:col-span-9 rounded-xl p-5 space-y-6" style={surfaceStyle}>
+          {/* 1. GENERAL */}
+          {section === 'general' && (
             <div className="space-y-6">
               <div>
                 <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                  Language &amp; Region
+                  General
                 </h2>
                 <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                  Save your app language preference and configure Pip’s reply language and timezone.
+                  Profile identity, language and region, startup behavior, and accessibility.
                 </p>
               </div>
 
-              {/* App Language */}
-              <div
-                className="pt-4 space-y-3"
-                style={{ borderTop: '1px solid var(--border-subtle)' }}
-              >
-                <div>
-                  <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                    App Language
-                  </h3>
-                  <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                    StudyFlow saves this preference for future interface translations.
-                  </p>
-                </div>
-                <div className="max-w-md space-y-1.5">
-                  <label
-                    htmlFor="settings-app-language"
-                    className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                  >
-                    Interface language
-                  </label>
-                  <LanguageSelector
-                    id="settings-app-language"
-                    ariaLabel="Interface language"
-                    value={preferences.appLanguage ?? 'en'}
-                    options={APP_LANGUAGES.map((lang) => ({ ...lang, value: lang.code }))}
-                    onChange={(nextCode) => {
-                      updatePreferences({ appLanguage: nextCode });
-                      pushToast('App language preference saved');
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Assistant & Companion Language */}
-              <div
-                className="pt-5 space-y-3.5"
-                style={{ borderTop: '1px solid var(--border-subtle)' }}
-              >
-                <div>
-                  <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                    Assistant &amp; Companion Language
-                  </h3>
-                  <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                    Choose the language Pip uses across Study Chats and casual Companion messages. Detailed study questions still receive full explanations in the language you ask in.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="settings-assistant-language"
-                      className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                    >
-                      Primary assistant language
+              {/* Profile Row */}
+              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Workspace Profile</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="pref-name" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
+                      Display Name
                     </label>
-                    <LanguageSelector
-                      id="settings-assistant-language"
-                      ariaLabel="Primary assistant language"
-                      value={assistantSettings.language ?? ''}
-                      options={ASSISTANT_LANGUAGE_OPTIONS}
-                      emptyOption={{
-                        label: 'Match my message',
-                        description: 'Automatic · replies in the language you write',
-                        countryCode: 'AUTO',
-                      }}
-                      onChange={(nextValue) => {
-                        const nextLang = nextValue || undefined;
-                        updateAssistantSettings({
-                          ...assistantSettings,
-                          language: nextLang,
-                          casualMixLanguage:
-                            assistantSettings.casualMixLanguage === nextLang
-                              ? undefined
-                              : assistantSettings.casualMixLanguage,
-                        });
-                      }}
+                    <input
+                      id="pref-name"
+                      type="text"
+                      value={preferences.name}
+                      onChange={(e) => updatePreferences({ name: e.target.value })}
+                      className="w-full h-9 px-3 rounded-lg text-[13px]"
+                      style={inputStyle}
                     />
                   </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="settings-mix-language"
-                      className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                    >
-                      Casual bilingual mix (optional)
+                  <div>
+                    <label htmlFor="pref-major" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
+                      Field / Program
                     </label>
-                    <LanguageSelector
-                      id="settings-mix-language"
-                      ariaLabel="Casual bilingual mix"
-                      value={assistantSettings.casualMixLanguage ?? ''}
-                      options={ASSISTANT_LANGUAGE_OPTIONS.filter(
-                        (lang) => lang.value !== assistantSettings.language,
-                      )}
-                      selectedPrefix="Mix with "
-                      emptyOption={{
-                        label: 'Single language only',
-                        description: 'Do not blend a second language in casual chat',
-                        countryCode: 'AUTO',
-                      }}
-                      onChange={(nextValue) =>
-                        updateAssistantSettings({
-                          ...assistantSettings,
-                          casualMixLanguage: nextValue || undefined,
-                        })
-                      }
+                    <input
+                      id="pref-major"
+                      type="text"
+                      value={preferences.major}
+                      onChange={(e) => updatePreferences({ major: e.target.value })}
+                      placeholder="e.g. Computer Science"
+                      className="w-full h-9 px-3 rounded-lg text-[13px]"
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pref-email" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
+                      Email (local label)
+                    </label>
+                    <input
+                      id="pref-email"
+                      type="email"
+                      value={preferences.email}
+                      onChange={(e) => updatePreferences({ email: e.target.value })}
+                      placeholder="student@example.edu"
+                      className="w-full h-9 px-3 rounded-lg text-[13px]"
+                      style={inputStyle}
                     />
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* Timezone */}
-              <div
-                className="pt-5 space-y-3"
-                style={{ borderTop: '1px solid var(--border-subtle)' }}
-              >
-                <div>
-                  <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                    Timezone
-                  </h3>
-                  <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                    Used for Pip study schedules, follow-up reminders, daily outreach limits, and quiet hours.
-                  </p>
-                </div>
-                <div className="max-w-lg space-y-1.5">
-                  <label
-                    htmlFor="settings-timezone-picker"
-                    className="block text-[12px] font-medium text-[var(--text-secondary)]"
-                  >
-                    Pip timezone
-                  </label>
-                  <TimezonePicker
-                    id="settings-timezone-picker"
-                    ariaLabel="Pip timezone"
-                    value={assistantSettings.timezone ?? ''}
-                    onChange={(nextZone) => {
-                      updateAssistantSettings({
-                        ...assistantSettings,
-                        timezone: nextZone || undefined,
-                      });
-                      pushToast(nextZone ? `Timezone set to ${nextZone}` : 'Using device timezone');
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-          {section === 'profile' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Student Profile
-              </h2>
-              <GoogleAccount />
-              <div className="flex items-center gap-4 pt-1">
-                {profileAvatarSrc ? (
-                  <img
-                    src={profileAvatarSrc}
-                    alt={preferences.name}
-                    referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-full object-cover"
-                    style={{ border: '1px solid var(--border-subtle)' }}
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="grid h-14 w-14 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"
-                  >
-                    <User className="h-6 w-6" />
-                  </span>
-                )}
-                <div>
-                  <div className="text-[14px] font-semibold text-[var(--text-primary)]">{preferences.name}</div>
-                  <div className="text-[12px] text-[var(--text-muted)]">{preferences.email}</div>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[12px] text-[var(--text-muted)] mb-1">Display Name</label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={preferences.name}
-                    onChange={(e) => updatePreferences({ name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg text-[13px]"
-                    style={inputStyle}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] text-[var(--text-muted)] mb-1">Academic Email</label>
-                  <input
-                    type="email"
-                    maxLength={254}
-                    value={preferences.email}
-                    onChange={(e) => updatePreferences({ email: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg text-[13px]"
-                    style={inputStyle}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-[12px] text-[var(--text-muted)] mb-1">Major / Concentration</label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    value={preferences.major}
-                    onChange={(e) => updatePreferences({ major: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg text-[13px]"
-                    style={inputStyle}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                {user && (
-                  <button
-                    type="button"
-                    disabled={syncing}
-                    onClick={() => void syncProfileToCloud({
-                      displayName: preferences.name,
-                      major: preferences.major,
-                      theme,
-                      accentColor,
-                      density,
-                      dailyGoalHours: preferences.dailyGoalHours,
-                      weeklyGoalHours: preferences.weeklyGoalHours,
-                    })}
-                    className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium disabled:opacity-60 transition-opacity hover:opacity-95"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                  >
-                    {syncing ? 'Syncing profile…' : 'Save & Sync Profile to Google'}
-                  </button>
-                )}
-                {user?.displayName && preferences.name.trim() !== user.displayName.trim() && (
-                  <button
-                    type="button"
-                    disabled={syncing}
-                    onClick={() => {
-                      const googleName = user.displayName?.trim();
-                      if (!googleName) return;
-                      updatePreferences({ name: googleName });
-                      void saveCloudProfilePatch({ displayName: googleName }).then(() => {
-                        pushToast(`Synced name from Google (${googleName})`);
-                      });
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 transition-colors"
-                    style={surfaceStyle}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Use Google name ({user.displayName})
-                  </button>
-                )}
-                {legacyCalendar && (
-                  <button
-                    type="button"
-                    onClick={() => updatePreferences({ onboarding: 'open' })}
-                    className="px-3 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-                    style={surfaceStyle}
-                  >
-                    Profile setup
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {section === 'appearance' && (
-            <div className="space-y-5">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Appearance & Layout Density
-              </h2>
-              <div>
-                <div className="text-[12.5px] font-medium text-[var(--text-primary)] mb-2">
-                  Interface Density
-                </div>
+              {/* Language & Region */}
+              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Language &amp; Region</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {(
-                    [
-                      { id: 'compact', title: 'Compact', desc: 'High information density tuned for desktop workflows' },
-                      { id: 'comfortable', title: 'Comfortable', desc: 'Generous breathing room for long reading sessions' },
-                    ] as const
-                  ).map((opt) => (
+                  <div>
+                    <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">App Language</label>
+                    <LanguageSelector
+                      value={preferences.appLanguage ?? 'en'}
+                      options={APP_LANGUAGES.map((l) => ({ ...l, value: l.code }))}
+                      onChange={(code) => updatePreferences({ appLanguage: code })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Pip Reply Language</label>
+                    <LanguageSelector
+                      value={assistantSettings.language ?? 'auto'}
+                      options={ASSISTANT_LANGUAGE_OPTIONS.map((l) => ({ ...l, value: l.code }))}
+                      onChange={(code) => updateAssistantSettings({ ...assistantSettings, language: code })}
+                    />
+                  </div>
+                </div>
+                <div className="max-w-md">
+                  <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Schedule Timezone</label>
+                  <TimezonePicker
+                    value={preferences.calendarZone ?? ''}
+                    onChange={(tz) => updatePreferences({ calendarZone: tz || undefined })}
+                  />
+                </div>
+              </section>
+
+              {/* Startup & Accessibility */}
+              <section className="divide-y divide-[var(--border-subtle)] pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <ToggleRow
+                  label="Reopen last active view on launch"
+                  description="Restore the workspace page you were working on when StudyFlow reopens."
+                  checked={preferences.reopenLastView !== false}
+                  onChange={(v) => updatePreferences({ reopenLastView: v })}
+                />
+                <ToggleRow
+                  label="Start StudyFlow with Windows"
+                  description="Keep your daily schedule and focus timer ready when you sign into Windows."
+                  checked={Boolean(preferences.launchOnStartup)}
+                  onChange={(v) => updatePreferences({ launchOnStartup: v })}
+                />
+                <ToggleRow
+                  label="Reduce interface motion"
+                  description="Minimize transitions, pulsing indicators, and card-flip animations."
+                  checked={preferences.reducedMotion}
+                  onChange={(v) => updatePreferences({ reducedMotion: v })}
+                />
+                <ToggleRow
+                  label="Enhanced keyboard focus rings"
+                  description="Display high-contrast focus outlines across buttons, inputs, and dialogs."
+                  checked={preferences.highContrastText}
+                  onChange={(v) => updatePreferences({ highContrastText: v })}
+                />
+              </section>
+
+              {/* Compact Keyboard Shortcuts */}
+              <section className="pt-4 space-y-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Keyboard Shortcuts</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                  {[
+                    { action: 'Command Palette / Search', keys: 'Ctrl + K' },
+                    { action: 'Undo / Redo in Notes', keys: 'Ctrl + Z / Y' },
+                    { action: 'Bold / Italic / Underline', keys: 'Ctrl + B / I / U' },
+                    { action: 'Close Active Dialog', keys: 'Esc' },
+                  ].map((row) => (
+                    <div
+                      key={row.action}
+                      className="px-3 py-2 rounded-lg flex items-center justify-between"
+                      style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}
+                    >
+                      <span className="text-[var(--text-secondary)]">{row.action}</span>
+                      <kbd className="px-1.5 py-0.5 rounded font-mono-num text-[11px] bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        {row.keys}
+                      </kbd>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* 2. APPEARANCE */}
+          {section === 'appearance' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
+                  Appearance
+                </h2>
+                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                  Select a workspace theme, customize your crimson/accent color, and tune layout density.
+                </p>
+              </div>
+
+              <section className="space-y-2.5">
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Theme</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                  {THEME_OPTIONS.map((t) => {
+                    const active = theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTheme(t.id)}
+                        className="p-3 rounded-xl text-left transition-all cursor-pointer"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold text-[var(--text-primary)]">{t.name}</span>
+                          {active && <Check className="w-4 h-4 text-[var(--accent)]" />}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-2">
+                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[0] }} />
+                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[1] }} />
+                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[2] }} />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="space-y-2.5 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Accent Color</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  {ACCENT_PRESETS.map((preset) => {
+                    const active = accentColor.toLowerCase() === preset.hex.toLowerCase();
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => setAccentColor(preset.hex)}
+                        aria-label={`Use ${preset.name} accent`}
+                        title={preset.name}
+                        className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 cursor-pointer"
+                        style={{
+                          backgroundColor: preset.hex,
+                          boxShadow: active ? '0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary)' : 'none',
+                        }}
+                      >
+                        {active && <Check className="w-4 h-4 text-white" />}
+                      </button>
+                    );
+                  })}
+                  <label className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12px] text-[var(--text-secondary)] cursor-pointer" style={inputStyle}>
+                    <span>Custom</span>
+                    <input
+                      type="color"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      className="w-5 h-5 border-0 bg-transparent cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="space-y-2.5 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Layout Density</h3>
+                <div className="grid grid-cols-2 gap-2 max-w-sm">
+                  {(['compact', 'comfortable'] as const).map((d) => (
                     <button
-                      key={opt.id}
+                      key={d}
                       type="button"
-                      onClick={() => {
-                        setDensity(opt.id);
-                        pushToast(`Layout density set to ${opt.title}`);
-                      }}
-                      className="p-3.5 rounded-xl text-left transition-colors"
+                      onClick={() => setDensity(d)}
+                      className="py-2 rounded-lg text-[12.5px] font-medium capitalize transition-colors cursor-pointer"
                       style={{
-                        backgroundColor: density === opt.id ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                        border: density === opt.id ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
+                        backgroundColor: density === d ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
+                        color: density === d ? 'var(--accent)' : 'var(--text-secondary)',
+                        border: density === d ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">{opt.title}</div>
-                      <div className="text-[12px] text-[var(--text-muted)] mt-0.5">{opt.desc}</div>
+                      {d}
                     </button>
                   ))}
                 </div>
-              </div>
+              </section>
 
-              <div className="divide-y divide-[var(--border-subtle)]">
+              <div className="pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
                 <ToggleRow
-                  label="Show study streak on Dashboard"
-                  description="Display your consecutive study day tracker in the top KPI strip."
+                  label="Show focus streak on Dashboard"
+                  description="Display your consecutive daily study streak in the dashboard summary."
                   checked={preferences.showFocusStreak}
                   onChange={(v) => updatePreferences({ showFocusStreak: v })}
                 />
@@ -523,225 +489,148 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {section === 'themes' && (
-            <div className="space-y-5">
+          {/* 3. NOTIFICATIONS */}
+          {section === 'notifications' && (
+            <div className="space-y-4">
               <div>
                 <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                  Workspace Themes & Accent
+                  Notifications
                 </h2>
-                <p className="text-[12.5px] text-[var(--text-muted)]">
-                  Every surface, chart, calendar grid, and dialog adapts immediately.
+                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                  Control study reminders, exam alerts, weekly summaries, and audio chimes.
                 </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {THEME_OPTIONS.map((t) => {
-                  const active = theme === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setTheme(t.id);
-                        pushToast(`Theme switched to ${t.name}`);
-                      }}
-                      className="rounded-xl p-3 text-left transition-all"
-                      style={{
-                        backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                        border: active ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      {/* Mini UI Preview Swatch */}
-                      <div
-                        className="h-14 rounded-lg p-2 flex gap-1.5 mb-2.5"
-                        style={{ backgroundColor: t.swatches[0], border: '1px solid rgba(128,128,128,0.2)' }}
-                      >
-                        <div className="w-5 rounded" style={{ backgroundColor: t.swatches[1] }} />
-                        <div className="flex-1 flex flex-col gap-1">
-                          <div className="h-2.5 w-14 rounded-sm" style={{ backgroundColor: t.swatches[2], opacity: 0.75 }} />
-                          <div className="flex-1 rounded" style={{ backgroundColor: t.swatches[1] }} />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="text-[13px] font-semibold text-[var(--text-primary)]">{t.name}</div>
-                          <div className="text-[11px] text-[var(--text-muted)]">{t.subtitle}</div>
-                        </div>
-                        {active && <Check className="w-4 h-4" style={{ color: 'var(--accent)' }} />}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom Accent Color Picker */}
-              <div className="pt-3 space-y-2.5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-semibold text-[var(--text-primary)]">Accent Color</span>
-                  <span className="font-mono-num text-[12px] text-[var(--text-muted)]">{accentColor.toUpperCase()}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {ACCENT_PRESETS.map((preset) => (
-                    <button
-                      key={preset.hex}
-                      type="button"
-                      onClick={() => setAccentColor(preset.hex)}
-                      aria-label={`Select ${preset.name} accent`}
-                      className="w-7 h-7 rounded-full flex items-center justify-center transition-transform hover:scale-110"
-                      style={{ backgroundColor: preset.hex }}
-                    >
-                      {accentColor.toLowerCase() === preset.hex.toLowerCase() && (
-                        <Check className="w-3.5 h-3.5 text-white" strokeWidth={2.5} />
-                      )}
-                    </button>
-                  ))}
-                  <label className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg text-[12px] text-[var(--text-secondary)] cursor-pointer" style={inputStyle}>
-                    <span>Custom</span>
-                    <input
-                      type="color"
-                      value={accentColor}
-                      onChange={(e) => setAccentColor(e.target.value)}
-                      aria-label="Pick custom accent color"
-                      className="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0"
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {section === 'study' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Study Preferences
-              </h2>
-              <p className="text-[13px] text-[var(--text-secondary)]">
-                Daily and weekly study targets come from planned study blocks and classes in your calendar. Edit your plan in the Study Planner; sleep, free time and non-study blocks are excluded.
-              </p>
-            </div>
-          )}
-
-          {section === 'timer' && (
-            <div className="space-y-4">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Focus Timer Defaults
-              </h2>
-              <p className="text-[12.5px] text-[var(--text-muted)]">
-                Starting focus during a scheduled calendar session automatically uses the remaining time of that session (up to 10 hours).
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[12px] text-[var(--text-muted)] mb-1">Default Focus (min, max 600 / 10h)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={600}
-                    value={preferences.pomodoroFocusMin}
-                    onChange={(e) =>
-                      updatePreferences({
-                        pomodoroFocusMin: Math.max(1, Math.min(600, Number(e.target.value) || 25)),
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-lg text-[13px] font-mono-num"
-                    style={inputStyle}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] text-[var(--text-muted)] mb-1">Optional Break Length (min)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={preferences.pomodoroBreakMin}
-                    onChange={(e) =>
-                      updatePreferences({
-                        pomodoroBreakMin: Math.max(1, Math.min(60, Number(e.target.value) || 5)),
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-lg text-[13px] font-mono-num"
-                    style={inputStyle}
-                  />
-                </div>
               </div>
               <div className="divide-y divide-[var(--border-subtle)]">
                 <ToggleRow
-                  label="Enable optional breaks"
-                  description="Offer optional breaks after sessions or mid-session without ending focus. Sessions stay paused until you explicitly resume."
-                  checked={preferences.breaksEnabled !== false}
-                  onChange={(v) => updatePreferences({ breaksEnabled: v })}
+                  label="Session start reminders"
+                  description="Notify before a scheduled study block begins or when focus overtime starts."
+                  checked={preferences.desktopNotifications}
+                  onChange={(v) => updatePreferences({ desktopNotifications: v })}
                 />
+                <ToggleRow
+                  label="Exam readiness alerts"
+                  description="Highlight syllabus gaps 7 days prior to upcoming midterms and finals."
+                  checked={preferences.examReminders}
+                  onChange={(v) => updatePreferences({ examReminders: v })}
+                />
+                <ToggleRow
+                  label="Weekly analytics summary"
+                  description="Compile planned vs actual study adherence every Sunday evening."
+                  checked={preferences.weeklyDigest}
+                  onChange={(v) => updatePreferences({ weeklyDigest: v })}
+                />
+                <ToggleRow
+                  label="Sound alerts & focus chimes"
+                  description="Play gentle audio chimes when focus sessions start, pause, or reach overtime."
+                  checked={preferences.soundAlerts !== false}
+                  onChange={(v) => updatePreferences({ soundAlerts: v })}
+                />
+              </div>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSessionStartChime();
+                    pushToast('Played notification chime');
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                  style={inputStyle}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Test Chime</span>
+                </button>
               </div>
             </div>
           )}
 
-          {section === 'notifications' && (
-            <div className="space-y-2 divide-y divide-[var(--border-subtle)]">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)] pb-2">
-                Notification Preferences
-              </h2>
-              <ToggleRow
-                label="Session start reminders"
-                description="Notify 15 minutes before a scheduled study block begins."
-                checked={preferences.desktopNotifications}
-                onChange={(v) => updatePreferences({ desktopNotifications: v })}
-              />
-              <ToggleRow
-                label="Exam readiness alerts"
-                description="Highlight syllabus gaps 7 days prior to upcoming midterms and finals."
-                checked={preferences.examReminders}
-                onChange={(v) => updatePreferences({ examReminders: v })}
-              />
-              <ToggleRow
-                label="Weekly analytics summary"
-                description="Compile planned vs actual study adherence every Sunday evening."
-                checked={preferences.weeklyDigest}
-                onChange={(v) => updatePreferences({ weeklyDigest: v })}
-              />
+          {/* 4. PIP (Provider, Model, Keys, Context, Privacy, Memory) */}
+          {section === 'assistant' && (
+            <div className="space-y-6">
+              {/* Persistent Privacy & Context Sharing Controls */}
+              <section
+                aria-label="Pip context and privacy controls"
+                className="rounded-xl p-4 space-y-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
+                  <div>
+                    <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      Pip Privacy &amp; Context Controls
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                      Control which local StudyFlow data Pip may include when answering questions. Normal messages send directly without a recurring confirmation popup unless you opt in below.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[12.5px]">
+                  {(
+                    [
+                      { key: 'study', label: 'Schedule, tasks & subjects' },
+                      { key: 'notes', label: 'Current note & syllabus' },
+                      { key: 'files', label: 'Attached files & PDFs' },
+                      { key: 'memory', label: 'Saved study preferences' },
+                      { key: 'history', label: 'Recent chat history' },
+                      { key: 'confirmBeforeSend', label: 'Review modal before every send' },
+                    ] as const
+                  ).map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={pipPrivacy[item.key]}
+                        onChange={(e) => updatePipPrivacy({ [item.key]: e.target.checked })}
+                        className="rounded accent-[var(--accent)]"
+                      />
+                      <span className="text-[var(--text-primary)]">{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              <AssistantSettings />
             </div>
           )}
 
-          {section === 'privacy' && (
-            <div className="space-y-3">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Privacy & Workspace Isolation
-              </h2>
-              <p className="text-[13px] text-[var(--text-secondary)]">
-                Notes, files and conversations stay on this device. Sending selected material to Gemini is a separate action.
-              </p>
-              {desktopSession?.devices && <DeviceManagementPanel {...desktopSession.devices} session={desktopSession.session}/>}
-              {desktopSession?.inbox ? <FocusInboxPanel inbox={desktopSession.inbox} subjects={subjects}/> :
-                <p className="text-sm">Pip requests are unavailable without a verified workspace and gateway.</p>}
-              <p className="text-sm">Study sync is off. Online sync and local pairing require verified device enrollment.</p>
-            </div>
-          )}
-
+          {/* 5. DATA & BACKUP */}
           {section === 'backup' && (
             <div className="space-y-6">
               <div>
-                <h2 className="font-display text-[17px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Manage Google Calendar syncing, local backup and export files, and workspace reset. Automatic daily backups aren’t available.
+                  Import a local StudyFlow SQLite database with validation and automatic rollback backup, or export portable backups.
                 </p>
               </div>
 
-              {desktopSession?.backups && <BackupPanel controls={desktopSession.backups} session={desktopSession.session}/>}
+              {/* OFFLINE_IMPORT_ANCHOR_START */}
+              {desktopSession?.backups && (
+                <BackupPanel controls={desktopSession.backups} session={desktopSession.session} />
+              )}
               {!desktopSession && integrationsMode && (
                 <div className="[&>section]:border-t-0 [&>section]:pt-0">
                   <GoogleWorkspaceSettingsCard mode={integrationsMode} />
                 </div>
               )}
+              {/* OFFLINE_IMPORT_ANCHOR_END */}
 
               <section aria-labelledby="local-files-heading" className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
                 <div>
-                  <h3 id="local-files-heading" className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                    Local files
+                  <h3 id="local-files-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
+                    Local Exports &amp; Recovery
                   </h3>
                   <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                    {portableBackup
-                      ? 'Portable study backups are restorable here and exclude uploaded files. Raw JSON exports are for archiving only.'
-                      : 'Raw workspace JSON exports are for archiving only.'}
+                    Portable study backups are restorable here. Raw workspace JSON exports are for archiving only.
                   </p>
                 </div>
                 <div className={portableBackup ? 'grid grid-cols-1 items-start gap-3 lg:grid-cols-2' : 'grid grid-cols-1 gap-3'}>
@@ -754,24 +643,19 @@ export const SettingsView: React.FC = () => {
                     aria-label="Workspace data export"
                     className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-4"
                   >
-                    <div className="space-y-2">
-                      <div>
-                        <h4 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Raw workspace JSON</h4>
-                        <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                          <span className="font-medium text-[var(--text-secondary)]">Export only</span>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span>Cannot be restored</span>
-                        </p>
-                      </div>
-                      <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
-                        Download a raw JSON copy to your device. It may include local settings and saved assistant memory.
+                    <div className="space-y-1.5">
+                      <h4 className="font-display text-[13.5px] font-semibold text-[var(--text-primary)]">
+                        Raw Workspace JSON
+                      </h4>
+                      <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                        Download an archive copy of your workspace JSON to your device.
                       </p>
                     </div>
                     <div className="border-t border-[var(--border-subtle)] pt-3">
                       <button
                         type="button"
                         onClick={exportWorkspace}
-                        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] cursor-pointer"
                       >
                         <FileJson className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         Export Workspace JSON
@@ -782,18 +666,17 @@ export const SettingsView: React.FC = () => {
               </section>
 
               {wipeData && (
-                <section
-                  aria-label="Reset Workspace Data"
-                  className="border-t border-[var(--border-subtle)] pt-5"
-                >
+                <section aria-label="Reset Workspace Data" className="border-t border-[var(--border-subtle)] pt-5">
                   <div className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.04] p-4 dark:bg-rose-500/[0.08] sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-                        <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Reset workspace data</h3>
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" aria-hidden="true" />
+                        <h3 className="font-display text-[13.5px] font-semibold text-[var(--text-primary)]">
+                          Reset Workspace Data
+                        </h3>
                       </div>
                       <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                        Permanently clear selected subjects, tasks, calendar schedules, or study items from this workspace.
+                        Permanently clear selected subjects, tasks, calendar schedules, or study items.
                       </p>
                     </div>
                     <button
@@ -802,11 +685,11 @@ export const SettingsView: React.FC = () => {
                         setSelected([]);
                         resetDialog.current?.showModal();
                       }}
-                      className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap text-rose-600 transition-colors hover:bg-rose-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] dark:text-rose-400 sm:self-auto"
+                      className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                       style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
                     >
                       <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      Reset workspace data
+                      Reset Data
                     </button>
                   </div>
 
@@ -815,28 +698,22 @@ export const SettingsView: React.FC = () => {
                     className="m-auto w-[min(440px,calc(100vw-2rem))] rounded-xl p-0 bg-[var(--bg-elevated)] text-[var(--text-primary)] backdrop:bg-black/60 shadow-xl"
                     style={{ border: '1px solid var(--border-subtle)' }}
                   >
-                    <div
-                      className="flex items-center justify-between gap-3 px-5 py-4"
-                      style={{ borderBottom: '1px solid var(--border-subtle)' }}
-                    >
+                    <div className="flex items-center justify-between gap-3 px-5 py-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                       <div className="flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
-                        <h3 className="font-display text-[15px] font-semibold">
-                          Reset workspace data
-                        </h3>
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                        <h3 className="font-display text-[15px] font-semibold">Reset workspace data</h3>
                       </div>
                       <button
                         type="button"
                         aria-label="Close reset dialog"
                         onClick={() => resetDialog.current?.close()}
-                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        <X className="w-4 h-4" aria-hidden="true" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
-
                     <div className="p-5 space-y-3">
-                      <label className="flex items-center gap-2.5 text-[13px] font-medium text-[var(--text-primary)] cursor-pointer pb-2 border-b border-[var(--border-subtle)]">
+                      <label className="flex items-center gap-2.5 text-[13px] font-medium cursor-pointer pb-2 border-b border-[var(--border-subtle)]">
                         <input
                           type="checkbox"
                           checked={selected.length === categories.length}
@@ -845,17 +722,11 @@ export const SettingsView: React.FC = () => {
                         />
                         <span>Select all categories</span>
                       </label>
-
-                      <div className="space-y-2">
+                      <div className="space-y-1.5">
                         {categories.map((key) => (
                           <label
                             key={key}
-                            className="flex items-start gap-2.5 p-2.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
-                            style={{
-                              backgroundColor: selected.includes(key)
-                                ? 'var(--bg-surface-subtle)'
-                                : 'transparent',
-                            }}
+                            className="flex items-start gap-2.5 p-2 rounded-lg cursor-pointer hover:bg-[var(--bg-surface-hover)]"
                           >
                             <input
                               type="checkbox"
@@ -867,40 +738,24 @@ export const SettingsView: React.FC = () => {
                                     : selected.filter((item) => item !== key),
                                 )
                               }
-                              className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)] shrink-0"
+                              className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--text-primary)]">
+                              <span className="flex items-center justify-between text-[13px] font-medium">
                                 <span>{WIPE_OPTIONS[key].label}</span>
-                                <span className="font-mono-num tabular-nums text-[11.5px] text-[var(--text-muted)]">
-                                  {counts[key]}
-                                </span>
+                                <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">{counts[key]}</span>
                               </span>
-                              <small className="block text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                                {WIPE_OPTIONS[key].detail}
-                              </small>
+                              <small className="block text-[11.5px] text-[var(--text-muted)]">{WIPE_OPTIONS[key].detail}</small>
                             </span>
                           </label>
                         ))}
                       </div>
-
-                      <p className="text-[11.5px] text-[var(--text-muted)] pt-1 leading-relaxed">
-                        Deletion also applies to the saved pre-import snapshot and cannot be undone.
-                      </p>
                     </div>
-
-                    <div
-                      className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5"
-                      style={{ borderTop: '1px solid var(--border-subtle)' }}
-                    >
+                    <div className="flex items-center justify-end gap-2 px-5 py-3.5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
                       <button
                         type="button"
                         onClick={() => resetDialog.current?.close()}
-                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface-subtle)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
+                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -911,7 +766,7 @@ export const SettingsView: React.FC = () => {
                           resetDialog.current?.close();
                           void wipeData(selected);
                         }}
-                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-45 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-45 cursor-pointer"
                       >
                         Delete selected data
                       </button>
@@ -922,50 +777,212 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {section === 'shortcuts' && (
-            <div className="space-y-3">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                Keyboard Shortcuts
-              </h2>
-              <div className="divide-y divide-[var(--border-subtle)] text-[13px]">
-                {[
-                  { action: 'Open Global Command Palette', keys: 'Ctrl + K' },
-                  { action: 'Close Active Modal / Palette', keys: 'Esc' },
-                  { action: 'Navigate Search Results', keys: '↑ / ↓' },
-                  { action: 'Select Highlighted Command', keys: 'Enter' },
-                  { action: 'Flip Active Flashcard', keys: 'Click / Space' },
-                ].map((row) => (
-                  <div key={row.action} className="py-2.5 flex items-center justify-between">
-                    <span className="text-[var(--text-primary)]">{row.action}</span>
-                    <kbd
-                      className="px-2 py-0.5 rounded font-mono-num text-[11.5px]"
+          {/* 6. UPDATES & ABOUT */}
+          {section === 'updates' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
+                    Updates &amp; About
+                  </h2>
+                  <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                    StudyFlow v{update.currentVersion} · Signed Windows x64 releases from GitHub.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={update.status === 'checking' || update.status === 'downloading' || update.status === 'installing'}
+                  onClick={() => void update.checkForUpdates(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-50 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  {update.status === 'checking' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{update.status === 'checking' ? 'Checking…' : 'Check for updates'}</span>
+                </button>
+              </div>
+
+              {/* Update Status Card */}
+              <div
+                className="rounded-xl p-4 space-y-3"
+                style={{
+                  backgroundColor: 'var(--bg-surface-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+                    {update.status === 'up_to_date' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                    {update.status === 'error' && <AlertTriangle className="w-4 h-4 text-rose-500" />}
+                    {(update.status === 'available' || update.status === 'ready') && (
+                      <Download className="w-4 h-4 text-[var(--accent)]" />
+                    )}
+                    <span>
+                      {update.status === 'checking'
+                        ? 'Checking GitHub Releases for signed updates…'
+                        : update.status === 'available' && update.availableUpdate
+                          ? `StudyFlow v${update.availableUpdate.version} is available`
+                          : update.status === 'downloading'
+                            ? `Downloading StudyFlow v${update.availableUpdate?.version ?? ''}…`
+                            : update.status === 'ready'
+                              ? `StudyFlow v${update.availableUpdate?.version ?? ''} is verified and ready to install`
+                              : update.status === 'installing'
+                                ? 'Creating SQLite safety backup and installing update…'
+                                : update.status === 'error'
+                                  ? 'Update check failed'
+                                  : `StudyFlow v${update.currentVersion} is up to date`}
+                    </span>
+                  </div>
+                  <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">
+                    {update.availableUpdate
+                      ? formatBytes(update.totalBytes ?? update.availableUpdate.sizeBytes)
+                      : `Current: v${update.currentVersion}`}
+                  </span>
+                </div>
+
+                {update.errorMessage && (
+                  <p className="text-[12px] text-rose-400">{update.errorMessage}</p>
+                )}
+
+                {update.availableUpdate?.body && (
+                  <p className="text-[12px] text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
+                    {update.availableUpdate.body}
+                  </p>
+                )}
+
+                {update.status === 'downloading' && (
+                  <div className="space-y-1.5">
+                    <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface)' }}>
+                      <div
+                        className="h-full transition-all duration-200"
+                        style={{ width: `${update.progressPct}%`, backgroundColor: 'var(--accent)' }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11.5px] font-mono-num text-[var(--text-muted)]">
+                      <span>
+                        {formatBytes(update.downloadedBytes)} / {formatBytes(update.totalBytes)} ({update.progressPct}%)
+                      </span>
+                      <span>{formatDownloadSpeed(update.speedBps)}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {update.status === 'available' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void update.downloadUpdate()}
+                        className="h-8 px-3.5 rounded-lg text-[12px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Update</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={update.deferUpdate}
+                        className="h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                      >
+                        Later
+                      </button>
+                    </>
+                  )}
+                  {update.status === 'ready' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void update.restartAndInstallUpdate()}
+                        className="h-8 px-3.5 rounded-lg text-[12px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restart &amp; Update</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={update.deferUpdate}
+                        className="h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                      >
+                        Later
+                      </button>
+                    </>
+                  )}
+                  {update.status === 'error' && (
+                    <button
+                      type="button"
+                      onClick={() => void update.checkForUpdates(true)}
+                      className="h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-primary)] cursor-pointer"
                       style={inputStyle}
                     >
-                      {row.keys}
-                    </kbd>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                      Retry
+                    </button>
+                  )}
+                </div>
 
-          {section === 'accessibility' && (
-            <div className="space-y-2 divide-y divide-[var(--border-subtle)]">
-              <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)] pb-2">
-                Accessibility
-              </h2>
-              <ToggleRow
-                label="Reduce interface motion"
-                description="Minimize view transitions and card-flip animations."
-                checked={preferences.reducedMotion}
-                onChange={(v) => updatePreferences({ reducedMotion: v })}
-              />
-              <ToggleRow
-                label="Enhanced focus outlines"
-                description="Display high-contrast keyboard focus rings across all interactive controls."
-                checked={preferences.highContrastText}
-                onChange={(v) => updatePreferences({ highContrastText: v })}
-              />
+                {update.lastCheckedAt && (
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Last checked: {new Date(update.lastCheckedAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+
+              <div className="divide-y divide-[var(--border-subtle)]">
+                <ToggleRow
+                  label="Automatic update checks"
+                  description="Silently check GitHub Releases in the background when online. Never blocks offline use."
+                  checked={preferences.autoCheckUpdates !== false}
+                  onChange={(v) => updatePreferences({ autoCheckUpdates: v })}
+                />
+              </div>
+
+              {/* Changelog & GitHub Links */}
+              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                    Changelog · v{RELEASE_CHANGELOG[0].version}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={update.openWhatsNew}
+                    className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Open What’s New
+                  </button>
+                </div>
+                <ul className="space-y-1.5 text-[12px] text-[var(--text-secondary)]">
+                  {RELEASE_CHANGELOG[0].highlights.map((line, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: 'var(--accent)' }} />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void update.openExternalGitHubUrl(GITHUB_REPO_URL)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                    style={inputStyle}
+                  >
+                    <span>GitHub Repository</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                    style={inputStyle}
+                  >
+                    <span>GitHub Releases</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  </button>
+                </div>
+              </section>
             </div>
           )}
         </div>

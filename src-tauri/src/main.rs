@@ -5,6 +5,8 @@ mod google_loopback;
 mod companion;
 mod credentials;
 mod ocr;
+mod focus_window;
+mod updater;
 
 use serde_json::Value;
 use std::path::PathBuf;
@@ -162,7 +164,11 @@ async fn sync_replica_commit(
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(ActiveChat::default())
+        .manage(focus_window::FocusOverlayState::default())
+        .manage(updater::UpdaterState::default())
         .manage(google::boundary::Boundary::default())
         .manage(companion::LocalCompanion::default())
         .manage(google::GoogleCalendarTokenCache::default())
@@ -171,6 +177,13 @@ fn main() {
             std::fs::create_dir_all(&directory)?;
             app.manage(WorkspaceDatabase(directory.join("studyflow.sqlite")));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(overlay) = window.app_handle().get_webview_window("focus-timer") {
+                    let _ = overlay.destroy();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             sync_replica_read,
@@ -183,6 +196,20 @@ fn main() {
             assistant_saved_providers,
             update_assistant_key,
             cancel_assistant_chat,
+            focus_window::open_focus_overlay,
+            focus_window::close_focus_overlay,
+            focus_window::sync_focus_overlay_state,
+            focus_window::get_focus_overlay_state,
+            focus_window::get_focus_overlay_prefs,
+            focus_window::set_focus_overlay_expanded,
+            focus_window::save_focus_overlay_position,
+            focus_window::focus_main_window,
+            focus_window::dispatch_focus_overlay_command,
+            updater::check_for_app_update,
+            updater::download_app_update,
+            updater::prepare_for_update_install,
+            updater::install_and_relaunch_update,
+            updater::open_external_url,
             companion::companion_request,
             companion::pip_relay,
             companion::local_companion,

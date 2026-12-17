@@ -13,7 +13,6 @@ import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AppProvider, useApp, type WorkspacePersistence } from './context/AppContext';
 import { Sidebar } from './components/shell/Sidebar';
-import { TopBar } from './components/shell/TopBar';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { FloatingMiniTimer } from './components/shell/FloatingMiniTimer';
 import { QuickModals } from './components/shell/QuickModals';
@@ -41,9 +40,12 @@ import { AuthLandingPage, AuthLoadingScreen } from './components/auth/AuthLandin
 import { isSitesBuild } from './siteMode';
 import { openBrowserWorkspace } from './browserWorkspace';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
+import { UpdateProvider, useUpdate } from './updater/UpdateContext';
+import { WhatsNewModal } from './updater/WhatsNewModal';
 
 const StudyFlowShell: React.FC = () => {
   const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
+  const { availableUpdate } = useUpdate();
   const calendar = React.useMemo(() => ({
     zone: preferences.calendarZone ?? getDeviceTimeZone(),
     setZone: (zone:string) => { if (validZone(zone)) updatePreferences({calendarZone:zone}); },
@@ -100,14 +102,12 @@ const StudyFlowShell: React.FC = () => {
       className="flex h-screen w-screen overflow-hidden"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
-      <Sidebar />
+      <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />
 
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <TopBar />
-
         <main
-          className="flex-1 overflow-y-auto"
-          style={{ padding: 'var(--density-pad)' }}
+          className="flex-1 overflow-y-auto pt-14 lg:pt-[var(--density-pad)]"
+          style={{ paddingInline: 'var(--density-pad)', paddingBottom: 'var(--density-pad)' }}
         >
           <div className={route === 'assistant' ? 'max-w-[1680px] mx-auto w-full' : 'max-w-[1440px] mx-auto w-full'}>
             <AnimatePresence mode="wait" initial={false}>
@@ -130,6 +130,7 @@ const StudyFlowShell: React.FC = () => {
       <FloatingMiniTimer />
       <FloatingAssistant />
       <QuickModals />
+      <WhatsNewModal />
       <Onboarding/>
     </div>
     </CalendarZoneContext.Provider>
@@ -173,7 +174,9 @@ function AccountWorkspace({ uid }: { uid: string }) {
       <AuthProfileBridge />
       <PublishCompanionCalendar />
       <AssistantProvider>
-        <StudyFlowShell />
+        <UpdateProvider>
+          <StudyFlowShell />
+        </UpdateProvider>
       </AssistantProvider>
     </AppProvider>
   );
@@ -204,7 +207,9 @@ const AuthenticatedAppGate: React.FC<{
     return (
       <AppProvider demo>
         <AssistantProvider browserScope="synthetic-demo">
-          <StudyFlowShell />
+          <UpdateProvider>
+            <StudyFlowShell />
+          </UpdateProvider>
         </AssistantProvider>
       </AppProvider>
     );
@@ -231,7 +236,9 @@ const AuthenticatedAppGate: React.FC<{
       <PublishCompanionCalendar />
       <NativeCalendarSyncHost />
       <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
-        <StudyFlowShell />
+        <UpdateProvider>
+          <StudyFlowShell />
+        </UpdateProvider>
       </AssistantProvider>
     </>
   );
@@ -258,7 +265,9 @@ export default function App({ workspace, desktopUsage, desktopHistory }: { works
       <AppProvider workspace={workspace} browserUserId="private-site">
         <AuthProvider>
           <AssistantProvider browserScope="private-site">
-            <StudyFlowShell />
+            <UpdateProvider>
+              <StudyFlowShell />
+            </UpdateProvider>
           </AssistantProvider>
         </AuthProvider>
       </AppProvider>

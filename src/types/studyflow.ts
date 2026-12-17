@@ -152,12 +152,45 @@ export interface PdfHighlight {
   color: 'amber' | 'sky' | 'emerald';
 }
 
+export interface NoteDrawingPoint {
+  x: number;
+  y: number;
+}
+
+export interface NoteDrawingStroke {
+  id: string;
+  tool: 'pen' | 'highlighter';
+  color: string;
+  size: number;
+  opacity: number;
+  points: NoteDrawingPoint[];
+}
+
+export interface NoteEditorPrefs {
+  fontSize?: number;
+  zoomPercent?: number;
+  pageWidth?: 'narrow' | 'standard' | 'wide' | 'full';
+  ribbonCollapsed?: boolean;
+}
+
+export interface PipPrivacySettings {
+  study: boolean;
+  notes: boolean;
+  files: boolean;
+  memory: boolean;
+  history: boolean;
+  /** Optional explicit modal review before sending; default false for normal messages. */
+  confirmBeforeSend?: boolean;
+}
+
 export interface NoteItem {
   previousAiRewrite?: { content: string; label: string };
   syllabusLinks?: import('../utils/syllabusHierarchy').SyllabusLinks;
   pdf?: import('../notes/pdf').PdfSource;
   originalFont?: string;
   fontMode?: 'original' | 'unicode' | 'sans' | 'serif' | 'mono';
+  drawings?: NoteDrawingStroke[];
+  editorPrefs?: NoteEditorPrefs;
   id: string;
   folderId: string;
   subjectId: string;

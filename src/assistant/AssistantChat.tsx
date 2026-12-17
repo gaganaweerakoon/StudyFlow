@@ -66,12 +66,14 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { isImeComposingEvent } from './pipComposerLogic';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
 import { useAssistant, type ChatMessage } from './AssistantContext';
@@ -514,6 +516,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const [activeVisualId, setActiveVisualId] = useState<string | null>(null);
   const [inlineVisualIds, setInlineVisualIds] = useState<Set<string>>(() => new Set());
   const [visualValues, setVisualValues] = useState<Record<string, ControlValues>>({});
+  const [editingFailedId, setEditingFailedId] = useState<string | null>(null);
+  const [editingFailedText, setEditingFailedText] = useState('');
   const sharedVisualValues = useMemo(
     () => ({ values: visualValues, setValues: setVisualValues }),
     [visualValues],
@@ -1894,11 +1898,23 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           </Suspense>
                         </div>
                       ) : (
-                        <p className="pip-muted">
-                          {message.state === 'streaming'
-                            ? 'Reading your context & preparing a reply…'
-                            : 'Reply stopped.'}
-                        </p>
+                        <div className="pip-thinking-row" role="status" aria-live="polite">
+                          {message.state === 'streaming' ? (
+                            <>
+                              <span
+                                className={`pip-thinking-dots${app.preferences.reducedMotion ? ' pip-thinking-dots-static' : ''}`}
+                                aria-hidden="true"
+                              >
+                                <span />
+                                <span />
+                                <span />
+                              </span>
+                              <span className="pip-muted">Pip is thinking…</span>
+                            </>
+                          ) : (
+                            <p className="pip-muted">Reply stopped.</p>
+                          )}
+                        </div>
                       )}
 
                       {message.generatedImage && (
@@ -2127,57 +2143,113 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               {/* Dismissible Failed Messages Tray (never saved in chat history) */}
               {activeFailedAttempts.length > 0 && (
                 <div className="pip-failed-tray" aria-live="polite" aria-label="Failed messages">
-                  {activeFailedAttempts.map((item) => (
-                    <div key={item.id} className="pip-failed-card" role="alert">
-                      <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-                      <div className="min-w-0 flex-1">
-                        <div className="pip-failed-error">{item.errorMessage}</div>
-                        <div className="pip-failed-prompt" title={item.prompt}>
-                          {item.prompt}
-                          {item.attachments.length > 0 && (
-                            <span className="pip-failed-files">
-                              {' '}· {item.attachments.length}{' '}
-                              {item.attachments.length === 1 ? 'file' : 'files'}
-                            </span>
+                  {activeFailedAttempts.map((item) => {
+                    const isInlineEditing = editingFailedId === item.id;
+                    return (
+                      <div key={item.id} className="pip-failed-card" role="alert">
+                        <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                        <div className="min-w-0 flex-1">
+                          <div className="pip-failed-error">{item.errorMessage}</div>
+                          {isInlineEditing ? (
+                            <div className="pip-failed-inline-edit">
+                              <textarea
+                                value={editingFailedText}
+                                onChange={(e) => setEditingFailedText(e.target.value)}
+                                rows={2}
+                                aria-label="Edit failed message"
+                                onKeyDown={(e) => {
+                                  if (isImeComposingEvent(e)) return;
+                                  if (e.key === 'Escape') {
+                                    setEditingFailedId(null);
+                                  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                    e.preventDefault();
+                                    if (assistant.resendEditedFailedAttempt(item.id, editingFailedText)) {
+                                      setEditingFailedId(null);
+                                    }
+                                  }
+                                }}
+                              />
+                              <div className="pip-failed-inline-actions">
+                                <button
+                                  type="button"
+                                  className="pip-failed-btn pip-failed-btn-primary"
+                                  disabled={assistant.busy || assistant.cooldown > 0 || !editingFailedText.trim()}
+                                  onClick={() => {
+                                    follow.current = true;
+                                    if (assistant.resendEditedFailedAttempt(item.id, editingFailedText)) {
+                                      setEditingFailedId(null);
+                                    }
+                                  }}
+                                >
+                                  Resend
+                                </button>
+                                <button
+                                  type="button"
+                                  className="pip-failed-btn"
+                                  onClick={() => setEditingFailedId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="pip-failed-prompt" title={item.prompt}>
+                              {item.prompt}
+                              {item.attachments.length > 0 && (
+                                <span className="pip-failed-files">
+                                  {' '}· {item.attachments.length}{' '}
+                                  {item.attachments.length === 1 ? 'file' : 'files'}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
+                        {!isInlineEditing && (
+                          <div className="pip-failed-actions">
+                            <button
+                              type="button"
+                              className="pip-failed-btn pip-failed-btn-primary"
+                              disabled={assistant.busy || assistant.cooldown > 0}
+                              onClick={() => {
+                                follow.current = true;
+                                assistant.retryFailedAttempt(item.id);
+                              }}
+                            >
+                              <RefreshCw size={12} />
+                              <span>Retry</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="pip-failed-btn"
+                              onClick={() => {
+                                const result = assistant.editFailedAttempt(item.id);
+                                if (result === 'inline') {
+                                  setEditingFailedId(item.id);
+                                  setEditingFailedText(item.prompt);
+                                } else if (result === 'replaced') {
+                                  input.current?.focus();
+                                }
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="pip-icon"
+                              aria-label="Dismiss failed message"
+                              title="Dismiss"
+                              onClick={() => {
+                                if (editingFailedId === item.id) setEditingFailedId(null);
+                                assistant.dismissFailedAttempt(item.id);
+                              }}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <div className="pip-failed-actions">
-                        <button
-                          type="button"
-                          className="pip-failed-btn pip-failed-btn-primary"
-                          disabled={assistant.busy || assistant.cooldown > 0}
-                          onClick={() => {
-                            follow.current = true;
-                            assistant.retryFailedAttempt(item.id);
-                          }}
-                        >
-                          <RefreshCw size={12} />
-                          <span>Retry</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="pip-failed-btn"
-                          disabled={assistant.busy}
-                          onClick={() => {
-                            assistant.editFailedAttempt(item.id);
-                            input.current?.focus();
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="pip-icon"
-                          aria-label="Dismiss failed message"
-                          title="Dismiss"
-                          onClick={() => assistant.dismissFailedAttempt(item.id)}
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -2387,7 +2459,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     setCursorIndex(target.selectionStart ?? assistant.draft.length);
                   }}
                   onKeyDown={(event) => {
-                    if (showPopover && popover && !event.nativeEvent.isComposing) {
+                    if (isImeComposingEvent(event)) return;
+                    if (showPopover && popover) {
                       if (event.key === 'Escape' || event.key === 'Tab') {
                         if (event.key === 'Escape') event.stopPropagation();
                         if (event.key === 'Escape' || (!event.shiftKey && (popover.mode === 'unit' || popover.mode === 'chapter'))) {
@@ -2422,7 +2495,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         }
                       }
                     }
-                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();
                       if (!assistant.busy && !processing) {
                         follow.current = true;
@@ -2478,7 +2551,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       className="pip-trigger-btn"
                       title="Mention a subject, unit, or chapter"
                       aria-label="Mention subject, unit, or chapter"
-                      disabled={assistant.busy}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => insertTriggerChar('@')}
                     >
@@ -2490,7 +2562,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       className="pip-trigger-btn"
                       title="Tag a workspace channel (#tasks, #goals, #notes…)"
                       aria-label="Tag workspace channel"
-                      disabled={assistant.busy}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => insertTriggerChar('#')}
                     >
@@ -2543,15 +2614,58 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   {/* Right Cluster: Compact Model Selector beside Send/Stop */}
                   <div className="pip-send-cluster">
                     <details key={assistant.active.id} className="pip-context-popover">
-                      <summary title="Request context" aria-label="Request context">?</summary>
+                      <summary title="Context & privacy controls" aria-label="Context and privacy controls">
+                        <ShieldCheck size={15} />
+                      </summary>
                       <div className="pip-context-details">
-                        <strong>Request context</strong>
-                        <p>Choose a subject, then optionally a unit and chapter. Press Tab to finish choosing. Pip keeps the scope for follow-ups in this chat.</p>
+                        <strong>Context &amp; privacy</strong>
+                        <p>Control what StudyFlow shares with Gemini. Changes save automatically and never expand excluded data.</p>
+                        <div className="pip-privacy-grid" role="group" aria-label="Shared data groups">
+                          {(
+                            [
+                              ['study', 'Study data (schedule, tasks, syllabus)'],
+                              ['notes', 'Selected notes'],
+                              ['files', 'Attached files'],
+                              ['memory', 'Saved preferences'],
+                              ['history', 'Recent chat history'],
+                            ] as const
+                          ).map(([key, label]) => {
+                            const historyLocked =
+                              key === 'history' &&
+                              !(
+                                assistant.pipPrivacy.study &&
+                                assistant.pipPrivacy.notes &&
+                                assistant.pipPrivacy.files &&
+                                assistant.pipPrivacy.memory
+                              );
+                            return (
+                              <label key={key} className="pip-privacy-row">
+                                <input
+                                  type="checkbox"
+                                  checked={assistant.pipPrivacy[key]}
+                                  disabled={historyLocked}
+                                  onChange={(e) => assistant.updatePipPrivacy({ [key]: e.target.checked })}
+                                />
+                                <span>{label}</span>
+                              </label>
+                            );
+                          })}
+                          <label className="pip-privacy-row pip-privacy-row-sep">
+                            <input
+                              type="checkbox"
+                              checked={assistant.pipPrivacy.confirmBeforeSend}
+                              onChange={(e) =>
+                                assistant.updatePipPrivacy({ confirmBeforeSend: e.target.checked })
+                              }
+                            />
+                            <span>Review dialog before sending</span>
+                          </label>
+                        </div>
                         {contextChips}
                         {assistant.context.text && assistant.includeContext &&
                           (!assistant.draftMentions.unavailableRememberedScope || assistant.draftMentions.scopeStatus === 'skipped') && (
                           <details>
-                            <summary>Workspace preview · {assistant.context.label}</summary>
+                            <summary>Inline context preview · {assistant.context.label}</summary>
                             <pre>{assistant.context.text}</pre>
                           </details>
                         )}

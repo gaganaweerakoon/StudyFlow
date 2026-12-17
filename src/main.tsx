@@ -9,6 +9,11 @@ import './index.css';
 const root = createRoot(document.getElementById('root')!);
 
 async function start() {
+  if (new URLSearchParams(window.location.search).get('window') === 'focus-timer') {
+    const { FocusOverlayWindow } = await import('./components/focus/FocusOverlayWindow');
+    root.render(<FocusOverlayWindow />);
+    return;
+  }
   const path = window.location.pathname.replace(/\/$/, '');
   if (path === '/mobile' || window.location.hash === '#/mobile') {
     const { MobileCompanionApp } = await import('./mobile/MobileCompanionApp');

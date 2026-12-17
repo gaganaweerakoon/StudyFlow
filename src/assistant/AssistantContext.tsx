@@ -198,6 +198,12 @@ import {
   parseFollowUpOfferFromReply,
 } from './companionFollowUps';
 import type { CompanionSuggestion } from './companion';
+import type { PipPrivacySettings } from '../types/studyflow';
+import {
+  effectiveExcludedChannels,
+  normalizePipPrivacy,
+  planFailedDraftRestore,
+} from './pipComposerLogic';
 
 export interface DesktopUsage {
   records: UsageEntry[];
@@ -572,6 +578,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [startersLoading, setStartersLoading] = useState(false);
   const starterRequest = useRef<AbortController | null>(null);
   const lastStarterAttemptRef = useRef<string>('');
+
+  const pipPrivacy = useMemo(
+    () => normalizePipPrivacy(app.preferences.pipPrivacy),
+    [app.preferences.pipPrivacy],
+  );
+  const updatePipPrivacy = useCallback(
+    (patch: Partial<PipPrivacySettings>) => {
+      const next = normalizePipPrivacy({ ...pipPrivacy, ...patch });
+      app.updatePreferences({ pipPrivacy: next });
+    },
+    [app, pipPrivacy],
+  );
 
   function setIncludeContext(enabled: boolean) {
     scopeEpochRef.current += 1;
@@ -1582,12 +1600,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
   ) {
     const typed = (overridePrompt ?? draft).trim();
-    let currentAttachments = options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []);
+    const activePrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
+    let currentAttachments = activePrivacy.files
+      ? (options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []))
+      : [];
     const localWorkspace = currentApp.current;
     const activePinned = options?.turnContext?.pinnedMentions ?? (overridePrompt === undefined ? pinnedMentions : undefined);
-    const activeExcluded = options?.turnContext?.excludedChannels ?? (overridePrompt === undefined ? dismissedChannels : []);
+    const rawExcluded = options?.turnContext?.excludedChannels ?? (overridePrompt === undefined ? dismissedChannels : []);
+    const activeExcluded = effectiveExcludedChannels(rawExcluded, activePrivacy);
     const includeWorkspace = options?.turnContext?.includeWorkspace ?? includeContext;
-    const notesAllowed = !activeExcluded.includes('notes');
+    const notesAllowed = activePrivacy.notes && !activeExcluded.includes('notes');
     const canonical = generateImage
       ? {
           canonicalPrompt: typed,
@@ -2123,6 +2145,86 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
+    setNotice('');
+
+    // Synchronously capture & clear submitted composer draft and render ONE outgoing
+    // user bubble + processing assistant placeholder BEFORE any async work / await.
+    const regeneratePre = options?.regenerating;
+    const optimisticUserTurnId = regeneratePre?.user.id ?? createId();
+    const optimisticAssistantId = regeneratePre?.message.id ?? createId();
+    const preTitle = active.title;
+    const preTitleSource = active.titleSource;
+    const optimisticAttachments: ChatMessageAttachmentBadge[] | undefined = currentAttachments.length
+      ? currentAttachments.map((item, idx) => ({
+          name: item.name,
+          kind: item.kind,
+          meta: formatAttachmentMeta(item),
+          ...(item.fingerprint ? { fingerprint: { ...item.fingerprint, index: idx } } : {}),
+        }))
+      : undefined;
+    if (overridePrompt === undefined) {
+      setDraft('');
+      setDismissedChannels([]);
+      setPinnedMentions({});
+      setSkipScopeForTurn(false);
+      setAttachments([]);
+    }
+    if (currentAttachments.length) setPreviousAttachments(currentAttachments);
+    const optimisticUserTurn: ChatMessage = {
+      id: optimisticUserTurnId,
+      role: 'user',
+      text: command ? display : typed || prompt,
+      turnContext,
+      writeLocked: options?.readOnly,
+      attachment: currentAttachments[0]?.name,
+      attachments: optimisticAttachments,
+    };
+    const optimisticRendered = true;
+    setConversations((items) =>
+      items.map((chat) =>
+        chat.id !== targetChatId
+          ? chat
+          : {
+              ...chat,
+              title:
+                regeneratePre || baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
+                  ? chat.title
+                  : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
+              messages: regeneratePre
+                ? chat.messages.map((message) =>
+                    message.id === optimisticAssistantId ? streamingRegenerateMessage(message) : message,
+                  )
+                : [...baseMsgs, optimisticUserTurn, { id: optimisticAssistantId, role: 'assistant', text: '', state: 'streaming' }],
+            },
+      ),
+    );
+    let enteredStream = false;
+    const rollbackOptimisticBubbles = () => {
+      if (!optimisticRendered) return;
+      setConversations((items) =>
+        items.map((chat) => {
+          if (chat.id !== targetChatId) return chat;
+          if (regeneratePre) {
+            return {
+              ...chat,
+              messages: chat.messages.map((message) =>
+                message.id === optimisticAssistantId ? regeneratePre.message : message,
+              ),
+            };
+          }
+          const remaining = chat.messages.filter(
+            (msg) => msg.id !== optimisticUserTurnId && msg.id !== optimisticAssistantId,
+          );
+          return {
+            ...chat,
+            title: remaining.length === 0 ? 'New chat' : preTitle,
+            titleSource: remaining.length === 0 ? 'default' : preTitleSource,
+            messages: remaining,
+          };
+        }),
+      );
+    };
+    try {
     const pending = pendingNote.current;
     if (
       matchingDurableContinuation &&
@@ -2280,26 +2382,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             },
           );
     if (control.signal.aborted) {
-      if (activeRequest.current === control) activeRequest.current = null;
-      setBusy(false);
+      setNotice('Reply stopped.');
       return;
     }
 
     if (meaning.failed && toolsAllowed && !options?.readOnly) {
-      if (options?.sourceNoteId) {
-        recordFailedAttempt('Pip could not interpret this request. Retry to use the same source note.');
-      } else if (overridePrompt !== undefined) {
-        setDraft(typed);
-        setAttachments(currentAttachments);
-      }
-      setNotice('Pip could not interpret this request. Your draft is ready to send again.');
-      if (activeRequest.current === control) activeRequest.current = null;
-      setBusy(false);
+      recordFailedAttempt(
+        options?.sourceNoteId
+          ? 'Pip could not interpret this request. Retry to use the same source note.'
+          : 'Pip could not interpret this request. Retry or edit to send again.',
+      );
       return;
     }
 
     if (scopeTurnEligible && meaning.scopeIntent) {
       const liveChat = conversationsRef.current.find((chat) => chat.id === targetChatId);
+      const liveCommittedMessages = (liveChat?.messages ?? []).filter(
+        (msg) => msg.id !== optimisticUserTurnId && msg.id !== optimisticAssistantId,
+      );
       const commitValid =
         Boolean(liveChat) &&
         isScopeTurnCommitValid(capturedScopeGuard, {
@@ -2308,20 +2408,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             activeRequest.current === control && requestSeqRef.current === capturedScopeGuard.requestId,
           activeChatId: activeIdRef.current,
           epoch: scopeEpochRef.current,
-          baseLength: liveChat!.messages.length,
-          tailId: liveChat!.messages.at(-1)?.id ?? null,
+          baseLength: liveCommittedMessages.length,
+          tailId: liveCommittedMessages.at(-1)?.id ?? null,
           boundaryAfterId: liveChat!.scopeClearBoundary?.afterMessageId ?? null,
           boundaryClearedAt: liveChat!.scopeClearBoundary?.clearedAt ?? null,
         });
       if (!commitValid || !liveChat) {
-        if (activeRequest.current === control) activeRequest.current = null;
-        setBusy(false);
         return;
       }
 
       const liveSubjects = currentApp.current.subjects;
       const liveTurnScope = resolveConversationTurnScope({
-        baseMessages: liveChat.messages,
+        baseMessages: liveCommittedMessages,
         subjects: liveSubjects,
         scopeClearBoundary: liveChat.scopeClearBoundary,
         includeWorkspace,
@@ -3398,15 +3496,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       // A prior reply can quote records from an excluded channel, and bound-task tutoring
       // and A04 PDF-to-Notes turns stay isolated from older conversation history.
       history:
-        seriesSubject || taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
+        !activePrivacy.history || seriesSubject || taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
           ? []
           : replyHistory(baseMsgs),
     };
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
-    const userTurnId = regenerate?.user.id ?? createId();
+    const userTurnId = optimisticUserTurnId;
     if (currentAttachments.length) turnFiles.current.set(userTurnId, currentAttachments);
-    const assistantId = regenerate?.message.id ?? createId();
+    const assistantId = optimisticAssistantId;
     const a04OperationId = a04PdfNoteTurn
       ? computePdfNoteOperationId({
           accountScope: capturedA04Guard.accountScope,
@@ -3470,8 +3568,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       active.titleSource !== 'manual' &&
       active.titleSource !== 'ai' &&
       baseMsgs.length === 0;
-    const previousTitle = active.title;
-    const previousTitleSource = active.titleSource;
+    const previousTitle = preTitle;
+    const previousTitleSource = preTitleSource;
 
     const updateChat = (update: (chat: Conversation) => Conversation) =>
       setConversations((items) => items.map((chat) => (chat.id === targetChatId ? update(chat) : chat)));
@@ -3481,16 +3579,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         messages: chat.messages.map((message) => (message.id === assistantId ? update(message) : message)),
       }));
 
-    setBusy(true);
+    enteredStream = true;
     setNotice('');
-    if (overridePrompt === undefined) {
-      setDraft('');
-      setDismissedChannels([]);
-      setPinnedMentions({});
-      setSkipScopeForTurn(false);
-      setAttachments([]);
-    }
-    if (currentAttachments.length) setPreviousAttachments(currentAttachments);
     updateChat((chat) => ({
       ...chat,
       title:
@@ -4164,6 +4254,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       activeRequest.current = null;
       setBusy(false);
     }
+    } finally {
+      if (!enteredStream) {
+        rollbackOptimisticBubbles();
+        if (activeRequest.current === control) activeRequest.current = null;
+        setBusy(false);
+      }
+    }
   }
 
   function dismissFailedAttempt(id: string) {
@@ -4187,19 +4284,47 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     });
   }
 
-  function editFailedAttempt(id: string) {
+  function resendEditedFailedAttempt(id: string, editedPrompt: string) {
+    const clean = editedPrompt.trim();
+    if (!clean || busy || activeRequest.current || cooldownUntil > Date.now()) return false;
     const target = failedAttempts.find((item) => item.id === id);
-    if (!target) return;
+    if (!target || target.conversationId !== active.id) return false;
+    setFailedAttempts((items) => items.filter((item) => item.id !== id));
+    void send(false, clean, {
+      baseMessages: target.baseMessages,
+      overrideAttachments: target.attachments,
+      retryClarification: target.retryClarification,
+      sourceNoteId: target.sourceNoteId,
+      turnContext: target.turnContext,
+      readOnly: target.readOnly,
+      regenerating: target.regenerating,
+      pdfNoteRegenerateProvenance: target.pdfNoteRegenerateProvenance,
+    });
+    return true;
+  }
+
+  function editFailedAttempt(id: string, forceReplace = false): 'replaced' | 'inline' | 'blocked' {
+    const target = failedAttempts.find((item) => item.id === id);
+    if (!target) return 'blocked';
     if (target.turnContext?.practiceQuizId !== undefined) {
       setNotice('Retry this selected-test request as-is, or reopen the Practice Test.');
-      return;
+      return 'blocked';
+    }
+    const plan = planFailedDraftRestore({
+      currentDraft: liveDraftRef.current,
+      failedPrompt: target.prompt,
+      forceReplace,
+    });
+    if (plan.mode === 'inline_edit') {
+      return 'inline';
     }
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
-    setDraft(target.prompt);
+    setDraft(plan.nextComposerDraft);
     setDismissedChannels(target.turnContext?.excludedChannels ?? []);
     setPinnedMentions(target.turnContext?.pinnedMentions ?? {});
     setSkipScopeForTurn(Boolean(target.turnContext?.scopeSkipped));
     setAttachments(target.attachments);
+    return 'replaced';
   }
 
   function editAndResendMessage(messageId: string, nextPrompt: string) {
@@ -4428,20 +4553,69 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const control = new AbortController();
     companionRequest.current = control;
     setCompanionBusy(true);
+    setCompanionNotice('');
+    setCompanionFailedReply(null);
+    if (overrideText === undefined) setCompanionDraft('');
+
+    const userMsgId = `cmp-user-${createId()}`;
+    const replyBatchId = `cmp-reply-${createId()}`;
+    const streamingId = `${replyBatchId}:0`;
+
+    const userMessage: CompanionMessage = {
+      id: userMsgId,
+      role: 'user',
+      text: typed,
+      createdAt: now,
+      timeLabel: clock.time,
+      date: clock.date,
+      kind: 'chat',
+      read: true,
+      state: 'complete',
+    };
+    const streamingPlaceholder: CompanionMessage = {
+      id: streamingId,
+      batchId: replyBatchId,
+      role: 'assistant',
+      text: '',
+      createdAt: now + 1,
+      timeLabel: clock.time,
+      date: clock.date,
+      kind: 'chat',
+      read: true,
+      state: 'streaming',
+    };
+
+    // Synchronously render ONE outgoing bubble + processing placeholder before any await.
+    setCompanionThread((prev) => {
+      const readPrev = markCompanionRead(prev, now);
+      return {
+        ...readPrev,
+        updatedAt: now,
+        messages: [...readPrev.messages, userMessage, streamingPlaceholder],
+      };
+    });
+    const rollbackCompanionOptimistic = () => {
+      setCompanionThread((prev) => ({
+        ...prev,
+        messages: prev.messages.filter((m) => m.id !== userMsgId && m.id !== streamingId),
+      }));
+    };
+
     const pending = pendingReminder.current;
     const selectedNumber = /^[1-9]\d*$/.test(typed) ? Number(typed) : 0;
     const lessonId = pending && pending.expiresAt > now && priorMessages.at(-1)?.id === pending.questionId
       ? pending.lessonIds[selectedNumber - 1] : undefined;
     const meaning = await interpretTurn(lessonId ? '' : typed, { provider, model }, request => sendChat(request, key, control.signal), clock.label);
     if (control.signal.aborted || getCompanionSaveGate() !== 'current') {
-      if (!control.signal.aborted && overrideText !== undefined) setCompanionDraft(typed);
+      rollbackCompanionOptimistic();
+      if (control.signal.aborted) setCompanionNotice('Reply stopped.');
       companionRequest.current = null;
       setCompanionBusy(false);
       return;
     }
     if (meaning.failed) {
-      if (overrideText !== undefined) setCompanionDraft(typed);
-      setCompanionNotice('Pip could not interpret your message. Your draft is ready to send again.');
+      rollbackCompanionOptimistic();
+      failRecoverably('Pip could not interpret your message. Retry or edit to send again.');
       companionRequest.current = null;
       setCompanionBusy(false);
       return;
@@ -4487,38 +4661,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       history: replyHistory(priorMessages),
     };
 
-    const userMsgId = `cmp-user-${createId()}`;
-    const replyBatchId = `cmp-reply-${createId()}`;
-    const streamingId = `${replyBatchId}:0`;
-
-    const userMessage: CompanionMessage = {
-      id: userMsgId,
-      role: 'user',
-      text: typed,
-      createdAt: now,
-      timeLabel: clock.time,
-      date: clock.date,
-      kind: 'chat',
-      read: true,
-      state: 'complete',
-    };
-    const streamingPlaceholder: CompanionMessage = {
-      id: streamingId,
-      batchId: replyBatchId,
-      role: 'assistant',
-      text: '',
-      createdAt: now + 1,
-      timeLabel: clock.time,
-      date: clock.date,
-      kind: 'chat',
-      read: true,
-      state: 'streaming',
-    };
-
-    setCompanionNotice('');
-    setCompanionFailedReply(null);
-    if (overrideText === undefined) setCompanionDraft('');
-
     // Mark any prior unsolicited outreach as answered now that the user replied
     if (workspace.companionOutreachLedger.lastUnsolicitedBatchId && !workspace.companionOutreachLedger.lastUnsolicitedAnswered) {
       workspace.updateCompanionOutreachLedger((prev) => ({
@@ -4545,12 +4687,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return {
         ...read,
         updatedAt: now,
-        messages: [
-          ...read.messages.map(message => message.id === userFollowUp.acceptedOfferMessageId && message.followUpOffer
-            ? { ...message, followUpOffer: { ...message.followUpOffer, accepted: true } } : message),
-          userMessage,
-          { ...streamingPlaceholder, text, state: 'complete' },
-        ],
+        messages: read.messages.map((message) => {
+          if (message.id === streamingId) return { ...streamingPlaceholder, text, state: 'complete' as const };
+          if (message.id === userFollowUp.acceptedOfferMessageId && message.followUpOffer) {
+            return { ...message, followUpOffer: { ...message.followUpOffer, accepted: true } };
+          }
+          return message;
+        }),
         };
       });
       companionRequest.current = null;
@@ -4587,15 +4730,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       finishReminderTurn('I could not find a future time for that reminder. Send a date and time or the exact lesson title.');
       return;
     }
-
-    setCompanionThread((prev) => {
-      const readPrev = markCompanionRead(prev, now);
-      return {
-        ...readPrev,
-        updatedAt: now,
-        messages: [...readPrev.messages, userMessage, streamingPlaceholder],
-      };
-    });
 
     const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const started = new Date(now);
@@ -4725,11 +4859,26 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     void sendCompanionMessage(text);
   }
 
-  function editCompanionFailedReply() {
-    if (!companionFailedReply) return;
+  function editCompanionFailedReply(forceReplace = false): 'replaced' | 'inline' {
+    if (!companionFailedReply) return 'replaced';
+    const plan = planFailedDraftRestore({
+      currentDraft: companionDraft,
+      failedPrompt: companionFailedReply.text,
+      forceReplace,
+    });
+    if (plan.mode === 'inline_edit') return 'inline';
     const text = companionFailedReply.text;
     setCompanionFailedReply(null);
     setCompanionDraft(text);
+    return 'replaced';
+  }
+
+  function resendEditedCompanionFailedReply(nextText: string) {
+    const clean = nextText.trim();
+    if (!clean || companionBusy || companionRequest.current) return false;
+    setCompanionFailedReply(null);
+    void sendCompanionMessage(clean);
+    return true;
   }
 
   function acceptCompanionSuggestion(
@@ -6440,6 +6589,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     stopCompanion: () => companionRequest.current?.abort(),
     retryCompanionFailedReply,
     editCompanionFailedReply,
+    resendEditedCompanionFailedReply,
     dismissCompanionFailedReply,
     markCompanionThreadRead,
     openCompanionMessage,
@@ -6466,6 +6616,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     draftMentions,
     includeContext,
     setIncludeContext,
+    pipPrivacy,
+    updatePipPrivacy,
     draft,
     setDraft,
     attachments,
@@ -6495,6 +6647,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     failedAttempts,
     dismissFailedAttempt,
     retryFailedAttempt,
+    resendEditedFailedAttempt,
     editFailedAttempt,
     editAndResendMessage,
     regenerateMessage,

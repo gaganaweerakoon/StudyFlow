@@ -1,0 +1,193 @@
+export const APP_VERSION = '2.0.0';
+export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
+export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
+export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
+
+export interface ReleaseChangelogEntry {
+  version: string;
+  date: string;
+  title: string;
+  highlights: string[];
+}
+
+export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.0.0',
+    date: 'Final Manual Windows x64 Release',
+    title: 'Signed Auto-Updates, Always-on-Top Focus Window, Notes Ribbon & Faster Pip',
+    highlights: [
+      'Pip now clears sent messages immediately with an inline privacy preview and subtle thinking indicator — no recurring confirmation popups.',
+      'Reclaimed the full top workspace bar into the left sidebar with compact tooltips, Ctrl+K search, quick create, theme popover, and notifications.',
+      'Independent native Windows always-on-top Focus Timer overlay with compact/expanded modes and wall-clock sleep/resume reconciliation.',
+      'Collapsible Office/Paint-style Notes ribbon (Home, Insert, Draw, View) with interactive ink drawings, equations, tables, and distraction-free mode.',
+      'Consolidated 6-category Settings with branded SQLite database import, safe rollback backups, and signed automatic in-app updates.',
+    ],
+  },
+];
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+export function parseSemver(raw: string): ParsedSemver | null {
+  const cleaned = raw.trim().replace(/^v/i, '');
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(cleaned);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+/**
+ * Returns >0 if `a > b`, <0 if `a < b`, 0 if equal.
+ * Follows SemVer 2.0.0 precedence (prereleases sort lower than stable releases).
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return a.localeCompare(b);
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0;
+  if (pa.prerelease.length === 0) return 1;
+  if (pb.prerelease.length === 0) return -1;
+  const len = Math.max(pa.prerelease.length, pb.prerelease.length);
+  for (let i = 0; i < len; i++) {
+    const ai = pa.prerelease[i];
+    const bi = pb.prerelease[i];
+    if (ai === undefined) return -1;
+    if (bi === undefined) return 1;
+    const aNum = /^\d+$/.test(ai);
+    const bNum = /^\d+$/.test(bi);
+    if (aNum && bNum) {
+      const diff = Number(ai) - Number(bi);
+      if (diff !== 0) return diff;
+    } else if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    } else {
+      const diff = ai.localeCompare(bi);
+      if (diff !== 0) return diff;
+    }
+  }
+  return 0;
+}
+
+export function isNewerVersion(candidate: string, current = APP_VERSION): boolean {
+  const pc = parseSemver(candidate);
+  const pcur = parseSemver(current);
+  if (!pc || !pcur) return false;
+  return compareSemver(candidate, current) > 0;
+}
+
+/**
+ * Exponential backoff for background update checks: 15m -> 30m -> 1h -> 2h -> 6h max.
+ */
+export function nextUpdateBackoffMs(consecutiveFailures: number): number {
+  const baseMs = 15 * 60 * 1000;
+  const maxMs = 6 * 60 * 60 * 1000;
+  const exp = Math.max(0, Math.min(6, Math.floor(consecutiveFailures)));
+  return Math.min(maxMs, baseMs * Math.pow(2, exp));
+}
+
+/**
+ * Strict allowlist for external GitHub links opened from Settings > Updates & About.
+ */
+export function isAllowedGitHubUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.hostname.toLowerCase() !== 'github.com') return false;
+    const path = parsed.pathname.toLowerCase();
+    return (
+      path === '/gaganaweerakoon/studyflow' ||
+      path.startsWith('/gaganaweerakoon/studyflow/')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export interface ParsedLatestManifest {
+  version: string;
+  notes: string;
+  pubDate?: string;
+  downloadUrl: string;
+  signature: string;
+  sizeBytes: number | null;
+}
+
+/**
+ * Validates a Tauri updater `latest.json` manifest for `windows-x86_64`, enforcing
+ * HTTPS asset URLs, non-empty Ed25519 signature (never unsigned), and real byte size.
+ */
+export function parseLatestJsonMetadata(raw: unknown): ParsedLatestManifest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Update manifest is not a valid JSON object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const version = typeof obj.version === 'string' ? obj.version.trim() : '';
+  if (!parseSemver(version)) {
+    throw new Error('Update manifest has an invalid semantic version.');
+  }
+  const platforms = obj.platforms as Record<string, unknown> | undefined;
+  const win = (platforms?.['windows-x86_64'] ?? platforms?.['windows-x86_64-nsis']) as
+    | Record<string, unknown>
+    | undefined;
+  if (!win || typeof win !== 'object') {
+    throw new Error('Update manifest does not contain a Windows x64 package.');
+  }
+  const downloadUrl = typeof win.url === 'string' ? win.url.trim() : '';
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(downloadUrl);
+  } catch {
+    throw new Error('Update package URL is invalid.');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error('Update package URL must use HTTPS.');
+  }
+  const signature = typeof win.signature === 'string' ? win.signature.trim() : '';
+  if (!signature || signature.length < 16) {
+    throw new Error('Update package is missing a cryptographic signature and cannot be installed.');
+  }
+  const rawSize = win.size;
+  const sizeBytes =
+    typeof rawSize === 'number' && Number.isFinite(rawSize) && rawSize > 0
+      ? Math.floor(rawSize)
+      : null;
+
+  return {
+    version,
+    notes: typeof obj.notes === 'string' ? obj.notes : '',
+    pubDate: typeof obj.pub_date === 'string' ? obj.pub_date : undefined,
+    downloadUrl: parsedUrl.href,
+    signature,
+    sizeBytes,
+  };
+}
+
+export function buildUpdateNotificationId(version: string): string {
+  return `studyflow-update-${version.replace(/[^0-9A-Za-z.-]/g, '')}`;
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) {
+    return 'Size verified on download';
+  }
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatDownloadSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 KB/s';
+  if (bytesPerSec < 1024 * 1024) return `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+}

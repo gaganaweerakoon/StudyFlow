@@ -1,8 +1,23 @@
-import React from 'react';
-import { Play, Pause, Maximize2, X, Coffee, ArrowLeft, GripVertical } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Coffee,
+  ExternalLink,
+  Flag,
+  GripVertical,
+  Pause,
+  Play,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { isTauri } from '../../desktop/storage';
 import { useFloatingPosition } from '../../hooks/useFloatingPosition';
 import { formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
+
+const EXPANDED_STORAGE_KEY = 'studyflow_floating_mini_timer_expanded';
 
 export const FloatingMiniTimer: React.FC = () => {
   const {
@@ -12,10 +27,33 @@ export const FloatingMiniTimer: React.FC = () => {
     toggleFocusRunning,
     takeFocusBreak,
     endFocusBreak,
+    triggerCompleteFocusSession,
     setMiniTimerVisible,
+    focusOverlayOpen,
+    openFocusOverlay,
     subjects,
     preferences,
   } = useApp();
+
+  const [expanded, setExpanded] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(EXPANDED_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleExpanded = () => {
+    setExpanded((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(EXPANDED_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const {
     elementRef,
@@ -31,6 +69,9 @@ export const FloatingMiniTimer: React.FC = () => {
     margin: 12,
     ignoreSelector: 'button, a, input, select, textarea',
   });
+
+  // When the native always-on-top Tauri window is already open, don't show a duplicate in-DOM mini timer
+  if (focusOverlayOpen) return null;
 
   const shouldShow =
     (focusTimer.miniVisible || focusTimer.running || Boolean(focusTimer.pausedFocus)) &&
@@ -56,10 +97,23 @@ export const FloatingMiniTimer: React.FC = () => {
       ? Math.min(100, (focusTimer.elapsedSeconds / 36000) * 100)
       : Math.min(
           100,
-          ((focusTimer.totalSeconds - focusTimer.secondsLeft) /
-            Math.max(1, focusTimer.totalSeconds)) *
-            100,
+          Math.max(
+            0,
+            ((focusTimer.totalSeconds - focusTimer.secondsLeft) /
+              Math.max(1, focusTimer.totalSeconds)) *
+              100,
+          ),
         );
+
+  const statusText = isBreak
+    ? focusTimer.running
+      ? 'Break'
+      : 'Break paused'
+    : focusTimer.running
+      ? focusTimer.secondsLeft === 0 && focusTimer.mode !== 'Stopwatch'
+        ? 'Overtime'
+        : 'Focusing'
+      : 'Paused';
 
   return (
     <div
@@ -72,7 +126,7 @@ export const FloatingMiniTimer: React.FC = () => {
         if ((e.target as HTMLElement | null)?.closest('button')) return;
         resetPosition();
       }}
-      className={`fixed z-40 w-76 rounded-xl overflow-hidden select-none touch-none ${
+      className={`fixed z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
         position ? '' : 'bottom-4 right-4'
       } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
@@ -98,16 +152,14 @@ export const FloatingMiniTimer: React.FC = () => {
               <span
                 className="w-2 h-2 rounded-full shrink-0"
                 style={{
-                  backgroundColor: isBreak ? '#10B981' : subject?.color ?? 'var(--accent)',
+                  backgroundColor: isBreak
+                    ? '#10B981'
+                    : focusTimer.running
+                      ? subject?.color ?? 'var(--accent)'
+                      : '#F59E0B',
                 }}
               />
-              <span className="truncate">
-                {isBreak
-                  ? focusTimer.pausedFocus
-                    ? `Break · ${formatTimerSeconds(focusTimer.pausedFocus.secondsLeft)} paused`
-                    : 'Optional break'
-                  : `${subject?.code ?? 'Focus'} · ${focusTimer.mode}`}
-              </span>
+              <span className="truncate font-medium">{statusText}</span>
             </div>
             <div className="font-mono-num text-[18px] font-semibold text-[var(--text-primary)] leading-tight mt-0.5">
               {displayTime}
@@ -132,47 +184,120 @@ export const FloatingMiniTimer: React.FC = () => {
               <Play className="w-3.5 h-3.5 ml-0.5" />
             )}
           </button>
-          {canTakeBreak && (
-            <button
-              type="button"
-              onClick={() => takeFocusBreak(preferences.pomodoroBreakMin)}
-              aria-label="Take a break without ending session"
-              title="Take break (pauses session)"
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-500 hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-            >
-              <Coffee className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {isBreak && (
-            <button
-              type="button"
-              onClick={endFocusBreak}
-              aria-label="Return to paused session"
-              title="Return to paused session"
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => setRoute('focus')}
-            aria-label="Open full Focus Timer"
-            title="Open Focus Timer"
+            onClick={toggleExpanded}
+            aria-label={expanded ? 'Collapse mini timer' : 'Expand mini timer'}
+            title={expanded ? 'Collapse' : 'Expand'}
             className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
+          {isTauri() && (
+            <button
+              type="button"
+              onClick={() => void openFocusOverlay(expanded)}
+              aria-label="Pop out always-on-top window"
+              title="Pop out always-on-top window"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMiniTimerVisible(false)}
-            aria-label="Hide floating timer"
+            aria-label="Hide floating timer without stopping"
+            title="Hide without stopping"
             className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
+
+      {expanded && (
+        <div
+          className="px-3 pb-3 pt-2 space-y-2.5"
+          style={{ borderTop: '1px solid var(--border-subtle)' }}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] truncate">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: subject?.color ?? 'var(--accent)' }}
+                />
+                <span className="truncate">
+                  {subject ? `${subject.code} · ${subject.name}` : 'Focus Session'}
+                </span>
+              </span>
+              <span className="font-mono-num text-[var(--text-muted)] shrink-0">
+                {formatTimerSeconds(focusTimer.elapsedSeconds)} elapsed
+              </span>
+            </div>
+            <p className="text-[12px] text-[var(--text-secondary)] truncate">
+              {focusTimer.taskTitle || `${focusTimer.mode} session`}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {canTakeBreak && (
+              <button
+                type="button"
+                onClick={() => takeFocusBreak(preferences.pomodoroBreakMin)}
+                aria-label="Take a break without ending session"
+                title="Take break"
+                className="h-8 px-2.5 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium text-emerald-500 hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ border: '1px solid var(--border-subtle)' }}
+              >
+                <Coffee className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {isBreak && (
+              <button
+                type="button"
+                onClick={endFocusBreak}
+                aria-label="Return to paused session"
+                className="h-8 px-2.5 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                style={{ border: '1px solid var(--border-subtle)' }}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerCompleteFocusSession();
+                setRoute('focus');
+              }}
+              disabled={focusTimer.elapsedSeconds < 1 && !isBreak}
+              className="flex-1 h-8 px-2.5 rounded-lg text-[11.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              style={{
+                backgroundColor: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Flag className="w-3 h-3" />
+              <span>Finish</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRoute('focus')}
+              className="flex-1 h-8 px-2.5 rounded-lg text-[11.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+                color: 'var(--accent)',
+              }}
+            >
+              <span>Return</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="h-1 w-full" style={{ backgroundColor: 'var(--bg-surface-subtle)' }}>
         <div

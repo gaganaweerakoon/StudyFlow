@@ -79,6 +79,15 @@ impl From<serde_json::Error> for StorageError {
 pub struct Storage(Connection);
 
 impl Storage {
+    /// Capture every table, including committed WAL frames, while SQLite holds a consistent read snapshot.
+    pub fn backup_verified(&self, dest: &Path) -> Result<(), StorageError> {
+        self.0.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+        let copy = Connection::open_with_flags(dest, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let check: String = copy.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        if check != "ok" { return Err(StorageError::InvalidDocument); }
+        Ok(())
+    }
+
     pub fn open(path: &Path) -> Result<Self, StorageError> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
