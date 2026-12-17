@@ -1,0 +1,59 @@
+"""Windows release check using the desktop accessibility tree on a disposable VM."""
+import os,time,sqlite3,subprocess,json
+from pathlib import Path
+assert os.name=='nt' and os.getenv('GITHUB_ACTIONS')=='true'
+from pywinauto import Desktop
+from pywinauto.keyboard import send_keys
+app=subprocess.Popen([str(Path('StudyFlow-Offline-Pip.exe').resolve())])
+desktop=Desktop(backend='uia')
+def wait_for(f,timeout=25):
+ end=time.time()+timeout
+ while time.time()<end:
+  try:
+   result=f()
+   if result:return result
+  except Exception:pass
+  time.sleep(.7)
+ raise RuntimeError('Window or element did not appear')
+def find(title):
+ return wait_for(lambda:next((x for x in win.descendants() if x.window_text().lower()==title.lower()),None))
+def click(title):
+ x=find(title)
+ try:x.invoke()
+ except Exception:x.click_input()
+ time.sleep(1)
+try:
+ win=wait_for(lambda:next((w for w in desktop.windows() if w.process_id()==app.pid and w.window_text()),None))
+ print('Window',win.window_text())
+ win.set_focus()
+ find('Import database')
+ print('Local desktop opened')
+ click('AI Assistant')
+ click('Add Gemini API key')
+ find('Save settings')
+ print('Pip chat and settings opened')
+ path=Path('test.studyflow.sqlite').resolve()
+ sample=dict(subjects=[],tasks=[],goals=[],notes=[],preferences=dict(name='Test'),sessions=[dict(date='2026-12-17',dayIndex=3,title='Sleep',status='upcoming',startHour=h,durationHours=1 if h else 5,blockType='sleep',subjectId='',countsTowardStudy=False,recurring=False,id=str(h)) for h in [0,23]])
+ with sqlite3.connect(path) as db:
+  db.execute('create table documents(name text primary key,revision integer,data text)')
+  db.execute("insert into documents values('workspace',1,?)",(json.dumps(sample),))
+ click('Import database')
+ time.sleep(1)
+ send_keys(str(path),with_spaces=True,pause=.05)
+ send_keys('{ENTER}')
+ time.sleep(3)
+ send_keys('{ENTER}')
+ time.sleep(3)
+ send_keys('{ENTER}')
+ time.sleep(4)
+ click('Study Planner')
+ click('Agenda')
+ find('Sleep')
+ labels=' '.join(x.window_text() for x in win.descendants())
+ assert '6h' in labels and '1 block' in labels
+ print('SQLite import and overnight Agenda passed')
+except Exception:
+ print('Open windows',[(w.window_text()[:80],w.process_id()) for w in desktop.windows()][:15])
+ if 'win' in globals(): print([x.window_text()[:100] for x in win.descendants() if x.window_text()][:80])
+ raise
+finally:app.terminate()
