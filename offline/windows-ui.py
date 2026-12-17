@@ -48,9 +48,9 @@ try:
  time.sleep(4)
  click('Study Planner')
  click('Agenda')
- find('Sleep')
+ wait_for(lambda:any('Sleep' in x.window_text() and '6h' in x.window_text() for x in win.descendants()))
  labels=' '.join(x.window_text() for x in win.descendants())
- assert '6h' in labels and '1 block' in labels
+ assert '11:00 PM' in labels and '5:00 AM (+1)' in labels and '1 block' in ' '.join(labels.split())
  print('SQLite import and overnight Agenda passed')
 except Exception:
  print('Open windows',[(w.window_text()[:80],w.process_id()) for w in desktop.windows()][:15])
