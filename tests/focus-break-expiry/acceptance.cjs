@@ -161,7 +161,9 @@ async function main(){
    await p.clock.fastForward(middle.secondsLeft*1000+1000);
    const resumed=await until(()=>clock(p),x=>x.phase==='focus'&&!x.running,'paused restored timer');
    const {pausedFocus,...breakTimer}=middle;
-   assert.deepEqual(resumed,{...breakTimer,...pausedFocus,phase:'focus',running:false});
+   const {phaseBaseElapsedSeconds,phaseBaseSecondsLeft,phaseStartedAtMs,...identity}=breakTimer;
+   assert.deepEqual(resumed,{...identity,...pausedFocus,phase:'focus',running:false,
+     lastReconciledAtMs:await p.evaluate(()=>Date.now())});
    await preserved(p,before);
    await btn(p,'Resume').click();
    assert.equal((await until(()=>clock(p),x=>x.running,'manual Resume')).elapsedSeconds,75);

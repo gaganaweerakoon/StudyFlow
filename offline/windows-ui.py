@@ -1,5 +1,5 @@
 """Windows release check using the desktop accessibility tree on a disposable VM."""
-import os, time, sqlite3, subprocess, json
+import os, time, sqlite3, subprocess, json, re
 from pathlib import Path
 from datetime import date
 
@@ -139,6 +139,46 @@ try:
     labels = ' '.join(x.window_text() for x in win.descendants())
     assert '11:00 PM' in labels and '5:00 AM (+1)' in labels and '1 block' in ' '.join(labels.split())
     print('Branded SQLite import and overnight Agenda passed')
+
+    # Exercise the real, installed WebView2 pair on the disposable runner.
+    click('Focus Timer')
+    click('Start Focus')
+
+    def overlays():
+        return [w for w in desktop.windows() if w.process_id() == app.pid
+                and w.window_text() == 'StudyFlow Focus Timer' and w.is_visible()]
+
+    overlay = wait_for(lambda: next(iter(overlays()), None))
+
+    def control(window, label):
+        return wait_for(lambda: next((x for x in window.descendants(control_type='Button')
+                                      if x.window_text().strip() == label), None))
+
+    def timer_value():
+        return next((x.window_text() for x in overlay.descendants()
+                     if re.fullmatch(r'(?:[0-9]{2}:)?[0-9]{2}:[0-9]{2}', x.window_text())), None)
+
+    control(overlay, 'Pause')
+    time.sleep(2)
+    control(win, 'Pause').invoke()
+    control(overlay, 'Resume')
+    frozen = wait_for(timer_value)
+    win.minimize()
+    time.sleep(31)
+    assert len(overlays()) == 1 and overlays()[0].handle == overlay.handle
+    assert timer_value() == frozen, 'Paused timer advanced'
+    control(overlay, 'Resume').invoke()
+    control(overlay, 'Pause')
+    wait_for(lambda: timer_value() and timer_value() != frozen)
+    control(overlay, 'Expand timer details').invoke()
+    control(overlay, 'Collapse timer details').invoke()
+    win.restore()
+    control(overlay, 'Hide floating timer without stopping').invoke()
+    wait_for(lambda: not overlays())
+    control(win, 'Pause')
+    control(win, 'Show floating timer').invoke()
+    wait_for(lambda: len(overlays()) == 1 and overlays()[0].handle == overlay.handle)
+    print('Native pause, minimize, resume, resize, hide and single-window reuse passed')
 except Exception:
     print('Open windows', [(w.window_text()[:80], w.process_id()) for w in desktop.windows()][:15])
     if 'win' in globals():

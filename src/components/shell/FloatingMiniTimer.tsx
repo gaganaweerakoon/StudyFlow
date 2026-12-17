@@ -30,6 +30,7 @@ export const FloatingMiniTimer: React.FC = () => {
     triggerCompleteFocusSession,
     setMiniTimerVisible,
     focusOverlayOpen,
+    focusOverlayDismissed,
     openFocusOverlay,
     subjects,
     preferences,
@@ -71,7 +72,7 @@ export const FloatingMiniTimer: React.FC = () => {
   });
 
   // When the native always-on-top Tauri window is already open, don't show a duplicate in-DOM mini timer
-  if (focusOverlayOpen) return null;
+  if (focusOverlayOpen || focusOverlayDismissed) return null;
 
   const shouldShow =
     (focusTimer.miniVisible || focusTimer.running || Boolean(focusTimer.pausedFocus)) &&

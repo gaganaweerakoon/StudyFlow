@@ -1,3 +1,4 @@
+import './planner.css';
 import { useCalendarZone } from '../../study/calendarZone';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -16,6 +17,7 @@ import {
   GripVertical,
   MapPin,
   Moon,
+  PanelRight,
   Play,
   Plus,
   Repeat,
@@ -168,7 +170,15 @@ export const PlannerView: React.FC = () => {
   const [agendaStatus, setAgendaStatus] = useState<AgendaStatusFilter>('all');
   const [agendaScope, setAgendaScope] = useState<'week' | 'all'>('all');
 
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const rail = useRef<HTMLElement>(null);
+  const railButton = useRef<HTMLButtonElement>(null);
+  const [selectedSessionId, selectSession] = useState<string | null>(null);
+  const setSelectedSessionId = (id: string | null) => {
+    selectSession(id);
+    if (id && railButton.current?.offsetWidth) setRailOpen(true);
+    if (id) rail.current?.scrollTo(0, 0);
+  };
   useEffect(() => {
     if (!calendarEventToOpen) return;
     setAnchorDate(calendarEventToOpen.date);
@@ -177,6 +187,19 @@ export const PlannerView: React.FC = () => {
     setStudyOnly(false);
     clearCalendarEventToOpen();
   }, [calendarEventToOpen, clearCalendarEventToOpen]);
+  useEffect(() => {
+    if (!railOpen || !railButton.current?.offsetWidth) return;
+    rail.current?.focus({ preventScroll: true });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        setRailOpen(false);
+        railButton.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [railOpen]);
+
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const editorBaseline = useRef<{ session: string; series: string; epoch: number | undefined } | null>(null);
   const [seriesReview, setSeriesReview] = useState<PlannerSeriesPreview | null>(null);
@@ -539,9 +562,15 @@ export const PlannerView: React.FC = () => {
     return tasks
       .filter((t) => t.status !== 'done' && !scheduledTaskIds.has(t.id))
       .filter((t) => subjectFilter === 'all' || t.subjectId === subjectFilter)
-      .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] || a.dueDate.localeCompare(b.dueDate))
-      .slice(0, 5);
+      .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] || a.dueDate.localeCompare(b.dueDate));
   }, [tasks, sessions, subjectFilter, now]);
+
+  // Compare civil dates in the same calendar zone used by the now line.
+  const upcoming = useMemo(() => sessions
+    .filter(s => s.status === 'upcoming' && isStudyBlock(s) &&
+      (s.date > todayIso || (s.date === todayIso && s.startHour > currentHourFloat)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startHour - b.startHour)
+    .slice(0, 3), [sessions, todayIso, currentHourFloat]);
 
   const taskBlockDuration = (task: TaskItem) => Math.max(
     0.5, Math.min(4, Math.round((task.estimatedMinutes / 60) * 2) / 2 || 1),
@@ -833,7 +862,8 @@ export const PlannerView: React.FC = () => {
 
         {heightPx >= 34 && (
           <div className="mt-0.5 truncate text-[10.5px] leading-tight font-mono-num text-[var(--text-secondary)]">
-            {formatHourLabel(from)} – {formatHourLabel(to % 24)}
+            {formatHourLabel(from).replace(/ ([AP]M)$/, (_, suffix) =>
+              formatHourLabel(to % 24).endsWith(suffix) ? '' : ' ' + suffix)}–{formatHourLabel(to % 24)}
             {continued ? ' · Cont.' : ''}
             {ses.status === 'missed' ? ' · Missed' : ''}
           </div>
@@ -874,9 +904,9 @@ export const PlannerView: React.FC = () => {
   const weeklyGoalPct = weekSummary.totalStudyHours > 0 ? Math.min(100, Math.round((weekSummary.completedHours / weekSummary.totalStudyHours) * 100)) : 0;
 
   return (
-    <div className="space-y-3.5 pb-6">
+    <div className="planner">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="planner-toolbar flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-baseline gap-2.5 flex-wrap">
             <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] tracking-tight">
@@ -887,11 +917,11 @@ export const PlannerView: React.FC = () => {
             </span>
           </div>
           <p className="text-[12px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-            {weekSummary.totalStudyHours}h planned this week · {weekSummary.completedCount} completed · Click any time slot to schedule or drag blocks to move
+            {weekSummary.totalStudyHours}h planned this week · {weekSummary.completedCount} completed
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Date Navigator */}
           <div
             className="inline-flex items-center rounded-lg p-0.5 text-[12px]"
@@ -962,13 +992,18 @@ export const PlannerView: React.FC = () => {
           >
             <Plus className="w-3.5 h-3.5" /> Schedule Block
           </button>
+          <button ref={railButton} type="button" aria-label="Study load and tasks" aria-controls="planner-rail"
+            aria-expanded={railOpen} onClick={() => setRailOpen(!railOpen)}
+            className="planner-toggle h-8 items-center gap-1 rounded-lg px-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+            <PanelRight size={15} /> Tasks
+          </button>
         </div>
       </div>
 
       {/* Interactive Filter Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="planner-filters flex items-center justify-between gap-2">
         <div
-          className="flex items-center gap-1 flex-wrap"
+          className="flex items-center gap-1 overflow-x-auto"
           role="group"
           aria-label="Filter by subject"
         >
@@ -1041,10 +1076,10 @@ export const PlannerView: React.FC = () => {
       </div>
 
       {/* Main Split: Calendar Workspace + Right Inspector & Planning Rail */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      <div className="planner-split">
         {/* Calendar Container */}
         <div
-          className="xl:col-span-9 rounded-xl overflow-hidden"
+          className="planner-calendar min-w-0 min-h-0 rounded-xl overflow-hidden"
           style={{
             backgroundColor: 'var(--bg-surface)',
             border: '1px solid var(--border-subtle)',
@@ -1052,8 +1087,8 @@ export const PlannerView: React.FC = () => {
         >
           {/* Week or Day Time-Grid */}
           {(viewMode === 'week' || viewMode === 'day') && (
-            <div ref={gridScrollRef} className="h-[clamp(380px,68vh,760px)] overflow-auto">
-              <div className={viewMode === 'week' ? 'min-w-[700px]' : 'min-w-[340px]'}>
+            <div ref={gridScrollRef} className="h-full overflow-auto overscroll-contain">
+              <div className={viewMode === 'week' ? 'min-w-[714px]' : 'min-w-[340px]'}>
                 {/* Sticky Day Headers + Daily Workload Indicator */}
                 <div
                   className="sticky top-0 z-20 grid"
@@ -1064,7 +1099,7 @@ export const PlannerView: React.FC = () => {
                     backgroundColor: 'var(--bg-surface-subtle)',
                   }}
                 >
-                  <div className="p-2 text-[10.5px] font-mono-num text-[var(--text-muted)] text-center self-center">
+                  <div className="sticky left-0 bg-[var(--bg-surface-subtle)] z-10 p-2 text-[10.5px] font-mono-num text-[var(--text-muted)] text-center self-center">
                     {timezoneLabel}
                   </div>
                   {displayedDays.map((d) => {
@@ -1156,7 +1191,7 @@ export const PlannerView: React.FC = () => {
                   }}
                 >
                   {/* Hour Labels */}
-                  <div className="relative select-none">
+                  <div className="sticky left-0 z-[11] bg-[var(--bg-surface)] select-none">
                     {HOURS.map((h) => (
                       <div
                         key={h}
@@ -1244,7 +1279,7 @@ export const PlannerView: React.FC = () => {
                         {/* Current Time Line */}
                         {d.isToday && (
                           <div
-                            className="absolute left-0 right-0 z-10 pointer-events-none flex items-center"
+                            className="absolute left-0 right-0 z-[9] -translate-y-1/2 pointer-events-none flex items-center"
                             style={{ top: currentHourFloat * hourHeight }}
                           >
                             <span
@@ -1272,13 +1307,13 @@ export const PlannerView: React.FC = () => {
 
           {/* Month View */}
           {viewMode === 'month' && (
-            <div className="p-4">
-              <div className="grid grid-cols-7 gap-2 mb-2 text-[11.5px] font-medium text-[var(--text-muted)] text-center">
+            <div className="planner-month h-full overflow-auto px-3 pb-3">
+              <div className="sticky top-0 z-10 bg-[var(--bg-surface)] py-2 grid grid-cols-7 gap-2 text-[11.5px] font-medium text-[var(--text-muted)] text-center">
                 {WEEKDAY_SHORT.map((d) => (
                   <div key={d}>{d}</div>
                 ))}
               </div>
-              <div className="grid grid-cols-7 gap-1.5">
+              <div className="grid grid-cols-7 gap-1.5 auto-rows-fr">
                 {monthMeta.cells.map((cell, idx) => {
                   if (!cell) {
                     return <div aria-hidden="true" key={`blank-${idx}`} className="min-h-[96px]" />;
@@ -1388,7 +1423,7 @@ export const PlannerView: React.FC = () => {
 
           {/* Agenda View */}
           {viewMode === 'agenda' && (
-            <div>
+            <div className="h-full flex flex-col">
               {/* Agenda Toolbar */}
               <div
                 className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
@@ -1465,7 +1500,7 @@ export const PlannerView: React.FC = () => {
               </div>
 
               {agendaGroups.length === 0 ? (
-                <div className="px-6 py-14 text-center space-y-2.5">
+                <div className="px-6 py-10 overflow-auto text-center space-y-2.5">
                   <p className="text-[13.5px] font-medium text-[var(--text-primary)]">
                     No sessions match your current filters
                   </p>
@@ -1499,7 +1534,7 @@ export const PlannerView: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="max-h-[640px] overflow-auto divide-y divide-[var(--border-subtle)]">
+                <div className="flex-1 min-h-0 overflow-auto divide-y divide-[var(--border-subtle)]">
                   {agendaGroups.map((group) => {
                     const isGroupToday = group.date === todayIso;
                     return (
@@ -1634,7 +1669,13 @@ export const PlannerView: React.FC = () => {
         </div>
 
         {/* Right Column: Inspector + Smart Rescheduling + Weekly Load + Unscheduled Tasks */}
-        <div className="xl:col-span-3 space-y-4">
+        <aside id="planner-rail" aria-label="Planning tools" ref={rail} tabIndex={-1}
+          className="planner-rail" data-open={railOpen} data-dragging={dragPayload?.kind === 'task'}>
+          <button type="button" aria-label="Close planning tools"
+            onClick={() => { setRailOpen(false); railButton.current?.focus(); }}
+            className="planner-toggle items-center justify-center gap-1 text-xs py-1">
+            <X size={14} /> Close panel
+          </button>
           {/* Selected Session Quick Inspector */}
           {selectedSession && (
             <section
@@ -1757,7 +1798,7 @@ export const PlannerView: React.FC = () => {
 
                     {/* Quick Inspector Controls */}
                     <div
-                      className="pt-2.5 space-y-2"
+                      className="pt-1.5"
                       style={{ borderTop: '1px solid var(--border-subtle)' }}
                     >
                       <div className="flex items-center justify-between text-[12px]">
@@ -1896,7 +1937,7 @@ export const PlannerView: React.FC = () => {
           {/* Weekly Study Load & Subject Allocation */}
           <section
             aria-label="Weekly study load"
-            className="rounded-xl p-4 space-y-3"
+            className="planner-load rounded-xl p-3.5 space-y-2"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-subtle)',
@@ -1907,7 +1948,7 @@ export const PlannerView: React.FC = () => {
                 Weekly Study Load
               </h2>
               <span className="font-mono-num text-[12px] text-[var(--text-secondary)] tabular-nums">
-                {weekSummary.totalStudyHours}h planned
+                {weeklyGoalPct}%
               </span>
             </div>
 
@@ -1922,11 +1963,8 @@ export const PlannerView: React.FC = () => {
                 />
               </div>
               <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
-                <span>{weekSummary.completedHours}h completed</span>
-                <span>
-                  {weekSummary.upcomingCount} upcoming
-                  {weekSummary.missedCount > 0 ? ` · ${weekSummary.missedCount} missed` : ''}
-                </span>
+                <span className="font-medium text-[var(--text-secondary)]">{weekSummary.completedHours}h completed</span>
+                <span>{weekSummary.totalStudyHours}h planned</span>
               </div>
             </div>
 
@@ -1983,7 +2021,7 @@ export const PlannerView: React.FC = () => {
           {/* Unscheduled Tasks Queue (Drag onto Grid or Auto-Slot) */}
           <section
             aria-label="Unscheduled tasks"
-            className="rounded-xl p-4 space-y-2.5"
+            className="planner-tasks rounded-xl p-3.5"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-subtle)',
@@ -1993,15 +2031,17 @@ export const PlannerView: React.FC = () => {
               <h2 className="font-display text-[13.5px] font-semibold text-[var(--text-primary)]">
                 Unscheduled Tasks
               </h2>
-              <span className="text-[11px] text-[var(--text-muted)]">Drag to grid</span>
+              <span className="text-[11px] text-[var(--text-muted)]">{viewMode === 'day' || viewMode === 'week' ? 'Drag to grid' : unscheduledTasks.length}</span>
             </div>
 
             {unscheduledTasks.length === 0 ? (
-              <p className="text-[12px] text-[var(--text-muted)]">
-                All open tasks are already scheduled on your calendar.
-              </p>
+              <div className="m-auto text-center text-xs text-[var(--text-secondary)]">
+                <CheckCircle2 className="mx-auto mb-2 text-[var(--accent)]" size={20} />
+                <p className="font-semibold">All caught up</p>
+                <p className="mt-1">No tasks left to schedule{subjectFilter !== 'all' ? ' for this subject' : ''}.</p>
+              </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2 min-h-0 overflow-auto">
                 {unscheduledTasks.map((task) => {
                   const sub = subjects.find((s) => s.id === task.subjectId);
                   return (
@@ -2025,7 +2065,7 @@ export const PlannerView: React.FC = () => {
                       className="p-2 rounded-lg flex items-start gap-2 cursor-grab active:cursor-grabbing hover:bg-[var(--bg-surface-hover)] transition-colors"
                       style={{
                         backgroundColor: 'var(--bg-surface-subtle)',
-                        border: '1px solid var(--border-subtle)',
+                        borderInlineStart: '3px solid ' + (sub?.color || 'var(--border-strong)'),
                       }}
                     >
                       <GripVertical className="w-3.5 h-3.5 text-[var(--text-muted)] mt-0.5 shrink-0" />
@@ -2034,7 +2074,7 @@ export const PlannerView: React.FC = () => {
                           {task.title}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums truncate">
-                          {sub?.code ?? 'General'} · {task.estimatedMinutes}m · {task.dueLabel}
+                          {sub?.code ?? 'General'} · {task.estimatedMinutes}m · {task.dueDate ? 'Due ' + task.dueDate : task.dueLabel}
                         </div>
                       </div>
                       <button
@@ -2052,7 +2092,33 @@ export const PlannerView: React.FC = () => {
               </div>
             )}
           </section>
-        </div>
+          {upcoming.length > 0 && unscheduledTasks.length <= 2 && !selectedSession && !primaryMissed && (
+            <section className="planner-next rounded-xl p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+              <h2 className="font-display text-[13.5px] font-semibold mb-1">Up Next</h2>
+              {upcoming.map(session => {
+                const sub = subjects.find(item => item.id === session.subjectId);
+                const minutes = Math.round((session.startHour - currentHourFloat) * 60);
+                const when = session.date !== todayIso
+                  ? parseIso(session.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                  : minutes < 60 ? `in ${minutes} min` : `in ${formatDurationCompact(minutes / 60)}`;
+                return (
+                  <button key={session.id} type="button" title={session.title}
+                    onClick={() => { setAnchorDate(session.date); setSelectedSessionId(session.id); }}
+                    className="w-full flex gap-2 py-2 items-center rounded-md text-left hover:bg-[var(--bg-surface-hover)]">
+                    <span className="size-2 rounded-full shrink-0" style={{ background: sub?.color || 'var(--accent)' }} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block truncate font-medium text-xs">{session.title}</span>
+                      <span className="block truncate text-[11px] text-[var(--text-secondary)]">
+                        {sub?.code} · {formatHourLabel(session.startHour)} · {formatDurationCompact(session.durationHours)} · {when}
+                      </span>
+                    </span>
+                    <ChevronRight size={14} />
+                  </button>
+                );
+              })}
+            </section>
+          )}
+        </aside>
       </div>
 
       {/* Edit Session Modal */}

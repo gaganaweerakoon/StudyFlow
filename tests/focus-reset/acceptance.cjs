@@ -33,8 +33,8 @@ async function mounted(browser,phase,storageState) {
  return [ctx,page];
 }
 async function choose(p,category) {
- await button(p,'Data & Backup').click();
- await button(p.getByRole('region',{name:'Reset Workspace Data',exact:true}),'Reset workspace data').click();
+ await button(p,/^Data & Backup\b/).click();
+ await button(p.getByRole('region',{name:'Reset Workspace Data',exact:true}),'Reset Data').click();
  const modal=p.getByRole('dialog');
  await modal.getByRole('checkbox',{name:new RegExp('^'+category)}).check();
  return modal;

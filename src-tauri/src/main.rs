@@ -179,6 +179,12 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == focus_window::FOCUS_WINDOW_LABEL {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = focus_window::dispatch_focus_overlay_command(window.app_handle().clone(), "hide".into());
+                }
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(overlay) = window.app_handle().get_webview_window("focus-timer") {
                     let _ = overlay.destroy();

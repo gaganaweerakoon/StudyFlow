@@ -295,6 +295,8 @@ export function advanceFocusTimerState(
       return {
         ...timer,
         phase: 'focus',
+        startedAtMs: undefined,
+        runId: undefined,
         secondsLeft: timer.mode === 'Stopwatch' ? 0 : timer.totalSeconds,
         running: false,
         completionModalOpen: false,
@@ -500,6 +502,9 @@ export function endFocusBreakState(
     ...timer,
     phase: 'focus',
     running: false,
+    // A standalone break has its own run, which must not carry into idle Focus.
+    startedAtMs: undefined,
+    runId: undefined,
     totalSeconds: nextTotal,
     secondsLeft: timer.mode === 'Stopwatch' ? 0 : nextTotal,
     elapsedSeconds: 0,

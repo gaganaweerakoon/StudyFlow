@@ -147,7 +147,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Compact sidebar search, Dashboard theme and notifications, clickable lesson titles and four offline fonts."
+              notes = "StudyFlow v$version — Full-height Planner, scrollable tasks, upcoming sessions, and an expandable floating timer that stays visible on pause."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -220,15 +220,16 @@ jobs:
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Search beside the sidebar toggle or press Ctrl+K.
-          - Find theme and notification icons beside Customize Dashboard.
-          - Open lesson links by title in Notes. Edit retains the original Markdown.
-          - Choose DM Sans, Plus Jakarta Sans, Lora or JetBrains Mono offline.
+          - Use the full Planner height in Day, Week, Month and Agenda views.
+          - Access study load and the full task list in a drawer on narrow windows.
+          - Preview upcoming study sessions when space permits.
+          - Pause, resume and expand the floating timer without losing your place.
+          - Keep the timer on an available display and clear of the taskbar.
           "@
 
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             throw "Refusing to overwrite an existing release"
           } else {
-            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow v$version" --notes $notes
+            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Responsive Planner & Redesigned Focus Timer" --notes $notes
           }

@@ -59,7 +59,7 @@ async function drop(p,transfer,date,hour){
 }
 async function openBlockFromAgenda(page, name) {
  await page.getByRole('tab',{name:/^agenda$/i}).click();
- await page.getByRole('button').filter({has:page.getByText(name,{exact:true})}).click();
+ await page.locator('.planner-calendar').getByRole('button').filter({has:page.getByText(name,{exact:true})}).click();
 }
 async function main(){
  assert.match(origin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);

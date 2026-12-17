@@ -1,3 +1,4 @@
+import { hasOverlaySession, overlayDisplay } from '../src/utils/focusOverlay';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
@@ -443,7 +444,8 @@ test('Overnight sleep normalizer is idempotent', () => {
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
 test('Updater semver comparison handles prereleases and versions accurately', () => {
-  assert.equal(APP_VERSION, '2.0.1');
+  assert.equal(APP_VERSION, '2.0.2');
+  assert.equal(isNewerVersion(APP_VERSION, '2.0.1'), true);
   assert.equal(compareSemver('2.0.0', '2.0.0-alpha.4'), 1);
   assert.equal(compareSemver('2.0.1', '2.0.0'), 1);
   assert.equal(compareSemver('2.0.0', '2.0.0'), 0);
@@ -517,4 +519,28 @@ test('External GitHub URL allowlist blocks non-StudyFlow, HTTP, and lookalike UR
   assert.equal(isAllowedGitHubUrl('javascript:alert(1)'), false);
   assert.equal(formatBytes(15 * 1024 * 1024), '15.0 MB');
   assert.equal(formatDownloadSpeed(2 * 1024 * 1024), '2.0 MB/s');
+});
+
+test('Overlay follows the session through immediate pause, break, sleep, overtime and review', () => {
+  const at = 1700000000000;
+  const running = stampRunningWallClock(makeRunningTimer(), at);
+  assert.equal(hasOverlaySession(makeRunningTimer({running:false})), false);
+  assert.equal(hasOverlaySession({...running, running:false}), true);
+  assert.equal(overlayDisplay(running, at).value, '25:00');
+  const paused = stampRunningWallClock({...reconcileFocusTimer(running, at + 42000), running:false}, at + 42000);
+  assert.equal(hasOverlaySession(paused), true);
+  assert.equal(overlayDisplay(paused, at + 74000).value, '24:18');
+  assert.equal(overlayDisplay(paused, at + 74000).label, 'Paused');
+  const rest = takeFocusBreakState(paused, 5, at + 74000);
+  assert.equal(overlayDisplay(rest, at + 84000).value, '04:50');
+  const pausedBreak = stampRunningWallClock({...reconcileFocusTimer(rest, at+84000),running:false}, at+84000);
+  assert.equal(hasOverlaySession(pausedBreak),true);
+  assert.equal(overlayDisplay(pausedBreak, at+124000).label, 'Break paused');
+  assert.equal(overlayDisplay(pausedBreak, at+124000).value, '04:50');
+  const resumed = stampRunningWallClock({...endFocusBreakState(pausedBreak),running:true}, at+124000);
+  const afterSleep = at+124000+1962000;
+  assert.equal(overlayDisplay(resumed, afterSleep).value, '+08:24');
+  assert.equal(overlayDisplay(resumed, afterSleep).elapsed, reconcileFocusTimer(resumed,afterSleep).elapsedSeconds);
+  assert.equal(overlayDisplay({...paused,completionModalOpen:true},afterSleep).label,'Completed');
+  assert.equal(overlayDisplay({...running,mode:'Stopwatch'},at+5130000).value,'01:25:30');
 });

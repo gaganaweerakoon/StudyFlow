@@ -1,3 +1,4 @@
+import { hasOverlaySession } from '../utils/focusOverlay';
 import { confirmPublication } from '../companion/publication';
 import {projectHistory} from '../utils/focusCredits';
 import { completedTaskReviewMatches, type ApprovedCompletedTaskReview, type CompletedTaskResult } from '../assistant/completedTaskReview';
@@ -131,7 +132,6 @@ import {
   detectPlannedSessionInterruption,
   endFocusBreakState,
   formatHoursMinutesCompact,
-  hasStartedLocalScheduledFocus,
   pendingFocusElapsedSeconds,
   prepareFocusCompletion,
   reconcileFocusTimer,
@@ -525,6 +525,7 @@ interface AppContextValue {
   setFocusContext: (subjectId: string, taskTitle: string, calendarSessionId?: string) => void;
   setMiniTimerVisible: (visible: boolean) => void;
   focusOverlayOpen: boolean;
+  focusOverlayDismissed: boolean;
   openFocusOverlay: (expanded?: boolean) => Promise<void>;
   hideFocusOverlay: () => Promise<void>;
   triggerCompleteFocusSession: () => void;
@@ -1965,6 +1966,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   // Authoritative wall-clock focus timer reconciliation (never relies on JS tick counts)
   const reconcileNow = useCallback(() => {
     if (phoneSwitchWrite.current) return;
+    // Skip ledger writes and app-wide renders until the displayed second changes.
+    const live = latestPlannerFocusTimer.current;
+    if (live.running && live.phaseStartedAtMs != null && live.lastReconciledAtMs != null &&
+        Math.floor((Date.now() - live.phaseStartedAtMs) / 1000) ===
+        Math.floor((live.lastReconciledAtMs - live.phaseStartedAtMs) / 1000)) return;
     setFocusTimer((current) => {
       if (!current.running) return current;
       const now = Date.now();
@@ -2231,13 +2237,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const liveSessions = latestPlannerFocusSessions.current;
     const selected = resolvePlannerFocusStart(baseline, liveSessions, eventId);
     if (!selected.ok) return selected;
+    // Stamp before the guarded commit so immediate reconciliation preserves
+    // object identity and cannot report a successful Dashboard start as busy.
+    const started = stampRunningWallClock({ ...selected.timer, runId: undefined }, selected.timer.startedAtMs);
     // Commit one guarded local transition before navigation. If a pending timer
     // update wins, do not overwrite it or report that the selected block started.
     flushSync(() => {
       setFocusTimer(current => current === baseline && latestPlannerFocusSessions.current === liveSessions
-        ? selected.timer : current);
+        ? started : current);
     });
-    return latestPlannerFocusTimer.current === selected.timer ? selected : { ok: false, reason: 'busy' };
+    return latestPlannerFocusTimer.current === started ? { ok: true, timer: started } : { ok: false, reason: 'busy' };
   }, []);
 
   const startPipFocusTimer = useCallback((start: PipFocusStart, binding: PipFocusBinding) => {
@@ -2265,7 +2274,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (prev.completionModalOpen) return prev;
       const now = Date.now();
       const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
-      if (base.phase === 'break' || hasStartedLocalScheduledFocus(base)) {
+      if (base.completionModalOpen || base.phase !== prev.phase) return base;
+      if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
       }
       const isIdle = !base.running && base.elapsedSeconds === 0 && !base.pausedFocus &&
@@ -2309,7 +2319,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (prev.completionModalOpen) return prev;
       const now = Date.now();
       const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
-      if (base.phase === 'break' || hasStartedLocalScheduledFocus(base)) {
+      if (base.completionModalOpen || base.phase !== prev.phase) return base;
+      if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
       }
       if (base.manualDurationOverride && !base.running && base.elapsedSeconds === 0 && !base.pausedFocus) {
@@ -2613,6 +2624,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       phase: 'focus',
       pausedFocus: undefined,
       manualDurationOverride: prev.manualDurationOverride,
+      runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
+      phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
       running: false,
       completionModalOpen: false,
       startedAtMs: undefined, mobileRunId: undefined,
@@ -2637,11 +2650,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (workspaceReplacementRef.current) return;
     const current = latestPlannerFocusTimer.current;
     if (current.completionModalOpen) return;
-    if (prepareFocusCompletion(current) === current) {
+    const now = Date.now();
+    const measured = (timer: FocusTimerState) => timer.running && timer.phaseStartedAtMs != null
+      ? reconcileFocusTimer(timer, now) : timer;
+    const live = measured(current);
+    if (prepareFocusCompletion(live) === live && !live.completionModalOpen) {
       pushToast('No measured focus time to log yet.');
       return;
     }
-    setFocusTimer(prepareFocusCompletion);
+    setFocusTimer(timer => prepareFocusCompletion(measured(timer)));
   }, [pushToast, setFocusTimer]);
 
   const submitFocusCompletion = useCallback(
@@ -2721,116 +2738,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
   );
 
-  // Native Tauri Always-On-Top Focus Timer Window orchestration
+  // Keep user intent independent of ticking, page navigation and minimization.
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
-  const focusOverlayHiddenByUserRef = useRef(false);
-
+  const [overlayChoice, setOverlayChoice] = useState<'auto' | 'show' | 'hide'>('auto');
+  const requestedSize = useRef<boolean | undefined>(undefined);
+  const overlayQueue = useRef(Promise.resolve());
+  const inSession = hasOverlaySession(focusTimer);
+  const autoFloat = preferences.focusAlwaysOnTop !== false;
+  const wantsOverlay = overlayChoice === 'show' || (overlayChoice === 'auto' && inSession && autoFloat);
   const openFocusOverlay = useCallback(async (expanded?: boolean) => {
-    focusOverlayHiddenByUserRef.current = false;
-    if (!isTauri()) {
-      setFocusTimer((prev) => ({ ...prev, miniVisible: true }));
-      return;
-    }
-    try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('open_focus_overlay', { expanded: expanded ?? null });
-      setFocusOverlayOpen(true);
-    } catch {
-      setFocusTimer((prev) => ({ ...prev, miniVisible: true }));
-    }
-  }, [setFocusTimer]);
-
+    if (!isTauri()) return setMiniTimerVisible(true);
+    requestedSize.current = expanded;
+    setOverlayChoice('show');
+  }, [setMiniTimerVisible]);
   const hideFocusOverlay = useCallback(async () => {
-    focusOverlayHiddenByUserRef.current = true;
-    setFocusOverlayOpen(false);
-    if (!isTauri()) {
-      setFocusTimer((prev) => ({ ...prev, miniVisible: false }));
-      return;
+    if (!isTauri()) return setMiniTimerVisible(false);
+    setOverlayChoice('hide');
+  }, [setMiniTimerVisible]);
+
+  const previousSession = useRef({ active: inSession, autoFloat, start: focusTimer.startedAtMs });
+  useEffect(() => {
+    const prev = previousSession.current;
+    previousSession.current = { active: inSession, autoFloat, start: focusTimer.startedAtMs };
+    if (prev.autoFloat !== autoFloat || (prev.active && !inSession) ||
+        (prev.start != null && focusTimer.startedAtMs != null && prev.start !== focusTimer.startedAtMs)) {
+      setOverlayChoice('auto');
     }
-    try {
+  }, [inSession, autoFloat, focusTimer.startedAtMs]);
+
+  // Send one baseline per segment. A pause always sends the exact frozen values.
+  const overlaySubject = subjects.find(s => s.id === focusTimer.subjectId);
+  const anchored = focusTimer.running && focusTimer.phaseStartedAtMs != null;
+  const overlayState = JSON.stringify({
+    running: focusTimer.running, phase: focusTimer.phase, mode: focusTimer.mode,
+    secondsLeft: anchored ? focusTimer.phaseBaseSecondsLeft ?? focusTimer.secondsLeft : focusTimer.secondsLeft,
+    elapsedSeconds: anchored ? focusTimer.phaseBaseElapsedSeconds ?? focusTimer.elapsedSeconds : focusTimer.elapsedSeconds,
+    totalSeconds: focusTimer.totalSeconds,
+    phaseStartedAtMs: focusTimer.phaseStartedAtMs,
+    phaseBaseSecondsLeft: focusTimer.phaseBaseSecondsLeft,
+    phaseBaseElapsedSeconds: focusTimer.phaseBaseElapsedSeconds,
+    completionModalOpen: focusTimer.completionModalOpen, cycles: focusTimer.cycleCount,
+    subjectName: overlaySubject?.name, subjectColor: overlaySubject?.color ?? accentColor,
+    taskTitle: focusTimer.taskTitle, theme, accentColor,
+    reducedMotion: preferences.reducedMotion,
+    dark: THEME_OPTIONS.find(t => t.id === theme)?.isDark,
+  });
+
+  // Serialize creation, refresh and hide so a slow first WebView cannot reopen
+  // after a close. No clock ticks or window-focus changes issue open commands.
+  const nativeVisible = useRef(false);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stale = false;
+    overlayQueue.current = overlayQueue.current.then(async () => {
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('close_focus_overlay');
-    } catch {
-      // ignore
-    }
-  }, [setFocusTimer]);
-
-  // Reset user-hidden flag when a fresh run starts
-  useEffect(() => {
-    if (!focusTimer.running && focusTimer.elapsedSeconds === 0 && !focusTimer.pausedFocus) {
-      focusOverlayHiddenByUserRef.current = false;
-    }
-  }, [focusTimer.running, focusTimer.elapsedSeconds, focusTimer.pausedFocus]);
-
-  // Push authoritative timer state into the native overlay window whenever state updates
-  useEffect(() => {
-    if (!isTauri()) return;
-    const sub = subjects.find((s) => s.id === focusTimer.subjectId);
-    const payload = {
-      running: focusTimer.running,
-      phase: focusTimer.phase,
-      mode: focusTimer.mode,
-      secondsLeft: focusTimer.secondsLeft,
-      totalSeconds: focusTimer.totalSeconds,
-      elapsedSeconds: focusTimer.elapsedSeconds,
-      phaseStartedAtMs: focusTimer.phaseStartedAtMs,
-      phaseBaseSecondsLeft: focusTimer.phaseBaseSecondsLeft,
-      phaseBaseElapsedSeconds: focusTimer.phaseBaseElapsedSeconds,
-      subjectName: sub?.name ?? 'Focus Session',
-      subjectCode: sub?.code ?? 'FOCUS',
-      subjectColor: sub?.color ?? accentColor,
-      taskTitle: focusTimer.taskTitle || 'Deep focus block',
-      theme,
-      accentColor,
-    };
-    void import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke('sync_focus_overlay_state', { payload }))
-      .catch(() => {});
-  }, [focusTimer, subjects, theme, accentColor]);
-
-  // Automatically show the native always-on-top overlay when running (away from Focus view or when minimized)
-  useEffect(() => {
-    if (!isTauri()) return;
-    if (preferences.focusAlwaysOnTop === false) {
-      if (focusOverlayOpen) void hideFocusOverlay();
-      return;
-    }
-    const active = focusTimer.running || Boolean(focusTimer.pausedFocus);
-    if (active && route !== 'focus' && !focusOverlayHiddenByUserRef.current && !focusOverlayOpen) {
-      void openFocusOverlay();
-    } else if (!active && focusOverlayOpen && !focusTimer.miniVisible) {
-      void import('@tauri-apps/api/core')
-        .then(({ invoke }) => invoke('close_focus_overlay'))
-        .then(() => setFocusOverlayOpen(false))
-        .catch(() => {});
-    }
-  }, [
-    focusTimer.running,
-    focusTimer.pausedFocus,
-    focusTimer.miniVisible,
-    route,
-    preferences.focusAlwaysOnTop,
-    focusOverlayOpen,
-    openFocusOverlay,
-    hideFocusOverlay,
-  ]);
-
-  // Also pop out the native overlay if the main window minimizes/hides while timer is running
-  useEffect(() => {
-    if (!isTauri()) return;
-    const onVisibility = () => {
-      if (
-        document.hidden &&
-        focusTimer.running &&
-        preferences.focusAlwaysOnTop !== false &&
-        !focusOverlayHiddenByUserRef.current
-      ) {
-        void openFocusOverlay();
+      if (stale) return;
+      if (wantsOverlay) {
+        await invoke('sync_focus_overlay_state', { payload: JSON.parse(overlayState) });
+        if (!nativeVisible.current && !stale) {
+          await invoke('open_focus_overlay', { expanded: requestedSize.current ?? null });
+          requestedSize.current = undefined;
+          nativeVisible.current = true;
+        }
+      } else if (nativeVisible.current) {
+        await invoke('close_focus_overlay');
+        nativeVisible.current = false;
       }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [focusTimer.running, preferences.focusAlwaysOnTop, openFocusOverlay]);
+      if (!stale) setFocusOverlayOpen(nativeVisible.current);
+    }).catch(() => {
+      if (!stale) pushToast('Could not update the floating timer. Try again from Focus.');
+    });
+    return () => { stale = true; };
+  }, [wantsOverlay, overlayState, pushToast]);
+
+  useEffect(() => () => {
+    if (isTauri()) {
+      overlayQueue.current = overlayQueue.current.then(async () => {
+        if (nativeVisible.current) {
+          const { invoke } = await import('@tauri-apps/api/core');
+          await invoke('close_focus_overlay');
+          nativeVisible.current = false;
+        }
+      }).catch(() => {});
+    }
+  }, []);
 
   // Listen for control commands from the independent native overlay window
   useEffect(() => {
@@ -2847,8 +2838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           setRoute('focus');
           void import('@tauri-apps/api/core').then(({ invoke }) => invoke('focus_main_window')).catch(() => {});
         } else if (cmd === 'hide') {
-          focusOverlayHiddenByUserRef.current = true;
-          setFocusOverlayOpen(false);
+          setOverlayChoice('hide');
         } else if (cmd === 'return_to_app') {
           setRoute('focus');
         } else if (cmd === 'take_break') {
@@ -4669,6 +4659,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setFocusContext,
         setMiniTimerVisible,
         focusOverlayOpen,
+        focusOverlayDismissed: overlayChoice === 'hide',
         openFocusOverlay,
         hideFocusOverlay,
         triggerCompleteFocusSession,

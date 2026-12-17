@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.0.1';
+export const APP_VERSION = '2.0.2';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.0.2',
+    date: '17 December 2026',
+    title: 'Responsive Planner & Redesigned Focus Timer',
+    highlights: [
+      'Use the full workspace in all four Planner views. Open Tasks on narrow windows for study load and scheduling.',
+      'Scroll the full task list and see upcoming study sessions when space allows.',
+      'Pause and resume in the floating timer, expand session details or hide it until you choose to reopen it.',
+      'The widget remembers its size and keeps clear of the Windows taskbar.',
+    ],
+  },
   {
     version: '2.0.1',
     date: '17 December 2026',

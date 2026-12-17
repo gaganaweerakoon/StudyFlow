@@ -27,7 +27,6 @@ import {
   currentStudySessionRemaining,
   formatHoursMinutesCompact,
   formatFocusElapsedSeconds,
-  hasStartedLocalScheduledFocus,
   MAX_BREAK_MINUTES,
   MAX_FOCUS_HOURS,
   MIN_BREAK_MINUTES,
@@ -120,9 +119,9 @@ export const FocusTimerView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
-  const hasLocalScheduledRun = hasStartedLocalScheduledFocus(focusTimer);
+  const hasStarted = focusTimer.startedAtMs != null;
   const isIdle =
-    !hasLocalScheduledRun &&
+    !hasStarted &&
     !focusTimer.running &&
     focusTimer.elapsedSeconds === 0 &&
     !focusTimer.pausedFocus &&
@@ -331,12 +330,12 @@ export const FocusTimerView: React.FC = () => {
   const primaryButtonLabel = isBreakPhase
     ? focusTimer.running
       ? 'Pause Break'
-      : focusTimer.secondsLeft < focusTimer.totalSeconds
+      : hasStarted || focusTimer.secondsLeft < focusTimer.totalSeconds
         ? 'Resume Break'
         : 'Start Break'
     : focusTimer.running
       ? 'Pause'
-      : focusTimer.elapsedSeconds > 0 || hasLocalScheduledRun
+      : focusTimer.elapsedSeconds > 0 || hasStarted
         ? 'Resume'
         : showingCurrentSessionOneClick && activeSessionInfo
           ? `Start Focus (${formatHoursMinutesCompact(activeSessionInfo.remainingSeconds)})`
@@ -902,7 +901,7 @@ export const FocusTimerView: React.FC = () => {
             style={surfaceStyle}
           >
             <PictureInPicture2 className="w-3.5 h-3.5" />{' '}
-            {isTauri() ? (focusOverlayOpen ? 'Hide Float' : 'Always on Top') : 'Mini-Timer'}
+            {isTauri() ? (focusOverlayOpen ? 'Hide floating timer' : 'Show floating timer') : 'Mini-Timer'}
           </button>
           <button
             type="button"

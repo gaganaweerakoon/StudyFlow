@@ -106,13 +106,16 @@ const StudyFlowShell: React.FC = () => {
 
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <main
-          className="flex-1 overflow-y-auto pt-14 lg:pt-[var(--density-pad)]"
-          style={{ paddingInline: 'var(--density-pad)', paddingBottom: 'var(--density-pad)' }}
+          className={route === 'planner'
+            ? 'flex-1 min-h-0 overflow-hidden pt-14 lg:pt-[var(--density-pad)]'
+            : 'flex-1 overflow-y-auto pt-14 lg:pt-[var(--density-pad)]'}
+          style={{ paddingInline: 'var(--density-pad)', paddingBottom: route === 'planner' ? 'clamp(16px, var(--density-pad), 20px)' : 'var(--density-pad)' }}
         >
-          <div className={route === 'assistant' ? 'max-w-[1680px] mx-auto w-full' : 'max-w-[1440px] mx-auto w-full'}>
+          <div className={route === 'planner' ? 'h-full min-w-0' : route === 'assistant' ? 'max-w-[1680px] mx-auto w-full' : 'max-w-[1440px] mx-auto w-full'}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={route}
+                className={route === 'planner' ? 'h-full' : undefined}
                 initial={preferences.reducedMotion ? false : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={preferences.reducedMotion ? undefined : { opacity: 0, y: -3 }}
