@@ -1,0 +1,39 @@
+name: StudyFlow Offline Windows
+on:
+  push:
+    branches: [main]
+    paths: ['offline/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: bun install
+      - run: node offline/prepare.mjs
+      - run: bun run tauri build --no-bundle
+      - shell: pwsh
+        run: |
+          Copy-Item src-tauri/target/release/studyflow.exe StudyFlow-Offline.exe
+          $app = Start-Process ./StudyFlow-Offline.exe -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) {throw "Startup failed"}
+          Stop-Process -Id $app.Id
+          Get-FileHash StudyFlow-Offline.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyFlow-Offline-Windows-x64
+          path: StudyFlow-Offline.exe
+          if-no-files-found: error
