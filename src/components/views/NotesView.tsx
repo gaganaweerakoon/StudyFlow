@@ -2,6 +2,7 @@ import { buildExcerptPrompt, excerptFromSelection, excerptFromText, MAX_NOTE_EXC
 import { NoteFolderTree } from './NoteFolderTree';
 import { SyllabusLinkPicker } from '../syllabus/SyllabusLinkPicker';
 import { formatChapterTitle, groupedChapters, matchesSyllabusScope, syllabusLinkLabels } from '../../utils/syllabusHierarchy';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -176,9 +177,9 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
     setTextHistory(createNoteHistory(activeNote?.content ?? ''));
     setStrokePast([]);
     setStrokeFuture([]);
-    if (activeNote && !activeNote.content.trim()) {
-      setViewMode('edit');
-    }
+    // Preserve Markdown source for editing, but open lesson links as readable titles.
+    const hasLink = /(?:^|[^!])\[[^\]\n]+\]\(https?:\/\//i.test(activeNote?.content ?? '');
+    setViewMode(hasLink ? 'preview' : 'edit');
   }, [activeNote?.id]);
 
   // Dismiss modals / popovers / distraction-free mode on Escape
@@ -681,6 +682,18 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       linkedResources: activeNote.linkedResources.filter((r) => r !== urlToRemove),
       updatedAt: 'Just now',
     });
+  };
+
+  const openNoteLink = (event: React.MouseEvent<HTMLElement>) => {
+    const anchor = (event.target as Element).closest('a[href]');
+    if (!anchor || !isTauri()) return;
+    event.preventDefault();
+    const url = anchor.getAttribute('href') ?? '';
+    if (!/^https?:\/\//i.test(url)) {
+      pushToast('Only web links can open in your browser.');
+      return;
+    }
+    void invoke('open_note_link', { url }).catch(() => pushToast('Could not open this link.'));
   };
 
   const normalizedPreviewMarkdown = useMemo(() => {
@@ -1269,6 +1282,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   <article
                     className={`note-markdown ${pageWidthClass}`}
                     aria-label="Note preview"
+                    onClick={openNoteLink}
                     tabIndex={0}
                     onMouseUp={capturePreviewSelection}
                     onKeyUp={capturePreviewSelection}
@@ -1711,6 +1725,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                           {/^https?:\/\//i.test(res) ? (
                             <a
                               href={res}
+                              onClick={openNoteLink}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="truncate text-[var(--accent)] hover:underline"

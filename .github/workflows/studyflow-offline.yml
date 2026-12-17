@@ -147,7 +147,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Instant Pip composer with inline privacy controls, reclaimed sidebar layout, native always-on-top Focus timer window, collapsible Office-style Notes ribbon, consolidated Settings, branded safe SQLite import, and signed auto-updates."
+              notes = "StudyFlow v$version — Compact sidebar search, Dashboard theme and notifications, clickable lesson titles and four offline fonts."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -220,12 +220,10 @@ jobs:
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - **Instant Pip composer & inline privacy**: Synchronous draft capture and immediate outgoing bubble, animated reduced-motion-aware processing state, non-destructive failed-message editing, and inline context preview/privacy toggles without recurring send modals.
-          - **Reclaimed workspace shell**: Navigation, Ctrl+K search, quick actions, appearance, notifications, and profile consolidated in the collapsible left sidebar; Database Import moved exclusively to Settings -> Data & Backup.
-          - **Independent always-on-top Focus timer**: Native Tauri always-on-top overlay window (compact & expanded) with remembered position, multi-monitor/DPI clamping, and wall-clock reconciliation across sleep/resume and restarts.
-          - **Collapsible Office-style Notes ribbon**: Home, Insert, Draw (pen/highlighter/eraser/select), and View tabs with undo/redo, rich formatting, tables, KaTeX equations, callouts, and distraction-free mode.
-          - **Consolidated Settings & branded SQLite import**: 6 clean settings categories plus branded in-app database validation, diff preview, automatic rollback backup, and atomic replacement.
-          - **Signed automatic updates**: Tauri v2 Ed25519-verified updates from GitHub Releases with pre-update SQLite backup and restart handoff.
+          - Search beside the sidebar toggle or press Ctrl+K.
+          - Find theme and notification icons beside Customize Dashboard.
+          - Open lesson links by title in Notes. Edit retains the original Markdown.
+          - Choose DM Sans, Plus Jakarta Sans, Lora or JetBrains Mono offline.
           "@
 
           $exists = gh release view $tag 2>$null

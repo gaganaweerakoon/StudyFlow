@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.0.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,16 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.0.1',
+    date: '17 December 2026',
+    title: 'Simpler navigation and readable lesson links',
+    highlights: [
+      'Search next to the sidebar toggle, with theme and notifications in the Dashboard greeting.',
+      'Notes with Markdown web links open in Read mode. Select a lesson title to open your browser.',
+      'Choose DM Sans, Plus Jakarta Sans, Lora or JetBrains Mono in Notes, even offline.',
+    ],
+  },
   {
     version: '2.0.0',
     date: 'Final Manual Windows x64 Release',

@@ -230,11 +230,14 @@ export function resolveNoteFontFamily(
     return out.join(', ');
   };
 
+  if (fontMode === 'jakarta') {
+    return `var(--font-display), ${dedupe(unicodeFallbacks)}`;
+  }
   if (fontMode === 'mono') {
     return `var(--font-mono), ${dedupe([...scriptFonts, 'Noto Sans', 'monospace'])}`;
   }
   if (fontMode === 'serif') {
-    return dedupe(['Georgia', 'Times New Roman', 'Noto Serif', ...scriptFonts, 'serif']);
+    return dedupe(['Lora Variable', 'Georgia', 'Times New Roman', 'Noto Serif', ...scriptFonts, 'serif']);
   }
   if (fontMode === 'sans') {
     return `var(--font-body), ${dedupe(unicodeFallbacks)}`;

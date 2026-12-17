@@ -1,3 +1,4 @@
+import { DashboardActions } from '../dashboard/DashboardActions';
 import { useCalendarZone } from '../../study/calendarZone';
 import { isChapterArchived } from '../../utils/syllabusHierarchy';
 import React, { useState } from 'react';
@@ -768,12 +769,6 @@ export const DashboardView: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-24">
-      {(preferences.onboarding==='complete' || preferences.googleAccount) && (!subjects.length || !sessions.length || !notes.length) && <section className="rounded-xl p-4 space-y-2" style={surfaceStyle}>
-        <h2 className="font-semibold">Set up your workspace</h2>
-        <div className="flex flex-wrap gap-4">{([
-          ['subjects','Add a subject',subjects.length],['planner','Schedule a study block',sessions.length],['notes','Create a note',notes.length]
-        ] as const).map(([route,label,count])=><button key={route} disabled={count>0} onClick={()=>setRoute(route)}>{count?'✓':'○'} {label}</button>)}</div>
-      </section>}
       {/* Greeting Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -786,21 +781,22 @@ export const DashboardView: React.FC = () => {
           </h1>
         </div>
 
+        <div className="ml-auto flex items-center gap-2">
         <div className="relative">
           <button
             type="button"
             onClick={() => setCustomizeOpen((o) => !o)}
-            aria-expanded={customizeOpen}
+            aria-label="Customize Dashboard" aria-expanded={customizeOpen}
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            Customize Dashboard
+            <span className="hidden sm:inline">Customize Dashboard</span>
           </button>
 
           {customizeOpen && (
             <div
-              className="absolute right-0 mt-2 w-80 rounded-xl p-3.5 z-30 space-y-2.5"
+              className="absolute -right-20 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl p-3.5 z-30 space-y-2.5"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 border: '1px solid var(--border-subtle)',
@@ -863,8 +859,16 @@ export const DashboardView: React.FC = () => {
             </div>
           )}
         </div>
+          <DashboardActions />
+        </div>
       </div>
 
+      {(preferences.onboarding==='complete' || preferences.googleAccount) && (!subjects.length || !sessions.length || !notes.length) && <section className="rounded-xl p-4 space-y-2" style={surfaceStyle}>
+        <h2 className="font-semibold">Set up your workspace</h2>
+        <div className="flex flex-wrap gap-4">{([
+          ['subjects','Add a subject',subjects.length],['planner','Schedule a study block',sessions.length],['notes','Create a note',notes.length]
+        ] as const).map(([route,label,count])=><button key={route} disabled={count>0} onClick={()=>setRoute(route)}>{count?'✓':'○'} {label}</button>)}</div>
+      </section>}
       {/* Render full-width sections and paired grid sections cleanly following user widget order */}
       <div className="space-y-4">
         {orderedIds

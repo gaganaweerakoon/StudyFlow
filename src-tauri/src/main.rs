@@ -210,6 +210,7 @@ fn main() {
             updater::prepare_for_update_install,
             updater::install_and_relaunch_update,
             updater::open_external_url,
+            updater::open_note_link,
             companion::companion_request,
             companion::pip_relay,
             companion::local_companion,

@@ -188,7 +188,7 @@ export interface NoteItem {
   syllabusLinks?: import('../utils/syllabusHierarchy').SyllabusLinks;
   pdf?: import('../notes/pdf').PdfSource;
   originalFont?: string;
-  fontMode?: 'original' | 'unicode' | 'sans' | 'serif' | 'mono';
+  fontMode?: 'original' | 'unicode' | 'sans' | 'serif' | 'mono' | 'jakarta';
   drawings?: NoteDrawingStroke[];
   editorPrefs?: NoteEditorPrefs;
   id: string;

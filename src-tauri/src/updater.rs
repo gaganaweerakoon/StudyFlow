@@ -231,9 +231,34 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|error| format!("Could not open browser link: {error}"))
 }
 
+// Keep user-activated web links separate from the updater's strict GitHub allowlist.
+fn note_url(raw: &str) -> Result<url::Url, String> {
+    let url = url::Url::parse(raw).map_err(|_| "Invalid web link".to_string())?;
+    if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none()
+        || !url.username().is_empty() || url.password().is_some()
+    {
+        return Err("Only HTTP and HTTPS web links are supported".into());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+pub fn open_note_link(url: String) -> Result<(), String> {
+    let link = note_url(&url)?;
+    open::that_detached(link.as_str()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{sanitize_version_tag, validate_github_url};
+
+    #[test]
+    fn lesson_links_are_web_only() {
+        assert!(super::note_url("https://www.youtube.com/watch?v=lesson").is_ok());
+        for invalid in ["file:///C:/test.exe", "javascript:alert(1)", "https://user@host.com", "data:text/plain,hello"] {
+            assert!(super::note_url(invalid).is_err());
+        }
+    }
 
     #[test]
     fn allows_only_studyflow_github_https_urls() {

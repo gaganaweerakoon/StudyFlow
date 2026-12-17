@@ -328,11 +328,12 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 onChange={(e) => onChangeFontMode(e.target.value as NoteFontMode)}
                 className="h-7 px-2 rounded-md text-[11.5px] font-medium bg-[var(--bg-surface-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] focus:outline-none max-w-[128px]"
               >
-                <option value="original">{originalFontName ? `Original (${originalFontName})` : 'Unicode / Auto'}</option>
+                <option value="original">{originalFontName ? `Original (${originalFontName})` : 'Auto'}</option>
                 <option value="unicode">Noto Unicode</option>
-                <option value="sans">Sans</option>
-                <option value="serif">Serif</option>
-                <option value="mono">Mono</option>
+                <option value="sans">DM Sans</option>
+                <option value="jakarta">Plus Jakarta Sans</option>
+                <option value="serif">Lora</option>
+                <option value="mono">JetBrains Mono</option>
               </select>
 
               {/* Font Size */}
