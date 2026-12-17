@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   windows:
+    if: "!startsWith(github.event.head_commit.message, 'Retest Pip binary:')"
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -40,6 +41,49 @@ jobs:
           name: StudyFlow-Offline-Pip-Windows-x64
           path: StudyFlow-Offline-Pip.exe
           if-no-files-found: error
+      - shell: pwsh
+        run: |
+          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$wv) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
+            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') {throw 'Invalid runtime installer signature'}
+            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+      - run: npm install --prefix offline --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node offline/windows-smoke.mjs
+        timeout-minutes: 3
+  retest:
+    if: "startsWith(github.event.head_commit.message, 'Retest Pip binary:')"
+    runs-on: windows-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-Offline-Pip-Windows-x64
+          run-id: 50026188005
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          if ((Get-FileHash ./StudyFlow-Offline-Pip.exe).Hash -ne 'EF66801F977A1FE93E5C5518FEF8FADFACBA281F7067BEB450D8B665F1967332') {throw 'Unexpected executable'}
+      - shell: pwsh
+        run: |
+          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$wv) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
+            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') {throw 'Invalid runtime installer signature'}
+            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
       - run: npm install --prefix offline --no-save --ignore-scripts playwright-core@1.55.0
       - run: node offline/windows-smoke.mjs
         timeout-minutes: 3
