@@ -1,5 +1,7 @@
 """Windows release check using the desktop accessibility tree on a disposable VM."""
-import os, time, sqlite3, subprocess, json, re
+import os, time, sqlite3, subprocess, json, re, sys
+
+sys.stdout.reconfigure(errors="backslashreplace")
 from pathlib import Path
 from datetime import date
 
@@ -152,7 +154,7 @@ try:
 
     def control(window, label):
         return wait_for(lambda: next((x for x in window.descendants(control_type='Button')
-                                      if x.window_text().strip() == label), None))
+                                      if x.window_text().strip() == label and x.is_enabled()), None))
 
     def timer_value():
         return next((x.window_text() for x in overlay.descendants()
@@ -170,8 +172,21 @@ try:
     control(overlay, 'Resume').invoke()
     control(overlay, 'Pause')
     wait_for(lambda: timer_value() and timer_value() != frozen)
-    control(overlay, 'Expand timer details').invoke()
-    control(overlay, 'Collapse timer details').invoke()
+    print('Native 31-second pause and resume while minimized passed', flush=True)
+    # aria-expanded exposes ExpandCollapse instead of Invoke in WebView2.
+    # Exercise actual mouse hit targets and verify native window resizing.
+    def size():
+        rect = overlay.rectangle()
+        return rect.width(), rect.height()
+
+    compact = size()
+    for _ in range(2):
+        control(overlay, 'Expand timer details').click_input()
+        wait_for(lambda: size()[0] > compact[0] and size()[1] > compact[1])
+        control(overlay, 'Collapse timer details').click_input()
+        wait_for(lambda: size() == compact)
+        control(overlay, 'Expand timer details')
+    print('Repeated native expand and collapse passed', flush=True)
     win.restore()
     control(overlay, 'Hide floating timer without stopping').invoke()
     wait_for(lambda: not overlays())
