@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.2';
+export const APP_VERSION = '2.1.3';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,18 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.3',
+    date: '18 December 2026',
+    title: 'Text zoom, Smart Accent and SQLite export',
+    highlights: [
+      'Choose from six offline fonts, adjust text size from 90% to 130%, and use a separate monospace font for numbers and code.',
+      'Smart Accent follows your current subject. You can also adjust contrast, motion and panel corners in Appearance.',
+      'Open recordings from Pip Today in your browser. Charts show at most two decimal places for study hours.',
+      'Export a verified SQLite file in Data & Backup and preview it on another PC before restoring.',
+      'Pip now lists stable Gemini models. Saved preview selections fall back to Flash Lite.',
+    ],
+  },
   {
     version: '2.1.2',
     date: '18 December 2026',
