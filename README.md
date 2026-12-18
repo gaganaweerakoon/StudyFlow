@@ -1,202 +1,121 @@
-<div align="center">
-
 # StudyFlow
 
-**A calm, unified study workspace for planning weeks, running deep-focus blocks, annotating lecture notes, tracking retention, and studying with Pip.**
+Plan your week, start a timer from a scheduled task, and see how much time you actually studied. **StudyFlow Offline** keeps your workspace in SQLite on your Windows PC. You can use the planner, notes, timer and review tools without an account or an internet connection.
 
-Built for web and Windows desktop (**React 19 · TypeScript · Vite · Tauri / Rust · SQLite · Gemini · Firebase Auth**), paired with a live **Android Companion** workbench.
+[Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android preview](#android-companion) · [Development](#development)
 
-[Explore Demo Mode](#built-in-demo-workspace) · [Feature Showcase](#feature-showcase) · [Android Companion](#android-companion) · [Run Locally](#run-locally) · [Verification Checks](#verification-checks)
+![Dashboard showing 1 hour 20 minutes of focus today, the weekly plan, two remaining sessions and a quick-start timer](docs/screenshots/dashboard.jpg)
 
-<br />
+## Install or update
 
-![StudyFlow Command Center Dashboard with Today's Study Schedule, Quick-Start Focus, Subject Progress, and Pip AI Study Overview](docs/screenshots/dashboard.jpg)
+- **New installation** — Open the [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) and download the Windows file ending in `_x64-setup.exe`.
+- **Already installed** — Open **Settings → Updates & About → Check for updates**. Choose **Download Update**, then **Restart & Update**. StudyFlow verifies the updater signature and saves a safety copy before installation.
 
-</div>
+The [v2.1.2 release](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.2) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
----
+### What changed in 2.1.2
 
-## Built-in Demo Workspace
+A session from 11:30 pm to 12:30 am now credits 30 minutes to each day. If you took a break, only active minutes count. Editing the linked task preserves the break and the daily split.
 
-StudyFlow ships with pre-populated sample academic courses (`CS 340`, `MATH 241`, `CHEM 210`, `NEUR 302`, `ECON 205`), scheduled sessions, focus logs, milestones, KaTeX lecture notes, spaced-repetition flashcards, practice tests, and exams so every view works out of the box:
+Completing a planned block alone adds zero minutes to Dashboard, Analytics and Pip. Backup imports also check for malformed records and newer edits before replacing the workspace.
 
-- **Web Sign-In Screen:** Click **Explore Demo** next to **Continue with Google** (or visit `/?demo=1`) to browse the full workspace immediately without creating an account.
-- **Restore Any Time:** Open **Settings → Data & Backup** and click **Load Demo Data** to repopulate the sample semester workspace cleanly.
+## Feature tour
 
----
+The screenshots show the Offline interface in Light and Midnight themes with sample study records.
 
-## Feature Showcase
+### Plan a week
 
-### 1. Focused Sign-In & Command Center Dashboard
+Drag an unscheduled task into **Study Planner**. Switch between Day, Week, Month and Agenda views, edit recurring sessions, and compare the workload across subjects. Leave **Counts toward study time** off for meals or breaks.
 
-Start from a clean sign-in page with an interactive 4-chapter live product preview (**Planner**, **Focus**, **Notes**, **Pip AI**), light/dark theme toggle, Google authentication, and one-click **Explore Demo** access.
+![Weekly planner with Chemistry, Physics and Combined Mathematics blocks alongside weekly study load and unscheduled tasks](docs/screenshots/planner.jpg)
 
-Inside the workspace, the **Dashboard** brings together a customizable widget layout (**Customize Dashboard**), live **Today's Study Schedule**, **Quick-Start Focus** timer, **Subject Progress** pacing bars, **Upcoming Sessions**, **Recent Notes & Tasks Due**, and **Pip AI Study Overview**—surfacing overdue tasks, due flashcards, open focus windows, and actionable next moves.
+Use **Subjects** to organize chapters and topics. Track due dates in **Tasks**, link a task to a milestone in **Goals**, and check upcoming deadlines in **Exams**.
 
-![StudyFlow Sign-In Landing Page featuring interactive workspace chapter previews and Explore Demo access](docs/screenshots/landing.jpg)
+### Record a focus session
 
----
+Choose **Scheduled** to use the time left in a block, **Pomodoro** for cycles, or **Custom** for a different duration. The floating Windows timer keeps pause and resume controls visible while you work in another app.
 
-### 2. Study Planner & Calendar Architecture
+![Midnight theme with a scheduled Complex numbers timer and editable History entries](docs/screenshots/focus.jpg)
 
-Plan across **Day**, **Week**, **Month**, and **Agenda** views with color-coded subject sessions, current-time indicator, recurring series editing, and task drag-and-drop scheduling from **Unscheduled Tasks**.
+If StudyFlow closes mid-session, resume from the saved checkpoint or keep the elapsed time. In **Focus Timer → History**, use **Log study time** or **Edit** to correct a record while leaving the linked task open.
 
-- Toggle **Counts toward study time** on any block so personal breaks, sleep, and meals remain visible on your schedule without inflating academic target hours.
-- Monitor weekly pacing per course in **Weekly Study Load** and filter between **All Subjects**, specific courses, or **Study blocks only**.
+### Turn notes into review material
 
-![StudyFlow Weekly Study Planner with color-coded blocks, weekly study load breakdown, and draggable unscheduled tasks](docs/screenshots/planner.jpg)
+Write Markdown and equations in **Notes**. Use **Split** to compare the source with the rendered page, or switch to **Read** to follow lesson links. Attach PDFs, annotate pages and use the Draw tab for handwritten work.
 
----
+![Notes in Split mode showing a chemistry example with a Markdown table and rendered concentration equations](docs/screenshots/notes.jpg)
 
-### 3. Distraction-Free Focus Timer
+Review flashcards with **Again**, **Hard**, **Good** or **Easy**. **Retention Intelligence** estimates recall over the next 14 days and helps you schedule short reviews. Use timed **Practice Tests** to check weak topics.
 
-Stay locked in with **Pomodoro** cycles or **Custom** focus timers (`25m`, `45m`, `1h`, `2h` presets or custom **Hr : Min** intervals up to **10 hours**), plus automatic **Scheduled** block detection that sets the timer to the remainder of your active calendar block.
+<details>
+<summary>See the recall forecast and deck breakdown</summary>
 
-- **Mid-Session Breaks:** Pause an active study interval anytime with **Take Break** and pick a break duration (`5m`–`30m` or custom minutes) from a focused popup without ending your tracked session.
-- **Automatic Session Alerts & Mini-Timer:** Receive automatic interruption banners when a planned calendar session starts, detach a floating mini-timer or expand to full-screen mode, and rate completed blocks (`1–5` stars) in **Recent Sessions**.
+![Flashcard recall forecast with a 14-day forgetting curve and deck-level review risks](docs/screenshots/flashcards.jpg)
 
-![StudyFlow Focus Timer showing daily focus target progress, custom hour and minute presets, Today's schedule, and Recent Sessions](docs/screenshots/focus.jpg)
+</details>
 
----
+### Check progress and earn rewards
 
-### 4. Goals, Milestones & Task Board
+**Analytics** compares planned and recorded hours, breaks time down by subject and shows how long your focus sessions lasted. In **Achievements**, inspect the requirements for each tier, pin up to three awards and unlock titles and accessories for Pip.
 
-Track **Daily**, **Weekly**, **Subject**, **Syllabus**, **Revision**, and **Tasks** targets from one progress hub.
+![Achievements showing a Bronze Deep Focus Craft medal and progress toward Silver](docs/screenshots/achievements.jpg)
 
-- **Task-Linked Milestones:** Add standalone milestones, link existing tasks, or create new tasks right from the **Add Milestone** modal—completing a linked task automatically checks off its milestone and advances goal progress.
-- **Flexible Sorting & History:** Sort milestones by **Due date ↑/↓**, **Title A–Z**, **Incomplete first**, **Completed first**, or switch to **Manual order** to reorder steps directly, alongside a **Weekly Target vs Actual** breakdown and **Goal Achievement History**.
-- Pair goals with the **Tasks** workspace across **List**, **Kanban Board**, and **Calendar** views with subtasks, priority filters, and bulk selection.
+<details>
+<summary>See the weekly analytics report</summary>
 
-![StudyFlow Goals and Targets view with task-linked milestones, milestone sorting controls, and category progress bars](docs/screenshots/goals.jpg)
+![Weekly analytics with 14 hours 40 minutes recorded, a subject breakdown and a distribution of session lengths](docs/screenshots/analytics.jpg)
 
----
+</details>
 
-### 5. Courses, Chapters & Syllabus Deep Import
+### Study with Pip
 
-Organize active and archived courses in **Subjects & Courses** (`Grid` or `List` views) with weekly scheduled vs completed hours, instructors, current grades, exam countdowns, and per-chapter topic difficulty/confidence tracking.
+Open **AI Assistant → Today** for the current session, upcoming work and verified focus minutes. This summary uses local records. For online explanations, quiz generation or help with a document, configure a Gemini API key in **Settings → Pip**. Review the selected context before sharing it with Gemini and check proposed changes before applying them.
 
-- Use **Import Syllabus** inside **Subjects** or **Exams** to upload a course syllabus **PDF** or **DOCX**—Pip extracts exam dates, weightings, tasks, and syllabus chapters into a review checklist before adding anything to your calendar.
+<details>
+<summary>See Pip’s local Today view</summary>
 
-![StudyFlow Subjects and Courses overview displaying course cards, weekly hours progress, chapter counts, and exam countdowns](docs/screenshots/subjects.jpg)
+![Pip showing the current maths session, remaining schedule and verified focus time without an API key](docs/screenshots/pip.jpg)
 
----
+</details>
 
-### 6. Notes, KaTeX Math & PDF Workspace
+### Back up and restore
 
-Write and preview structured Markdown with **KaTeX** mathematical notation, **GFM** tables, and dynamic Unicode font rendering in **Preview**, **Edit**, or **Split** modes, grouped by course notebooks and search filters.
+Open **Settings → Data & Backup** to back up now, open the backup folder or preview a restore. StudyFlow keeps the latest SQLite copy and up to seven earlier versions. It saves separate safety copies before an import, restore or update.
 
-- **Attach & Convert Files:** Drop or attach **PDF**, **DOCX**, **DOC**, **MD**, **TXT**, or **CSV** resources; run **Prepare Markdown** to extract local text, aligned tables, and embedded figures while keeping original PDF pages annotated with ink, highlights, and text marks.
-- **Offline Desktop OCR & AI Actions:** On desktop, run **Recognize scanned text** (Windows OCR / Linux Tesseract) on image-only PDFs, or trigger **AI Polish**, **Cheat Sheet**, **Flashcards**, **Practice Quiz**, and **Extract Tasks** directly from the active note with 1-click undo for AI edits.
+The latest copy is at `%LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite`. Restoring replaces study records and rewards. Pip chat history and API keys stay unchanged. Use the SQLite backup for recovery. Raw JSON exports are for archiving.
 
-![StudyFlow Notes workspace in Split Markdown and KaTeX preview mode with attached PDF resources and Study with Pip quick actions](docs/screenshots/notes.jpg)
+<details>
+<summary>See the backup and recovery controls</summary>
 
----
+![Data and Backup settings with automatic backups, the latest verified copy and restore controls](docs/screenshots/backup.jpg)
 
-### 7. Spaced Repetition & Retention Intelligence
+</details>
 
-Drill active-recall **Flashcards** with SM-2 spaced repetition (`Again / Hard / Good / Easy`) in **Decks & Review**, import or export **Anki `.tsv`/`.csv`** decks, and monitor exam readiness in **Retention Intelligence**:
+## Android companion
 
-- **Forgetting Curve Forecasting:** Inspect **Predicted Recall Today**, **Exam-Day Recall Forecast**, and a **14-Day Forgetting Curve** grounded in each card's interval, ease factor, and review recency.
-- **Exam-Risk Mitigation:** Spot **At-Risk Concepts** and **Deck Readiness & Exam-Day Forecast** rows immediately, then click **Schedule Micro-Reviews** to stage targeted calendar review blocks.
+The [Android project](android/) and [browser preview](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
 
-![StudyFlow Flashcards Retention Intelligence showing 14-day forgetting curve forecast, predicted recall metrics, and exam-day deck readiness](docs/screenshots/flashcards.jpg)
+## Run locally
 
----
-
-### 8. Practice Tests & Exam Roadmap
-
-Generate or run timed **Practice Tests** supporting multiple-choice, multiple-select, and short-answer prompts with optional AI rubric grading. Completed attempts preserve original answers, per-topic accuracy breakdowns, and weak-topic follow-ups.
-
-Track every upcoming midterm and final on the **Exams** roadmap with live countdowns, syllabus completion links, grade weights, and preparation checklists.
-
-![StudyFlow Practice Tests active timed exam drill with multiple-choice question, countdown timer, and question navigator](docs/screenshots/practice.jpg)
-
----
-
-### 9. Analytics & Insights
-
-Inspect daily, weekly, and monthly study telemetry across **Total Study Hours**, **Schedule Adherence**, **Average Focus Quality**, **Planned vs Actual Study Time**, **Study Time by Subject**, **Productivity Trends**, **Focus Duration Distribution**, a 14-week **Study Consistency Heatmap**, and **Peak Productivity Hours**.
-
-Customize the look and ergonomics of your workspace across **6 themes** (`Light`, `Dark`, `Midnight`, `Ocean Blue`, `Forest Green`, `Warm Neutral`), **8 accent presets + custom color picker**, **Compact / Comfortable** density, and a `Ctrl+K` Command Palette.
-
-![StudyFlow Analytics and Insights showing Planned vs Actual study charts, subject breakdown donut, focus duration distribution, and consistency heatmap](docs/screenshots/analytics.jpg)
-
----
-
-### 10. Pip AI Study Coach & Approval Safety Gates
-
-Open **AI Assistant** (or the floating Pip drawer from any page) for multi-thread study planning, concept explanations with **KaTeX** and **SVG diagram generation**, note-to-deck creation, and syllabus breakdown:
-
-- **Workspace-Aware & Multimodal:** Toggle **Workspace** context visibility and attach PDFs, DOCX/PPTX slides, Markdown/CSV files, code snippets, or screenshots. Switch between configured Gemini models (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-3.1-pro-preview`, `gemini-3.8-flash`) directly in the composer.
-- **Explicit Approval Before Changes:** Bulk workspace additions (multiple tasks, sessions, decks, quizzes, or syllabi) and sensitive or destructive actions (such as deleting calendar blocks or replacing notes) always render an interactive **Review & approve additions** / confirmation checklist so nothing modifies your workspace without your sign-off.
-- **Save & Track Usage:** Save any Pip response straight to **Notes**, edit and resend prompts, or inspect token metrics under **Settings → AI & Usage**.
-
-![Pip AI Assistant displaying multi-thread history, KaTeX exam plan, Review and approve additions checklist, and Gemini model selector](docs/screenshots/pip.jpg)
-
----
-
-## Android Companion
-
-StudyFlow pairs with a companion Android workspace (available on desktop via **Settings → Mobile companion** and previewable interactively in the browser reviewer workbench at `/mobile`):
-
-- **Live Sync:** Pair over local Wi-Fi, Bluetooth, or QR code to keep your today agenda, calendar blocks, focus timer, and 6 desktop themes + accent colors synchronized.
-- **Scheduled Alarms & Phone Focus Screen-Time:** Trigger heads-up study reminders, exact study alarms, bedtime wind-down, wake-up dismiss/snooze overlays, and phone screen-time tracking measured strictly during active focus intervals.
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/mobile-today.jpg" alt="StudyFlow Android Companion Today agenda and heads-up notification" />
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/mobile-calendar.jpg" alt="StudyFlow Android Companion Calendar timeline in Dark theme" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/mobile-focus.jpg" alt="StudyFlow Android Companion active Focus timer and interval screen-time breakdown" />
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/mobile-wakeup.jpg" alt="StudyFlow Android Companion Wake-up alarm overlay synced with Midnight theme" />
-    </td>
-  </tr>
-</table>
-
----
-
-## Run Locally
-
-### Prerequisites
-- **Node.js 22.12+** (or **Bun**)
-- *(Optional for Windows Desktop)* Stable Rust MSVC toolchain, Microsoft C++ Build Tools, and Edge WebView2
-
-### Web Development Preview
+Use **Node.js 24** and **Bun 1.4.5** to match the source checks. From the repository root, run
 
 ```sh
-npm install
-npm run dev
+bun install --frozen-lockfile
+node --import tsx server.ts
 ```
 
-*(You can also use `bun install --frozen-lockfile && bun run dev`.)*
+Open [Explore Demo](http://localhost:3000/?demo=1) for a sample workspace without signing in. The [web sign-in page](http://localhost:3000/) also offers Google sign-in. The web and Offline apps have separate entry points.
 
-Open **[http://localhost:3000](http://localhost:3000)** and click **Explore Demo** to launch straight into the sample academic workspace, or sign in with Google.
+## Development
 
-- **AI Backend & Keys:** The local dev server provides the `/api/study-assistant/*` backend (bound to loopback by default; server-owned keys only accept direct loopback requests). You can also enter your own Gemini API key in **Settings → AI & Usage** (desktop keys use the native OS credential store when available; browser keys stay in memory for the active tab).
-- **Production Preview:** Run `npm run build && npm run preview` (or `npm start` for full-stack production mode).
+The UI uses React, TypeScript and Vite. The Windows app uses Tauri, Rust and SQLite. For native Windows development, install the Rust MSVC toolchain, Microsoft C++ Build Tools and WebView2.
 
-### Windows Desktop (Tauri + SQLite)
+| Goal | Command |
+| --- | --- |
+| Check TypeScript | `bun run lint` |
+| Build the web app | `bun run build` |
+| Check Offline entry points and feature boundaries | `node offline/prepare.mjs && node offline/pip-check.mjs` |
+| Build the Offline frontend | `bun run build:offline` |
+| Run release and regression tests | `node --import tsx --test tests/studyflow-release.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts` |
 
-```sh
-npm run tauri dev
-```
-
-On first launch, create a local study profile or use Google sign-in (desktop OAuth requires `STUDYFLOW_GOOGLE_CLIENT_ID` and `STUDYFLOW_GOOGLE_CLIENT_SECRET`). All workspace records and chat history persist in local **SQLite**, with schema-17 backup migration, JSON export, selective workspace reset, and **Load Demo Data** available under **Settings → Data & Backup**. *(The Windows installer workflow runs only on manual dispatch.)*
-
----
-
-## Verification Checks
-
-```sh
-npm run lint
-npm run build
-node --import tsx --test src/utils/*.test.ts src/assistant/*.test.ts src/companion/*.test.ts src/firebase/*.test.ts src/mobile/*.test.ts src/lab/*.test.ts server/*.test.ts server/companion/*.test.mjs
-```
+The [source checks](.github/workflows/point-y-review.yml) cover the wider test suite. The [manual Windows workflow](.github/workflows/studyflow-offline.yml) builds the installer, verifies its signature and tests upgrades against populated workspaces.
