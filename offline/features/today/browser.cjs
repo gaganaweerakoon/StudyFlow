@@ -41,6 +41,12 @@ async function smoke(browser, origin, configured) {
       transformCallback: () => 1,
       async invoke(command, args) {
         window.calls.push([command, args?.document]);
+        if (command === 'offline_copy') return 'test.sqlite';
+        if (command === 'open_note_link') {
+          window.openedRecording = args.url;
+          if (!hasKey) throw Error('Simulated browser failure');
+          return;
+        }
         if (command === 'load_snapshot') {
           const data = { workspace, assistant_history: history, assistant_usage: { records: [] } };
           return { revision: 1, data: structuredClone(data[args.document]) };
@@ -66,27 +72,31 @@ async function smoke(browser, origin, configured) {
       assert.equal(await input.inputValue(), '');
     };
     await button('Today').click();
-    assert.match(await panel.innerText(), /Live now · 09:00–10:00 · Astronomy/);
+    assert.match(await panel.innerText(), /Live now\s+09:00–10:00\s+Astronomy/);
     assert.match(await panel.innerText(), /Recording link unavailable/);
     await button('Close Today').click();
     await ask('What should I study now?');
     assert.match(await panel.innerText(), /Live class/);
     await ask('What’s next?');
-    assert.match(await panel.innerText(), /Next · 10:00–11:00/);
+    assert.match(await panel.innerText(), /Next\s+10:00–11:00/);
     assert.match(await panel.innerText(), /Moon phases/);
     await ask("What's left today?");
     assert.match(await panel.innerText(), /Review/);
     assert.deepEqual(outbound, []);
-    const popup = context.waitForEvent('page');
-    await panel.getByRole('link', { name: /Open recording/ }).click();
-    const opened = await popup;
-    await opened.waitForLoadState();
-    await opened.close();
-    assert.deepEqual(outbound, ['https://example.test/recording']);
+    const recording = panel.getByRole('link', { name: /Open recording/ });
+    await recording.press('Enter');
+    assert.equal(await page.evaluate(() => window.openedRecording), 'https://example.test/recording');
+    assert.equal(context.pages().length, 1);
+    if (!configured) await panel.getByRole('alert').waitFor();
+    // Constrain the panel like the floating drawer without switching to mobile navigation.
+    await panel.evaluate(el => { el.style.width = '330px'; });
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await panel.evaluate(el => { el.style.removeProperty('width'); });
+    assert.deepEqual(outbound, []);
     await page.getByRole('tab', { name: 'Companion' }).click();
     await button('Close Today').click();
     await ask('What’s next?', true);
-    assert.match(await panel.innerText(), /Next · 10:00–11:00/);
+    assert.match(await panel.innerText(), /Next\s+10:00–11:00/);
     await page.getByRole('tab', { name: 'Study Chats' }).click();
     await button('Workspace').click();
     await ask('What should I study now?');
@@ -97,7 +107,7 @@ async function smoke(browser, origin, configured) {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     };
     await moveClock('2032-03-01T04:30:00Z');
-    await panel.getByText(/Now · 10:00/).waitFor();
+    await panel.getByText('10:00–11:00', { exact: true }).waitFor();
     await moveClock('2032-03-01T16:00:00Z');
     await panel.getByText(/Free time/).waitFor();
     assert.match(await panel.innerText(), /No more sessions/);
@@ -111,7 +121,7 @@ async function smoke(browser, origin, configured) {
     const calls = await page.evaluate(() => window.calls);
     assert.ok(calls.some(([name]) => name === 'assistant_saved_providers'));
     assert.ok(!calls.some(([name]) => name === 'assistant_chat'));
-    assert.deepEqual(outbound, ['https://example.test/recording']);
+    assert.deepEqual(outbound, []);
     assert.deepEqual(errors, []);
     console.log('PASS prepared Pip · ' + (configured ? 'simulated saved provider' : 'no key'));
   } catch (error) {

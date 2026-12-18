@@ -1,24 +1,47 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { useApp } from '../../context/AppContext';
-import { ExternalLink, X } from 'lucide-react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { CalendarDays, Clock3, ExternalLink, Headphones, ListChecks, Timer, X } from 'lucide-react';
 import { readToday, type TodayIntent } from './today';
 import './today.css';
 
 type Plan = ReturnType<typeof readToday>;
 type Slot = Plan['current'][number];
 
+function Recording({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false);
+  const host = new URL(url).hostname;
+  return (
+    <div className="pip-today-resource">
+      <a href={url} target="_blank" rel="noopener noreferrer" title={url}
+        onClick={event => {
+          if (!isTauri()) return;
+          event.preventDefault();
+          setFailed(false);
+          void invoke('open_note_link', { url }).catch(() => setFailed(true));
+        }}>
+        <span>Open recording <ExternalLink size={14} aria-hidden="true" /></span>
+        <small>{host}</small>
+      </a>
+      {failed && <div role="alert">Could not open the browser. Copy this link to try again: <code>{url}</code></div>}
+    </div>
+  );
+}
+
 function Session({ row, label }: { row: Slot; label: string }) {
   return (
     <article>
-      <div className="pip-today-time">{label} · {row.range} · {row.subject}</div>
-      <strong>{row.title}</strong>
-      {row.chapter && row.chapter !== row.title && <div>{row.chapter}</div>}
-      {row.task && row.task !== row.title && <div>Task · {row.task}</div>}
-      {row.url ? (
-        <a className="pip-result-link" href={row.url} target="_blank" rel="noopener noreferrer">
-          Open recording · {new URL(row.url).hostname} <ExternalLink size={12} aria-hidden="true" />
-        </a>
-      ) : <div className="pip-muted">Recording link unavailable</div>}
+      <div className="pip-today-info">
+        <div className="pip-today-time">
+          <span>{label}</span>
+          <time>{row.range}</time>
+          <span>{row.subject}</span>
+        </div>
+        <strong>{row.title}</strong>
+        {row.chapter && row.chapter !== row.title && <div>{row.chapter}</div>}
+        {row.task && row.task !== row.title && row.task !== row.chapter && <div>Task · {row.task}</div>}
+      </div>
+      {row.url ? <Recording key={row.url} url={row.url} /> : <small>Recording link unavailable</small>}
     </article>
   );
 }
@@ -31,7 +54,6 @@ function Schedule({ plan, intent }: { plan: Plan; intent: TodayIntent }) {
   const remaining = plan.current.length + plan.upcoming.length;
   return (
     <>
-      <div className="pip-muted">Local · {plan.time} · {plan.zone}</div>
       {plan.rest && <strong>{plan.rest}</strong>}
       {current && <Session row={current} label={current.live ? 'Live now' : 'Now'} />}
       {showNext && next && <Session row={next} label="Next" />}
@@ -51,10 +73,10 @@ function Schedule({ plan, intent }: { plan: Plan; intent: TodayIntent }) {
         </details>
       )}
       <div className="pip-today-stats">
-        <span>{plan.planned} planned</span>
-        <span>{remaining} current or upcoming</span>
-        <span>{plan.focus} min verified focus</span>
-        <span>{plan.incomplete} incomplete recording{plan.incomplete === 1 ? '' : 's'}</span>
+        <span><CalendarDays size={14} aria-hidden="true" />{plan.planned} planned</span>
+        <span><ListChecks size={15} aria-hidden="true" />{remaining} current or upcoming</span>
+        <span><Timer size={14} aria-hidden="true" />{plan.focus} min verified focus</span>
+        <span><Headphones size={14} aria-hidden="true" />{plan.incomplete} incomplete recording{plan.incomplete === 1 ? '' : 's'}</span>
       </div>
     </>
   );
@@ -91,7 +113,11 @@ export function TodayPanel({ app, timezone, intent, paused, close }: Props) {
 
   return (
     <section className="pip-today" aria-label="Today in Pip" aria-live="polite">
-      <button type="button" className="pip-icon" aria-label="Close Today" onClick={close}><X size={15} /></button>
+      <div className="pip-today-header">
+        <strong>Today</strong>
+        {plan && <span><Clock3 size={13} aria-hidden="true" />{plan.time} · {plan.zone}</span>}
+        <button type="button" className="pip-icon" aria-label="Close Today" onClick={close}><X size={16} /></button>
+      </div>
       {plan ? <Schedule key={intent} plan={plan} intent={intent} /> :
         <p>To see Today, enable Workspace and its calendar, tasks, syllabus and focus channels in Study Chats.</p>}
     </section>

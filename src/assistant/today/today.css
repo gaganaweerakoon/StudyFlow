@@ -1,30 +1,83 @@
 .pip-mode-strip > .pip-today-toggle {
   margin-right: 8px;
-  color: var(--accent);
+  color: var(--text-primary);
   background: var(--accent-soft);
 }
 .pip-today {
+  container-type: inline-size;
   flex: none;
   max-height: 42%;
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: 10px 16px;
+  padding: 6px 16px 12px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-primary);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
 }
-.pip-today > button { float: right; }
-.pip-today article { margin-block: 6px; }
-.pip-today-time { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-.pip-today a { display: inline-flex; align-items: center; gap: 4px; }
-.pip-today summary { cursor: pointer; }
-.pip-today-stats {
+.pip-today-header, .pip-today-header span, .pip-today-time,
+.pip-today-resource a span, .pip-today-stats, .pip-today-stats span {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  margin-top: 6px;
+  align-items: center;
+  gap: 6px;
+}
+.pip-today-header { gap: 12px; margin-bottom: 4px; }
+.pip-today-header strong { font-size: 14px; }
+.pip-today-header button { margin-left: auto; flex: none; }
+.pip-today-header span, .pip-today small, .pip-today-stats {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.pip-today svg { flex: none; }
+.pip-today article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px 14px;
+  margin-block: 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+  border: 1px solid var(--accent-border);
+}
+.pip-today-info { color: var(--text-secondary); min-width: 0; }
+.pip-today-info strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.pip-today-time { font-size: 12px; flex-wrap: wrap; gap: 5px 10px; }
+.pip-today-time time, .pip-today-header span { font-variant-numeric: tabular-nums; }
+.pip-today-time time { white-space: nowrap; font-weight: 600; color: var(--text-primary); }
+.pip-today-time span:first-child {
+  padding: 2px 9px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  border-radius: 20px;
+  font-weight: 600;
+}
+.pip-today-resource { max-width: 260px; justify-self: end; }
+.pip-today-resource a {
+  display: block;
+  padding: 7px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  text-decoration: none;
+  text-align: center;
+  color: var(--text-primary);
+}
+.pip-today-resource a span { justify-content: center; font-weight: 600; }
+.pip-today-resource a:hover { background: var(--accent-soft); border-color: var(--accent); }
+.pip-today-resource a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pip-today-resource [role=alert] { margin-top: 6px; user-select: text; }
+.pip-today summary { padding-block: 5px; cursor: pointer; font-weight: 500; }
+.pip-today-stats { flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+@container (max-width: 520px) {
+  .pip-today article { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .pip-today-resource { max-width: none; justify-self: stretch; }
+  .pip-today-stats { gap: 6px 12px; }
 }
