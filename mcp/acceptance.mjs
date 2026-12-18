@@ -1,7 +1,10 @@
 // Run after build:mcp with Playwright Core and Chromium. Tauri IPC is
 // substituted with disposable SQLite, all browser and MCP traffic is real.
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { request } from 'node:http';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
@@ -16,15 +19,57 @@ db.exec('CREATE TABLE docs(document TEXT PRIMARY KEY,revision INTEGER,data TEXT)
 const ui = express().use(express.static('dist')).listen(0, '127.0.0.1');
 await once(ui, 'listening');
 const origin = native ? 'http://tauri.localhost' : 'http://127.0.0.1:' + ui.address().port;
-const issuer = 'https://studyflow.example';
+const tls = process.argv.includes('--local-https');
+const cert = tls && readFileSync(process.env.NODE_EXTRA_CA_CERTS);
+const browserArgs = [];
+let proxy, capturedRedirect;
+if (tls) {
+  assert.ok(!native);
+  const spki = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' });
+  browserArgs.push(
+    '--ignore-certificate-errors-spki-list=' + createHash('sha256').update(spki).digest('base64'),
+  );
+  proxy = createServer({ cert, key: readFileSync(process.env.TEST_RELAY_KEY) }, (req, res) => {
+    const upstream = request(
+      {
+        hostname: '127.0.0.1',
+        port: server.address().port,
+        path: req.url,
+        method: req.method,
+        headers: req.headers,
+      },
+      (response) => {
+        if (req.url === '/consent' && response.statusCode === 303) {
+          // End the browser flow at the test proxy, before a redirect could leave loopback.
+          capturedRedirect = new URL(response.headers.location);
+          response.resume();
+          res.writeHead(200, { 'Content-Type': 'text/plain' });
+          res.end('Callback captured');
+          return;
+        }
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      },
+    );
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  }).listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+}
+const issuer = tls ? 'https://127.0.0.1:' + proxy.address().port : 'https://studyflow.example';
 const relay = createRelay(issuer, origin);
 const local = relay.local.listen(43181, '127.0.0.1');
 const server = relay.app.listen(0, '127.0.0.1');
 await once(server, 'listening');
-const base = 'http://127.0.0.1:' + server.address().port;
+const base = tls ? issuer : 'http://127.0.0.1:' + server.address().port;
 let { browser, page } = native
   ? await native.launch()
-  : { browser: await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' }) };
+  : {
+      browser: await chromium.launch({
+        args: browserArgs,
+        executablePath: process.env.CHROME || '/usr/bin/chromium',
+      }),
+    };
 const client = new Client({ name: 'mcp-test', version: '1' });
 let failSave = false;
 let raceEdit;
@@ -163,24 +208,41 @@ try {
   const rejected = new URL(invalid.headers.get('location'));
   assert.equal(rejected.searchParams.get('iss'), metadata.issuer);
   assert.ok(rejected.searchParams.has('error'));
-  const auth = await fetch(base + '/authorize?' + query);
-  assert.equal(auth.status, 200);
-  const consentHTML = await auth.text();
-  if (process.env.MCP_GUIDE && !native) {
-    const consentPage = await browser.newPage();
-    await consentPage.setContent(consentHTML);
-    await capture('authorize', consentPage.locator('main'));
-    await consentPage.close();
+  let params;
+  if (tls) {
+    const consent = await browser.newPage();
+    consent.setDefaultTimeout(10000);
+    await consent.route('**/*', (route) =>
+      new URL(route.request().url()).origin === issuer ? route.continue() : route.abort(),
+    );
+    await consent.goto(base + '/authorize?' + query);
+    await consent.getByLabel('One-time code from StudyFlow').fill(pin);
+    await consent.getByRole('button', { name: 'Allow workspace access' }).click();
+    await consent.getByText('Callback captured').waitFor();
+    assert.equal(capturedRedirect.origin + capturedRedirect.pathname, redirect_uri);
+    params = capturedRedirect.searchParams;
+    await consent.close();
+    console.log('PASS local HTTPS proxy, secure cookie and browser OAuth redirect interception');
+  } else {
+    const auth = await fetch(base + '/authorize?' + query);
+    assert.equal(auth.status, 200);
+    const consentHTML = await auth.text();
+    if (process.env.MCP_GUIDE && !native) {
+      const consentPage = await browser.newPage();
+      await consentPage.setContent(consentHTML);
+      await capture('authorize', consentPage.locator('main'));
+      await consentPage.close();
+    }
+    const nonce = consentHTML.match(/name="nonce" value="([^"]+)"/)[1];
+    const allowed = await fetch(base + '/consent', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { origin: issuer, cookie: auth.headers.get('set-cookie').split(';')[0] },
+      body: new URLSearchParams({ nonce, pin }),
+    });
+    assert.equal(allowed.status, 303);
+    params = new URL(allowed.headers.get('location')).searchParams;
   }
-  const nonce = consentHTML.match(/name="nonce" value="([^"]+)"/)[1];
-  const allowed = await fetch(base + '/consent', {
-    method: 'POST',
-    redirect: 'manual',
-    headers: { origin: issuer, cookie: auth.headers.get('set-cookie').split(';')[0] },
-    body: new URLSearchParams({ nonce, pin }),
-  });
-  assert.equal(allowed.status, 303);
-  const params = new URL(allowed.headers.get('location')).searchParams;
   assert.equal(params.get('iss'), metadata.issuer);
   assert.equal(params.get('state'), 'testing');
   const token = (body) =>
@@ -366,7 +428,7 @@ try {
   await client.close();
   if (native) await native.closeNative(browser);
   else await browser.close();
-  for (const http of [ui, server, local]) {
+  for (const http of [ui, server, local, proxy].filter(Boolean)) {
     http.close();
     http.closeAllConnections();
   }

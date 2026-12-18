@@ -46,9 +46,10 @@ node --import tsx --test mcp/*.test.mjs tests/studyflow-release.test.ts tests/re
 node offline/prepare.mjs && node offline/pip-check.mjs
 bun run build:mcp
 node --import tsx mcp/acceptance.mjs
+node mcp/https-acceptance.mjs
 ```
 
-The acceptance test uses the built React frontend, Chromium, real HTTP and the MCP SDK with disposable SQLite behind simulated Tauri IPC. It needs port 43181 free. Run it immediately after building the MCP frontend because the other frontend builds replace dist. Native Windows, an actual HTTPS tunnel and a live ChatGPT account require separate acceptance.
+The acceptance test uses the built React frontend, Chromium, real HTTP and the MCP SDK with disposable SQLite behind simulated Tauri IPC. It needs port 43181 free. Run it immediately after building the MCP frontend because the other frontend builds replace dist. The HTTPS variant needs OpenSSL and generates a disposable loopback certificate. It drives the consent form in Chromium through a reverse proxy, verifies the secure cookie flow and captures the callback at the proxy. It never signs in to ChatGPT. The branch workflow separately checks the native Windows executable in a disposable Windows profile. An actual public HTTPS endpoint and a live ChatGPT account require separate acceptance.
 
 ## Write receipts and recovery
 

@@ -95,7 +95,8 @@ export function installOAuth(app, issuer, current, disconnect = () => {}) {
       pending.set(nonce, { session, client: clientId(client), params, expires: Date.now() + 300000 });
       res.set({
         'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://chatgpt.com`,
-        'Referrer-Policy': 'no-referrer',
+        // Form POSTs with no-referrer arrive with Origin null in Chromium. Send only the origin.
+        'Referrer-Policy': 'strict-origin',
         'X-Frame-Options': 'DENY',
       });
       res.cookie('__Host-studyflow', nonce, {
@@ -165,7 +166,7 @@ export function installOAuth(app, issuer, current, disconnect = () => {}) {
     },
   };
   app.post('/consent', express.urlencoded({ extended: false, limit: '2kb' }), (req, res) => {
-    res.set('Cache-Control', 'no-store');
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     const { nonce, pin } = req.body ?? {};
     const entry = pending.get(nonce);
     if (
