@@ -4070,7 +4070,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           throw new StudyError('Could not verify the stored operation receipt.');
       }
       if (!next) return result;
+      const timerChange = next.focusClock !== base.focusClock;
       const changed = tables.filter(key => next[key] !== base[key]);
+      if (phoneSwitchWrite.current || latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current)
+        throw new StudyError('Wait for pending timer actions.');
       if (!ready()) throw new StudyError('Authorization expired.');
       workspaceReplacementRef.current = true;
       localReplacementWriting.current = true;
@@ -4080,11 +4083,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
           // If a local editor raced this batch, keep all of its edits and let
           // the ordinary writer persist that state. Do not adopt half a batch.
-          if (tables.some(key => latestSnapshotRef.current[key] !== base[key])) return;
+          if (tables.some(key => latestSnapshotRef.current[key] !== base[key]) ||
+              latestSnapshotRef.current.focusClock !== base.focusClock) return;
           flushSync(() => {
             const adopt = <K extends typeof tables[number],>(key: K, set: React.Dispatch<React.SetStateAction<WorkspaceSnapshot[K]>>) => {
               if (next[key] !== base[key]) set(current => current === base[key] ? next[key] : current);
             };
+            if (timerChange && next.focusClock) {
+              pipFocusTimerEpoch.current++;
+              setUnfencedFocusTimer(next.focusClock.timer);
+            }
             adopt('mcpReceipts', setMcpReceipts);
             adopt('subjects', setSubjects);
             adopt('tasks', setTasks);
@@ -4093,7 +4101,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             adopt('folders', setFolders);
             adopt('notes', setNotes);
             adopt('decks', setDecks);
-            adopt('flashcards', setFlashcards);
+            if (next.flashcards !== base.flashcards || next.cardReviews !== base.cardReviews)
+              dispatchFlashcardUpdate(() => ({cards:next.flashcards,history:next.cardReviews ?? {}}));
+            adopt('xpPoints', setXpPoints);
             adopt('exams', setExams);
             adopt('quizzes', setQuizzes);
             adopt('focusHistory', setFocusHistory);
@@ -4120,13 +4130,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         const actual = await exactWriter.inspect();
         const live = latestSnapshotRef.current;
         if (actual?.revision !== revision ||
+            (timerChange && canonicalJsonSha256(actual.data.focusClock)!==canonicalJsonSha256(next.focusClock)) ||
             changed.some(key => canonicalJsonSha256(actual.data[key]) !== canonicalJsonSha256(next[key]))) {
           const message = 'The stored workspace changed unexpectedly. Reopen StudyFlow before editing.';
           exactWriter.fence?.(message);
           setSaveError(message);
           throw new StudyError(message);
         }
-        if (!mountedWorkspaceRef.current || !authorized() || changed.some(key => live[key] !== next[key]))
+        if (!mountedWorkspaceRef.current || !authorized() ||
+            (timerChange && (live.focusClock?.timer.runId !== next.focusClock?.timer.runId ||
+              live.focusClock?.timer.running !== next.focusClock?.timer.running || live.focusClock?.timer.phase !== next.focusClock?.timer.phase)) ||
+            changed.some(key => live[key] !== next[key]))
           throw new StudyError('Write could not be verified. Check the app before retrying.');
         if (Object.keys(next).every(k => Reflect.get(live,k) === Reflect.get(next,k))) savedSnapshot.current = live;
         mcpCheckpoint.current = 'undone' in result ? undefined : {before:base,after:next,epoch};

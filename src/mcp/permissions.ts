@@ -50,15 +50,26 @@ export function required(input: unknown, prior?: { id: string; grants: Permissio
     if (['focusHistory', 'flashcards', 'quizzes', 'exams'].includes(collection)) need.add('history');
   };
   switch (call.name) {
+    case 'studyflow_inspect':
+    case 'studyflow_plan':
+      break;
     case 'studyflow_list':
     case 'studyflow_read':
       record(call.args.collection);
+      break;
+    case 'studyflow_timer':
+      need.add('timer');
+      if (call.args.action === 'finish') need.add('history');
+      if (call.args.action === 'discard') need.add('remove');
       break;
     case 'studyflow_apply':
       need.add('edit');
       if (call.args.changes.length > 1) need.add('bulk');
       for (const c of call.args.changes) {
         record(c.collection);
+        if (c.rating || c.answers) need.add('history');
+        if (c.scope || c.repeatWeeks) need.add('bulk');
+        if ('noteId' in c.values || 'sourceNoteId' in c.values) need.add('notes');
         if (c.collection === 'focusHistory' || 'mockHistory' in c.values || 'nextReviewDate' in c.values)
           need.add('history');
         if (['questions', 'milestones', 'subtasks'].some((k) => k in c.values) && c.id) need.add('bulk');

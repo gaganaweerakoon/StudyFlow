@@ -9,7 +9,13 @@ import { fields, tools, request } from '../src/mcp/contract.ts';
 import { installOAuth, scope, secret } from './oauth.mjs';
 
 const description = Object.entries(tools).map(([name, tool]) => {
-  const write = !['studyflow_schema', 'studyflow_read', 'studyflow_list'].includes(name);
+  const write = ![
+    'studyflow_schema',
+    'studyflow_read',
+    'studyflow_list',
+    'studyflow_inspect',
+    'studyflow_plan',
+  ].includes(name);
   const securitySchemes = [{ type: 'oauth2', scopes: [scope] }];
   return {
     name,

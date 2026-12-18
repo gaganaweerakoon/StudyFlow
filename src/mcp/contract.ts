@@ -67,6 +67,19 @@ export const fields = {
     fontMode: z.enum(['original', 'unicode', 'sans', 'serif', 'mono', 'jakarta']).optional(),
   }),
   tasks: z.strictObject({
+    prerequisiteIds: z.array(id).max(50).optional(),
+    topicId: id.optional(),
+    noteId: id.optional(),
+    lessonSessionId: id.optional(),
+    recording: z
+      .strictObject({
+        url: z.url({ protocol: /^https?$/ }).optional(),
+        totalSeconds: z.int().positive().max(604800),
+        watchedSeconds: z.int().min(0).default(0),
+        speed: z.number().min(0.25).max(4).default(1),
+        bufferMinutes: z.int().min(0).max(1440).default(0),
+      })
+      .optional(),
     title,
     subjectId,
     dueDate: date.or(z.literal('')).default(''),
@@ -145,6 +158,8 @@ export const fields = {
       .default([]),
   }),
   quizzes: z.strictObject({
+    sourceNoteId: id.optional(),
+    sourceSection: title.optional(),
     title,
     subjectId,
     durationMinutes: z.int().positive().max(1440).default(30),
@@ -173,6 +188,31 @@ const operationId = z
   .describe('Unique per intended write. Retry with identical arguments and ID.');
 const change = z.strictObject({
   collection,
+  position: z.int().min(0).optional().describe('Zero-based position among units, chapters or topics.'),
+  replaceText: z
+    .strictObject({ find: text.min(1), replacement: text })
+    .optional()
+    .describe('Replace one unique exact passage in an existing note. Omit content.'),
+  rating: z
+    .enum(['again', 'hard', 'good', 'easy'])
+    .optional()
+    .describe('Rate an existing card after an answer. Send empty values.'),
+  answers: z
+    .record(id, text)
+    .optional()
+    .describe(
+      'Grade an existing quiz by question ID. Use exact option text, newline-separated for multi. Send empty values.',
+    ),
+  repeatWeeks: z
+    .int()
+    .min(2)
+    .max(52)
+    .optional()
+    .describe('For a new session, total weekly occurrences including first.'),
+  scope: z
+    .enum(['future', 'series'])
+    .optional()
+    .describe('Edit upcoming occurrences of an MCP-created weekly series. Default edits just one.'),
   id: id.optional().describe('Existing ID to edit. Omit to create.'),
   alias: z
     .string()
@@ -202,6 +242,50 @@ export const tools = {
     description:
       'Read one exact record by ID with its version. For a long record, concatenate JSON chunks in offset order only if version is unchanged.',
     input: z.strictObject({ collection, id, offset: z.int().nonnegative().default(0) }),
+  },
+  studyflow_inspect: {
+    description:
+      'Study reports. Use agenda or progress with inclusive dates, backlog for open work, due for card prompts, practice for quiz questions without keys, mistakes for historical answers, timer for active focus. Read only.',
+    input: z.strictObject({
+      view: z.enum(['agenda', 'progress', 'backlog', 'due', 'practice', 'mistakes', 'timer']),
+      from: date.optional(),
+      through: date.optional(),
+      subjectId: id.optional(),
+      id: id.optional().describe('Quiz or deck ID'),
+      offset: z.int().nonnegative().default(0),
+    }),
+  },
+  studyflow_plan: {
+    description:
+      'Preview whole-task placements in daily windows, respecting fixed blocks, daily study cap, dependencies and deadlines. Pass the returned changes and unchanged version to studyflow_apply to save. Use missedIds to retry missed blocks.',
+    input: z.strictObject({
+      from: date,
+      through: date,
+      startHour: z.int().min(0).max(23),
+      endHour: z.int().min(1).max(24),
+      dailyMinutes: z.int().min(1).max(1440),
+      breakMinutes: z.int().min(0).max(120).default(0),
+      taskIds: z.array(id).max(100).default([]),
+      missedIds: z.array(id).max(100).default([]),
+      speed: z.number().min(0.25).max(4).optional(),
+    }),
+  },
+  studyflow_timer: {
+    description:
+      'Control the desktop timer. Read studyflow_inspect timer first. Start with a taskId, sessionId or subjectId. Every other action requires the exact runId. Finish logs elapsed time. Discard loses that time.',
+    input: z.strictObject({
+      action: z.enum(['start', 'pause', 'resume', 'break', 'endBreak', 'finish', 'discard']),
+      version,
+      operationId,
+      runId: id.optional(),
+      taskId: id.optional(),
+      sessionId: id.optional(),
+      subjectId: id.optional(),
+      title: title.optional(),
+      minutes: z.int().min(1).max(600).optional(),
+      quality: z.int().min(1).max(5).optional(),
+      preview: z.boolean().default(false),
+    }),
   },
   studyflow_apply: {
     description:
@@ -238,6 +322,9 @@ export const tools = {
 export const request = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('studyflow_list'), args: tools.studyflow_list.input }),
   z.strictObject({ name: z.literal('studyflow_read'), args: tools.studyflow_read.input }),
+  z.strictObject({ name: z.literal('studyflow_inspect'), args: tools.studyflow_inspect.input }),
+  z.strictObject({ name: z.literal('studyflow_plan'), args: tools.studyflow_plan.input }),
+  z.strictObject({ name: z.literal('studyflow_timer'), args: tools.studyflow_timer.input }),
   z.strictObject({ name: z.literal('studyflow_apply'), args: tools.studyflow_apply.input }),
   z.strictObject({ name: z.literal('studyflow_undo'), args: tools.studyflow_undo.input }),
   z.strictObject({ name: z.literal('studyflow_delete'), args: tools.studyflow_delete.input }),

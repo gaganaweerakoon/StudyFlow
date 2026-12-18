@@ -28,6 +28,11 @@ export interface Subtask {
 }
 
 export interface TaskItem {
+  prerequisiteIds?: string[];
+  topicId?: string;
+  noteId?: string;
+  lessonSessionId?: string;
+  recording?: {url?:string; totalSeconds:number; watchedSeconds:number; speed:number; bufferMinutes:number};
   id: string;
   title: string;
   subjectId: string;
@@ -95,6 +100,7 @@ export interface CalendarAlarmSettings {
 }
 
 export interface StudySession {
+  seriesId?:string;
   id: string;
   /** Exact originating task for a one-off Planner block; never inferred from its title. */
   readonly linkedTaskId?: string;

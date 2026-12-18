@@ -276,6 +276,23 @@ try {
     ).saved,
   );
   assert.equal((await call('list', { collection: 'tasks' })).total, 1);
+  await enable('Control the focus timer');
+  await enable('Study history and grading');
+  async function timer(action, settings = {}) {
+    const state = await call('inspect', { view: 'timer' });
+    return call('timer', {
+      version: state.version,
+      runId: state.runId,
+      operationId: 'timer-test-' + action,
+      action,
+      ...settings,
+    });
+  }
+  assert.ok((await timer('start', { subjectId: created.results[0].id, minutes: 25 })).saved);
+  await page.waitForTimeout(1300);
+  assert.ok((await timer('pause')).saved);
+  assert.ok((await timer('finish')).saved);
+  assert.equal((await call('list', { collection: 'focusHistory' })).total, 1);
   await button('Disconnect ChatGPT').click();
   assert.equal(await permission('Edit study records').isChecked(), false);
   await page.waitForTimeout(300);

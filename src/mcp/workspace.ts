@@ -1,12 +1,18 @@
 import type { WorkspaceSnapshot as Workspace } from '../domain/workspaceTypes';
 import { validateWorkspaceStructure } from '../domain/workspaceValidation';
 import { canonicalJsonSha256 } from '../domain/canonicalJson';
-import { syncGoalsForTaskStatusChange } from '../utils/goalProgress';
+import { inspect, plan, shift, remaining, validateCalendar } from './study';
+import { applyExactFlashcardReview } from '../utils/flashcardReviewHistory';
+import { gradePracticeTest } from '../utils/studyLogic';
+import { readGeneratedObjectiveKey } from '../utils/objectiveQuiz';
+import { computeInitialGoalProgress, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import { studyRecord, possibleOverlap } from '../utils/studyRecords';
 import { localClock } from '../study/intervals';
 import { fields, request, type Collection } from './contract';
 
-export class StudyError extends Error {}
+import { control } from './timer';
+import { StudyError } from './errors';
+export { StudyError } from './errors';
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new StudyError(message);
 }
@@ -52,6 +58,7 @@ function project(c: Collection, row: Row) {
       durationMinutes: f.durationMinutes,
     });
   }
+  if (c === 'sessions') v.seriesId = (row as Workspace['sessions'][number]).seriesId;
   if (c === 'flashcards') {
     const f = row as Workspace['flashcards'][number];
     Object.assign(v, { mastery: f.mastery, reviewCount: f.reviewCount, intervalDays: f.intervalDays });
@@ -73,14 +80,26 @@ export const tables = [
   'exams',
   'quizzes',
   'focusHistory',
+  'cardReviews',
+  'xpPoints',
   'mcpReceipts',
 ] as const;
 // Ignore timer ticks, UI preferences and private binary payloads. The native writer
 // separately compares the actual SQLite revision before replacing a snapshot.
 export function version(w: Workspace) {
-  return canonicalJsonSha256(
-    tables.map((k) => (k === 'notes' ? w.notes.map((n) => [n.id, pick('notes', n)]) : w[k])),
-  );
+  const t = w.focusClock?.timer;
+  return canonicalJsonSha256([
+    [t?.runId, t?.phase, t?.running, t?.taskId, t?.subjectId, t?.totalSeconds, t?.completionModalOpen],
+    tables.map((k) =>
+      k === 'notes'
+        ? w.notes.map((n) => [n.id, pick('notes', n), !!n.pdf, n.attachments?.length, n.drawings?.length])
+        : w[k],
+    ),
+    w.legacyArchive?.recurring_events,
+    w.legacyArchive?.recurrence_exceptions,
+    w.legacyArchive?.recurrence_overrides,
+    w.removedOccurrences,
+  ]);
 }
 function resolveReferences(values: Record<string, unknown>, aliases: Map<string, string>) {
   function visit(value: unknown, key: string, depth: number): unknown {
@@ -161,9 +180,15 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
         });
       } else {
         const { subjectId, chapterId, ...v } = fields.topics.parse(raw);
-        check(!old || previous.chapterId === chapterId, 'Topic belongs to a different chapter.');
+        if (old && previous.chapterId !== chapterId) {
+          const source = one(subject.chapters, String(previous.chapterId));
+          next.chapters = replace(subject.chapters, {
+            ...source,
+            topics: source.topics.filter((t) => t.id !== id),
+          });
+        }
         const ch = one(subject.chapters, chapterId);
-        next.chapters = replace(subject.chapters, { ...ch, topics: replace(ch.topics, { ...v, id }) });
+        next.chapters = replace(next.chapters, { ...ch, topics: replace(ch.topics, { ...v, id }) });
       }
       w.subjects = replace(w.subjects, next);
       break;
@@ -198,6 +223,33 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
     case 'tasks': {
       const v = fields.tasks.parse(raw);
       const before = old ? one(w.tasks, id) : undefined;
+      if (v.recording) {
+        check(v.recording.watchedSeconds <= v.recording.totalSeconds, 'Watched duration exceeds recording.');
+        if ('recording' in patch && !('estimatedMinutes' in patch))
+          v.estimatedMinutes = remaining(v.recording);
+      }
+      if (v.noteId)
+        check(one(w.notes, v.noteId).subjectId === v.subjectId, 'Note belongs to another subject.');
+      if (v.topicId) one(subject?.chapters.flatMap((ch) => ch.topics) ?? [], v.topicId);
+      if (v.lessonSessionId) {
+        check(
+          one(w.sessions, v.lessonSessionId).subjectId === v.subjectId,
+          'Lesson belongs to another subject.',
+        );
+        check(
+          !w.tasks.some((t) => t.id !== id && t.lessonSessionId === v.lessonSessionId),
+          'Lesson already has a catch-up task.',
+        );
+      }
+      const seen = new Set<string>();
+      const pending = [...(v.prerequisiteIds ?? [])];
+      while (pending.length) {
+        const dep = pending.pop()!;
+        check(dep !== id, 'Circular task dependency.');
+        if (seen.has(dep)) continue;
+        seen.add(dep);
+        pending.push(...(one(w.tasks, dep).prerequisiteIds ?? []));
+      }
       w.tasks = replace(w.tasks, {
         ...before,
         ...v,
@@ -234,6 +286,15 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
           check(!v.subjectId || v.subjectId === task.subjectId, 'Milestone subject mismatch.');
           m.done = task.status === 'done';
         }
+      const linked = milestones.flatMap((m) => (m.taskId ? [m.taskId] : []));
+      check(new Set(linked).size === linked.length, 'Duplicate milestone task.');
+      if (!('current' in patch) && ('milestones' in patch || 'target' in patch)) {
+        const auto = computeInitialGoalProgress(v.target, v.unit, v.category, milestones);
+        const previous = before
+          ? computeInitialGoalProgress(before.target, before.unit, before.category, before.milestones)
+          : 0;
+        v.current = Math.min(v.target, Math.max(0, v.current + auto - previous));
+      }
       const now = new Date().toISOString();
       w.goals = replace(w.goals, {
         createdAt: now,
@@ -270,8 +331,14 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
     case 'quizzes': {
       const v = fields.quizzes.parse(raw);
       const questions = withIds(v.questions, old ? one(w.quizzes, id).questions : undefined);
+      if (v.sourceNoteId)
+        check(one(w.notes, v.sourceNoteId).subjectId === v.subjectId, 'Quiz and note subjects differ.');
       for (const q of questions)
-        check(q.type === 'short' || (q.options?.length ?? 0) >= 2, 'Choice questions need options.');
+        if (q.type !== 'short') {
+          const key = readGeneratedObjectiveKey(q.type, q.options, q.correctAnswer);
+          check(key, 'Invalid or ambiguous answer key.');
+          Object.assign(q, key);
+        }
       w.quizzes = replace(w.quizzes, { ...old, ...v, id, questions });
       break;
     }
@@ -343,6 +410,7 @@ function remove(w: Workspace, c: Collection, id: string) {
         );
         w.subjects = replace(w.subjects, { ...s, chapters: s.chapters.filter((r) => r.id !== id) });
       } else {
+        free(w.tasks.some((t) => t.topicId === id));
         const ch = one(s.chapters, String(chapterId));
         w.subjects = replace(w.subjects, {
           ...s,
@@ -357,13 +425,18 @@ function remove(w: Workspace, c: Collection, id: string) {
     case 'notes': {
       const n = one(w.notes, id);
       free(
-        n.pdf || n.attachments.length || n.drawings?.length || w.quizzes.some((q) => q.sourceNoteId === id),
+        w.tasks.some((t) => t.noteId === id) ||
+          n.pdf ||
+          n.attachments.length ||
+          n.drawings?.length ||
+          w.quizzes.some((q) => q.sourceNoteId === id),
       );
       break;
     }
     case 'tasks':
       free(
-        timer?.taskId === id ||
+        w.tasks.some((t) => t.prerequisiteIds?.includes(id)) ||
+          timer?.taskId === id ||
           w.focusHistory.some((f) => f.taskId === id) ||
           w.sessions.some((s) => s.linkedTaskId === id) ||
           w.goals.some((g) => g.milestones.some((m) => m.taskId === id)),
@@ -371,7 +444,8 @@ function remove(w: Workspace, c: Collection, id: string) {
       break;
     case 'sessions':
       free(
-        one(w.sessions, id).recurring ||
+        w.tasks.some((t) => t.lessonSessionId === id) ||
+          one(w.sessions, id).recurring ||
           timer?.calendarSessionId === id ||
           w.focusHistory.some((f) => f.calendarSessionId === id),
       );
@@ -418,6 +492,12 @@ export function prepare(
       deckId: r.deckId,
       date: r.date ?? r.dueDate ?? r.deadline,
       status: r.status,
+      seriesId: r.seriesId,
+      linkedTaskId: r.linkedTaskId,
+      priority: r.priority,
+      estimatedMinutes: r.estimatedMinutes,
+      nextReviewDate: r.nextReviewDate,
+      mastery: r.mastery,
       archived: r.archived,
       completed: r.completed,
       startHour: r.startHour,
@@ -442,6 +522,8 @@ export function prepare(
       },
     };
   }
+  if (call.name === 'studyflow_inspect') return { result: { version: current, ...inspect(base, call.args) } };
+  if (call.name === 'studyflow_plan') return { result: { version: current, ...plan(base, call.args) } };
   const digest = canonicalJsonSha256(call);
   const operationId = call.args.operationId ?? crypto.randomUUID();
   const previous = base.mcpReceipts?.find((r) => r.id === operationId);
@@ -458,8 +540,7 @@ export function prepare(
   const next = { ...base };
   function finish(details: object, ids: string[]) {
     validateWorkspaceStructure(next);
-    if (call.name === 'studyflow_list' || call.name === 'studyflow_read')
-      throw new StudyError('Expected write.');
+    if (!('preview' in call.args)) throw new StudyError('Expected write.');
     if (call.args.preview) return { result: { ...details, preview: true, version: current } };
     next.mcpReceipts = [
       ...(base.mcpReceipts ?? []).slice(-127),
@@ -467,6 +548,7 @@ export function prepare(
     ];
     return { next, result: { ...details, operationId, version: version(next) } };
   }
+  if (call.name === 'studyflow_timer') return finish(control(next, call.args), []);
   if (call.name === 'studyflow_undo') {
     check(
       checkpoint &&
@@ -474,6 +556,7 @@ export function prepare(
         base.mcpReceipts?.at(-1)?.id === call.args.targetOperationId,
       'Undo unavailable for this operation.',
     );
+    check(checkpoint.after.focusClock === checkpoint.before.focusClock, 'Timer commands cannot be undone.');
     check(
       !base.focusClock?.timer.running && !base.focusClock?.timer.elapsedSeconds,
       'Finish active focus first.',
@@ -494,16 +577,161 @@ export function prepare(
     return finish({ deleted: call.args.id }, [call.args.id]);
   }
   const aliases = new Map<string, string>();
-  const results = call.args.changes.map(({ collection: c, id, alias, values }) => {
-    const old = id ? one(rows(next, c), id) : undefined;
-    const key = id ?? 'mcp-' + crypto.randomUUID();
-    edit(next, c, key, old, resolveReferences(values, aliases));
-    if (alias) {
-      check(!aliases.has(alias), 'Alias already used.');
-      aliases.set(alias, key);
-    }
-    return { collection: c, id: key, alias, action: old ? 'update' : 'create', fields: Object.keys(values) };
-  });
+  let count = 0;
+  const results = call.args.changes.map(
+    ({ collection: c, id, alias, values, position, replaceText, rating, answers, repeatWeeks, scope }) => {
+      const old = id ? one(rows(next, c), id) : undefined;
+      const key = id ?? 'mcp-' + crypto.randomUUID();
+      const patch = resolveReferences(values, aliases);
+      check(
+        [position, replaceText, rating, answers, repeatWeeks, scope].filter((x) => x !== undefined).length <=
+          1,
+        'Use one special action per change.',
+      );
+      count++;
+      let detail: object = {};
+      if (replaceText) {
+        check(c === 'notes' && id && !('content' in patch), 'Supply one existing note and omit content.');
+        const source = one(next.notes, id).content;
+        const at = source.indexOf(replaceText.find);
+        check(
+          at >= 0 && source.indexOf(replaceText.find, at + 1) < 0,
+          'Expected exactly one matching passage.',
+        );
+        patch.content =
+          source.slice(0, at) + replaceText.replacement + source.slice(at + replaceText.find.length);
+      }
+      if (rating) {
+        check(
+          c === 'flashcards' && id && !Object.keys(patch).length,
+          'Rate a single existing card without other edits.',
+        );
+        const card = one(next.flashcards, id);
+        one(next.decks, card.deckId);
+        const reviewed = applyExactFlashcardReview(
+          { cards: next.flashcards, history: next.cardReviews ?? {} },
+          card,
+          rating,
+          new Date(),
+          true,
+        );
+        check(reviewed, 'Could not review this card.');
+        next.flashcards = reviewed.cards;
+        next.cardReviews = reviewed.history;
+        detail = { nextReviewDate: one(next.flashcards, id).nextReviewDate };
+      } else if (answers) {
+        check(
+          c === 'quizzes' && id && !Object.keys(patch).length,
+          'Grade an existing quiz without changing it.',
+        );
+        const q = one(next.quizzes, id);
+        check(
+          q.questions.length > 0 && Object.keys(answers).length === q.questions.length,
+          'Answer every question. Use an empty string for skipped items.',
+        );
+        for (const k of Object.keys(answers)) one(q.questions, k);
+        const graded = gradePracticeTest(q.questions, answers);
+        const attempt = {
+          id: crypto.randomUUID(),
+          at: new Date().toISOString(),
+          score: graded.scorePercent,
+          review: {
+            objectiveScoring: 'exact-v1' as const,
+            questions: structuredClone(q.questions),
+            answers,
+            marks: {},
+          },
+        };
+        next.quizzes = replace(next.quizzes, {
+          ...q,
+          lastScore: attempt.score,
+          attempts: [...(q.attempts ?? []), attempt],
+        });
+        next.xpPoints = (next.xpPoints ?? 0) + 80;
+        detail = {
+          ...graded,
+          attemptId: attempt.id,
+          shortAnswerMethod: 'exact text ignoring case and outer spaces',
+        };
+      } else if (scope) {
+        check(
+          c === 'sessions' && id && !('date' in patch) && !('linkedTaskId' in patch),
+          'Series edits require an existing block. Move dates or links individually.',
+        );
+        const anchor = one(next.sessions, id);
+        check(anchor.seriesId, 'Select a weekly series created through MCP.');
+        const group = next.sessions.filter(
+          (s) =>
+            s.seriesId === anchor.seriesId &&
+            s.status === 'upcoming' &&
+            (scope === 'series' || s.date >= anchor.date),
+        );
+        check(group.length, 'No upcoming matches.');
+        count += group.length - 1;
+        for (const block of group) edit(next, c, block.id, block, patch);
+        detail = { affectedIds: group.map((b) => b.id) };
+      } else {
+        edit(next, c, key, old, patch);
+        if (position !== undefined) {
+          check(
+            c === 'units' || c === 'chapters' || c === 'topics',
+            'Position is only available for syllabus rows.',
+          );
+          const ref = pick(c, one(rows(next, c), key));
+          const s = one(next.subjects, String(ref.subjectId));
+          function ordered<T extends Row>(all: T[]) {
+            const item = one(all, key);
+            const rest = all.filter((x) => x.id !== key);
+            check(position! <= rest.length, 'Position is outside the destination.');
+            rest.splice(position!, 0, item);
+            return rest;
+          }
+          if (c === 'units') s.units = ordered(s.units ?? []);
+          else if (c === 'topics') {
+            const ch = one(s.chapters, String(ref.chapterId));
+            s.chapters = replace(s.chapters, { ...ch, topics: ordered(ch.topics) });
+          } else {
+            const group = ordered(s.chapters.filter((ch) => ch.unitId === ref.unitId));
+            s.chapters = s.chapters.map((ch) => (ch.unitId === ref.unitId ? group.shift()! : ch));
+          }
+        }
+        if (repeatWeeks) {
+          check(c === 'sessions' && !old, 'Repeat only new sessions.');
+          const first = one(next.sessions, key);
+          check(!first.linkedTaskId, 'Repeating classes cannot reuse a single task.');
+          count += repeatWeeks - 1;
+          const seriesId = crypto.randomUUID();
+          next.sessions = next.sessions.filter((s) => s !== first);
+          const ids: string[] = [];
+          for (let n = 0; n < repeatWeeks; n++) {
+            const item = {
+              ...first,
+              seriesId,
+              date: shift(first.date, 7 * n),
+              id: n ? 'mcp-' + crypto.randomUUID() : key,
+            };
+            next.sessions.push(item);
+            ids.push(item.id);
+          }
+          detail = { seriesId, affectedIds: ids };
+        }
+      }
+      check(count <= 100, 'A batch may affect up to 100 requested records.');
+      if (alias) {
+        check(!aliases.has(alias), 'Alias already used.');
+        aliases.set(alias, key);
+      }
+      return {
+        collection: c,
+        id: key,
+        alias,
+        action: old ? 'update' : 'create',
+        fields: Object.keys(patch),
+        ...detail,
+      };
+    },
+  );
+  if (next.sessions !== base.sessions) validateCalendar(base, next);
   return finish(
     { results },
     results.map((item) => item.id),

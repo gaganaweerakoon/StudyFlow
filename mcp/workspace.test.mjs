@@ -276,3 +276,115 @@ test('undo restores one coordinated edit and refuses concurrent changes', () => 
     /changed/,
   );
 });
+
+const inspect = (w, view, options = {}) =>
+  prepare(w, { name: 'studyflow_inspect', args: { view, ...options } }).result;
+test('move and position a topic while keeping its identity, preserve a note on ambiguous edits', () => {
+  const w = populated(),
+    s = w.subjects[0],
+    t = s.chapters[0].topics[0];
+  const dest = apply(w, change('chapters', { title: 'Destination', subjectId: s.id, unitId: s.units[0].id }));
+  const moved = apply(dest, {
+    ...change('topics', { chapterId: dest.subjects[0].chapters[1].id }, undefined, t.id),
+    position: 0,
+  });
+  assert.deepEqual(moved.subjects[0].chapters[1].topics, [t]);
+  assert.equal(moved.subjects[0].chapters[0].topics.length, 0);
+  const patch = {
+    ...change('notes', {}, undefined, w.notes[0].id),
+    replaceText: { find: '$subject', replacement: '$F=ma$' },
+  };
+  assert.match(apply(w, patch).notes[0].content, /F=ma/);
+  assert.throws(() => apply(w, { ...patch, replaceText: { find: '#', replacement: 'x' } }), /exactly one/);
+});
+test('review and grade with the same domain scoring, preserve old quiz versions and reports', () => {
+  const w = populated(),
+    card = w.flashcards[0],
+    q = w.quizzes[0],
+    question = q.questions[0];
+  assert.equal(inspect(w, 'practice', { id: q.id }).items[0].correctAnswer, undefined);
+  assert.equal(inspect(w, 'due').items[0].back, undefined);
+  const graded = apply(
+    w,
+    { ...change('flashcards', {}, undefined, card.id), rating: 'hard' },
+    { ...change('quizzes', {}, undefined, q.id), answers: { [question.id]: 'watt' } },
+  );
+  assert.equal(graded.flashcards[0].reviewCount, 1);
+  assert.equal(Object.values(graded.cardReviews)[0], 1);
+  assert.equal(graded.quizzes[0].lastScore, 0);
+  const edited = apply(
+    graded,
+    change('quizzes', { questions: [{ ...question, prompt: 'Rewritten' }] }, undefined, q.id),
+  );
+  assert.equal(inspect(edited, 'mistakes').items[0].prompt, question.prompt);
+  assert.throws(() => apply(w, { ...change('quizzes', {}, undefined, q.id), answers: { fake: 'x' } }));
+  const report = inspect(w, 'progress', { from: date, through: date });
+  assert.equal(report.items[0].plannedSeconds, 5400);
+  assert.equal(report.items[0].actualSeconds, 600);
+});
+test('planner keeps whole lessons, reports shortfall, uses dependencies and avoids existing slots', () => {
+  const w = apply(
+    empty,
+    ...[1, 2, 3, 4, 5, 6].map((i) =>
+      change('tasks', { title: 'Recording ' + i, recording: { totalSeconds: 10800 } }),
+    ),
+  );
+  const args = {
+    from: date,
+    through: '2024-09-23',
+    startHour: 8,
+    endHour: 13,
+    dailyMinutes: 300,
+    taskIds: w.tasks.map((t) => t.id),
+  };
+  const draft = prepare(w, { name: 'studyflow_plan', args }).result;
+  assert.equal(w.sessions.length, 0);
+  assert.equal(draft.changes.length, 3);
+  assert.equal(draft.unscheduledMinutes, 540);
+  const fast = prepare(w, { name: 'studyflow_plan', args: { ...args, speed: 1.2 } }).result;
+  assert.equal(fast.changes.length, 6);
+  const saved = apply(w, ...fast.changes);
+  assert.equal(saved.sessions.length, 6);
+  assert.throws(() => apply(saved, ...fast.changes), /conflict/);
+  const deps = apply(w, change('tasks', { prerequisiteIds: [w.tasks[1].id] }, undefined, w.tasks[0].id));
+  assert.match(prepare(deps, { name: 'studyflow_plan', args }).result.unscheduled[0].reason, /prerequisite/);
+  assert.throws(
+    () => apply(deps, change('tasks', { prerequisiteIds: [w.tasks[0].id] }, undefined, w.tasks[1].id)),
+    /Circular/,
+  );
+});
+test('weekly blocks can be edited singly or from the selected week', () => {
+  const w = apply(empty, {
+    ...change('sessions', { date, title, startHour: 8, durationHours: 2 }),
+    repeatWeeks: 4,
+  });
+  assert.equal(w.sessions.length, 4);
+  const edits = apply(w, {
+    ...change('sessions', { startHour: 9 }, undefined, w.sessions[2].id),
+    scope: 'future',
+  });
+  assert.deepEqual(
+    edits.sessions.map((s) => s.startHour),
+    [8, 8, 9, 9],
+  );
+  assert.equal(inspect(w, 'agenda', { from: date, through: '2024-09-30' }).total, 2);
+});
+test('new connections deny every sensitive operation, including nested and indirect changes', async () => {
+  const { required, defaults } = await import('../src/mcp/permissions.ts');
+  assert.ok(Object.values(defaults()).every((x) => !x));
+  const grants = required({
+    name: 'studyflow_apply',
+    args: {
+      version: version(empty),
+      changes: [change('tasks', { title }), change('notes', { title }), change('focusHistory', {})],
+    },
+  });
+  assert.deepEqual(new Set(grants), new Set(['edit', 'bulk', 'notes', 'history']));
+  assert.deepEqual(
+    required({
+      name: 'studyflow_timer',
+      args: { operationId: 'test-123', version: version(empty), action: 'discard' },
+    }),
+    ['timer', 'remove'],
+  );
+});

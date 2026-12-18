@@ -37,7 +37,7 @@ The OAuth grant is limited by local permissions in Advanced. Those permissions c
 - **studyflow_apply** accepts the latest version and up to 100 changes. Omit an ID to create. For edits supply the exact ID and changed fields. An array replaces that field. Use `preview: true` for validation without saving. IDs in a preview are temporary. Assign an alias such as `chapter` to a creation and use `$chapter` in a subsequent ID field in the same batch.
 - **studyflow_delete** takes the current version, collection and exact ID. Linked and protected records have deletion restrictions. Archive syllabus items when possible.
 
-Planner sessions and recorded focus history are separate. The connector does not expose raw SQL, credentials, local files, PDF bytes, Pip history, arbitrary settings or every UI action. Recurring series, live timers and review grading remain in the app. The public request limit is 512 KiB. One call can run at a time. Check records after timeouts or concurrent edits.
+Planner sessions and recorded focus history are separate. The connector does not expose raw SQL, credentials, local files, PDF bytes, Pip history, arbitrary settings or every UI action. See [the capability matrix](CAPABILITIES.md) for recurring sessions, timer controls, study reports, flashcard reviews and practice grading. The public request limit is 512 KiB. One call can run at a time. Check records after timeouts or concurrent edits.
 
 ## Verification
 
