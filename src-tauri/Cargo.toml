@@ -1,6 +1,6 @@
 [package]
 name = "studyflow"
-version = "2.1.3"
+version = "2.1.5"
 description = "StudyFlow desktop workspace"
 edition = "2021"
 publish = false
@@ -9,7 +9,6 @@ publish = false
 default = ["connected"]
 connected = []
 offline = []
-mcp = ["offline"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
