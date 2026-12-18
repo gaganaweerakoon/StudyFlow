@@ -1,3 +1,4 @@
+import { focusAction } from '../../utils/presentationLabels';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search,
@@ -77,6 +78,7 @@ export const CommandPalette: React.FC = () => {
     }
   }, [commandPaletteOpen]);
 
+  const focusTitle = focusAction(focusTimer).palette;
   const items = useMemo<CommandItem[]>(() => {
     const close = () => setCommandPaletteOpen(false);
     const q = query.trim().toLowerCase();
@@ -96,13 +98,13 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'act-focus',
         section: 'Quick Actions',
-        title: focusTimer.running ? 'Open Active Focus Timer' : 'Start Focus Session (25m Pomodoro)',
+        title: focusTitle,
         subtitle: 'Jump directly into distraction-free deep work',
         icon: Timer,
         onSelect: () => {
           close();
           setRoute('focus');
-          if (!focusTimer.running) toggleFocusRunning();
+          if (!focusTimer.running && !focusTimer.completionModalOpen) toggleFocusRunning();
         },
       },
       {
@@ -196,6 +198,8 @@ export const CommandPalette: React.FC = () => {
     subjects,
     tasks,
     notes,
+    focusTitle,
+    focusTimer.completionModalOpen,
     focusTimer.running,
     setCommandPaletteOpen,
     setActiveModal,

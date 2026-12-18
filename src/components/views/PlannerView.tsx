@@ -1,4 +1,5 @@
 import './planner.css';
+import { describeTimezone } from '../../utils/timezones';
 import { useCalendarZone } from '../../study/calendarZone';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -124,7 +125,6 @@ function isStudyBlock(ses: StudySession): boolean {
 export const PlannerView: React.FC = () => {
   const {
     sessions,
-    legacyCalendar,
     subjects,
     tasks,
     addSession,
@@ -701,11 +701,7 @@ export const PlannerView: React.FC = () => {
     return formatWeekRange(weekDays[0].date, weekDays[6].date);
   }, [viewMode, activeDayObj.date, monthMeta.label, weekDays]);
 
-  const timezoneLabel = legacyCalendar
-    ? Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
-        .formatToParts(now)
-        .find((part) => part.type === 'timeZoneName')?.value ?? 'LOC'
-    : 'PST';
+  const timezoneLabel = useMemo(() => describeTimezone(zone, now).offsetLabel, [zone, now]);
 
   // Agenda grouped sessions
   const agendaGroups = useMemo(() => {
@@ -1099,8 +1095,8 @@ export const PlannerView: React.FC = () => {
                     backgroundColor: 'var(--bg-surface-subtle)',
                   }}
                 >
-                  <div className="sticky left-0 bg-[var(--bg-surface-subtle)] z-10 p-2 text-[10.5px] font-mono-num text-[var(--text-muted)] text-center self-center">
-                    {timezoneLabel}
+                  <div className="sticky left-0 bg-[var(--bg-surface-subtle)] z-10 px-1 text-[11px] font-mono-num text-[var(--text-secondary)] text-center self-center" title={zone}>
+                    <span className="inline-block max-w-full [overflow-wrap:anywhere]">UTC<wbr />{timezoneLabel.slice(3)}</span>
                   </div>
                   {displayedDays.map((d) => {
                     const loadHrs = getWorkloadForDate(d.date);
