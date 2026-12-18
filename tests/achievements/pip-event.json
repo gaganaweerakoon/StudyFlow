@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "grant_key": "[\"fixture-A\",\"fixture-W\",\"ach.deep_focus_craft\",1,\"once\"]",
+  "owner": "fixture-A",
+  "workspace": "fixture-W",
+  "achievement_id": "ach.deep_focus_craft",
+  "tier": 1,
+  "awarded_at": "2026-12-31T18:50:00.000Z",
+  "historical": false,
+  "reason_code": "focus.separated_blocks",
+  "reason_parameters": { "blocks": 8 },
+  "unlocked_cosmetic_ids": []
+}

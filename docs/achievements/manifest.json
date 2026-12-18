@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "budget_bytes": 3145728,
+  "shipped_art_files": [],
+  "shipped_art_bytes": 0,
+  "active": { "medal.deep_focus_craft.t1": "lucide-react/Award" },
+  "planned_raster_masters": {
+    "medal.sustainable_rhythm": ["t1", "t2", "t3", "t4"],
+    "medal.deep_focus_craft": ["t1", "t2", "t3", "t4"],
+    "medal.planning_accuracy": ["t1", "t2", "t3", "t4"],
+    "medal.backlog_recovery": ["t1", "t2", "t3"],
+    "medal.meaningful_delivery": ["t1", "t2", "t3", "t4"],
+    "medal.milestone_finisher": ["t1", "t2", "t3"],
+    "medal.personal_calibration": ["t1", "t2"],
+    "medal.long_horizon": ["t1", "t2", "t3"],
+    "medal.subject_comeback": ["d1"],
+    "medal.quiet_recovery": ["d1"],
+    "trophy": ["milestone_obelisk", "four_season_astrolabe"],
+    "cosmetic": ["pip_lantern_scarf", "pip_brass_timer_pin", "pip_bookmark_satchel", "pip_astrolabe_cap"],
+    "illustration": ["craft_tray"]
+  },
+  "planned_fallbacks": ["bronze", "silver", "gold", "platinum", "discovery"],
+  "text_only_titles": ["steady_pace", "clear_planner", "backlog_breaker", "finisher", "self_calibrated", "four_season_scholar"]
+}
