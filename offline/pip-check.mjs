@@ -18,6 +18,7 @@ const connect=config.app.security.csp.split(';').map(s=>s.trim()).find(s=>s.star
 assert.equal(connect,"connect-src 'self' ipc: http://ipc.localhost")
 assert.match(auth,/user:\s*null/)
 assert.doesNotMatch(auth,/firebase\/auth|signInWithPopup|onAuthStateChanged/)
+assert.match(read('src/main.tsx'),/host\.workspace\.offlineAchievements=true;/)
 assert.match(read('src/main.tsx'),/await openDesktopWorkspace\(\)/)
 assert.match(read('src/main.tsx'),/window=focus-timer|focus-timer/)
 assert.match(shell,/<AssistantProvider[^>]*desktopUsage=\{desktopUsage\}[^>]*desktopHistory=\{desktopHistory\}/)

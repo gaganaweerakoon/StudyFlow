@@ -162,8 +162,13 @@ try:
                                       if x.window_text().strip() == label and x.is_enabled()), None))
 
     def timer_value():
-        return next((x.window_text() for x in overlay.descendants()
-                     if re.fullmatch(r'(?:[0-9]{2}:)?[0-9]{2}:[0-9]{2}', x.window_text())), None)
+        # WebView2 may expose only the named timer, since the toggle button
+        # has an accessible action label instead of a separate digits node.
+        for item in overlay.descendants():
+            match = re.fullmatch(r'(?:(?:time remaining|overtime|elapsed time),\s*)?'
+                                 r'(\+?(?:\d{2}:)?\d{2}:\d{2})', item.window_text().strip(), re.I)
+            if match:
+                return match.group(1)
 
     control(overlay, 'Pause')
     time.sleep(2)
@@ -201,6 +206,8 @@ try:
     print('Native pause, minimize, resume, resize, hide and single-window reuse passed')
 except Exception:
     print('Open windows', [(w.window_text()[:80], w.process_id()) for w in desktop.windows()][:15])
+    if 'overlay' in globals():
+        print('Timer', [x.window_text()[:80] for x in overlay.descendants()][:35])
     if 'win' in globals():
         print([x.window_text()[:100] for x in win.descendants() if x.window_text()][:80])
     raise

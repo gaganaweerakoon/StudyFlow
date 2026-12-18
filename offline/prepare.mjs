@@ -15,7 +15,7 @@ assert.deepEqual(normalize([pair[1]]),[pair[1]])
 assert.deepEqual(normalize(normalize(pair)),normalize(pair))
 write('src/sleep.mjs',load('offline/sleep.mjs'))
 write('src/OfflineImport.tsx',load('offline/OfflineImport.tsx.in'))
-edit('src/main.tsx',s=>splice(s,'  const path =','  root.render(<p role="status"').replace('await openDesktopWorkspace();','await openDesktopWorkspace();\n    window.offlineHost=host;'))
+edit('src/main.tsx',s=>splice(s,'  const path =','  root.render(<p role="status"').replace('await openDesktopWorkspace();','await openDesktopWorkspace();\n    host.workspace.offlineAchievements=true;\n    window.offlineHost=host;'))
 // Keep the original assistant route, floating Pip, local history, focus timer overlay, updater and model usage.
 // Drop the account gates and calendar publishers only in this build.
 edit('src/App.tsx',s=>s.split('function AccountWorkspace(')[0].replace('<Onboarding/>','')

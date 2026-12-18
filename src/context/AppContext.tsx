@@ -627,6 +627,7 @@ export interface ExactDesktopWorkspaceWriter {
 }
 
 export interface WorkspacePersistence {
+  offlineAchievements?: boolean;
   desktopSession?: {
     sync?: import('../desktop/workspaceHost').DesktopBinding['sync'];
     session: import('../account/session').Session;
@@ -4407,7 +4408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const achievementReview = useMemo(() => ({acceptedPhone: approvedHistory?.ids}), [approvedHistory]);
   const cabinet = useCabinet(
     {demo: demo || !!sampleWorkspace, desktop, browserUserId, session: workspace?.desktopSession?.session},
-    !!workspace && !reviewedFixture && (!inbox || !!approvedHistory) && !workspaceReplacementRef.current,
+    !!workspace?.offlineAchievements && !reviewedFixture && (!inbox || !!approvedHistory) && !workspaceReplacementRef.current,
     preferences.calendarZone ?? getDeviceTimeZone(), achievementReview,
     {tasks, goals, sessions: savedSessions, history: visibleHistory, timer: focusTimer},
     achievements, committedAwards, setAchievements, !!saveError,
