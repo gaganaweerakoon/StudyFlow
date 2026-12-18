@@ -55,6 +55,7 @@ export default function Bridge() {
   const prior = useRef<{ id: string; grants: Permission[] } | undefined>(undefined);
   const [choices, setChoices] = useState(grants.current);
   function change(key: Permission, on: boolean) {
+    if (!active.current || active.current.epoch !== live.current.getTaskWorkspaceEpoch() || pin) return;
     grants.current = { ...grants.current, [key]: on };
     setChoices(grants.current);
   }
@@ -324,7 +325,12 @@ export default function Bridge() {
         </form>
       )}
       <div className="pt-4 border-t border-[var(--border-subtle)]">
-        <Access key={connection?.id ?? 'off'} grants={choices} change={change} disabled={busy} />
+        <Access
+          key={connection?.id ?? 'off'}
+          grants={choices}
+          change={change}
+          disabled={busy || !connection || !!pin}
+        />
       </div>
       {status && <p role="status">{status}</p>}
     </section>,

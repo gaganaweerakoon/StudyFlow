@@ -17,8 +17,9 @@ export function Access({
       <div className="space-y-1">
         <h3 className="font-semibold">Access for this connection</h3>
         <p className="text-xs text-[var(--text-muted)]">
-          By default ChatGPT can read study records except private notes and folders. Extra permissions reset
-          on disconnect. Turning a permission off blocks new requests. A save already in progress may finish.
+          {disabled && 'Connect and authorize first. '}By default ChatGPT can read study records except
+          private notes and folders. Extra permissions reset on disconnect. Turning a permission off blocks
+          new requests. A save already in progress may finish.
         </p>
       </div>
       <div className="divide-y divide-[var(--border-subtle)]">
@@ -32,7 +33,7 @@ export function Access({
               type="checkbox"
               role="switch"
               aria-label={permissions[key][0]}
-              className="relative cursor-pointer appearance-none h-5 w-9 shrink-0 rounded-full bg-slate-400 checked:bg-[var(--accent)] after:content-[''] after:absolute after:h-4 after:w-4 after:left-0.5 after:top-0.5 after:rounded-full after:bg-white checked:after:translate-x-4 focus-visible:outline-2"
+              className="relative cursor-pointer disabled:cursor-not-allowed appearance-none h-5 w-9 shrink-0 rounded-full bg-slate-400 checked:bg-[var(--accent)] after:content-[''] after:absolute after:h-4 after:w-4 after:left-0.5 after:top-0.5 after:rounded-full after:bg-white checked:after:translate-x-4 focus-visible:outline-2"
               disabled={disabled}
               checked={grants[key]}
               onChange={(e) => {

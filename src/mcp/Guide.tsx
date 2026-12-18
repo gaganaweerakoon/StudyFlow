@@ -61,6 +61,37 @@ export function Guide() {
           {title}
         </h3>
         <p className="my-3 leading-relaxed">{body}</p>
+        {i === 0 && (
+          <details className="my-3 rounded-lg bg-[var(--accent-soft)] px-3 py-2">
+            <summary className="cursor-pointer font-medium">
+              How do I get an HTTPS address for a test?
+            </summary>
+            <p className="mt-2">
+              If you trust Cloudflare and have cloudflared installed, open PowerShell on this PC and run the
+              following command. This makes the relay publicly reachable through Cloudflare. Use a disposable
+              workspace.
+            </p>
+            <code className="block my-2 break-all select-all">
+              cloudflared tunnel --url http://127.0.0.1:43180
+            </code>
+            <p>
+              Copy the generated https://…trycloudflare.com address into StudyFlow. Keep PowerShell open until
+              you disconnect, then press Ctrl+C there. The address changes on restart. For regular use,
+              configure a stable HTTPS address with your provider.
+            </p>
+          </details>
+        )}
+        {i === 1 && (
+          <details className="my-3 rounded-lg bg-[var(--accent-soft)] px-3 py-2">
+            <summary className="cursor-pointer font-medium">The server cannot be found</summary>
+            <p className="mt-2">
+              Keep StudyFlow and your tunnel running. Open your own HTTPS address with{' '}
+              <code className="break-all">/.well-known/oauth-authorization-server</code> added to the end.
+              Check for an issuer matching your address. If this fails, check forwarding for all paths. If the
+              address changed, update the plugin and authorize again.
+            </p>
+          </details>
+        )}
         {images['./guide/' + image + '.jpg'] && (
           <img
             className="mx-auto max-h-[48vh] rounded-lg border border-[var(--border-subtle)]"

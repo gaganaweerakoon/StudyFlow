@@ -108,14 +108,12 @@ try {
     }
   }
   await capture('setup', page.locator('#mcp-settings').locator('..').locator('..'));
-  await permission('Edit study records').click();
-  await capture('confirm', page.getByRole('dialog'));
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  assert.equal(await permission('Edit study records').isChecked(), false);
+  assert.ok(await permission('Edit study records').isDisabled());
   await page.getByRole('combobox', { name: 'Connection method' }).selectOption('external');
   await page.locator('input[name=key]').fill(relay.key);
   await button('Connect workspace').click();
   const pin = await page.locator('#mcp-settings code').innerText();
+  assert.ok(await permission('Edit study records').isDisabled());
   await capture('pair', page.locator('#mcp-settings'), {
     mask: [page.locator('#mcp-settings code')],
     maskColor: '#64748b',
@@ -242,6 +240,10 @@ try {
   assert.match(await call('apply', args, true), /Disabled/);
   assert.match(await call('list', { collection: 'notes' }, true), /Private notes/);
 
+  await permission('Edit study records').click();
+  await capture('confirm', page.getByRole('dialog'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await permission('Edit study records').isChecked(), false);
   await enable('Edit study records');
   await enable('Private notes');
   assert.match(await call('apply', args, true), /Bulk changes/);
@@ -337,6 +339,8 @@ try {
   assert.ok((await timer('finish')).saved);
   assert.equal((await call('list', { collection: 'focusHistory' })).total, 1);
   await button('Disconnect ChatGPT').click();
+  assert.ok(await permission('Edit study records').isDisabled());
+  for (const toggle of await page.getByRole('switch').all()) assert.equal(await toggle.isChecked(), false);
   assert.equal(await permission('Edit study records').isChecked(), false);
   await page.waitForTimeout(300);
   assert.equal((await fetch(base + '/mcp', { headers })).status, 401);
