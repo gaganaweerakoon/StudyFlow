@@ -22,11 +22,23 @@ edit('src/App.tsx',s=>s.split('function AccountWorkspace(')[0].replace('<Onboard
  .replace(/^import .* from '(?:\.\/companion\/DesktopPairing|\.\/integrations\/googleCalendar\/NativeCalendarSettingsCard|\.\/firebase\/[^']+|\.\/components\/auth\/[^']+|\.\/siteMode|\.\/browserWorkspace)';$/gm,'')+
 `import {BackupSchedule} from './OfflineImport';
 import {InterruptedFocus} from './components/focus/StudyRecordEditor';
-export default function App({workspace,desktopUsage,desktopHistory}){
+export default function App({workspace,desktopUsage,desktopHistory}: {workspace:WorkspacePersistence;desktopUsage?:DesktopUsage;desktopHistory?:DesktopHistory}){
 return <ErrorBoundary><AppProvider workspace={workspace}><BackupSchedule /><InterruptedFocus /><AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}><UpdateProvider><StudyFlowShell /></UpdateProvider></AssistantProvider></AppProvider></ErrorBoundary>
 }`)
-write('src/firebase/AuthContext.tsx',`export const AuthProvider=({children})=>children
-const local={user:null,authReady:true,syncing:false,signingIn:false,profile:null}
+// Preserve the source type contract without linking an auth runtime.
+const authTypes=load('src/firebase/AuthContext.tsx').match(/export interface CloudUserProfile[\s\S]+?(?=const FirebaseAuthContext =)/)
+assert.ok(authTypes)
+write('src/firebase/OfflineAuth.d.ts',`import type {User} from 'firebase/auth'
+import type {CloudUserProfileInput,SanitizedUserProfileData} from './profileValidation'
+${authTypes[0].replace('interface FirebaseAuthContextValue','export interface FirebaseAuthContextValue')}`)
+write('src/firebase/AuthContext.tsx',`import type {FirebaseAuthContextValue} from './OfflineAuth'
+export const AuthProvider=({children}: React.PropsWithChildren)=>children
+const unavailable=async()=>{throw new Error('Accounts are unavailable in StudyFlow Offline')}
+const local: FirebaseAuthContextValue={
+  user:null,authReady:true,syncing:false,signingIn:false,cloudProfile:null,syncingProfile:false,
+  authError:'',clearAuthError:()=>{},signInWithGoogle:unavailable,signOutGoogle:unavailable,
+  signOutFromGoogle:unavailable,saveCloudProfilePatch:unavailable,syncProfileToCloud:unavailable
+}
 export function useAuth(){return local}
 export const useFirebaseAuth=useAuth`)
 edit('src/assistant/AssistantSettings.tsx',s=>s.replace("import { PhoneDeliverySettings } from './PhoneDeliverySettings';",'').replace('{desktop && <PhoneDeliverySettings />}',''))

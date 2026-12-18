@@ -34,7 +34,7 @@ assert.equal(pipState({...test,geminiHealth:'failed'},true)[0],'Request failed')
 let chat = load(chatFile)
 const marker = 'export function AssistantChat('
 assert(chat.includes(marker))
-chat = chat.replace(marker, pipState.toString()+'\n\n'+marker)
+chat = chat.replace(marker, pipState.toString().replace('(assistant, configured)', '(assistant: ReturnType<typeof useAssistant>, configured: boolean)')+'\n\n'+marker)
 const keyLine = 'const configured = assistant.configured.includes(assistant.settings.provider);'
 assert(chat.includes(keyLine))
 chat = chat.replace(keyLine,keyLine+'\n  const [pipStatus, pipGuidance] = pipState(assistant, configured);')

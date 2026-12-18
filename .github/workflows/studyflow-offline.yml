@@ -49,6 +49,9 @@ jobs:
       - name: Prepare offline desktop checkout
         run: node offline/prepare.mjs
 
+      - name: Type-check prepared Offline app
+        run: bun run lint
+
       - name: Run offline boundary and migration checks
         run: node offline/pip-check.mjs
 

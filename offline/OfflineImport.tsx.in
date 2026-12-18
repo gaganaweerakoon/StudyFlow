@@ -5,8 +5,10 @@ import { countWorkspaceItems, validateWorkspaceStructure } from './desktop/datab
 import { useApp, type WorkspaceSnapshot } from './context/AppContext';
 import { hasOverlaySession } from './utils/focusOverlay';
 
-type Host = {flush():Promise<void>;workspace:{writer:ReturnType<typeof import('./desktop/storage').snapshotWriter<WorkspaceSnapshot>>}};
-const host = () => (window as unknown as Window & {offlineHost: Host}).offlineHost;
+declare global {
+  interface Window { offlineHost: Awaited<ReturnType<typeof import('./desktop/workspaceHost').openDesktopWorkspace>> }
+}
+const host = () => window.offlineHost;
 type Info = { path:string; times:(number|null)[]; error?:string };
 let latest:ReturnType<typeof useApp> | undefined;
 let lastRevision = -1;

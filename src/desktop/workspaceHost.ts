@@ -72,7 +72,7 @@ export async function openDesktopWorkspace(binding?: DesktopBinding) {
     const results = await Promise.allSettled([writer.flush(),usageWriter.flush(),historyWriter.flush()]);
     if (results.some(r=>r.status==='rejected')) throw new Error('Local changes need recovery');
   }
-  const workspace: WorkspacePersistence = {initial, writer};
+  const workspace: WorkspacePersistence & { writer: typeof writer } = {initial, writer};
   if (binding) {
     const {sessions}=binding;
     const session=sessionHandle!;
