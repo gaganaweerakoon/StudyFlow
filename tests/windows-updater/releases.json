@@ -1,0 +1,44 @@
+{
+  "2.0.2": {
+    "latest.json": [
+      899,
+      "4fd2a6cf9b16e1209981d1d78d2ff6234c0b70b54cccdd370a2f3c6b1599719e"
+    ],
+    "StudyFlow-Offline_2.0.2_x64-setup.exe": [
+      8072184,
+      "64b6e07a26199d9f5346c105c270cabe660897a6cbddf37d564ab9a63761be20"
+    ],
+    "StudyFlow-Offline_2.0.2_x64-setup.exe.sig": [
+      448,
+      "3339483972b6579d866f664afb58f9522396a923c29f2379be144ce928704172"
+    ]
+  },
+  "2.0.1": {
+    "latest.json": [
+      886,
+      "a9d69400cec17be95c2d158ad6928556486b8119e705c6a0270317bd37377ba5"
+    ],
+    "StudyFlow-Offline_2.0.1_x64-setup.exe": [
+      8061106,
+      "cfaf46db249d8380f0e296c475188d7cd3ce2a7f4a1b4e8ec7449d20378a588d"
+    ],
+    "StudyFlow-Offline_2.0.1_x64-setup.exe.sig": [
+      448,
+      "1adf0437484e2da0e3d5be25bf0cce12f4f832c63925ad482f88fbabb0e40005"
+    ]
+  },
+  "2.0.0": {
+    "latest.json": [
+      1012,
+      "91cc6cfd38a82ed687ca479eace8e92ad33a73aa4bf6f4ef424721e57e329947"
+    ],
+    "StudyFlow-Offline_2.0.0_x64-setup.exe": [
+      7696140,
+      "a137368d08b1188957b50dac99dc4478310b373e07659ebf2815bcef5a0a56d4"
+    ],
+    "StudyFlow-Offline_2.0.0_x64-setup.exe.sig": [
+      448,
+      "61f7b9cea7a687b6538435926ce4a70ed85f4644e2e23999d6e431dd8a3bc8b1"
+    ]
+  }
+}
