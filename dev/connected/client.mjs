@@ -5,7 +5,7 @@ import {scope,devices,requirePilot} from './study.mjs'
 
 // Enrollment is a separate challenge. Trust the authority and PC public keys
 // only after out-of-band operator verification on this disposable profile.
-export async function connectPhone({study,port,key,dial,config,confirm,now=Date.now}){
+export async function connectPhone({study,port,key,dial,config,confirm,dropCompletion=()=>false,now=Date.now}){
   const {address,enroll,sync,authority,pc,invitation,pairId}=config
   const peer=await port.read('pin')
   if(peer)requirePilot(peer.data.authority===authority&&peer.data.pc===pc)
@@ -41,7 +41,14 @@ export async function connectPhone({study,port,key,dial,config,confirm,now=Date.
     link.signal.addEventListener('abort',()=>socket.close(),{once:true})
     await study.attach(link,async(_,request,signal)=>{
       signal.addEventListener('abort',close,{once:true})
-      try{return await link.openJson(await socket.send(await link.sealJson(request)))}
+      try{
+        const reply=await link.openJson(await socket.send(await link.sealJson(request)))
+        // Optional pilot fault after acceptance but before the replica sees a receipt.
+        if(request.kind==='push' && request.operation.entityType==='task' &&
+          request.operation.changedFields.completed===true && reply.status==='accepted' && dropCompletion())
+          throw Error('Simulated lost completion reply')
+        return reply
+      }
       catch(e){close();throw e}
       finally{signal.removeEventListener('abort',close)}
     })

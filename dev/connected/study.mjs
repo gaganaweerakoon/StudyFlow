@@ -153,13 +153,19 @@ export function openStudy(platform,port,{now=Date.now,wait}={}){
   async function share(){
     const data=await replica.snapshot()
     requirePilot(data.mode!=='independent')
-    return replica.share(data.mode,data.local.map(l=>l.operation.operationId))
+    requirePilot(!data.reviews.length)
+    return replica.share(data.mode,data.local.filter(l=>data.journal.changes.some(o=>
+      o.operationId===l.operation.operationId)).map(l=>l.operation.operationId))
   }
   async function sync(){
     await recover()
     const result=await replica.sync('reconnect')
     const state=await view.view()
-    if(result==='synced'&&!state.pending&&!state.reviews.length&&!state.paused){
+    const full=await replica.snapshot()
+    const log=full.pairJournals?.find(r=>r.data.pairId===full.mode.pairId)
+    const route=full.routes.find(r=>r.route.pairId===full.mode.pairId)
+    if(result==='synced'&&!state.pending&&!state.reviews.length&&!state.paused&&
+      (!log||log.data.entries.length===route.cursor)&&route.entries.length===full.journal.changes.length){
       channel.check()
       await change('confirmation',()=>({next:{at:now(),pairId:channel.pairId}}))
     }
@@ -176,10 +182,14 @@ export function openStudy(platform,port,{now=Date.now,wait}={}){
     const reviews=data.reviews.map(r=>({id:r.id,mine:r.mine?.fields.title,other:r.other?.fields.title}))
     const lastConfirmed=route&&confirmed?.pairId===route.route.pairId?confirmed.at:null
     const pending=route?.pending.length??0
-    const settled=online&&lastConfirmed&&!pending&&!reviews.length&&!route?.paused&&
+    // The authoritative host pair log may be ahead of the UI between pulls.
+    const acceptedHead=data.pairJournals?.find(r=>r.data.pairId===route?.route.pairId)?.data.entries.length
+    const settled=online&&lastConfirmed&&(acceptedHead===undefined||acceptedHead===route.cursor)&&!pending&&!reviews.length&&!route?.paused&&
       route.entries.length===data.journal.changes.length&&route.entries.every(e=>
         data.journal.changes.some(op=>op.payloadDigest===e.operation.payloadDigest))
-    return {online,pending,reviews,lastConfirmed,paused:route?.paused,mode:route?'linked':'independent',
+    const unshared=data.local.filter(l=>!route?.pending.includes(l.operation.operationId)&&
+      !route?.acks.some(a=>a.operationId===l.operation.operationId)&&data.journal.changes.some(o=>o.operationId===l.operation.operationId)).length
+    return {online,pending,unshared,reviews,lastConfirmed,paused:route?.paused,mode:route?'linked':'independent',
       task:task&&!task.deleted?{...task.fields,revision:task.revision}:null,
       // Fixture M1 links only to task motion. No additional milestone write.
       milestones:task?.fields.completed&&!task.deleted?[{id:'M1',taskId:'motion',completed:true}]:[],

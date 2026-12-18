@@ -17,6 +17,7 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 
 class MainActivity : Activity() {
+    private var pilot: AutoCloseable? = null
     private lateinit var webView: WebView
     private val pairingWorker = Executors.newSingleThreadExecutor()
 
@@ -231,12 +232,19 @@ class MainActivity : Activity() {
                 insets
             }
         }
+        if (BuildConfig.DEBUG && packageName == "io.github.gaganaweerakoon.studyflow.connectedpilot") {
+            // The class exists only in the isolated connected debug source set.
+            pilot = Class.forName("io.github.gaganaweerakoon.studyflow.PilotBridge")
+                .getConstructor(WebView::class.java).newInstance(webView) as AutoCloseable
+            webView.addJavascriptInterface(pilot!!, "StudyFlowTestDevice")
+        }
         setContentView(webView)
         webView.loadUrl("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/index.html")
     }
 
     override fun onDestroy() {
         (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        pilot?.close()
         pairingWorker.shutdownNow()
         webView.destroy()
         super.onDestroy()
