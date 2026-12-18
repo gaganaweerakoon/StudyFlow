@@ -2,18 +2,12 @@ import type { WorkspaceEdit } from './workspaceEdit';
 
 export type ReviewSelection = Record<number, string[] | boolean>;
 export const isDestructiveEdit = (edit: WorkspaceEdit) => Boolean(edit.destructive || edit.action.startsWith('delete_'));
-const isAddition = (edit: WorkspaceEdit) => /^(create_|add_|import_|schedule_)/.test(edit.action);
-
-/** Always retain existing gates and gate all additions when two or more items are proposed. */
+/** Every proposed mutation needs an explicit review, even one task. */
 export function normalizeReviewEdits(edits: WorkspaceEdit[]): WorkspaceEdit[] {
-  const additions = edits.filter(isAddition).reduce((n, edit) => n + (edit.reviewItems?.length || 1), 0);
-  return edits.map(edit => {
-    if (isDestructiveEdit(edit)) return { ...edit, confirmation: true, reviewKind: 'destructive' };
-    if (edits.length > 1 || edit.action === 'update_event' || (isAddition(edit) && (additions >= 2 || edit.reviewItems?.length))) {
-      return { ...edit, confirmation: true, reviewKind: 'approval' };
-    }
-    return edit;
-  });
+  return edits.map(edit => ({
+    ...edit, confirmation: true,
+    reviewKind: isDestructiveEdit(edit) ? 'destructive' : edit.reviewKind ?? 'approval',
+  }));
 }
 
 /** Select-all is deliberately limited to non-destructive actions. */

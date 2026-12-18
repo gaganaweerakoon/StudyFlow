@@ -324,9 +324,9 @@ function PendingReviewCard({
         <div className="pip-confirm-head">
           <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-[var(--accent)]" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="pip-confirm-title">{isDestructive ? "Review additions and sensitive changes" : "Review & approve additions"}</div>
+            <div className="pip-confirm-title">{isDestructive ? "Review additions and sensitive changes" : "Review & approve changes"}</div>
             <div className="pip-confirm-subtitle">
-              {isDestructive ? "Sensitive changes start unchecked and require explicit selection. Select all only selects non-destructive items." : "Nothing has been added yet. Uncheck any items you want to skip before approving."}
+              {isDestructive ? "Sensitive changes start unchecked and require explicit selection. Select all only selects non-destructive items." : "Nothing has changed yet. Uncheck any items you want to skip before approving."}
             </div>
           </div>
         </div>
@@ -1687,21 +1687,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <div className="pip-starter-wrap">
                       <div className="pip-starter-list-head">
                         <span>Quick actions &amp; recent activity</span>
-                        {assistant.hasActivityStarters && (
-                          <button
-                            type="button"
-                            className="pip-starter-refresh"
-                            disabled={assistant.startersLoading}
-                            onClick={() => void assistant.refreshActivityStarters(true)}
-                            title="Refresh AI activity suggestions"
-                          >
-                            <RefreshCw
-                              size={11}
-                              className={assistant.startersLoading ? 'animate-spin' : ''}
-                            />
-                            <span>{assistant.startersLoading ? 'Updating…' : 'Refresh'}</span>
-                          </button>
-                        )}
                       </div>
 
                       <div className="pip-starter-list">

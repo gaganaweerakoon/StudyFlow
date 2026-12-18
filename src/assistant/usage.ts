@@ -48,8 +48,8 @@ function save(key: string, data: unknown) {
   catch { /* Storage can be disabled. Keep settings and counts in memory. */ }
 }
 
-export function readSettings(): AssistantSettings {
-  const saved = read(settingsKey);
+export function readSettings(scope?: string): AssistantSettings {
+  const saved = (scope && read(settingsKey + '.' + scope)) || read(settingsKey);
   if (!saved) return defaults;
   const models: AssistantSettings['models'] = {};
   if (isModelId(saved.models?.gemini)) models.gemini = saved.models.gemini;
@@ -68,12 +68,12 @@ export function readSettings(): AssistantSettings {
   };
 }
 
-export function writeSettings(settings: AssistantSettings) {
-  save(settingsKey, settings);
+export function writeSettings(settings: AssistantSettings, scope?: string) {
+  save(scope ? settingsKey + '.' + scope : settingsKey, settings);
 }
 
-export function readUsage(): UsageEntry[] {
-  const records = read(usageKey);
+export function readUsage(scope?: string): UsageEntry[] {
+  const records = read(scope ? usageKey + '.' + scope : usageKey);
   return Array.isArray(records) ? records : [];
 }
 
@@ -86,9 +86,9 @@ export function mergeUsage(...groups: UsageEntry[][]) {
   return [...unique.values()].sort((a, b) => b.at - a.at).slice(0, 5000);
 }
 
-export function writeUsage(records: UsageEntry[]) {
-  const merged = mergeUsage(readUsage(), records);
-  save(usageKey, merged);
+export function writeUsage(records: UsageEntry[], scope?: string) {
+  const merged = mergeUsage(readUsage(scope), records);
+  save(scope ? usageKey + '.' + scope : usageKey, merged);
   return merged;
 }
 

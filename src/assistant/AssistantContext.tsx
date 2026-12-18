@@ -1,3 +1,4 @@
+import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF, confirmOnline } from './pipBoundary';
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
 import { GOAL_LINK_GUIDANCE, GOAL_LINK_UNVERIFIED, looksLikeGoalTaskLink, makeGoalTaskLinkEdit, resolveGoalTaskLink } from './goalTaskLinkProposal';
@@ -73,9 +74,6 @@ import { startTransition, createContext, useCallback, useContext, useEffect, use
 import {
   buildActivityDigest,
   buildGenericStarters,
-  buildStarterPrompt,
-  parseAiStarterResponse,
-  type ActivityStarterItem,
 } from './starterSuggestions';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
@@ -165,10 +163,10 @@ import { buildOverviewPayloadText, computeWorkspaceDiagnostics } from './workspa
 import {
   mergeUsage,
   readSettings,
-  readUsage,
+  readUsage as readScopedUsage,
   usageKey,
   writeSettings,
-  writeUsage,
+  writeUsage as writeScopedUsage,
   type AssistantSettings,
   type UsageEntry,
 } from './usage';
@@ -187,7 +185,6 @@ import {
   type CompanionThreadState,
 } from './companion';
 import {
-  buildOutreachSystemInstructions,
   evaluateCompanionOutreach,
   findDueFollowUp,
   isInQuietHours,
@@ -317,8 +314,6 @@ export interface DesktopHistory {
 
 const historyKey = 'studyflow.assistant.conversations.v1';
 const companionKey = 'studyflow.assistant.companion.v1';
-const overviewCacheKey = 'studyflow.assistant.dashboardOverview.v1';
-const starterCacheKey = 'studyflow.assistant.starters.v1';
 const historyLimit = 20;
 
 function retainRecentAndRecoveryChats(chats: Conversation[], limit: number, protectedIds: ReadonlySet<string>) {
@@ -366,35 +361,6 @@ function browserHistory(key: string): Conversation[] {
   }
 }
 
-function readCachedOverview(key: string): DashboardAiOverview | null {
-  try {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as DashboardAiOverview;
-    if (!parsed?.headline || !parsed?.summary) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-interface CachedStarters {
-  fingerprint: string;
-  items: ActivityStarterItem[];
-}
-
-function readCachedStarters(key: string): CachedStarters | null {
-  try {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedStarters;
-    if (!parsed || typeof parsed.fingerprint !== 'string' || !Array.isArray(parsed.items)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 const imagePrompt = 'Explain what is shown in this image.';
 const documentPrompt = 'Summarize the key concepts, important formulas/tables, and main takeaways from the attached document(s).';
 const initial: Conversation = { id: 'first', title: 'New chat', titleSource: 'default', messages: [] };
@@ -407,11 +373,11 @@ const desktopCompanionGateNotice = (gate: CompanionSaveGate) =>
   gate === 'stale' ? 'Companion history changed. Copy any unsent draft, then restart StudyFlow to reload it.'
     : gate === 'saving' ? 'Companion is finishing a local save. Wait before sending.' : '';
 
-function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "demo") {
+function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "unbound") {
   const app = useApp();
   const auth = useAuth();
   const accountScope = computeAccountScope({
-    firebaseUid: auth.user?.uid,
+    firebaseUid: desktopHistory ? undefined : auth.user?.uid,
     googleAccountId: app.preferences.googleAccount?.id,
     googleEmail: app.preferences.googleAccount?.email,
   });
@@ -431,14 +397,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   );
   const scopedHistoryKey = `${historyKey}.${browserScope}`;
   const scopedCompanionKey = `${companionKey}.${browserScope}`;
-  const scopedOverviewKey = `${overviewCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
-  const scopedStarterKey = `${starterCacheKey}.${desktopHistory ? "desktop" : browserScope}`;
   const lastStudyReply = useRef(0);
   const currentApp = useRef(app);
   currentApp.current = app;
   const cooldowns = useRef<Partial<Record<Provider, number>>>({});
   const [cooldownTick, setCooldownTick] = useState(() => Date.now());
-  const [settings, setSettings] = useState(readSettings);
+  const [settings, setSettings] = useState(() => readSettings(browserScope));
+  const readUsage = () => readScopedUsage(browserScope);
+  const writeUsage = (records: UsageEntry[]) => writeScopedUsage(records, browserScope);
   const [usage, setUsage] = useState(() => mergeUsage(desktopUsage?.records ?? readUsage()));
   const [geminiHealth, setGeminiHealth] = useState<'responded' | 'failed'>();
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -571,14 +537,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     desktopHistory?.hasUnsavedOrdinaryHistory ?? noUnsavedHistory,
   );
   const [lastPage, setLastPage] = useState<WorkspacePage>('dashboard');
-  const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(() => readCachedOverview(scopedOverviewKey));
+  const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(null);
   const [dashboardOverviewLoading, setDashboardOverviewLoading] = useState(false);
   const [dashboardOverviewError, setDashboardOverviewError] = useState('');
-  const [aiStartersState, setAiStartersState] = useState<CachedStarters | null>(() => readCachedStarters(scopedStarterKey));
-  const [startersLoading, setStartersLoading] = useState(false);
-  const starterRequest = useRef<AbortController | null>(null);
-  const lastStarterAttemptRef = useRef<string>('');
-
   const pipPrivacy = useMemo(
     () => normalizePipPrivacy(app.preferences.pipPrivacy),
     [app.preferences.pipPrivacy],
@@ -594,10 +555,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function setIncludeContext(enabled: boolean) {
     scopeEpochRef.current += 1;
     includeContextRef.current = enabled;
-    if (!enabled) {
-      starterRequest.current?.abort();
-      lastStarterAttemptRef.current = '';
-    }
     setIncludeContextState(enabled);
   }
   const pastMilestones = useRef<Set<string> | undefined>(undefined);
@@ -620,7 +577,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const a04MountedRef = useRef(true);
   useLayoutEffect(() => {
     a04MountedRef.current = true;
-    return () => { a04MountedRef.current = false; };
+    return () => {
+      a04MountedRef.current = false;
+      scopeEpochRef.current++;
+      activeRequest.current?.abort();
+      companionRequest.current?.abort();
+      pendingReminder.current = null;
+      keys.current = {};
+    };
   }, []);
   const companionFocusAdmissionRef = useRef<{ run: () => void } | null>(null);
   const [companionFocusAdmission, setCompanionFocusAdmission] = useState<{ run: () => void } | null>(null);
@@ -639,10 +603,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     });
     return () => { cancelled = true; };
   }, [companionFocusAdmission]);
+  const mountedEpoch = useRef(app.getTaskWorkspaceEpoch?.());
+  const stillMounted = () => a04MountedRef.current &&
+    mountedEpoch.current === currentApp.current.getTaskWorkspaceEpoch?.();
   const requestSeqRef = useRef(0);
   const scopeEpochRef = useRef(0);
   // Saved chat cards are only a transcript. Write authority must come from
   // the current mounted owner's fresh review, never from a rehydrated row.
+  const policyVersion = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled]);
+  const policyStamp = useRef(policyVersion);
+  policyStamp.current = policyVersion;
+  useLayoutEffect(() => {
+    setDashboardOverview(null);
+    return () => {
+      scopeEpochRef.current++;
+      activeRequest.current?.abort();
+      companionRequest.current?.abort();
+    };
+  }, [policyVersion]);
   const freshNaturalMemory = useRef<{
     messageId: string;
     chatId: string;
@@ -685,7 +663,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setSettings((prev) => {
           if (prev.provider !== 'gemini' && !keys.current[prev.provider]) {
             const next = { ...prev, provider: 'gemini' as const };
-            writeSettings(next);
+            writeSettings(next, browserScope);
             return next;
           }
           return prev;
@@ -706,14 +684,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   useEffect(() => {
     const syncUsage = (event: StorageEvent) => {
-      if (!desktopUsage && event.key === usageKey) setUsage((records) => mergeUsage(records, readUsage()));
+      if (!desktopUsage && event.key === usageKey + "." + browserScope) setUsage((records) => mergeUsage(records, readUsage()));
     };
     window.addEventListener('storage', syncUsage);
     return () => {
       window.removeEventListener('storage', syncUsage);
       activeRequest.current?.abort();
       companionRequest.current?.abort();
-      starterRequest.current?.abort();
     };
   }, [desktopUsage]);
 
@@ -909,10 +886,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }, [dismissedChannels, draftResolution.explicitChannels]);
 
+  const permittedApp = useMemo(() => pipProjection(app, permittedSources(pipPrivacy, includeContext, dismissedChannels)),
+    [app, pipPrivacy, includeContext, dismissedChannels]);
   const context = useMemo(
     () =>
       workspaceContext(
-        app,
+        permittedApp,
         currentPage,
         draft.trim() || fallbackAttachmentPrompt,
         requestClock(settings.timezone),
@@ -925,7 +904,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         },
       ),
     [
-      app,
+      permittedApp,
       currentPage,
       draft,
       fallbackAttachmentPrompt,
@@ -1044,127 +1023,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ]);
   const available = isAssistantAvailable();
 
-  const activitySummary = useMemo(
-    () =>
-      buildActivityDigest({
-        conversations,
-        subjects: app.subjects,
-        notes: app.notes,
-        selectedNoteId: app.selectedNoteId,
-        tasks: app.tasks,
-        exams: app.exams,
-        sessions: app.sessions,
-        focusHistory: app.focusHistory,
-        quizzes: app.quizzes,
-      }),
-    [
-      conversations,
-      app.subjects,
-      app.notes,
-      app.selectedNoteId,
-      app.tasks,
-      app.exams,
-      app.sessions,
-      app.focusHistory,
-      app.quizzes,
-    ],
-  );
-
-  const refreshActivityStarters = useCallback(
-    async (force = false) => {
-      if (!includeContext || !activitySummary.hasActivity || !available || !online || keyStorage === 'loading') return;
-      const provider = settings.provider;
-      if (!configured.includes(provider)) return;
-      if (!force && aiStartersState?.fingerprint === activitySummary.fingerprint && aiStartersState.items.length > 0) {
-        return;
-      }
-      if (!force && lastStarterAttemptRef.current === `${activitySummary.fingerprint}:${model}`) {
-        return;
-      }
-      lastStarterAttemptRef.current = `${activitySummary.fingerprint}:${model}`;
-      starterRequest.current?.abort();
-      const control = new AbortController();
-      starterRequest.current = control;
-      setStartersLoading(true);
-      let rawText = '';
-      try {
-        for await (const event of sendChat(
-          {
-            provider,
-            model,
-            maxOutput: 650,
-            workspaceActions: false,
-            context: '',
-            history: [],
-            prompt: buildStarterPrompt(activitySummary.digest),
-          },
-          keys.current[provider],
-          control.signal,
-        )) {
-          if (event.type === 'text') rawText += event.text;
-          if (event.type === 'error') return;
-        }
-        if (control.signal.aborted) return;
-        const parsed = parseAiStarterResponse(rawText);
-        if (parsed.length > 0) {
-          const nextCache: CachedStarters = {
-            fingerprint: activitySummary.fingerprint,
-            items: parsed,
-          };
-          setAiStartersState(nextCache);
-          try {
-            sessionStorage.setItem(scopedStarterKey, JSON.stringify(nextCache));
-          } catch {
-            // Ignore storage quota issues for ephemeral session cache
-          }
-        }
-      } catch {
-        // Silently retain deterministic activity fallbacks if AI starter generation fails
-      } finally {
-        if (starterRequest.current === control) {
-          starterRequest.current = null;
-          setStartersLoading(false);
-        }
-      }
-    },
-    [
-      activitySummary.digest,
-      activitySummary.fingerprint,
-      activitySummary.hasActivity,
-      aiStartersState?.fingerprint,
-      aiStartersState?.items.length,
-      available,
-      configured,
-      includeContext,
-      keyStorage,
-      model,
-      online,
-      scopedStarterKey,
-      settings.provider,
-    ],
-  );
-
-  const welcomeVisible = (app.route === 'assistant' || petOpen) && pipTab === 'study' && active.messages.length === 0;
-  useEffect(() => {
-    if (!welcomeVisible) return;
-    void refreshActivityStarters(false);
-  }, [welcomeVisible, refreshActivityStarters]);
-
+  // Local starters only. Never send a chat digest when opening the assistant.
   const activityStarters = useMemo(() => {
-    const generic = buildGenericStarters(includeContext && !activitySummary.hasActivity)
-      .filter((item) => includeContext || item.kind === 'file');
-    if (!includeContext) return generic;
-    if (!activitySummary.hasActivity) return generic;
-    const dynamic =
-      aiStartersState?.fingerprint === activitySummary.fingerprint && aiStartersState.items.length > 0
-        ? aiStartersState.items
-        : activitySummary.fallbackActivityStarters;
-    return [...generic, ...dynamic];
-  }, [activitySummary, aiStartersState, includeContext]);
+    const generic = buildGenericStarters(false).filter(item => (item.kind === 'file' ? pipPrivacy.files : includeContext && pipPrivacy.study));
+    if (!includeContext || !pipPrivacy.study || dismissedChannels.length) return generic;
+    const summary = buildActivityDigest({
+      conversations: [], subjects: app.subjects, notes: [], selectedNoteId: '',
+      tasks: app.tasks, exams: app.exams, sessions: app.sessions, focusHistory: app.focusHistory, quizzes: app.quizzes,
+    });
+    return [...generic, ...summary.fallbackActivityStarters];
+  }, [includeContext, pipPrivacy, dismissedChannels, app.subjects, app.tasks, app.exams, app.sessions, app.focusHistory, app.quizzes]);
 
   function updateSettings(next: AssistantSettings) {
     setSettings(next);
-    writeSettings(next);
+    writeSettings(next, browserScope);
   }
 
   async function setKey(provider: Provider, value: string) {
@@ -1277,63 +1149,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (activeIdRef.current === id) switchChat(next[0].id);
     } finally {
       sendEntryLockRef.current = false;
-    }
-  }
-
-  async function generateAiChatTitle(
-    chatId: string,
-    userPrompt: string,
-    assistantReply: string,
-    provider: Provider,
-    activeModel: string,
-    key?: string,
-  ) {
-    const titleModel = provider === 'gemini' ? 'gemini-3.5-flash-lite' : activeModel;
-    const snippetPrompt = userPrompt.replace(/\s+/g, ' ').trim().slice(0, 320);
-    const snippetReply = assistantReply.replace(/\s+/g, ' ').trim().slice(0, 420);
-    const titleRequest: ChatRequest = {
-      provider,
-      model: titleModel,
-      maxOutput: 300,
-      workspaceActions: false,
-      context: '',
-      history: [],
-      prompt: [
-        'Write a crisp 3 to 6 word title summarizing this study conversation.',
-        'Return ONLY the plain title text: no quotes, no markdown, no prefixes, no emojis, and no trailing period.',
-        '',
-        `Student: ${snippetPrompt}`,
-        snippetReply ? `Pip: ${snippetReply}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    };
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 12_000);
-    let rawTitle = '';
-    try {
-      for await (const event of sendChat(titleRequest, key, controller.signal)) {
-        if (event.type === 'text') rawTitle += event.text;
-        if (event.type === 'error') return;
-      }
-      const cleaned = rawTitle
-        .split('\n')[0]
-        ?.replace(/^["'`#*-\s]+|["'`.\s]+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 64);
-      if (!cleaned || cleaned.length < 2) return;
-      setConversations((chats) =>
-        chats.map((chat) =>
-          chat.id === chatId && chat.titleSource !== 'manual'
-            ? { ...chat, title: cleaned, titleSource: 'ai' }
-            : chat,
-        ),
-      );
-    } catch {
-      // Quietly keep the fallback title if background title generation fails
-    } finally {
-      window.clearTimeout(timeout);
     }
   }
 
@@ -1600,16 +1415,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
   ) {
     const typed = (overridePrompt ?? draft).trim();
-    const activePrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
-    let currentAttachments = activePrivacy.files
-      ? (options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : []))
-      : [];
-    const localWorkspace = currentApp.current;
-    const activePinned = options?.turnContext?.pinnedMentions ?? (overridePrompt === undefined ? pinnedMentions : undefined);
-    const rawExcluded = options?.turnContext?.excludedChannels ?? (overridePrompt === undefined ? dismissedChannels : []);
+    const includeWorkspace = includeContext && (options?.turnContext?.includeWorkspace ?? true);
+    const rawExcluded = [...new Set([...(options?.turnContext?.excludedChannels ?? []), ...dismissedChannels])];
+    const activePrivacy = permittedSources(currentApp.current.preferences.pipPrivacy, includeWorkspace, rawExcluded);
     const activeExcluded = effectiveExcludedChannels(rawExcluded, activePrivacy);
-    const includeWorkspace = options?.turnContext?.includeWorkspace ?? includeContext;
-    const notesAllowed = activePrivacy.notes && !activeExcluded.includes('notes');
+    const notesAllowed = activePrivacy.notes;
+    if (blockedNoteRequest(typed, notesAllowed, options?.sourceNoteId)) { setNotice(NOTES_OFF); return; }
+    let currentAttachments = activePrivacy.files
+      ? (options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : [])) : [];
+    const localWorkspace = pipProjection(currentApp.current, activePrivacy);
+    const activePinned = options?.turnContext?.pinnedMentions ?? (overridePrompt === undefined ? pinnedMentions : undefined);
     const canonical = generateImage
       ? {
           canonicalPrompt: typed,
@@ -1722,7 +1537,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       workspace: workspaceScopeRef.current,
     };
     const turnScopeInput = {
-      baseMessages: baseMsgs,
+      baseMessages: activePrivacy.history ? baseMsgs : [],
       subjects: localWorkspace.subjects,
       scopeClearBoundary: active.scopeClearBoundary,
       includeWorkspace,
@@ -1781,7 +1596,23 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       seriesSubject = { ...resolved.binding, epoch, stillAuthorized };
     }
     const calendarMoveText = !command && !generateImage ? stripRecognizedChannels(typed) : '';
-    const calendarMoveCandidate = looksLikeCalendarMove(calendarMoveText,inline.subjectToken);
+    const calendarMoveCandidate = looksLikeCalendarMove(calendarMoveText,inline.subjectToken) ||
+      /^\s*(?:please\s+)?(?:move|reschedule)\b.*\bclass\b/i.test(calendarMoveText);
+    if (calendarMoveCandidate && activePrivacy.study && !activeExcluded.includes('calendar') &&
+        /\btomorrow(?:’s|'s)?\b/i.test(calendarMoveText)) {
+      const tomorrow = new Date(requestClock(settings.timezone).date + 'T00:00:00Z');
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      const matches = localWorkspace.readAgendaDateSessions(tomorrow.toISOString().slice(0,10))
+        .filter(row => row.status === 'upcoming' && localWorkspace.subjects.some(subject =>
+          !subject.archived && subject.id === row.subjectId && subject.name &&
+          calendarMoveText.toLowerCase().includes(subject.name.toLowerCase())))
+        .sort((a,b) => a.startHour - b.startHour);
+      if (matches.length > 1) {
+        setNotice('Which class? ' + matches.map(row => row.title + ' at ' +
+          new Date(Math.round(row.startHour * 60) * 60000).toISOString().slice(11,16)).join(' or ') + '. ' + CALENDAR_MOVE_GUIDANCE);
+        return;
+      }
+    }
     const taskDateInput = !command && !generateImage && !options?.readOnly && !calendarMoveCandidate ? stripRecognizedChannels(typed) : '';
     const taskDateWorkspaceEpoch = localWorkspace.getTaskWorkspaceEpoch();
     if (taskDateWorkspaceEpoch === undefined && couldBeTaskDateRequest(taskDateInput)) {
@@ -2011,6 +1842,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (activeRequest.current || busy) return;
       if (currentAttachments.length) { setNotice('Remove the attachments before running this command.'); return; }
       if (command.name === 'recall') {
+        if (!activePrivacy.history) { setNotice('Chat history access is off.'); return; }
         if (active.temporary) { setNotice('Open a regular chat to search saved conversations.'); return; }
         const query = command.instructions.trim().normalize('NFC').toLowerCase();
         if (!query) { setNotice('Add text to search for after /recall.'); return; }
@@ -2113,6 +1945,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (!stillMounted()) throw new Error("Workspace changed.");
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -2139,7 +1972,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (generateImage && (!typed || currentAttachments.length > 0 || provider === 'claude')) return;
 
     const clock = requestClock(settings.timezone);
-    const toolsAllowed = includeWorkspace && !generateImage;
+    if (scopeEpochRef.current !== outboundScopeIdentity.epoch) return;
+    if (!stillMounted() || !confirmOnline(activePrivacy)) return;
+    const toolsAllowed = includeWorkspace && activePrivacy.study && !generateImage;
     const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
     const control = new AbortController();
@@ -2251,14 +2086,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const isolateClassifierForPdf =
       !command && !options?.readOnly && (Boolean(durablePdfContinuation) || hasPdfAttachment);
     const lastRead = resolveLastReadScope(
-      baseMsgs,
+      activePrivacy.history ? baseMsgs : [],
       active.scopeClearBoundary,
       activeSkipScope,
       activeExcluded,
       isHistoricalSnapshot,
     );
     const lastScope = lastRead ? resolveCommandScope(lastRead, localWorkspace.subjects) : undefined;
-    const scopeTurnEligible =
+    const scopeTurnEligible = activePrivacy.history &&
       !command &&
       toolsAllowed &&
       !options?.readOnly &&
@@ -2935,7 +2770,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    const workspace = currentApp.current;
+    const workspace = pipProjection(currentApp.current, activePrivacy);
     if (taskDate && (!taskDateActive() || !taskDateMatches(workspace, taskDate, taskDate.previousDate))) {
       setNotice(TASK_DATE_UNAVAILABLE);
       if (activeRequest.current === control) activeRequest.current = null;
@@ -3561,13 +3396,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       attachments: messageAttachments,
     };
     const started = new Date();
-    const shouldAutoTitle =
-      !seriesSubject &&
-      !regenerate &&
-      !isolatedA04Destination &&
-      active.titleSource !== 'manual' &&
-      active.titleSource !== 'ai' &&
-      baseMsgs.length === 0;
     const previousTitle = preTitle;
     const previousTitleSource = preTitleSource;
 
@@ -3600,7 +3428,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     let responseText = '';
     let finalAssistantText = '';
-    let interactiveTitleText: string | undefined;
     const actionCalls: string[] = [];
     let invalidAction = false;
     let rejectedUnboundTaskDate = false;
@@ -3741,8 +3568,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             const replaceDiagram = (replacement: string) => {
               if (!bounded) return replacement;
               // Keep recovered prose local to the displayed reply on this turn.
-              // The existing automatic title request sees the same snippet as before.
-              interactiveTitleText = replacement;
               return bounded.before + replacement + bounded.after;
             };
             text = replaceDiagram(interactiveFallback);
@@ -4111,31 +3936,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 text: finalAssistantText,
               }));
             } else {
-              const normalizedEdits = normalizeReviewEdits(parsedEdits);
-
-              const immediate = normalizedEdits.filter((e) => !e.confirmation);
-              const confirmRequired = normalizedEdits.filter((e) => e.confirmation);
-
+              const confirmRequired = normalizeReviewEdits(parsedEdits);
               let finalText = '';
-              if (immediate.length > 0) {
-                updateChat(chat => ({ ...chat, messages: chat.messages.map(item => item.id === userTurnId ? { ...item, writeLocked: true } : item) }));
-                const result = await applyWorkspaceEdits(immediate, assistantId);
-                if (result.saved && result.appliedSummaries.length > 0) {
-                  appliedActions = result.appliedSummaries;
-                  actionLinks = result.links;
-                }
-                if (!finalText) {
-                  finalText =
-                    result.temporary ? 'Applied in this temporary preview. Changes last for this visit.' : !result.saved ? result.failedSummaries.join('\n') : result.appliedSummaries.length === 1
-                      ? result.appliedSummaries[0]
-                      : result.appliedSummaries.length > 1
-                        ? `Applied ${result.appliedSummaries.length} updates to your StudyFlow workspace.`
-                        : result.failedSummaries[0] ?? 'Done.';
-                } else if (result.failedSummaries.length > 0) {
-                  finalText = `${finalText}\n\n${result.failedSummaries.join('\n')}`;
-                }
-              }
-
               if (confirmRequired.length > 0) {
                 proposedEdits = command ? undefined : confirmRequired;
                 if (command) commandReview = { raw: allRawCommands, scope: selection ? {
@@ -4227,9 +4029,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           appliedActions: finalReceipt.appliedActions,
           actionLinks: finalReceipt.actionLinks,
         }));
-        if (status === 'complete' && !taskDate && !sendsPracticeContext && shouldAutoTitle && !isTauri()) {
-          void generateAiChatTitle(targetChatId, prompt, interactiveTitleText ?? (finalAssistantText || responseText), provider, model, key);
-        }
       }
 
       const updated = mergeUsage([
@@ -4501,6 +4300,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   async function sendCompanionMessage(overrideText?: string) {
     const typed = (overrideText ?? companionDraft).trim();
+    const policy = permittedSources(currentApp.current.preferences.pipPrivacy, includeContextRef.current, dismissedChannelsRef.current);
+    if (blockedNoteRequest(typed, policy.notes)) { setCompanionNotice(NOTES_OFF); return; }
     if (getCompanionSaveGate() !== 'current' || !typed || companionBusy || companionRequest.current || !available) return;
     if (cooldownUntil > Date.now()) {
       setCompanionNotice(`Pip is cooling down. Try again in ${Math.ceil((cooldownUntil - Date.now()) / 1000)}s.`);
@@ -4527,6 +4328,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (!stillMounted()) return;
       if (getCompanionSaveGate() !== 'current') return;
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
@@ -4548,7 +4350,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const { now, clock } = getEffectiveClock(settings.timezone);
-    const priorMessages = companionThreadRef.current.messages.filter((m) => m.state !== 'error');
+    if (!stillMounted() || policyStamp.current !== policyVersion || !confirmOnline(policy)) return;
+    const priorMessages = policy.history ? companionThreadRef.current.messages.filter((m) => m.state !== 'error') : [];
     if (companionRequest.current) return;
     const control = new AbortController();
     companionRequest.current = control;
@@ -4622,7 +4425,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const detailRequested = meaning.detailed;
     const reference = resolveContextualReference(typed, priorMessages);
-    const workspace = currentApp.current;
+    const workspace = pipProjection(currentApp.current, policy);
 
     const systemInstructions = buildCompanionSystemInstructions({
       clock,
@@ -4741,6 +4544,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     try {
       for await (const event of sendChat(request, key, control.signal)) {
+        if (!stillMounted() || control.signal.aborted) break;
         const gate = getCompanionSaveGate();
         if (gate !== 'current') throw new Error(desktopCompanionGateNotice(gate));
         if (event.type === 'text') {
@@ -4890,6 +4694,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const state = currentApp.current;
     const targetKind = actionOverride ?? suggestion.kind;
     if (targetKind === 'note' && suggestion.noteId) {
+      if (!pipPrivacy.notes || !includeContextRef.current) { setCompanionNotice(NOTES_OFF); return; }
       const isFocusPreview = suggestion.kind === 'focus';
       if (isFocusPreview) {
         const live = companionThreadRef.current.messages.find(m => m.id === message.id);
@@ -5060,64 +4865,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   // Unified local Companion outreach & scheduled follow-up delivery loop (persist-before-notify)
-  const draftOutreachWithGemini = useCallback(
-    async (draftPrompt: string, verifiedFacts: Record<string, unknown>, clock: ReturnType<typeof requestClock>): Promise<string | null> => {
-      if (!available) return null;
-      const provider = settings.provider;
-      const key = keys.current[provider];
-      if (keyStorage === 'loading') return null;
-
-      let isProviderConfigured = configured.includes(provider);
-      if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
-        const liveStatus = await fetchAssistantStatus().catch(() => ({ geminiConfigured: false }));
-        if (liveStatus.geminiConfigured) {
-          isProviderConfigured = true;
-          setServerStatus('connected');
-          setConfigured((prev) => (prev.includes('gemini') ? prev : [...prev, 'gemini']));
-        }
-      }
-      if (!isProviderConfigured) return null;
-
-      const request: ChatRequest = {
-        provider,
-        model,
-        maxOutput: 300,
-        workspaceActions: false,
-        allowedTools: [],
-        context: JSON.stringify(verifiedFacts),
-        clientContext: buildOutreachSystemInstructions({
-          clock,
-          language: settings.language,
-          casualMixLanguage: settings.casualMixLanguage,
-          memory: enabledMemory(currentApp.current.preferences),
-        }),
-        history: [],
-        prompt: draftPrompt,
-      };
-
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 15_000);
-      let drafted = '';
-      try {
-        for await (const event of sendChat(request, key, controller.signal)) {
-          if (event.type === 'text') drafted += event.text;
-          if (event.type === 'error') return null;
-        }
-        const cleaned = drafted.trim().replace(/^["“]|["”]$/g, '').trim();
-        return cleaned.length >= 2 ? cleaned : null;
-      } catch {
-        return null;
-      } finally {
-        window.clearTimeout(timeout);
-      }
-    },
-    [available, configured, keyStorage, model, settings.casualMixLanguage, settings.language, settings.maxOutput, settings.provider],
-  );
-
   const runCompanionOutreachCheck = useCallback(async () => {
     if (getCompanionSaveGate() !== 'current') return;
     if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current || Date.now() - lastStudyReply.current < 120_000) return;
-    const state = currentApp.current;
+    if (!stillMounted()) return;
+    const policy = permittedSources(currentApp.current.preferences.pipPrivacy, includeContextRef.current);
+    const state = pipProjection(currentApp.current, policy);
+    if (!policy.study || state.focusTimer.phase === 'break' || !isIdleForPipFocus(state.focusTimer)) return;
     const { now, clock } = getEffectiveClock(settings.timezone);
 
     const queuePhoneCheckIn = (batchId: string, triggerKey: string) => {
@@ -5186,15 +4940,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (alreadySent) {
           state.updateCompanionFollowUp(dueFollowUp.id, { status: 'delivered' });
         } else {
-          const drafted = await draftOutreachWithGemini(
-            `Draft one short, warm follow-up checking in on "${dueFollowUp.topic}" as the student asked you to earlier. One short sentence, casual and friendly.`,
-            { type: 'agreed_followup', topic: dueFollowUp.topic, scheduledFor: `${dueFollowUp.dueDate} ${dueFollowUp.dueTime}` },
-            clock,
-          );
-          if (!drafted) {
-            outreachRetryAfter.current = Date.now() + 5 * 60_000;
-            return;
-          }
+          const drafted = 'Your requested reminder is due.';
           const current = getEffectiveClock(settings.timezone);
           const stillDue = evaluateFollowUps(currentApp.current, current.now, current.clock.time).due;
           if (companionRequest.current || stillDue?.id !== dueFollowUp.id || stillDue.dueAt !== dueFollowUp.dueAt) {
@@ -5240,7 +4986,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             currentApp.current.addPipNotification({
               id: batchId,
               title: 'Pip',
-              detail: firstBubble.text,
+              detail: 'Pip has an update.',
               time: clock.time,
               read: viewingCompanionNow,
               route: 'assistant',
@@ -5263,7 +5009,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         running: state.focusTimer.running,
         notifications: state.notifications,
         ledger: state.companionOutreachLedger,
-        companionMessages: companionThreadRef.current.messages,
+        companionMessages: policy.history ? companionThreadRef.current.messages : [],
         subjects: state.subjects,
         sessions: state.sessions,
         focusHistory: state.focusHistory,
@@ -5276,14 +5022,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
       const candidate = evaluation.candidate;
       if (!candidate) return;
-      const drafted = await draftOutreachWithGemini(candidate.draftPrompt, candidate.verifiedFacts, clock);
-      if (!drafted) {
-        outreachRetryAfter.current = Date.now() + 5 * 60_000;
-        return;
-      }
-
+      const drafted = candidate.suggestion ? 'A short Focus session may fit your plan.' : 'Would you like to review today’s plan?';
       // Re-verify idempotency & eligibility right before persisting
-      const latest = currentApp.current;
+      const latest = pipProjection(currentApp.current, policy);
       const current = getEffectiveClock(settings.timezone);
       const refreshed = evaluateCompanionOutreach({
         settings: latest.preferences.pipCheckIns ?? {},
@@ -5293,7 +5034,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         running: latest.focusTimer.running,
         notifications: latest.notifications,
         ledger: latest.companionOutreachLedger,
-        companionMessages: companionThreadRef.current.messages,
+        companionMessages: policy.history ? companionThreadRef.current.messages : [],
         subjects: latest.subjects,
         sessions: latest.sessions,
         focusHistory: latest.focusHistory,
@@ -5357,7 +5098,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           currentApp.current.addPipNotification({
             id: candidate.batchId,
             title: 'Pip',
-            detail: firstBubble.text,
+            detail: 'Pip has an update.',
             time: clock.time,
             read: viewingCompanionNow,
             route: 'assistant',
@@ -5373,7 +5114,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       outreachInFlight.current = false;
     }
-  }, [busy, companionBusy, draftOutreachWithGemini, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
+  }, [busy, companionBusy, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
 
   useEffect(() => {
     const first = window.setTimeout(() => {
@@ -5440,13 +5181,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   const refreshDashboardOverview = useCallback(async () => {
     if (dashboardOverviewLoading) return;
+    if (!includeContext || !pipPrivacy.study) { setDashboardOverviewError('Study access is off.'); return; }
+    if (!confirmOnline(pipPrivacy)) return;
+    const epoch = scopeEpochRef.current;
     setDashboardOverviewLoading(true);
     setDashboardOverviewError('');
     try {
       const clock = requestClock(settings.timezone);
       const [h, m] = clock.time.split(':').map(Number);
       const currentHour = (Number.isFinite(h) ? h : 9) + (Number.isFinite(m) ? m : 0) / 60;
-      const a = currentApp.current;
+      const a = pipProjection(currentApp.current, pipPrivacy);
       const diag = computeWorkspaceDiagnostics(
         {
           subjects: a.subjects,
@@ -5471,12 +5215,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         { diagnosticsJson, clockLabel: clock.label, model: geminiModel },
         keys.current.gemini,
       );
+      if (!stillMounted() || epoch !== scopeEpochRef.current) return;
       setDashboardOverview(result.overview);
-      try {
-        sessionStorage.setItem(scopedOverviewKey, JSON.stringify(result.overview));
-      } catch {
-        // Ignore sessionStorage quota issues
-      }
       if (result.usage) {
         const entry: UsageEntry = {
           id: createId(),
@@ -5502,7 +5242,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       setDashboardOverviewLoading(false);
     }
-  }, [dashboardOverviewLoading, desktopUsage, scopedOverviewKey, settings.models.gemini, settings.timezone, usage]);
+  }, [includeContext, pipPrivacy, dashboardOverviewLoading, desktopUsage, settings.models.gemini, settings.timezone, usage]);
 
   async function generate(kind: StudyGenerationKind, prompt: string, source: string): Promise<unknown> {
     const provider = settings.provider;
@@ -5511,6 +5251,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (!stillMounted()) throw new Error("Workspace changed.");
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -5724,6 +5465,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (!stillMounted()) throw new Error("Workspace changed.");
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -5819,6 +5561,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
+      if (!stillMounted()) throw new Error("Workspace changed.");
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -6448,6 +6191,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
     readCommandReview,
     async applyEdit(message: ChatMessage, selection?: Record<number, string[] | boolean>) {
+      const live = conversationsRef.current.find(chat => chat.id === activeIdRef.current)?.messages.find(row => row.id === message.id);
+      if (!stillMounted() || !includeContextRef.current || !live || live.edit !== message.edit || live.commandReview !== message.commandReview ||
+          live.pendingEdits !== message.pendingEdits || planApprovalLockRef.current) return;
       const edits = readCommandReview(message);
       if (edits.some(edit=>edit.action==='reviewed_calendar_move'||edit.action==='reviewed_goal_task_link') &&
           conversationsRef.current.find(chat=>chat.id===activeIdRef.current)?.messages.find(row=>row.id===message.id)?.edit !== message.edit) return;
@@ -6465,7 +6211,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setNotice('Nothing added. The workspace is changing. Reopen the plan and try again.');
         return;
       }
-      if (exactPlan) planApprovalLockRef.current = true;
+      planApprovalLockRef.current = true;
+      const policyEpoch = scopeEpochRef.current;
       setBusy(true);
       setNotice('');
       try {
@@ -6477,9 +6224,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             return;
           }
         }
-        if (exactPlan && !ownsPlanApproval()) return;
+        if (!stillMounted() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
         const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview), exactPlan);
-        if (exactPlan && !ownsPlanApproval()) return;
+        if (!stillMounted() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);
@@ -6518,7 +6265,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           })),
         );
       } finally {
-        if (exactPlan) planApprovalLockRef.current = false;
+        planApprovalLockRef.current = false;
         setBusy(false);
       }
     },
@@ -6556,9 +6303,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     dashboardOverviewError,
     refreshDashboardOverview,
     activityStarters,
-    startersLoading,
-    hasActivityStarters: includeContext && activitySummary.hasActivity,
-    refreshActivityStarters,
     available,
     cooldown,
     settings,
@@ -6696,13 +6440,22 @@ function BoundDesktopAssistantProvider(
   return <MountedAssistantProvider key={scope} {...props} />;
 }
 
-export function AssistantProvider(props: AssistantProviderProps) {
-  const { desktopHistory } = props;
+export function AssistantProvider(input: AssistantProviderProps) {
+  const { desktopHistory } = input;
+  const app = useApp();
+  const auth = useAuth();
+  const owner = computeAccountScope({ googleAccountId: app.preferences.googleAccount?.id, googleEmail: app.preferences.googleAccount?.email });
+  const scope = pipScope(auth.user?.uid, input.browserScope, desktopHistory ?
+    { owner, workspace: desktopHistory.workspaceScope ?? 'desktop-workspace' } : undefined);
+  const [temporary] = useState(createId);
+  const props = { ...input, browserScope: scope ?? 'temporary.' + temporary };
+  const key = JSON.stringify([props.browserScope, app.getTaskWorkspaceEpoch?.()]);
+
   if (desktopHistory?.attachRemountAccount) {
-    return <BoundDesktopAssistantProvider {...props}
+    return <BoundDesktopAssistantProvider key={key} {...props}
       desktopHistory={desktopHistory} claimAccount={desktopHistory.attachRemountAccount} />;
   }
-  return <MountedAssistantProvider {...props} />;
+  return <MountedAssistantProvider key={key} {...props} />;
 }
 
 export function useAssistant() {

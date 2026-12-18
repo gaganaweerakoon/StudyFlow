@@ -107,8 +107,6 @@ for(const command of [
  assert(handlers.split(',').some(name=>name.trim()===command),command)
 }
 assert(!/google::|companion::|sync_replica_/.test(native))
-// Opening an empty chat should not by itself send study context.
-edit('src/assistant/AssistantContext.tsx',s=>splice(s,'  const welcomeVisible =','  const activityStarters = useMemo('))
 await import('./pip-ui.mjs')
 await import('./pip-engine.mjs')
 
