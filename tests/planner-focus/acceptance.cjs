@@ -43,7 +43,7 @@ async function planner(p) {
 }
 
 function eventRow(p, code) {
-  return p.getByRole('button',{name:new RegExp(title+'.*'+code,'u')})
+  return p.locator('.planner-agenda-row').filter({has:p.getByRole('button',{name:new RegExp(title+'.*'+code,'u')})})
     .filter({has:button(p,'Start focus for '+title)});
 }
 

@@ -75,13 +75,16 @@ async function main(browser) {
   const cal=p.locator('.planner-calendar');
   await cal.waitFor();
   const mode=m=>p.getByRole('tab',{name:new RegExp('^'+m+'$','i')}).click();
+  await p.getByRole('tab',{selected:true}).press('ArrowLeft');
+  assert.equal((await p.getByRole('tab',{selected:true}).textContent()).toLowerCase(),'day');
+  await p.keyboard.press('ArrowRight');
   await shot(p,'01-week');
   const timeline = cal.locator('.overscroll-contain');
   const at = selector => p.locator(selector).evaluate(el=>el.getBoundingClientRect().top);
   const header = '.planner-calendar .sticky.top-0';
   const before = await at(header);
   const hour = await p.locator('[data-planner-cell="2026-12-17/15"]').boundingBox();
-  const event = button(cal,/^Chemical kinetics,/);
+  const event = cal.locator('.planner-event').filter({has:button(p,/^Chemical kinetics,/)});
   const block = await event.boundingBox();
   assert.ok(Math.abs(block.y-hour.y-hour.height/4)<1);
   assert.equal(await button(cal,/^Sleep,/).count(),2);
@@ -90,7 +93,7 @@ async function main(browser) {
   assert.ok(Math.abs(line.y+line.height/2-ten.y-ten.height*.8)<1);
   await timeline.evaluate(x=>x.scrollTop+=150);
   assert.equal(await at(header),before);
-  await button(event,'Extend Chemical kinetics by 30 minutes').click();
+  await button(cal,'Extend Chemical kinetics by 30 minutes').click();
   assert.ok((await event.boundingBox()).height > block.height);
   await p.locator('.planner-next button').first().click();
   await p.getByRole('region',{name:'Selected session details'}).waitFor();
@@ -102,6 +105,7 @@ async function main(browser) {
     await p.setViewportSize({width,height});
     for(const m of ['day','month','agenda','week']){
       await mode(m);
+      assert.equal(await p.getByRole('tab',{selected:true}).count(),1);
       const bounds=await p.evaluate(()=>{
         const box=s=>document.querySelector(s).getBoundingClientRect();
         const bottom=box('.planner-calendar').bottom;
@@ -111,11 +115,13 @@ async function main(browser) {
     }
     if(width===960){
       await shot(p,'03-narrow');
-      await button(p,'Study load and tasks').click();
+      await button(p,'Study load and tasks').press('Enter');
       await p.locator('.planner-tasks').waitFor();
       await shot(p,'04-drawer');
+      assert.ok(await button(p,'Close planning tools').evaluate(el=>el===document.activeElement));
       await p.keyboard.press('Escape');
       await p.locator('.planner-rail').waitFor({state:'hidden'});
+      assert.ok(await button(p,'Study load and tasks').evaluate(el=>el===document.activeElement));
     }
   }
   await p.setViewportSize({width:1366,height:768});
@@ -124,6 +130,9 @@ async function main(browser) {
   await button(p,'Expand sidebar').click();
   await mode('week');
   await shot(p,'05-populated');
+  await button(p,'Schedule Review heat transfer at a specific time').press('Enter');
+  await p.getByRole('dialog',{name:'Schedule Block'}).waitFor();
+  await p.keyboard.press('Escape');
   console.log('PASS all sizes, live resize, modes, navigation and drawer');
   for(const [i,scale] of [1,1.25,1.5,1.75].entries()){
     const q=await browser.newPage({viewport:{width:Math.round(1920/scale),height:Math.round(1080/scale)},deviceScaleFactor:scale,timezoneId:'UTC'});
@@ -132,7 +141,8 @@ async function main(browser) {
     await q.goto(url); await button(q,/Study Planner/).click();
     await q.locator('.planner-calendar').waitFor();
     if(await button(q,'Study load and tasks').isVisible())await button(q,'Study load and tasks').click();
-    if(i===0){await q.getByText('All caught up',{exact:true}).waitFor();await shot(q,'06-empty');}
+    if(i===0){await q.getByText('All caught up',{exact:true}).waitFor();assert.ok((await q.locator('.planner-tasks').boundingBox()).height < 145);
+      await shot(q,'06-empty');}
     else {
       const tasks=q.locator('.planner-tasks [draggable=true]');
       assert.equal(await tasks.count(),24);
@@ -217,6 +227,8 @@ async function main(browser) {
   assert.equal(await p.evaluate(()=>window.latest.focusHistory.length),1);
   console.log('PASS two rendered windows, 30s pause, resume, break, hide, reopen, overtime and single completion');
 }
+module.exports={sample,bridge,button};
+if(require.main===module)
 (async()=>{
  const browser=await chromium.launch({args:['--no-sandbox'],executablePath:process.env.PIP_CHROMIUM});
  try {await main(browser);}
