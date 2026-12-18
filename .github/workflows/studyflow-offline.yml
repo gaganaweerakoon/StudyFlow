@@ -3,6 +3,10 @@ name: StudyFlow Offline Windows
 on:
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: 'Only test the public upgrade from 2.0.2, skipping build and publication'
+        type: boolean
+        default: false
       publish_release:
         description: 'Publish signed NSIS installer, signature, latest.json, and checksums to GitHub Releases'
         type: boolean
@@ -17,6 +21,7 @@ permissions:
 
 jobs:
   windows:
+    if: inputs.verify_only != true
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -273,7 +278,7 @@ jobs:
   upgrade:
     name: Verify installed 2.0.2 can update from GitHub
     needs: windows
-    if: inputs.publish_release == true
+    if: always() && !cancelled() && ((inputs.verify_only == true && needs.windows.result == 'skipped') || (inputs.publish_release == true && needs.windows.result == 'success'))
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
