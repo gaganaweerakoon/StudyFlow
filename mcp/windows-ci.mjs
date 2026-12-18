@@ -19,7 +19,7 @@ export async function launch() {
     throw Error('Expected an empty test profile.');
   child = spawn('src-tauri/target/release/studyflow.exe', [], {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=49257' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'inherit'],
   });
   const endpoint = 'http://127.0.0.1:49257';
   for (let i = 0; i < 80 && child.exitCode === null; i++) {
@@ -27,6 +27,17 @@ export async function launch() {
     const targets = await fetch(endpoint + '/json/list')
       .then((r) => r.json())
       .catch(() => []);
+    if (i === 10 || i === 70)
+      console.log(
+        'WebView target origins',
+        targets.map((t) => {
+          try {
+            return new URL(t.url).origin;
+          } catch {
+            return 'starting';
+          }
+        }),
+      );
     if (!targets.some((t) => t.url.startsWith('http://tauri.localhost/'))) continue;
     const browser = await chromium.connectOverCDP(endpoint);
     const page = browser

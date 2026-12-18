@@ -24,10 +24,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: node --import tsx --test mcp/*.test.mjs
       - name: Build Windows desktop without bundling or publishing
         run: bun run desktop:mcp
+      - name: Ensure WebView2 runtime
+        shell: pwsh
+        run: |
+          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$wv) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
+            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') { throw 'Invalid runtime installer signature' }
+            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          }
       - name: Exercise native WebView2 and reopen the disposable workspace
         run: node --import tsx mcp/acceptance.mjs --native-ci

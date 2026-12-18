@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ZodError } from 'zod';
 import { useApp } from '../context/AppContext';
+import { Access } from './Setup';
+import { defaults, required, permissions, type Permission } from './permissions';
 import { StudyError } from './workspace';
 
 const local = 'http://127.0.0.1:43181';
@@ -47,7 +49,13 @@ export default function Bridge() {
   const [connection, setConnection] = useState<Connection>();
   const [pin, setPin] = useState('');
   const [status, setStatus] = useState('');
-  const [readOnly, setReadOnly] = useState(false);
+  const grants = useRef(defaults());
+  const prior = useRef<{ id: string; grants: Permission[] } | undefined>(undefined);
+  const [choices, setChoices] = useState(grants.current);
+  function change(key: Permission, on: boolean) {
+    grants.current = { ...grants.current, [key]: on };
+    setChoices(grants.current);
+  }
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const active = useRef<Connection | undefined>(undefined);
@@ -76,6 +84,9 @@ export default function Bridge() {
   }
   function stop(message: string) {
     active.current = undefined;
+    prior.current = undefined;
+    grants.current = defaults();
+    setChoices(grants.current);
     setConnection(undefined);
     setStatus(message);
     setPin('');
@@ -103,15 +114,20 @@ export default function Bridge() {
           let result: unknown,
             failed = false;
           try {
-            const authorized = () => valid() && Date.now() < data.expires;
-            if (
-              readOnly &&
-              !['studyflow_read', 'studyflow_list', 'studyflow_inspect', 'studyflow_plan'].includes(
-                data.call.name,
-              )
-            )
-              throw new StudyError('Read-only connection. Reconnect in StudyFlow to enable changes.');
+            const needed = required(data.call, prior.current);
+            const missing = needed.filter((key) => !grants.current[key]);
+            if (missing.length)
+              throw new StudyError(
+                'Disabled in Settings → Advanced → ChatGPT MCP: ' +
+                  missing.map((key) => permissions[key][0]).join(', ') +
+                  '. Only the student can change these permissions.',
+              );
+            const authorized = () =>
+              valid() && Date.now() < data.expires && needed.every((key) => grants.current[key]);
             result = await live.current.runMcp!(data.call, authorized);
+            const receipt = result as { saved?: boolean; operationId?: string };
+            if (receipt.saved && receipt.operationId)
+              prior.current = { id: receipt.operationId, grants: needed };
           } catch (error) {
             failed = true;
             result =
@@ -157,7 +173,7 @@ export default function Bridge() {
       clearTimeout(timer);
       void send(key, 'disconnect', { id }).catch(() => {});
     };
-  }, [connection, readOnly]);
+  }, [connection]);
   useEffect(() => {
     if (connection && epoch !== connection.epoch) stop('Workspace changed. Connect again.');
   }, [epoch, connection]);
@@ -172,10 +188,7 @@ export default function Bridge() {
     const observer = new MutationObserver(find);
     function find() {
       const slot = document.getElementById('mcp-settings');
-      if (slot) {
-        setTarget(slot);
-        observer.disconnect();
-      }
+      setTarget((previous) => (previous === slot ? previous : slot));
     }
     observer.observe(document.body, { subtree: true, childList: true });
     find();
@@ -191,79 +204,79 @@ export default function Bridge() {
         borderColor: 'var(--border-subtle)',
       }}
     >
-      <details open={!!connection}>
-        <summary className="cursor-pointer font-semibold">
-          ChatGPT {connection ? (pin ? '· Pairing' : '· Connected') : '· Connect'}
-        </summary>
-        <p className="my-2">
-          {readOnly
-            ? 'Read-only access to study records, including private notes.'
-            : 'Allow ChatGPT to read, edit and delete study records, including private notes, until disconnected.'}
-          Keep this app and your relay running.
-        </p>
-        {connection ? (
-          <div className="space-y-2">
-            <p className="break-all select-text">{connection.url}</p>
-            <button
-              className="underline"
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(connection.url)
-                  .catch(() => setStatus('Select the URL above to copy it.'))
-              }
-            >
-              Copy MCP URL
-            </button>
-            {activity.length > 0 && (
-              <div>
-                <strong>Recent activity</strong>
-                <ul>
-                  {activity.map((item, i) => (
-                    <li key={i}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {pin && (
-              <p>
-                Enter this code only on your relay’s OAuth page{' '}
-                <code className="block select-text">{pin}</code>
-              </p>
-            )}
-            <button className="underline" onClick={() => stop('Disconnected')}>
-              Disconnect ChatGPT
-            </button>
-          </div>
-        ) : (
-          <form className="space-y-2" onSubmit={connect}>
-            <label>
-              <input
-                type="checkbox"
-                checked={readOnly}
-                disabled={busy}
-                onChange={(e) => setReadOnly(e.target.checked)}
-              />{' '}
-              Read only
-            </label>
-            <label className="block">
-              Desktop key from the relay
-              <input
-                className="block w-full rounded border p-2"
-                required
-                type="password"
-                name="key"
-                autoComplete="off"
-              />
-            </label>
-            <button
-              className="rounded bg-indigo-600 text-white px-3 py-2"
-              disabled={busy || epoch === undefined}
-            >
-              Connect workspace
-            </button>
-          </form>
-        )}
-      </details>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-base font-semibold">ChatGPT MCP</h2>
+        <span className="text-xs font-medium rounded-full px-3 py-1 bg-[var(--accent-soft)] text-[var(--accent)]">
+          {connection ? (pin ? 'Pairing' : 'Connected') : 'Off'}
+        </span>
+      </div>
+      <p className="text-xs text-[var(--text-muted)]">
+        Connect this workspace to your ChatGPT account. Data you request passes through your HTTPS provider
+        and ChatGPT. Never paste a key or pairing code into chat.
+      </p>
+      {connection ? (
+        <div className="space-y-2">
+          <p>
+            In ChatGPT developer mode, create an app with this MCP URL. Choose OAuth and dynamic client
+            registration, then authorize in your browser.
+          </p>
+          <p className="break-all select-text">{connection.url}</p>
+          <button
+            className="underline"
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(connection.url)
+                .catch(() => setStatus('Select the URL above to copy it.'))
+            }
+          >
+            Copy MCP URL
+          </button>
+          {activity.length > 0 && (
+            <div>
+              <strong>Recent activity</strong>
+              <ul>
+                {activity.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {pin && (
+            <p>
+              Enter this code only on your relay’s OAuth page <code className="block select-text">{pin}</code>
+            </p>
+          )}
+          <button className="underline" onClick={() => stop('Disconnected')}>
+            Disconnect ChatGPT
+          </button>
+        </div>
+      ) : (
+        <form className="space-y-2" onSubmit={connect}>
+          <p className="text-xs">
+            Start the relay on this PC with a trusted HTTPS origin. Forward only port 43180. Keep 43181
+            private.
+          </p>
+          <label className="block">
+            Desktop key from the relay
+            <input
+              className="block w-full rounded border p-2"
+              required
+              type="password"
+              name="key"
+              autoComplete="off"
+            />
+          </label>
+          <button
+            className="rounded bg-indigo-600 text-white px-3 py-2"
+            disabled={busy || epoch === undefined}
+          >
+            Connect workspace
+          </button>
+        </form>
+      )}
+      <div className="pt-4 border-t border-[var(--border-subtle)]">
+        <Access key={connection?.id ?? 'off'} grants={choices} change={change} disabled={busy} />
+      </div>
       {status && <p role="status">{status}</p>}
     </section>,
     target,

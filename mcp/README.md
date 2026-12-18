@@ -22,7 +22,7 @@ This is an opt-in, single-user Windows development build. It uses the **same loc
    node --import tsx mcp/server.mjs https://studyflow.example.com
    ```
 
-4. Open **Settings → ChatGPT → Connect** in StudyFlow. Enter the private desktop key printed in the terminal. Choose **Connect workspace**. Keep the displayed one-time code private.
+4. Open **Settings → Advanced → ChatGPT MCP** in StudyFlow. Enter the private desktop key printed in the terminal. Choose **Connect workspace**. Keep the displayed one-time code private.
 5. In a ChatGPT account with [developer mode and custom MCP write tools](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt/), create a custom app using the printed HTTPS URL ending in `/mcp`. Select OAuth and dynamic client registration. The relay supports PKCE S256, RFC 9207 and the stable ChatGPT callback. If the builder shows a callback-specific URL, set `STUDYFLOW_CHATGPT_CALLBACK` to that exact https://chatgpt.com/connector/oauth/… URL before starting the relay. Only enter the one-time code on your own HTTPS authorization page. Never paste either key into a conversation.
 6. Select the app in ChatGPT. Try “List my StudyFlow subjects. Create a Mechanics unit in Physics, a Dynamics chapter and a linked Markdown note explaining inertia. Preview the changes first.” Confirm the changes in StudyFlow, reopen the app and check again. Use **Disconnect ChatGPT** to revoke access. Stop the tunnel when finished.
 
@@ -30,7 +30,7 @@ The relay holds one desktop session and one OAuth grant in memory. Closing the a
 
 ## Access and limits
 
-The workspace grant permits reading, creating, editing and deleting study data, including private note text. Results pass through your HTTPS provider and ChatGPT. Only authorize a trusted account and keep write approvals enabled. The relay does not persist records or queue commands for an offline workspace.
+The OAuth grant is limited by local permissions in Advanced. Those permissions can extend to reading, creating, editing and deleting study data, including private note text. Results pass through your HTTPS provider and ChatGPT. Only authorize a trusted account and keep write approvals enabled. The relay does not persist records or queue commands for an offline workspace.
 
 - **studyflow_list** searches one collection and returns IDs and a version. **studyflow_read** retrieves a record, paging large JSON responses.
 - **studyflow_schema** describes fields for subjects, units, chapters, topics, folders, notes, tasks, sessions, goals, decks, flashcards, exams, quizzes and focusHistory.
@@ -59,4 +59,4 @@ Supply a new operationId (8–96 letters, digits, underscores or hyphens) on eac
 
 Use studyflow_undo with the saved targetOperationId, a fresh operationId and current version before closing the app. It restores the last batch from memory only while the same workspace and study tables remain unchanged and focus is idle. It does not reverse previously awarded rewards. Keep a separate backup for larger edits. If a local edit lands during a remote save, the app checks the replacement local snapshot before reporting a rollback. A crash between those two native saves requires rechecking the data after restart.
 
-Select Read only while pairing for a session that cannot write. Activity displays method names and outcomes, never study text or keys. Temporary polling failures retry within the same authenticated session. Token revocation invalidates that session. A new desktop session still requires pairing.
+Each connection starts read-only with private notes and folders excluded. In Advanced, enable only the extra permissions needed and confirm each warning. For the example above enable Private notes, Edit study records and Bulk changes. Disconnect resets all permissions. Activity displays method names and outcomes, never study text or keys. Temporary polling failures retry within the same authenticated session. Token revocation invalidates that session. A new desktop session still requires pairing.

@@ -75,10 +75,18 @@ try {
   page.setDefaultTimeout(15000);
   const button = (name) => page.getByRole('button', { name }).first();
   await button(/Settings/).click();
-  await page.locator('summary').filter({ hasText: 'ChatGPT' }).click();
+  await button(/^Advanced/).click();
+  const permission = (name) => page.getByRole('switch', { name, exact: true });
+  async function enable(name) {
+    await permission(name).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Enable for this connection' }).click();
+  }
+  await permission('Edit study records').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await permission('Edit study records').isChecked(), false);
   await page.locator('input[name=key]').fill(relay.key);
   await button('Connect workspace').click();
-  const pin = await page.locator('details code').innerText();
+  const pin = await page.locator('#mcp-settings code').innerText();
   const unsigned = await fetch('http://127.0.0.1:43181/poll', {
     method: 'POST',
     headers: { origin, 'content-type': 'application/json' },
@@ -189,6 +197,12 @@ try {
     },
   ];
   const args = { version: initial.version, changes };
+  assert.match(await call('apply', args, true), /Disabled/);
+  assert.match(await call('list', { collection: 'notes' }, true), /Private notes/);
+  await enable('Edit study records');
+  await enable('Private notes');
+  assert.match(await call('apply', args, true), /Bulk changes/);
+  await enable('Bulk changes');
   assert.ok((await call('apply', { ...args, preview: true })).preview);
   const created = await call('apply', args);
   assert.ok(created.saved);
@@ -244,6 +258,10 @@ try {
     collection: 'tasks',
     id: task.results[0].id,
   };
+  assert.match(await call('delete', deletion, true), /Delete and undo/);
+  await button(/Settings/).click();
+  await button(/^Advanced/).click();
+  await enable('Delete and undo');
   const removed = await call('delete', deletion);
   assert.equal((await call('delete', deletion)).replayed, true);
   assert.ok(removed.saved);
@@ -258,8 +276,8 @@ try {
     ).saved,
   );
   assert.equal((await call('list', { collection: 'tasks' })).total, 1);
-  await button(/Settings/).click();
   await button('Disconnect ChatGPT').click();
+  assert.equal(await permission('Edit study records').isChecked(), false);
   await page.waitForTimeout(300);
   assert.equal((await fetch(base + '/mcp', { headers })).status, 401);
   if (native) {
