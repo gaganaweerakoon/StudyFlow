@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2 and 2.1.0, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -41,7 +41,7 @@ jobs:
           cache-on-failure: true
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Type-check source TypeScript
         run: node node_modules/typescript/bin/tsc --noEmit
@@ -65,26 +65,13 @@ jobs:
         run: |
           $confPath = 'src-tauri/tauri.conf.json'
           $cfg = Get-Content $confPath -Raw | ConvertFrom-Json
-          $isRelease = ($env:IS_TAG -eq 'true') -or ($env:PUBLISH_RELEASE -eq 'true')
-          $hasPub = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY)
-          $hasPriv = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)
-
-          if ($isRelease -and (-not $hasPub -or -not $hasPriv)) {
-            throw 'Signed release build requires TAURI_SIGNING_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY repository secrets.'
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY) -or
+              $cfg.plugins.updater.pubkey -cne $env:TAURI_SIGNING_PUBLIC_KEY.Trim()) {
+            throw 'Candidate and stable builds require the pinned StudyFlow updater key pair.'
           }
-
-          if ($hasPub -and $hasPriv) {
-            if ($cfg.plugins.updater.pubkey -cne $env:TAURI_SIGNING_PUBLIC_KEY.Trim()) { throw "Signing key must match the pinned StudyFlow public key" }
-            $cfg.bundle.createUpdaterArtifacts = $true
-            $cfg.plugins.updater.pubkey = $env:TAURI_SIGNING_PUBLIC_KEY.Trim()
-            "SIGNED_BUILD=true" | Out-File -FilePath $env:GITHUB_ENV -Append
-          } else {
-            Write-Warning 'TAURI_SIGNING_PUBLIC_KEY / TAURI_SIGNING_PRIVATE_KEY secrets not configured; disabling updater artifact signing for non-release CI verification.'
-            $cfg.bundle.createUpdaterArtifacts = $false
-            $cfg.plugins.updater.pubkey = ''
-            "SIGNED_BUILD=false" | Out-File -FilePath $env:GITHUB_ENV -Append
-          }
-
+          $cfg.bundle.createUpdaterArtifacts = $true
+          "SIGNED_BUILD=true" | Out-File -FilePath $env:GITHUB_ENV -Append
           $cfg | ConvertTo-Json -Depth 12 | Set-Content $confPath -Encoding UTF8
           "APP_VERSION=$($cfg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -92,7 +79,10 @@ jobs:
         run: bun run build
 
       - name: Run Rust unit tests
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --release
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release -p studyflow-storage -p studyflow-assistant -p studyflow-local-companion
+          if ($LASTEXITCODE -ne 0) { throw 'Storage or Pip tests failed' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release
 
       - name: Configure Windows publisher signing when provisioned
         if: github.ref == 'refs/heads/main' && inputs.publish_release == true
@@ -127,7 +117,7 @@ jobs:
           AZURE_TENANT_ID: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_TENANT_ID || '' }}
           AZURE_CLIENT_ID: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_CLIENT_SECRET || '' }}
-        run: bun run tauri build --bundles nsis
+        run: bun run tauri build --bundles nsis -- --locked
 
       - name: Package installer, updater latest.json, and SHA-256 checksums
         shell: pwsh
@@ -188,7 +178,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Collect 29 medals and two desk trophies, pin favorites, and unlock four Pip accessories and six titles. The idle timer background is now 50% transparent."
+              notes = "StudyFlow v$version — Recover interrupted focus, correct study time in History and keep Pip tasks in the right subject. Settings → Data & Backup restores the latest or seven prior copies. Primary file at %LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -206,6 +196,9 @@ jobs:
 
           $checksumLines | Set-Content (Join-Path 'release-assets' 'SHA256SUMS.txt') -Encoding UTF8
           Get-ChildItem release-assets | Format-Table Name, Length
+
+      - name: Verify signed candidate, checksums and rejection of tampered installer
+        run: node offline/verify-release.mjs release-assets
 
       - name: Install on the clean Windows runner and compare the installed app
         shell: pwsh
@@ -249,46 +242,108 @@ jobs:
             release-assets/*
           if-no-files-found: error
 
-      - name: Publish signed GitHub Release
-        if: (github.ref_type == 'tag' || inputs.publish_release == true) && env.SIGNED_BUILD == 'true'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:RELEASE_TAG
-          $version = $env:APP_VERSION
-          $notes = @"
-          ## StudyFlow Offline v$version (Windows x64)
-
-          - Track ten achievement families, 29 medals and two desk trophies.
-          - Pin favorites and see which completed study records qualify.
-          - Preview and equip four Pip accessories and six titles.
-          - Read through the 50% transparent idle timer background. Hover or use keyboard focus for a solid surface.
-          - Preserve offline workspaces and use the signed Windows updater.
-          "@
-
-          $exists = gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            throw "Refusing to overwrite an existing release"
-          } else {
-            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Achievements and Pip rewards" --notes $notes
-          }
-
-
-  upgrade:
-    name: Verify installed 2.0.2 can update from GitHub
+  migration:
     needs: windows
-    if: always() && !cancelled() && ((inputs.verify_only == true && needs.windows.result == 'skipped') || (inputs.publish_release == true && needs.windows.result == 'success'))
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['2.0.2', '2.1.0']
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-Offline-Windows-x64-Installer
+          path: release-assets
+      - name: Rehearse migration of a populated installed baseline
+        env:
+          BASELINE: ${{ matrix.baseline }}
+        run: |
+          node offline/verify-release.mjs release-assets
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate verification failed' }
+          python -m pip install pywinauto==0.6.9
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install UI test dependencies' }
+          $env:CANDIDATE = (Get-ChildItem release-assets/*-setup.exe).FullName
+          python offline/upgrade-ui.py
+
+  publish:
+    needs: migration
+    if: github.ref == 'refs/heads/main' && inputs.publish_release == true
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-Offline-Windows-x64-Installer
+          path: release-assets
+      - name: Publish signed GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node offline/verify-release.mjs release-assets
+          if ($LASTEXITCODE -ne 0) { throw 'Signature or checksum mismatch' }
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          $head = gh api "$repo/branches/main" --jq .commit.sha
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw "Main changed. Retest first." }
+          $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
+          if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
+          $latest = gh api "$repo/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.0') { throw "Unexpected live baseline" }
+          $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
+          if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
+          $notes = @"
+          ## StudyFlow Offline v$version (Windows x64)
+
+          - Use Settings → Data & Backup to back up now, open the folder or restore a verified SQLite copy.
+          - Find the latest copy at %LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite with seven previous versions and separate safety copies.
+          - Resume an interrupted focus session, save elapsed work or confirm discard. Use History to log and correct time without completing a task.
+          - Split active study at midnight. Keep Pip tasks with identical titles separate by subject.
+          "@
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Local backups and study time recovery" --notes $notes
+
+  upgrade:
+    name: Verify public in-app upgrade from ${{ matrix.baseline }}
+    needs: publish
+    if: always() && !cancelled() && ((inputs.verify_only == true && needs.publish.result == 'skipped') || needs.publish.result == 'success')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['2.0.2', '2.1.0']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm public tag, assets, checksums, signature and production feed
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          for ($i = 0; $i -lt 10; $i++) {
+            node offline/verify-release.mjs public $version $env:GITHUB_SHA
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep 10
+          }
+          throw 'Published artifact or feed verification failed'
       - name: Test public update discovery, verified download and installation
         shell: pwsh
+        env:
+          BASELINE: ${{ matrix.baseline }}
         run: |
           python -m pip install pywinauto==0.6.9
           if ($LASTEXITCODE -ne 0) { throw 'Could not install UI test dependencies' }

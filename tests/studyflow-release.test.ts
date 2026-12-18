@@ -444,7 +444,8 @@ test('Overnight sleep normalizer is idempotent', () => {
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
 test('Updater semver comparison handles prereleases and versions accurately', () => {
-  assert.equal(APP_VERSION, '2.1.0');
+  assert.equal(APP_VERSION, '2.1.1');
+  assert.equal(isNewerVersion(APP_VERSION, '2.1.0'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.0.2'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.0.1'), true);
   assert.equal(compareSemver('2.0.0', '2.0.0-alpha.4'), 1);
@@ -544,4 +545,25 @@ test('Overlay follows the session through immediate pause, break, sleep, overtim
   assert.equal(overlayDisplay(resumed, afterSleep).elapsed, reconcileFocusTimer(resumed,afterSleep).elapsedSeconds);
   assert.equal(overlayDisplay({...paused,completionModalOpen:true},afterSleep).label,'Completed');
   assert.equal(overlayDisplay({...running,mode:'Stopwatch'},at+5130000).value,'01:25:30');
+});
+
+test('restore refuses a missing safety copy and checks the reopened content',async()=>{
+  const sample = {subjects:[],tasks:[],goals:[],notes:[],sessions:[],preferences:{name:'fixture'}};
+  const SQL = await initSqlJs();
+  const db = new SQL.Database();
+  db.run('CREATE TABLE documents(name text, data text)');
+  db.run("INSERT INTO documents VALUES('workspace',?)",[JSON.stringify(sample)]);
+  const inspected = await inspectSqliteDatabaseBytes(db.export(),'qa.sqlite');
+  db.close();
+  let writes=0;
+  const host = {flush:async()=>{}, getRevision:()=>1, hasPending:()=>false, isBusy:()=>false,
+    saveExact:async()=>{writes++;return 2;},inspect:async()=>({revision:2,data:{...sample,tasks:[{}]} as never})};
+  for (const createRollbackBackup of [async()=>null,async()=>{throw Error('access denied');}]) {
+    assert.equal((await executeSafeDatabaseImport({inspected,host,createRollbackBackup})).ok,false);
+    assert.equal(writes,0);
+  }
+  const result=await executeSafeDatabaseImport({inspected,host,createRollbackBackup:async()=>'safety.sqlite'});
+  assert.equal(writes,1);
+  assert.equal(result.ok,false);
+  assert.match(result.error!,/verification failed/);
 });

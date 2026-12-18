@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.1.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.1',
+    date: '18 December 2026',
+    title: 'Local backups and study time recovery',
+    highlights: [
+      'Back up now or restore a verified snapshot in Settings → Data & Backup. Keep seven previous versions.',
+      'Find the latest copy at %LOCALAPPDATA%\\StudyFlow\\Backups\\StudyFlow-Backup.studyflow.sqlite.',
+      'Resume interrupted focus or save elapsed work. Log and edit study time in Focus Timer → History without completing the task.',
+      'Split active study across midnight and keep same-title Pip tasks separate by subject.',
+    ],
+  },
   {
     version: '2.1.0',
     date: '18 December 2026',

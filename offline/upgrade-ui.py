@@ -13,6 +13,7 @@ assert os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
 assert os.environ.get("GITHUB_REPOSITORY") == "gaganaweerakoon/StudyFlow"
 sys.stdout.reconfigure(errors="backslashreplace")
 from pywinauto import Desktop
+from upgrade_fixture import seed, verify, workspace
 
 root = "https://github.com/gaganaweerakoon/StudyFlow/releases/"
 local = Path(os.environ["LOCALAPPDATA"])
@@ -20,25 +21,38 @@ dest = local / "StudyFlow Offline"
 exe = dest / "studyflow.exe"
 setup = Path(os.environ["RUNNER_TEMP"]) / "baseline-setup.exe"
 version = json.loads(Path("src-tauri/tauri.conf.json").read_text())["version"]
-name = "StudyFlow-Offline_2.0.2_x64-setup.exe"
-expected = json.loads(Path("tests/windows-updater/releases.json").read_text())["2.0.2"][name][1]
-urllib.request.urlretrieve(root + "download/v2.0.2/" + name, setup)
-assert hashlib.sha256(setup.read_bytes()).hexdigest() == expected
+baseline = os.environ['BASELINE']
+assert baseline in ('2.0.2', '2.1.0')
+candidate = os.environ.get('CANDIDATE')
+name = f"StudyFlow-Offline_{baseline}_x64-setup.exe"
+length, expected = json.loads(Path("tests/windows-updater/releases.json").read_text())[baseline][name]
+urllib.request.urlretrieve(root + "download/v" + baseline + "/" + name, setup)
+assert setup.stat().st_size == length and hashlib.sha256(setup.read_bytes()).hexdigest() == expected
+with urllib.request.urlopen(root + 'download/v' + baseline + '/SHA256SUMS.txt') as f:
+    assert expected + '  ' + name in f.read().decode('utf-8-sig').splitlines()
+data = local / "io.github.gaganaweerakoon.studyflowoffline"
+live = data / 'studyflow.sqlite'
+fixed = local / 'StudyFlow/Backups/StudyFlow-Backup.studyflow.sqlite'
+assert not live.exists() and not fixed.exists() and not exe.exists()
+fixture = workspace(baseline)
+seed(live, fixture)
 # NSIS requires the final /D= path unquoted, including when it contains spaces.
 subprocess.run(f'"{setup}" /S /D={dest}', check=True, timeout=90)
 assert exe.exists()
 old = hashlib.sha256(exe.read_bytes()).hexdigest()
-for attempt in range(25):
-    try:
-        with urllib.request.urlopen(root + "latest/download/latest.json", timeout=10) as f:
-            manifest = json.load(f)
-        if manifest["version"] == version:
-            break
-    except OSError:
-        pass
-    time.sleep(5)
-else:
-    raise RuntimeError("Public updater manifest did not refresh")
+if not candidate:
+    for attempt in range(25):
+        try:
+            with urllib.request.urlopen(root + "latest/download/latest.json", timeout=10) as f:
+                manifest = json.load(f)
+            if manifest["version"] == version:
+                assert manifest['platforms']['windows-x86_64']['url'] == root + f'download/v{version}/StudyFlow-Offline_{version}_x64-setup.exe'
+                break
+        except OSError:
+            pass
+        time.sleep(5)
+    else:
+        raise RuntimeError("Public updater manifest did not refresh")
 desktop = Desktop(backend="uia")
 app = subprocess.Popen([str(exe)])
 def wait_for(fn, seconds=45):
@@ -70,32 +84,57 @@ def click(text):
     print("Activated", text, flush=True)
     time.sleep(1)
 
-try:
-    wait_for(lambda: find("Dashboard"))
+def open_updates():
     click("Settings")
     if not find("Check for updates"):
         click("Updates & About")
-    wait_for(lambda: find("Download Update") or find("Check for updates"))
-    if not find("Download Update"):
-        click("Check for updates")
-    click("Download Update")
-    wait_for(lambda: find("Restart & Update"), 90)
-    print("Installed 2.0.2 verified the downloaded signature", flush=True)
-    click("Restart & Update")
-    app.wait(timeout=90)
+
+
+def check_version(expected_version):
+    current = subprocess.check_output(["powershell", "-NoProfile", "-Command",
+        f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion"], text=True).strip()
+    return current == expected_version or current.startswith(expected_version + ".")
+
+
+try:
+    assert check_version(baseline)
+    wait_for(lambda: find("Dashboard"))
+    verify(live, fixture)
+    if candidate:
+        window.close()
+        app.wait(timeout=45)
+        subprocess.run(f'"{candidate}" /S /D={dest}', check=True, timeout=90)
+        app = subprocess.Popen([str(exe)])
+    else:
+        open_updates()
+        wait_for(lambda: find("Download Update") or find("Check for updates"))
+        if not find("Download Update"):
+            click("Check for updates")
+        click("Download Update")
+        wait_for(lambda: find("Restart & Update"), 90)
+        print("Installed", baseline, "accepted the downloaded signature", flush=True)
+        click("Restart & Update")
+        app.wait(timeout=90)
+        # Only the old executable determines this path.
+        backup = wait_for(lambda: next(data.glob(f"StudyFlow-pre-update-{version}-*.studyflow.sqlite")))
+        verify(backup, fixture)
     wait_for(lambda: exe.exists() and hashlib.sha256(exe.read_bytes()).hexdigest()!=old, 100)
-    def check_version():
-        current = subprocess.check_output(["powershell","-NoProfile","-Command",
-            f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion"], text=True).strip()
-        return current == version or current.startswith(version + ".")
-    wait_for(check_version, 60)
-    print("Verified in-app installation of", version, flush=True)
-    data = local / "io.github.gaganaweerakoon.studyflowoffline"
-    backup = next(data.glob(f"StudyFlow-pre-update-{version}-*.studyflow.sqlite"))
-    with sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True) as db:
-        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-    print("Verified pre-update SQLite backup integrity", flush=True)
+    wait_for(lambda: check_version(version), 60)
+    # A public upgrade must relaunch by itself. Never launch it here to mask a failure.
+    window = wait_for(lambda: next(w for w in desktop.windows()
+        if w.window_text() == 'StudyFlow Offline' and (candidate or w.process_id()!=app.pid)), 90)
+    window.set_focus()
+    wait_for(lambda: find("Dashboard"))
+    assert not find('Sign in with Google')
+    verify(live, fixture)
+    wait_for(lambda: fixed.exists() and verify(fixed, fixture))
+    if not candidate:
+        verify(backup, fixture)
+        open_updates()
+        click('Check for updates')
+        wait_for(lambda: find('StudyFlow v' + version + ' is up to date'))
+        assert not find('Download Update')
+    print('Verified', baseline, 'to', version, 'via', 'candidate installer' if candidate else 'public in-app upgrade', flush=True)
 except Exception:
-    if app.poll() is None:
-        print([x.window_text()[:70] for x in window.descendants() if x.window_text()][:140])
+    print('Windows upgrade failed for', baseline, flush=True)
     raise

@@ -66,6 +66,20 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run build
 
+      - name: Verify Offline generators and History in a prepared disposable checkout
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: |
+          node --test offline/features/*/apply.test.mjs
+          tmp=$(mktemp -d)
+          git archive HEAD | tar -xf - -C "$tmp"
+          ln -s "$PWD/node_modules" "$tmp/node_modules"
+          cd "$tmp"
+          node offline/prepare.mjs
+          node offline/pip-check.mjs
+          node --import tsx --test offline/features/{context/context,companion/rules,today/today,recovery/recovery}.test.mjs tests/studyflow-release.test.ts tests/achievements/*.test.ts*
+          bun run build
+          PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node offline/study-ui.cjs
+
   android-source:
     runs-on: ubuntu-latest
     timeout-minutes: 20
