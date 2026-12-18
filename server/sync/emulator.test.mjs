@@ -23,6 +23,9 @@ test('A13 and A05 • isolated Auth + named Firestore',async t=>{
   assert.throws(() => emulatorExchange(app,auth,getFirestore(app,'(default)')),/Unexpected sync target/)
   const workspace='users/ownerA/workspaces/pilot1'
   const users={}
+  // Both devices sign in to the same account. Resetting the password when
+  // the phone joins would revoke the desktop token across a second boundary.
+  const passwords=new Map()
   setLogLevel('silent')
   for (const [name,uid,device] of [['pc','ownerA','pc1'],['phone','ownerA','phone1'],['other','ownerB','pc1'],['guest']]) {
     const instance=client({projectId:demo},name)
@@ -30,9 +33,13 @@ test('A13 and A05 • isolated Auth + named Firestore',async t=>{
     const fs=store(instance,databaseId)
     let token
     if (uid) {
-      const email=uid+'@example.invalid', password=crypto.randomUUID()
-      if (name!=='phone') await auth.createUser({uid,email,emailVerified:true,password})
-      else await auth.updateUser(uid,{password})
+      const email=uid+'@example.invalid'
+      if (!passwords.has(uid)) {
+        const password=crypto.randomUUID()
+        await auth.createUser({uid,email,emailVerified:true,password})
+        passwords.set(uid,password)
+      }
+      const password=passwords.get(uid)
       await auth.setCustomUserClaims(uid,{device_id:device,device_epoch:1})
       const response=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo',
         {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})})
@@ -43,6 +50,11 @@ test('A13 and A05 • isolated Auth + named Firestore',async t=>{
     users[name]={fs,bearer:token?'Bearer '+token:''}
   }
   const {pc,phone,other,guest}=users
+  for (const [user,device] of [[pc,'pc1'],[phone,'phone1']]) {
+    const claims=await auth.verifyIdToken(user.bearer.slice(7),true)
+    assert.equal(claims.uid,'ownerA')
+    assert.equal(claims.device_id,device)
+  }
   const denied=p=>assert.rejects(p,{code:'permission-denied'})
   const profile=doc(pc.fs,'users/ownerA')
   await setDoc(profile,{uid:'ownerA',email:'ownerA@example.invalid',displayName:'Synthetic',
