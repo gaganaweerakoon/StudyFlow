@@ -16,7 +16,7 @@ const empty = {
   focusHistory: [],
   flashcards: [],
   decks: [],
-  preferences: { private: 'hidden' },
+  preferences: { private: 'hidden', calendarZone: 'Asia/Colombo' },
 };
 const change = (collection, values, alias, id) => ({ collection, values, alias, id });
 const apply = (w, ...changes) =>
@@ -321,6 +321,9 @@ test('review and grade with the same domain scoring, preserve old quiz versions 
   const report = inspect(w, 'progress', { from: date, through: date });
   assert.equal(report.items[0].plannedSeconds, 5400);
   assert.equal(report.items[0].actualSeconds, 600);
+  assert.equal(inspect(w, 'progress', { from: '2024-09-22' }).items[0].actualSeconds, 1200);
+  const utc = { ...w, preferences: { ...w.preferences, calendarZone: 'UTC' } };
+  assert.equal(inspect(utc, 'progress', { from: date }).items[0].actualSeconds, 1800);
 });
 test('planner keeps whole lessons, reports shortfall, uses dependencies and avoids existing slots', () => {
   const w = apply(

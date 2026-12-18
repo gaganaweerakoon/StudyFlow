@@ -34,17 +34,27 @@ def wait_for(fn, label):
         except Exception:
             pass
         time.sleep(.4)
+    print('Desktop exit status', app.poll(), flush=True)
+    if 'win' in globals() and app.poll() is None:
+        from collections import Counter
+        controls = win.descendants()
+        print('UIA controls', Counter(x.element_info.control_type for x in controls), flush=True)
+        for x in controls:
+            if x.element_info.control_type in ('Button', 'CheckBox', 'Edit'):
+                print(x.element_info.control_type, re.sub(r'[a-zA-Z0-9_-]{16,}', '[redacted]', x.element_info.name[:45]), flush=True)
     raise RuntimeError('Timed out at ' + label)
 
 
 def start():
     global app, win
-    app = subprocess.Popen(['src-tauri/target/release/studyflow.exe'])
+    app = subprocess.Popen(['src-tauri/target/release/studyflow.exe'], env={
+        **os.environ, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--force-renderer-accessibility'
+    })
     desktop = Desktop(backend='uia')
     win = wait_for(lambda: next(w for w in desktop.windows() if w.process_id() == app.pid and w.window_text()), 'app startup')
     win.set_focus()
     win.maximize()
-    find('Dashboard')
+    find('Settings')
 
 
 def stop():
@@ -57,11 +67,11 @@ def stop():
 def find(name, kind=None):
     return wait_for(lambda: next(x for x in win.descendants()
                                  if (not kind or x.element_info.control_type == kind)
-                                 and (x.window_text().strip() == name or x.window_text().strip().startswith(name + ' '))), name)
+                                 and (x.element_info.name.strip() == name or x.element_info.name.strip().startswith(name + ' '))), name)
 
 
 def click(name):
-    item = find(name)
+    item = find(name, 'Button')
     try:
         item.invoke()
     except Exception:
@@ -93,7 +103,7 @@ def request(path, fields, token=None, headers=None, form=False, expect=200):
 
 def authorize(pin):
     callback = 'https://chatgpt.com/connector_platform_oauth_redirect'
-    client = request('/register', {'redirect_uris': [callback], 'token_endpoint_auth_method': 'none'})
+    client = request('/register', {'redirect_uris': [callback], 'token_endpoint_auth_method': 'none'}, expect=201)
     verifier = secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
     common = dict(client_id=client['client_id'], redirect_uri=callback, resource=resource)
@@ -130,7 +140,7 @@ try:
     click('Advanced')
     print('Advanced page opened', flush=True)
     address = wait_for(lambda: next(x for x in win.descendants(control_type='Edit')
-                                    if 'HTTPS' in x.window_text() or 'study.example' in x.window_text()), 'relay origin')
+                                    if 'HTTPS' in x.element_info.name or 'study.example' in x.window_text()), 'relay origin')
     fill(address, host)
     click('Connect workspace')
     pin = wait_for(lambda: next(x.window_text() for x in win.descendants()
@@ -140,7 +150,7 @@ try:
     assert len(rpc('tools/list', {})['tools']) >= 9
     for label in ['Private notes', 'Edit study records', 'Bulk changes']:
         switch = wait_for(lambda: next(x for x in win.descendants()
-                          if x.window_text() == label and x.element_info.control_type in ('CheckBox', 'Button', 'Switch')), label)
+                          if x.element_info.name == label and x.element_info.control_type in ('CheckBox', 'Button', 'Switch')), label)
         try:
             switch.toggle()
         except Exception:
@@ -160,6 +170,7 @@ try:
     assert note_title().get_value() == 'Inertia'
     fill(note_title(), 'Local edit')
     assert call('read', collection='notes', id=note)['record']['title'] == 'Local edit'
+    time.sleep(1.5)
     print('Verified live edits in both directions', flush=True)
     stop()
     start()
