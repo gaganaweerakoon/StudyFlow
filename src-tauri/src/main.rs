@@ -179,6 +179,11 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(window.label(), "main" | focus_window::FOCUS_WINDOW_LABEL)
+                && matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. })
+            {
+                focus_window::report_bounds(window.app_handle());
+            }
             if window.label() == focus_window::FOCUS_WINDOW_LABEL {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();

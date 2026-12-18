@@ -12,6 +12,7 @@ import {
   Play,
   X,
 } from 'lucide-react';
+import { useMiniBounds } from '../../hooks/timerBounds';
 import { useNativeOverlay } from '../focus/useNativeOverlay';
 import { hasOverlaySession } from '../../utils/focusOverlay';
 import { useApp } from '../../context/AppContext';
@@ -39,6 +40,8 @@ export const FloatingMiniTimer: React.FC = () => {
   } = useApp();
 
   const native = useNativeOverlay();
+  const shouldShow = !native && !focusOverlayDismissed && route !== 'focus' &&
+    (overlayRequest.choice === 'show' || hasOverlaySession(focusTimer));
   const [expanded, setExpanded] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(EXPANDED_STORAGE_KEY) === '1';
@@ -71,15 +74,11 @@ export const FloatingMiniTimer: React.FC = () => {
   } = useFloatingPosition<HTMLDivElement>({
     storageKey: 'studyflow_floating_mini_timer_pos',
     margin: 12,
+    visible: shouldShow,
     ignoreSelector: 'button, a, input, select, textarea',
   });
 
-  // When the native always-on-top Tauri window is already open, don't show a duplicate in-DOM mini timer
-  if (native || focusOverlayDismissed) return null;
-
-  const shouldShow =
-    (overlayRequest.choice === 'show' || hasOverlaySession(focusTimer)) &&
-    route !== 'focus';
+  useMiniBounds(elementRef, shouldShow, position);
   if (!shouldShow) return null;
 
   const subject = subjects.find((s) => s.id === focusTimer.subjectId);

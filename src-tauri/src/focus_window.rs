@@ -196,6 +196,7 @@ pub async fn open_focus_overlay(
     let _ = save_prefs_to_disk(&app, &prefs);
     window.set_always_on_top(true).map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
+    report_bounds(&app);
     Ok(prefs)
 }
 
@@ -326,4 +327,30 @@ fn emit_command(app: &AppHandle, command: &str, token: &str) -> Result<(), Strin
     let event = serde_json::json!({ "command": command, "token": token });
     app.emit_to("main", "focus-timer-command", event)
         .map_err(|error| error.to_string())
+}
+
+// Actual client rectangles in physical pixels. The main WebView converts the
+// difference to CSS pixels using its own (possibly different) display scale.
+pub fn report_bounds(app: &AppHandle) {
+    let Some(token) = current_token(app) else {
+        return;
+    };
+    let (Some(main), Some(timer)) = (
+        app.get_webview_window("main"),
+        app.get_webview_window(FOCUS_WINDOW_LABEL),
+    ) else {
+        return;
+    };
+    let (Ok(origin), Ok(pos), Ok(size)) = (
+        main.inner_position(),
+        timer.inner_position(),
+        timer.inner_size(),
+    ) else {
+        return;
+    };
+    let left = i64::from(pos.x) - i64::from(origin.x);
+    let top = i64::from(pos.y) - i64::from(origin.y);
+    let _ = app.emit_to("main", "focus-timer-bounds", serde_json::json!({
+        "token":token, "left":left, "top":top, "right":left+i64::from(size.width), "bottom":top+i64::from(size.height)
+    }));
 }

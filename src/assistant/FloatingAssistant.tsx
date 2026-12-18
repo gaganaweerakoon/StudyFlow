@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useFloatingPosition } from '../hooks/useFloatingPosition';
+import { avoidTimer, useTimerBounds } from '../hooks/timerBounds';
 import { useAssistant } from './AssistantContext';
 import { AssistantChat, PetFace } from './AssistantChat';
 
@@ -43,16 +44,17 @@ export function FloatingAssistant() {
     if (petOpen) panel.current?.querySelector('textarea')?.focus();
   }, [petOpen]);
 
-  const mini = (focusTimer.miniVisible || focusTimer.running || Boolean(focusTimer.pausedFocus)) && route !== 'focus';
+  const timer = useTimerBounds();
+  const preferred = position ?? {
+    x: viewport.width - 18 - LAUNCHER_SIZE, y: viewport.height - 18 - LAUNCHER_SIZE,
+  };
+  const {x: anchorX, y: anchorY} = avoidTimer(preferred, timer, viewport, LAUNCHER_SIZE, VIEWPORT_MARGIN);
 
   // Compute smart viewport-safe position for the Pip chat panel anchored to Pip's launcher
   const panelStyle = useMemo<React.CSSProperties>(() => {
     const vw = viewport.width;
     const vh = viewport.height;
     const panelWidth = Math.min(460, vw - 32);
-
-    const anchorX = position ? position.x : vw - 18 - LAUNCHER_SIZE;
-    const anchorY = position ? position.y : vh - (mini ? 95 : 18) - LAUNCHER_SIZE;
 
     const launcherCenterX = anchorX + LAUNCHER_SIZE / 2;
     const alignLeft = launcherCenterX < vw / 2;
@@ -88,7 +90,7 @@ export function FloatingAssistant() {
       width: panelWidth,
       height: maxHeight,
     };
-  }, [position, mini, viewport.width, viewport.height]);
+  }, [anchorX, anchorY, viewport.width, viewport.height]);
 
   if (route === 'assistant' || activeModal || commandPaletteOpen) return null;
   const mood = busy || companionBusy ? 'working' : focusTimer.running ? focusTimer.phase : 'ready';
@@ -129,10 +131,10 @@ export function FloatingAssistant() {
       <button
         ref={launcher}
         type="button"
-        className={`pip-launcher pip-launcher-fixed ${!position && mini ? 'pip-launcher-above-timer' : ''} ${isDragging ? 'pip-launcher-dragging' : ''}`}
+        className={`pip-launcher pip-launcher-fixed ${isDragging ? 'pip-launcher-dragging' : ''}`}
         style={
-          position
-            ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' }
+          position || anchorX !== preferred.x || anchorY !== preferred.y
+            ? { left: anchorX, top: anchorY, right: 'auto', bottom: 'auto' }
             : undefined
         }
         aria-label={

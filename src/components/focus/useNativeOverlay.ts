@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { reportTimerBounds, type TimerBounds } from '../../hooks/timerBounds';
 import { useApp } from '../../context/AppContext';
 import { THEME_OPTIONS } from '../../data/mockData';
 import { hasOverlaySession } from '../../utils/focusOverlay';
@@ -66,11 +67,19 @@ export function useNativeOverlay() {
     const listener = listen<{token:string; command:string}>('focus-timer-command', ({payload}) => {
       if (!retired && !signal?.aborted && payload?.token === active) onCommand.current(payload.command);
     });
+    const geometry = listen<TimerBounds & {token:string}>('focus-timer-bounds', ({payload}) => {
+      if (retired || signal?.aborted || payload?.token !== active) return;
+      const {left, top, right, bottom} = payload;
+      const scale = window.devicePixelRatio || 1;
+      reportTimerBounds({left:left/scale, top:top/scale, right:right/scale, bottom:bottom/scale});
+    });
+    void geometry.catch(() => {}); // A legacy shell may not report bounds.
     void listener.catch(() => { if (!retired) setFailure(active); });
     const retire = () => {
       if (retired) return;
       retired = true;
-      void listener.then(stop => stop()).catch(() => {});
+      reportTimerBounds(null);
+      for (const sub of [listener, geometry]) void sub.then(stop => stop()).catch(() => {});
       visible.current = false;
       setFocusOverlayOpen(false);
       enqueue(async () => { await invoke('close_focus_overlay'); },
