@@ -25,7 +25,7 @@ export interface Review {
   // The trusted host supplies this set, never a phone-supplied flag.
   acceptedPhone?: ReadonlySet<string>;
 }
-type Block = {
+export type Block = {
   id: string;
   start: number;
   end: number;
@@ -82,6 +82,7 @@ function measure(row: Completion, zone: string, now: number, clocks: Map<string,
 
 export function evaluateFocus(
   history: readonly Completion[], zone: string, now: number, review: Review = {},
+  onMeasured?: (block: Block) => void,
 ): Progress {
   const clocks = new Map<string, ReturnType<typeof localClock>>();
   const runs = new Map<string, Block>();
@@ -116,6 +117,7 @@ export function evaluateFocus(
   const perDay = new Map<string, number>();
   let previousEnd = -Infinity;
   for (const row of ordered) {
+    if (!held.has(row.id)) onMeasured?.(row);
     const gap = row.start - previousEnd;
     // Measure from the preceding run, even if it missed eligibility or the cap.
     previousEnd = Math.max(previousEnd, row.end);

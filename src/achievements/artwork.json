@@ -1,0 +1,482 @@
+{
+  "medal.sustainable_rhythm.t1": [
+    {
+      "file": "medal_sustainable_rhythm_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_sustainable_rhythm_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_sustainable_rhythm_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.sustainable_rhythm.t2": [
+    {
+      "file": "medal_sustainable_rhythm_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_sustainable_rhythm_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_sustainable_rhythm_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.sustainable_rhythm.t3": [
+    {
+      "file": "medal_sustainable_rhythm_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_sustainable_rhythm_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_sustainable_rhythm_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.sustainable_rhythm.t4": [
+    {
+      "file": "medal_sustainable_rhythm_t4_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_sustainable_rhythm_t4_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_sustainable_rhythm_t4_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.deep_focus_craft.t1": [
+    {
+      "file": "medal_deep_focus_craft_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_deep_focus_craft_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_deep_focus_craft_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.deep_focus_craft.t2": [
+    {
+      "file": "medal_deep_focus_craft_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_deep_focus_craft_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_deep_focus_craft_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.deep_focus_craft.t3": [
+    {
+      "file": "medal_deep_focus_craft_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_deep_focus_craft_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_deep_focus_craft_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.deep_focus_craft.t4": [
+    {
+      "file": "medal_deep_focus_craft_t4_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_deep_focus_craft_t4_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_deep_focus_craft_t4_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.planning_accuracy.t1": [
+    {
+      "file": "medal_planning_accuracy_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_planning_accuracy_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_planning_accuracy_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.planning_accuracy.t2": [
+    {
+      "file": "medal_planning_accuracy_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_planning_accuracy_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_planning_accuracy_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.planning_accuracy.t3": [
+    {
+      "file": "medal_planning_accuracy_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_planning_accuracy_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_planning_accuracy_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.planning_accuracy.t4": [
+    {
+      "file": "medal_planning_accuracy_t4_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_planning_accuracy_t4_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_planning_accuracy_t4_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.backlog_recovery.t1": [
+    {
+      "file": "medal_backlog_recovery_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_backlog_recovery_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_backlog_recovery_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.backlog_recovery.t2": [
+    {
+      "file": "medal_backlog_recovery_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_backlog_recovery_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_backlog_recovery_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.backlog_recovery.t3": [
+    {
+      "file": "medal_backlog_recovery_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_backlog_recovery_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_backlog_recovery_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.meaningful_delivery.t1": [
+    {
+      "file": "medal_meaningful_delivery_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_meaningful_delivery_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_meaningful_delivery_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.meaningful_delivery.t2": [
+    {
+      "file": "medal_meaningful_delivery_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_meaningful_delivery_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_meaningful_delivery_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.meaningful_delivery.t3": [
+    {
+      "file": "medal_meaningful_delivery_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_meaningful_delivery_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_meaningful_delivery_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.meaningful_delivery.t4": [
+    {
+      "file": "medal_meaningful_delivery_t4_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_meaningful_delivery_t4_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_meaningful_delivery_t4_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.milestone_finisher.t1": [
+    {
+      "file": "medal_milestone_finisher_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_milestone_finisher_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_milestone_finisher_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.milestone_finisher.t2": [
+    {
+      "file": "medal_milestone_finisher_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_milestone_finisher_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_milestone_finisher_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.milestone_finisher.t3": [
+    {
+      "file": "medal_milestone_finisher_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_milestone_finisher_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_milestone_finisher_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.personal_calibration.t1": [
+    {
+      "file": "medal_personal_calibration_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_personal_calibration_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_personal_calibration_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.personal_calibration.t2": [
+    {
+      "file": "medal_personal_calibration_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_personal_calibration_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_personal_calibration_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.long_horizon.t1": [
+    {
+      "file": "medal_long_horizon_t1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_long_horizon_t1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_long_horizon_t1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.long_horizon.t2": [
+    {
+      "file": "medal_long_horizon_t2_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_long_horizon_t2_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_long_horizon_t2_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.long_horizon.t3": [
+    {
+      "file": "medal_long_horizon_t3_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_long_horizon_t3_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_long_horizon_t3_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.subject_comeback.d1": [
+    {
+      "file": "medal_subject_comeback_d1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_subject_comeback_d1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_subject_comeback_d1_256.webp",
+      "width": 256
+    }
+  ],
+  "medal.quiet_recovery.d1": [
+    {
+      "file": "medal_quiet_recovery_d1_64.webp",
+      "width": 64
+    },
+    {
+      "file": "medal_quiet_recovery_d1_128.webp",
+      "width": 128
+    },
+    {
+      "file": "medal_quiet_recovery_d1_256.webp",
+      "width": 256
+    }
+  ],
+  "trophy.milestone_obelisk": [
+    {
+      "file": "trophy_milestone_obelisk_128.webp",
+      "width": 128
+    },
+    {
+      "file": "trophy_milestone_obelisk_256.webp",
+      "width": 256
+    },
+    {
+      "file": "trophy_milestone_obelisk_512.webp",
+      "width": 512
+    }
+  ],
+  "trophy.four_season_astrolabe": [
+    {
+      "file": "trophy_four_season_astrolabe_128.webp",
+      "width": 128
+    },
+    {
+      "file": "trophy_four_season_astrolabe_256.webp",
+      "width": 256
+    },
+    {
+      "file": "trophy_four_season_astrolabe_512.webp",
+      "width": 512
+    }
+  ],
+  "cosmetic.pip_lantern_scarf": [
+    {
+      "file": "pip_acc_lantern_scarf_128.webp",
+      "width": 128
+    },
+    {
+      "file": "pip_acc_lantern_scarf_256.webp",
+      "width": 256
+    }
+  ],
+  "cosmetic.pip_brass_timer_pin": [
+    {
+      "file": "pip_acc_brass_timer_pin_128.webp",
+      "width": 128
+    },
+    {
+      "file": "pip_acc_brass_timer_pin_256.webp",
+      "width": 256
+    }
+  ],
+  "cosmetic.pip_bookmark_satchel": [
+    {
+      "file": "pip_acc_bookmark_satchel_128.webp",
+      "width": 128
+    },
+    {
+      "file": "pip_acc_bookmark_satchel_256.webp",
+      "width": 256
+    }
+  ],
+  "cosmetic.pip_astrolabe_cap": [
+    {
+      "file": "pip_acc_astrolabe_cap_128.webp",
+      "width": 128
+    },
+    {
+      "file": "pip_acc_astrolabe_cap_256.webp",
+      "width": 256
+    }
+  ],
+  "illustration.craft_tray": [
+    {
+      "file": "illus_craft_tray_1024x512.webp",
+      "width": 1024
+    }
+  ]
+}

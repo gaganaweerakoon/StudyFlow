@@ -1,0 +1,1848 @@
+{
+  "version": 1,
+  "sources": {
+    "Google AI Studio - Nano Banana 3": [
+      "medal_deep_focus_craft_t1",
+      "medal_sustainable_rhythm_t1",
+      "medal_sustainable_rhythm_t2",
+      "medal_sustainable_rhythm_t3",
+      "medal_sustainable_rhythm_t4"
+    ],
+    "ChatGPT Images": [
+      "illus_craft_tray",
+      "medal_backlog_recovery_t1",
+      "medal_backlog_recovery_t2",
+      "medal_backlog_recovery_t3",
+      "medal_deep_focus_craft_t2",
+      "medal_deep_focus_craft_t3",
+      "medal_deep_focus_craft_t4",
+      "medal_long_horizon_t1",
+      "medal_long_horizon_t2",
+      "medal_long_horizon_t3",
+      "medal_meaningful_delivery_t1",
+      "medal_meaningful_delivery_t2",
+      "medal_meaningful_delivery_t3",
+      "medal_meaningful_delivery_t4",
+      "medal_milestone_finisher_t1",
+      "medal_milestone_finisher_t2",
+      "medal_milestone_finisher_t3",
+      "medal_personal_calibration_t1",
+      "medal_personal_calibration_t2",
+      "medal_planning_accuracy_t1",
+      "medal_planning_accuracy_t2",
+      "medal_planning_accuracy_t3",
+      "medal_planning_accuracy_t4",
+      "medal_quiet_recovery_d1",
+      "medal_subject_comeback_d1",
+      "pip_acc_astrolabe_cap",
+      "pip_acc_bookmark_satchel",
+      "pip_acc_brass_timer_pin",
+      "pip_acc_lantern_scarf",
+      "trophy_four_season_astrolabe",
+      "trophy_milestone_obelisk"
+    ]
+  },
+  "planned_count": 36,
+  "complete_count": 36,
+  "pending": [],
+  "webp_bytes": 605320,
+  "budget_bytes": 3145728,
+  "masters": [
+    {
+      "path": "masters/illus_craft_tray.png",
+      "width": 2048,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 246,
+        "right": 246,
+        "top": 211,
+        "bottom": 211
+      },
+      "bytes": 1779160,
+      "sha256": "27620f265e42b364310943ecf9f3d37cb0b9385dfcdb138a9b06d6c5fe8eb8c4"
+    },
+    {
+      "path": "masters/medal_backlog_recovery_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 851300,
+      "sha256": "ebad3904a3f17e4f95f68aea96b4427d78e1b81e60e691d6c8e8e0bc1cd1269a"
+    },
+    {
+      "path": "masters/medal_backlog_recovery_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 173,
+        "right": 173,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 785908,
+      "sha256": "0f0e07a5879d9ee32792098bb85cb1b837654d1bdbe820c93f8719c9fde5cabf"
+    },
+    {
+      "path": "masters/medal_backlog_recovery_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 973009,
+      "sha256": "e1987d4325e772f7f089d08c0c946b285b84e39a8cd45c8c1a1c6bf61eafbd7a"
+    },
+    {
+      "path": "masters/medal_deep_focus_craft_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 123,
+        "right": 123,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 962349,
+      "sha256": "d7ebdf65981bfcae6d37a9609887fbdf85254d468678c516575fa965f72552c8"
+    },
+    {
+      "path": "masters/medal_deep_focus_craft_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 173,
+        "right": 174,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 838032,
+      "sha256": "9793d6db8653d4d346db423d205937fc68d5040fd2016c537e091e229ed31ee4"
+    },
+    {
+      "path": "masters/medal_deep_focus_craft_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 1059669,
+      "sha256": "ac9b1b29543f7c4e00741efd29aa4fdb3f5f5eceb687467879d8c514494ead3f"
+    },
+    {
+      "path": "masters/medal_deep_focus_craft_t4.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 127,
+        "right": 127,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 732915,
+      "sha256": "b02987d826fbd7bc3addf72be8bda313938aa2a8f9e9b38bf639f8308132e825"
+    },
+    {
+      "path": "masters/medal_long_horizon_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 910191,
+      "sha256": "34550ea4a0c8ce95a8f7062c2b64c3d729ec7617fe6c4fe5a92297255973dfb2"
+    },
+    {
+      "path": "masters/medal_long_horizon_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 173,
+        "right": 173,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 760169,
+      "sha256": "60c0e6055203a808f61071f6449f9fbbee019d81d9eef7c791aa5382bbc7f587"
+    },
+    {
+      "path": "masters/medal_long_horizon_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 998237,
+      "sha256": "423c2980b51539f690660c437f661814dfe1ac5523c9785a99d5582e3e9639f9"
+    },
+    {
+      "path": "masters/medal_meaningful_delivery_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 843310,
+      "sha256": "20a96fe06dac54fc7d7372b8218b5391222e09499ca3c52e9e3d28369873cc0f"
+    },
+    {
+      "path": "masters/medal_meaningful_delivery_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 172,
+        "right": 172,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 743861,
+      "sha256": "834924e458d30df8792a7c1ef05ee64e3f4471d5a1f2da4329d16228ffefd5cb"
+    },
+    {
+      "path": "masters/medal_meaningful_delivery_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 990400,
+      "sha256": "12525b86fcfaa10383e63c006a23db7af236803f042189d48230d471184d2fac"
+    },
+    {
+      "path": "masters/medal_meaningful_delivery_t4.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 125,
+        "right": 126,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 722239,
+      "sha256": "659e59dfb71d54e2c6d93a24fbea9f54fe49f61fcea2996c335a3de07d09549f"
+    },
+    {
+      "path": "masters/medal_milestone_finisher_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 123,
+        "right": 123,
+        "top": 123,
+        "bottom": 124
+      },
+      "bytes": 828617,
+      "sha256": "3eb03733c666bd289586e5d797de265f088fbbda5b8a366b438c21f615773592"
+    },
+    {
+      "path": "masters/medal_milestone_finisher_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 173,
+        "right": 173,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 737677,
+      "sha256": "9d8a9c9660c684247dea3ade9e9d50bacc932cdef4d98ab114a77e0dbd859539"
+    },
+    {
+      "path": "masters/medal_milestone_finisher_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 972815,
+      "sha256": "a092932a54b9a5a269ed0f2e2256e485454349ac3a0add780c56e9315a5e184e"
+    },
+    {
+      "path": "masters/medal_personal_calibration_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 866441,
+      "sha256": "169748a49d05fdde3e3a312506067ca6a44b8810525eb4d0d883ea951ab5dac7"
+    },
+    {
+      "path": "masters/medal_personal_calibration_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 171,
+        "right": 172,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 799290,
+      "sha256": "ae247f1e6371c3d12c125f7c5687c9874fc1cda55aba7f59b5ca977e2c53b9a7"
+    },
+    {
+      "path": "masters/medal_planning_accuracy_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 125,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 917455,
+      "sha256": "9afafb893c81f474e7c76b3d726de2239230a9b5f0e78e22e75b20846333e91d"
+    },
+    {
+      "path": "masters/medal_planning_accuracy_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 173,
+        "right": 173,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 783277,
+      "sha256": "6bd0306b4794e895f5a7068034a86e1f80e6b40487f4a51fad03e0eed7fdb3de"
+    },
+    {
+      "path": "masters/medal_planning_accuracy_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 1005807,
+      "sha256": "84fb9dad1b43c177f77625449dd99296085d43ab61c091e8daf437697e16fc25"
+    },
+    {
+      "path": "masters/medal_planning_accuracy_t4.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 731288,
+      "sha256": "f8124179d800b1c6fc13a63b3aadf8bda133c2b902eb8ea419b36cfda9fa2a04"
+    },
+    {
+      "path": "masters/medal_quiet_recovery_d1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 131,
+        "right": 132,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 736519,
+      "sha256": "cc7d038f15c800a94b8229941cbd6ae0e6bbe3391358b778dcca862167bd25e0"
+    },
+    {
+      "path": "masters/medal_subject_comeback_d1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 129,
+        "right": 129,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 675929,
+      "sha256": "c2176946c14e654bcf472e18d6111e0bb1986eff74aaa1c3164c5ed2dc0478ad"
+    },
+    {
+      "path": "masters/medal_sustainable_rhythm_t1.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 125,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 939333,
+      "sha256": "1d27aad50f5ebcdd89f70800f463a99b220bef2da2785e1815e8c20a9fbacf24"
+    },
+    {
+      "path": "masters/medal_sustainable_rhythm_t2.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 172,
+        "right": 172,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 789203,
+      "sha256": "007eb9d3d3e5b64b4780b1608128a6ee9e96871404bbe8a1551ad74aac985096"
+    },
+    {
+      "path": "masters/medal_sustainable_rhythm_t3.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 125,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 1048529,
+      "sha256": "be04ddcff738ea6f7946afddfd682896d3b606036a4ad876fe704944b89f6f7d"
+    },
+    {
+      "path": "masters/medal_sustainable_rhythm_t4.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 124,
+        "right": 124,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 719027,
+      "sha256": "a35c372fa6b429ce91f0df755b92d413aa231320f976928ac44220f828a3fec6"
+    },
+    {
+      "path": "masters/pip_acc_astrolabe_cap.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 123,
+        "right": 123,
+        "top": 276,
+        "bottom": 277
+      },
+      "bytes": 483454,
+      "sha256": "144f2ffb9eefb0184e4f7e3ef172369c7a7869219346aee9dabd1190ca79fd8f"
+    },
+    {
+      "path": "masters/pip_acc_bookmark_satchel.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 183,
+        "right": 184,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 572078,
+      "sha256": "afd8de53e5424927f62d7387ec9f717ca361ffc5ba0504571839d88b6ba20e4d"
+    },
+    {
+      "path": "masters/pip_acc_brass_timer_pin.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 203,
+        "right": 204,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 613907,
+      "sha256": "ae431d657ce64209d24ec99a273dddfda646ac3df5a87e9385c27ca88db8c1a1"
+    },
+    {
+      "path": "masters/pip_acc_lantern_scarf.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 153,
+        "right": 153,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 847993,
+      "sha256": "e7668d951d127de5f2575646241d61592990dda47f7f5f0373ce0d347e8b9570"
+    },
+    {
+      "path": "masters/trophy_four_season_astrolabe.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 222,
+        "right": 222,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 577554,
+      "sha256": "a959bd3503cf373fb77bf27de7f8a51d50d51262baa6dfa78fb4721319145be9"
+    },
+    {
+      "path": "masters/trophy_milestone_obelisk.png",
+      "width": 1024,
+      "height": 1024,
+      "transparent_border_px": {
+        "left": 301,
+        "right": 302,
+        "top": 123,
+        "bottom": 123
+      },
+      "bytes": 294750,
+      "sha256": "6e3cb5b8a1a9f735081b11a6e0c75a4d2c5d8a7ced4af5b7605daa7dcf9a3bb1"
+    }
+  ],
+  "webp": [
+    {
+      "path": "webp/illus_craft_tray_1024x512.webp",
+      "width": 1024,
+      "height": 512,
+      "transparent_border_px": {
+        "left": 123,
+        "right": 123,
+        "top": 105,
+        "bottom": 106
+      },
+      "bytes": 39706,
+      "sha256": "a8ff6a4cc41608f33497abcf21ad6e714cf941b0fc908799f15f4037fcae6146"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3964,
+      "sha256": "1e83a19131c65ce43c6086fb9bb11fa8ca624d82b0b2b0797c46057bac3f4fb3"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10578,
+      "sha256": "a248df1bad7fca35c8209e8d22c7b947513aeee8c5fe40fa7dad1b1bce70bed8"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1662,
+      "sha256": "c559f5d33ac6273e001ff8d9f65c6ee6f84fc3ff4c5e8bd15f722e1a2d5a307d"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3526,
+      "sha256": "b5f22e79b1e5bfa692d904bf4f50ec064586860e6b76f2064fa5d5cb2d4ed2d4"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 44,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9108,
+      "sha256": "639e13e62cd4b7f802a0ecaf086f983f56ff3c586855f10b75932358c14d58cd"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1386,
+      "sha256": "59f8055be74e1d9852fa77f19782bf23a0d0087b65085ab033fdbf5e09c8adc0"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4028,
+      "sha256": "e54170c6f1e0c8343b94a0f4d5d039dd4574e199c3f248dd618b5be0ce073194"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12978,
+      "sha256": "4b5698077898f2e11404d4ae69c559c7edcbdcec36e9722522f04fbe4d8ecf82"
+    },
+    {
+      "path": "webp/medal_backlog_recovery_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1586,
+      "sha256": "feeb61e79abd7200e28abfdf7bf9bb48eeb3c89fd54a0ce94a1b9ee81b6dfc14"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3408,
+      "sha256": "079c61a760afd0a14ee7c5b9bd04b2fad138574c7e89f12b1d7e56d4427a8de6"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10032,
+      "sha256": "1ae65fbf323e29a19e3ff1cf20804508172bb6be9dad94febed88f4991b2d846"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1440,
+      "sha256": "1d835d2f83f0cd51be794d14b3e0ad2230999a1fe90d51339010a1bdc622a08a"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3616,
+      "sha256": "0f0eec1804939baf9ef6e7220bcb90493275ec81c712026630cc2ab49254f2cb"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 44,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9966,
+      "sha256": "5c789aff19cbda52b620c00675e0bfa618c7da2f889df0c9a23e2d1106ba7d66"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1398,
+      "sha256": "286a3522d796d376c074682d5522bfc49913037a8c09aae1800ce97ac8de6105"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3874,
+      "sha256": "6f22ba7d04c2d7d6c27ee5779a79928c2e1ea97b601c67b7d07be86e73461337"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 14016,
+      "sha256": "714ace64c2750edcab036c0e0feb0ee7a341fbcb27448ed2159e92968da10cf7"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1512,
+      "sha256": "60a924ab216a426859fa39a13aab9c13408a0c2e77673195b962975d2362615b"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t4_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 17,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3904,
+      "sha256": "272814a988dd4338d6cadca4823c16374118e9afdf0f2ccd44fcbd9917548460"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t4_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 32,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10682,
+      "sha256": "1a6d6c89945c10f86a8f87532fc035720812470d9437572242bb2a250cf75007"
+    },
+    {
+      "path": "webp/medal_deep_focus_craft_t4_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1546,
+      "sha256": "5c75ec67945d566521f7502824e355fa88881b504ec38fb6c9859fd41d77a162"
+    },
+    {
+      "path": "webp/medal_long_horizon_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4500,
+      "sha256": "6fae355e4c7c5e6d61c02ca5bfc7a94a49c26966b1fcc0d809c12d8fd658ddd0"
+    },
+    {
+      "path": "webp/medal_long_horizon_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12510,
+      "sha256": "c69d6e8064d4d31c62f87d50a1c64ff80fb7b9c5e1ac80217a8e77dfabd34972"
+    },
+    {
+      "path": "webp/medal_long_horizon_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1744,
+      "sha256": "a618c37683bac60acfc4cb83c6971951cef3a2f12350afb35e52e17e1c3f8039"
+    },
+    {
+      "path": "webp/medal_long_horizon_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3814,
+      "sha256": "962ce6920c33c3b1fcf5d0c7c74a79b4866b4b60b628003ca7bf24889836dbfa"
+    },
+    {
+      "path": "webp/medal_long_horizon_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 44,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10360,
+      "sha256": "66eb6fe2fdccaaa32c38c20ab52bc81f1b2e59176f11ab57e1997e0e0b289b24"
+    },
+    {
+      "path": "webp/medal_long_horizon_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1488,
+      "sha256": "8ba12a8a5ad21707ebb1e6b659e92d2c224f973f5944e126a8eb47f6ada58778"
+    },
+    {
+      "path": "webp/medal_long_horizon_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4194,
+      "sha256": "e97de26debc9fdfa1e23e44550d3f30f055761545d0656d4912afd37caf94d28"
+    },
+    {
+      "path": "webp/medal_long_horizon_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 14844,
+      "sha256": "6758af269220e1f47b063f5523967e9b8afb4c51a7e028d9999d04cc8c4342e1"
+    },
+    {
+      "path": "webp/medal_long_horizon_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1692,
+      "sha256": "d4ecdeec62624c39e9ee43d21f3ed4dcef6e6846cd12ab11582a039d4fb0bfc9"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3734,
+      "sha256": "6067e7b9fd8bf3611722684647bdfc4ee9db116223b3a9b04ea239de600d429f"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9622,
+      "sha256": "2a11bee7e522cf8fe78c3b5da5b4b0c0c4006c98070f80a3810a6d351a463a8b"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1586,
+      "sha256": "530a049ff0660845874760c4379d8804e1e77bcff4b4eba6c7ddc67bcf60c5c8"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3248,
+      "sha256": "f701de25b0561b0346f5f6806d9822378b92ff77e0114ae04f3a65367341059f"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 43,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 8292,
+      "sha256": "9374cedcb3e922175ed7458b94892c40b2d60fb81a462083aee6c7a88babc779"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1350,
+      "sha256": "c64db6250b025b8b652b394025453cf7f8f780ca02c92960c6d8494e4e896dab"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3478,
+      "sha256": "403aa40667bc18e769fc3fee3f66f3090f659183ddad3f0a6f3f939850be45ce"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12156,
+      "sha256": "d7354902e9db6a590774548ff2b90b01edc58a1696bce19e00a168e34f077aa8"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1448,
+      "sha256": "c0acb9ec348823fcbf8bf9234bf5debd8b0f8f82751f5871624e5a61a1925698"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t4_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 17,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3576,
+      "sha256": "fe50696d74f1fcea20e731ab79d5f426c0a8b68b33a9cfa969efcdaf2385e34e"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t4_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9318,
+      "sha256": "5efce66b00248cb0410d2310ca2b098486fc2e4893c86c5f4e23afe513cf91d9"
+    },
+    {
+      "path": "webp/medal_meaningful_delivery_t4_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1508,
+      "sha256": "3725a8e7096d15728be66c258bbc8139681b561886012b0c3a652811451a2305"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3700,
+      "sha256": "d7af46911e15ae7729144013eeaa17f10ecd73ef66b2bf938dfcd819696d194b"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9694,
+      "sha256": "ce617eabac6481905ecb5147c9259ae5f74350005574cfefa833b164f8a3ac03"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1590,
+      "sha256": "ca95cb1dec6b33cb74f315643de1842c8d3b8d6989e4d9fb575cc34fc147541e"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3086,
+      "sha256": "5c11a7b2d220629cba021d120d66b42c884198561385e3917169376bb1042edb"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 44,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 8054,
+      "sha256": "67a30962cf91d1ef60734e344233d3277c4bf8a95994818e60a14413fad5255e"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1234,
+      "sha256": "a9c32077bb93eef3d00c11b99ccb7264bac924ecab74ee39fb222c9d9338fa64"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3602,
+      "sha256": "b17493f57ff12e10f62e19eb03ae9de50385df494824b4037eaf37c7e0aba556"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12132,
+      "sha256": "ed1d3be49abb010e733857a2ec8db65a55dc17dc53ad3d439d81d3735faea2b3"
+    },
+    {
+      "path": "webp/medal_milestone_finisher_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1438,
+      "sha256": "5bba23bc2991a9270b50d0d78dad0c9d13b545b8db85ab2decdc8e4acbffcd6e"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4032,
+      "sha256": "a3c98344608ee73421fb2a6ff50d2147c05904d311e501c9aa599c503087db0c"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10518,
+      "sha256": "db433cc8ea8a37260e84f1e7e2a934c96a37b3d8f306621c7324a1fd240acdc1"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1624,
+      "sha256": "2d07549fc62d35a56bef8e8403f25cee5ac33f4bb421b853a13def6898709c5f"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3466,
+      "sha256": "8a23900715aecb6968e71e1b0852132fe59bd2882d4ac9693b622ff83726b2c5"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 43,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9544,
+      "sha256": "cf9cbe7a38a8d74a854c6d8e0aa2d1de198cd1e5f85ece914272a6057460ca51"
+    },
+    {
+      "path": "webp/medal_personal_calibration_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1412,
+      "sha256": "663ec71534d9852a68ebbf0f492b7abc94e21f952d98c1ce776a77a72f751685"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4070,
+      "sha256": "85d8d96dfd0808133653d44a50ef67980a814ec18dc21e4e3321908851832868"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10994,
+      "sha256": "f68f91925ed7b7430abb6edbb6c7cf9200f1883aad31b5ad67c72be0050ac8c2"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1634,
+      "sha256": "1c0ff6e68b7b135a5a9ccd31344e1e261b2964f41e1cc07c0ab5eb5fd477a430"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3528,
+      "sha256": "421d78d42bc5b0f5097b204f87e37989d9258620cfc2127eda4de181de925b6e"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 44,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9212,
+      "sha256": "8b258badd87d53facf493e2f74c006c763482887b0b30d34b6df3a6de494dcf0"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1366,
+      "sha256": "dd8ecf9a290f472cc271259ce1b3badd3b9fe2d71686f46bc1058153ec5abe94"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3786,
+      "sha256": "5da731ad8134f9f5e7f2b976288ed1f3ecd22a17bc84953d4bb83dbf44cb5e54"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 13070,
+      "sha256": "c35624a38de2919a09539c29415f71edcc45f392d075d37df1fce823724041c1"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1530,
+      "sha256": "b353ce2a055e96a76fb655afa2c9c42a057e5ec6cc8aec50ef880ba6c7355721"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t4_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3792,
+      "sha256": "bbdf2a9420d77c5fd1804f62291ddb193142f91190640a634a47bf36725e7a39"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t4_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9788,
+      "sha256": "b589292cb17c7fc7a22e384d611894d9432cd5f3e2fa3e5b54ac53d87c40d97f"
+    },
+    {
+      "path": "webp/medal_planning_accuracy_t4_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1548,
+      "sha256": "211f5d97a9a786655aff9e6175216ed6039e6004c7c880f124b8618a6b5eaffa"
+    },
+    {
+      "path": "webp/medal_quiet_recovery_d1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 17,
+        "right": 17,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3476,
+      "sha256": "73050190d4a0616852a48571d343acd19b5377db04af9d4308b35ac82b336b74"
+    },
+    {
+      "path": "webp/medal_quiet_recovery_d1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 33,
+        "right": 33,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 8548,
+      "sha256": "256f486a1d2b09bfacf3a4985268af14368bf3921745da4cf209d1c9d4065080"
+    },
+    {
+      "path": "webp/medal_quiet_recovery_d1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 9,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1474,
+      "sha256": "ed4c9e5c877db540b8bc0ff2a10f5fd8348c69c1a511cc266dabc0a0bc6966c1"
+    },
+    {
+      "path": "webp/medal_subject_comeback_d1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 17,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3146,
+      "sha256": "0e98c3d2d7fa91da67eb57e8f5a43d8d74c47e441917c107a714a1cbbba2c60e"
+    },
+    {
+      "path": "webp/medal_subject_comeback_d1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 32,
+        "right": 33,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 8360,
+      "sha256": "2b257268ee6802f5a45ed7bce48651c42c787354b61ef7de0425f9c06406a85b"
+    },
+    {
+      "path": "webp/medal_subject_comeback_d1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 9,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1406,
+      "sha256": "a0ef64bf682463fe7c07c28e8fdb38c3c2d18cfb19ba066e57846aa85ea38004"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t1_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3828,
+      "sha256": "dcaf4eeac11a8a50d051c0a3eafbecfec60d7d6d96b1509a62ed9bc65be072a7"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t1_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10698,
+      "sha256": "06ef8e804544e074a6540b19d0d48b19f62483b0cfb5d2dc1d820840bfbadc46"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t1_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1558,
+      "sha256": "1bcb18d841b50a993df7dd9a0f4ee181803c3cea3187f56278b93d069bf81d1f"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t2_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 22,
+        "right": 22,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3234,
+      "sha256": "8cb86cb8551b5a26126be0c70ac8886fdd8cdc78cbab75ac1692ad7c3c5e3292"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t2_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 43,
+        "right": 43,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 8824,
+      "sha256": "e252696a94e14a6fd6198919e08f4abecc1f24a41091fa5e557b5ac870b19873"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t2_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 11,
+        "right": 11,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1302,
+      "sha256": "b7753f1014c453cbc9ab416044073e5fd02e315997645b24db033a7e2d84fb4c"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t3_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3622,
+      "sha256": "dc5c926141559e05cc4a47ccfba6cbd73f2a4075601c48c313665aeb98e3c725"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t3_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 32,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12726,
+      "sha256": "2ddf4e4be2906984fe3821c56c33841cb29cee23a4a08cb9cf03b63781223c14"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t3_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1458,
+      "sha256": "d486e3fe75759667bbdee98404939bc5fd3d1c6e232a3d18b2aa5d9bf6c323ff"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t4_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3476,
+      "sha256": "9c1bf84b131952ae226b8aa28f7c40bd562fbb0f6e44e8330371a933603d38ac"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t4_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9278,
+      "sha256": "88c429133310a9af59028c32a52d0a2a240106c0ace8b3e1fedb11ce21d9d33c"
+    },
+    {
+      "path": "webp/medal_sustainable_rhythm_t4_64.webp",
+      "width": 64,
+      "height": 64,
+      "transparent_border_px": {
+        "left": 8,
+        "right": 8,
+        "top": 8,
+        "bottom": 8
+      },
+      "bytes": 1394,
+      "sha256": "9999630fbc82de650d9fa17e9fb84be2becd2668e725c460c850bdad908854ff"
+    },
+    {
+      "path": "webp/pip_acc_astrolabe_cap_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 16,
+        "right": 16,
+        "top": 35,
+        "bottom": 35
+      },
+      "bytes": 2794,
+      "sha256": "e7eb5ae59407a17d676ebe768bbfc6d0f69ef29f4c3dd483aec27f342998611a"
+    },
+    {
+      "path": "webp/pip_acc_astrolabe_cap_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 31,
+        "right": 31,
+        "top": 69,
+        "bottom": 70
+      },
+      "bytes": 7246,
+      "sha256": "4019ffa272a444773f1f9bc849cb126a3a9f2016cb2f9c571a267e6c33555ac5"
+    },
+    {
+      "path": "webp/pip_acc_bookmark_satchel_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 23,
+        "right": 24,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3824,
+      "sha256": "fe3b49d6fb7ccbf04d43ec15b455a4d3c54460296aa751884c51d86c43c84537"
+    },
+    {
+      "path": "webp/pip_acc_bookmark_satchel_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 46,
+        "right": 46,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 9300,
+      "sha256": "391f8705ca0e53ca703d71dc24f167cc400ee41583482c95ff02ce6434eaac43"
+    },
+    {
+      "path": "webp/pip_acc_brass_timer_pin_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 26,
+        "right": 26,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 2950,
+      "sha256": "ad7a1ec2459c2d8a06d4d7d43b3744886d10575224af2a45ce2cfd8f14a8c85f"
+    },
+    {
+      "path": "webp/pip_acc_brass_timer_pin_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 51,
+        "right": 51,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 7928,
+      "sha256": "52d9e84748bf763f4a1497bca0aced86528c9eab538d5c265f273899b97105e1"
+    },
+    {
+      "path": "webp/pip_acc_lantern_scarf_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 19,
+        "right": 20,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 3928,
+      "sha256": "abde5905b30dbcf35bd670820c8a114c378a4f70293353a4450c58da98250526"
+    },
+    {
+      "path": "webp/pip_acc_lantern_scarf_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 38,
+        "right": 39,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 12322,
+      "sha256": "8248f86cc0705e46d21467221299f5f8e30e35267639aba25b51b855a5728977"
+    },
+    {
+      "path": "webp/trophy_four_season_astrolabe_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 28,
+        "right": 28,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 4016,
+      "sha256": "397ee896122faad4a775ec4aadd49b3f60c65c0b96e90c28feddc3c9793eb306"
+    },
+    {
+      "path": "webp/trophy_four_season_astrolabe_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 55,
+        "right": 56,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 10396,
+      "sha256": "34009dcb5abbaba6b3a7b1a369dcc86921326fb105dd15cb688c1c6acbda3a1d"
+    },
+    {
+      "path": "webp/trophy_four_season_astrolabe_512.webp",
+      "width": 512,
+      "height": 512,
+      "transparent_border_px": {
+        "left": 111,
+        "right": 112,
+        "top": 62,
+        "bottom": 62
+      },
+      "bytes": 26220,
+      "sha256": "af2ae0532e97e81b490ac597b591af9be97809803fe294750b68601661ed6348"
+    },
+    {
+      "path": "webp/trophy_milestone_obelisk_128.webp",
+      "width": 128,
+      "height": 128,
+      "transparent_border_px": {
+        "left": 38,
+        "right": 38,
+        "top": 16,
+        "bottom": 16
+      },
+      "bytes": 1912,
+      "sha256": "d977fde9b8c5f1116d400e9809e0d3912296a740c5066ed3f37d85416643b199"
+    },
+    {
+      "path": "webp/trophy_milestone_obelisk_256.webp",
+      "width": 256,
+      "height": 256,
+      "transparent_border_px": {
+        "left": 75,
+        "right": 76,
+        "top": 31,
+        "bottom": 31
+      },
+      "bytes": 4752,
+      "sha256": "de586923c4f0e223b373a65f22b25ed06b67b4477d349c744989211fd9dd3230"
+    },
+    {
+      "path": "webp/trophy_milestone_obelisk_512.webp",
+      "width": 512,
+      "height": 512,
+      "transparent_border_px": {
+        "left": 151,
+        "right": 151,
+        "top": 62,
+        "bottom": 62
+      },
+      "bytes": 12102,
+      "sha256": "4c3055bc1b0cf446e12c789a472fa20e5c49461f2ae0ae3a22b92a9edf85461e"
+    }
+  ]
+}

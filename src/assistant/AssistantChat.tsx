@@ -1,3 +1,4 @@
+import {PipGear} from '../achievements/Artwork';
 import { memoryFields } from './studyPreferences';
 import { ProgressCard } from './ProgressCard';
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
@@ -98,8 +99,8 @@ import {
 import type { ActivityStarterItem, StarterKind } from './starterSuggestions';
 import './assistant.css';
 
-export function PetFace({ mood = 'ready' }: { mood?: 'ready' | 'working' | 'focus' | 'break' }) {
-  const { preferences } = useApp();
+export function PetFace({ mood = 'ready', preview }: { mood?: 'ready' | 'working' | 'focus' | 'break'; preview?: string[] }) {
+  const { preferences, cabinet } = useApp();
   return (
     <span
       className="pip-pet"
@@ -115,6 +116,7 @@ export function PetFace({ mood = 'ready' }: { mood?: 'ready' | 'working' | 'focu
           <i />
         </span>
         <span className="pip-beak" />
+        <PipGear items={preview ?? cabinet?.display.equipped ?? []} />
       </span>
     </span>
   );

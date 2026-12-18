@@ -181,6 +181,6 @@ test('manifest counts masters once and resolves the current reward without an ar
   assert.equal(new Set(ids).size, 36);
   assert.ok(ids.includes(bronze.reward));
   assert.ok(manifest.active[bronze.reward]);
-  assert.equal(manifest.shipped_art_files.length, 0);
+  assert.equal(manifest.shipped_art_files.length, 102);
   assert.ok(manifest.shipped_art_bytes <= manifest.budget_bytes);
 });

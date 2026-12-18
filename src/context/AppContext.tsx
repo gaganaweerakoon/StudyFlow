@@ -1,3 +1,6 @@
+import {useCabinet, type Cabinet} from '../achievements/useCabinet';
+import type {Ledger as AchievementLedger} from '../achievements/ledger';
+import {getDeviceTimeZone} from '../utils/timezones';
 import { hasOverlaySession } from '../utils/focusOverlay';
 import { confirmPublication } from '../companion/publication';
 import {projectHistory} from '../utils/focusCredits';
@@ -309,6 +312,7 @@ export type DurableReceiptInspectionResult =
   | { status: 'present_replaced'; noteId: string; receipt: PipWriteReceipt };
 
 interface AppContextValue {
+  cabinet?: Cabinet;
   pipWriteReceipts: Record<string, PipWriteReceipt>;
   recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
   durableWorkspace: boolean;
@@ -577,6 +581,8 @@ export interface WorkspaceSnapshot {
   pipWriteReceipts?: Record<string, PipWriteReceipt>;
   legacyArchive?: LegacyArchive;
   rewardLedger?: RewardLedger;
+  achievements?: AchievementLedger;
+  sampleWorkspace?: boolean;
   cardReviews?: Record<string, number>;
   focusClock?: { at: number; timer: FocusTimerState; dismissedOverlayRunId?: string };
   removedOccurrences?: string[];
@@ -678,7 +684,7 @@ function snapshotsMatchCommittedA04Note(
 ): boolean {
   const nonNoteKeys: Array<keyof WorkspaceSnapshot> = [
     'legacyArchive',
-    'rewardLedger',
+    'rewardLedger', 'achievements', 'sampleWorkspace',
     'cardReviews',
     'focusClock',
     'removedOccurrences',
@@ -847,6 +853,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [dispatchFlashcardUpdate]);
   const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (!demo ? [] : INITIAL_EXAMS));
   const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (!demo ? [] : INITIAL_QUIZZES));
+  const [achievements, setAchievements] = useState(initial?.achievements);
+  const [committedAwards, setCommittedAwards] = useState(initial?.achievements);
+  const [sampleWorkspace, setSampleWorkspace] = useState(initial?.sampleWorkspace);
   const [rewardLedger, setRewardLedger] = useState<RewardLedger>(initial?.rewardLedger ?? (!demo ? {} : INITIAL_REWARD_LEDGER));
   const [challenges, setChallenges] = useState<ChallengeItem[]>(initial?.challenges ?? (!demo ? [] : INITIAL_CHALLENGES));
   const [notifications, setNotifications] = useState<NotificationItem[]>(initial?.notifications ?? (!demo ? [] : INITIAL_NOTIFICATIONS));
@@ -1098,10 +1107,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (desktop) setRewardLedger(previous => collectRewards(previous, tasks, focusHistory, goals, cardReviews, new Date().toISOString()));
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
+    ...(achievements ? {achievements} : {}), ...(sampleWorkspace ? {sampleWorkspace} : {}),
     pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
     ...(nativeCalendarSync ? { nativeCalendarSync } : {}),
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [achievements, sampleWorkspace, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -1173,6 +1183,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (pendingSave.current?.snapshot === current) return pendingSave.current.promise;
     const promise = workspace.writer.save(current).then(() => {
       savedSnapshot.current = current;
+      setCommittedAwards(current.achievements);
       setSaveError('');
     }, error => {
       setSaveError(String(error));
@@ -4127,6 +4138,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setChallenges(replacement.challenges);
         setXpPoints(replacement.xpPoints);
         setRewardLedger(replacement.rewardLedger ?? {});
+        setAchievements(replacement.achievements);
+        setCommittedAwards(replacement.achievements);
+        setSampleWorkspace(replacement.sampleWorkspace);
         setNotifications(replacement.notifications);
       });
       savedSnapshot.current = latestSnapshotRef.current;
@@ -4243,6 +4257,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const replacement = buildRestoredWorkspaceSnapshot(payload, current);
       return {
         ...replacement,
+        achievements: current.achievements,
+        sampleWorkspace: current.sampleWorkspace,
         subjects: replacement.subjects.map(normalizeSyllabus),
         companionOutreachLedger: current.companionOutreachLedger,
         companionFollowUps: current.companionFollowUps,
@@ -4274,6 +4290,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setChallenges(replacement.challenges);
       setXpPoints(replacement.xpPoints);
       setRewardLedger(replacement.rewardLedger ?? {});
+      setAchievements(replacement.achievements);
+      setCommittedAwards(replacement.achievements);
+      setSampleWorkspace(replacement.sampleWorkspace);
       setNotifications(replacement.notifications);
       setPreferences(replacement.preferences);
       setPipWriteReceipts({});
@@ -4336,6 +4355,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
     const pendingLinked=linkedMilestoneAttempt.current;
     if (pendingLinked) pendingLinked.invalidated=true;
+    setSampleWorkspace(true);
     setSubjects(INITIAL_SUBJECTS.map(normalizeSyllabus));
     setTasks(INITIAL_TASKS);
     setSessions(INITIAL_SESSIONS);
@@ -4384,9 +4404,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return [...approvedHistory.rows,...focusHistory.filter(row=>!approvedHistory.ids.has(row.id))];
   },[inbox,approvedHistory,focusHistory]);
 
+  const achievementReview = useMemo(() => ({acceptedPhone: approvedHistory?.ids}), [approvedHistory]);
+  const cabinet = useCabinet(
+    {demo: demo || !!sampleWorkspace, desktop, browserUserId, session: workspace?.desktopSession?.session},
+    !!workspace && !reviewedFixture && (!inbox || !!approvedHistory) && !workspaceReplacementRef.current,
+    preferences.calendarZone ?? getDeviceTimeZone(), achievementReview,
+    {tasks, goals, sessions: savedSessions, history: visibleHistory, timer: focusTimer},
+    achievements, committedAwards, setAchievements, !!saveError,
+  );
+
   return (
     <AppContext.Provider
       value={{
+        cabinet,
         pipWriteReceipts,
         recordPipWriteReceipt,
         durableWorkspace: Boolean(workspace),

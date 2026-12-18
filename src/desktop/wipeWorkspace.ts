@@ -78,6 +78,8 @@ function wipeSection(workspace: Omit<WorkspaceSnapshot, 'previousWorkspace'>, se
     next.challenges = [];
     next.xpPoints = 0;
     next.rewardLedger = {};
+    delete next.achievements;
+    delete next.sampleWorkspace;
     next.notifications = [];
     next.subjects = next.subjects.map(subject => ({
       ...subject, totalHours: 0, lastStudied: '', currentGrade: '', nextExamDate: '', nextExamTitle: '',

@@ -1,51 +1,30 @@
-# Developer A · Deep Focus Craft Bronze
+# StudyFlow Offline 2.1 achievements
 
-Milestone 1 on `feat/v2.1-achievements`, based on `cf79115bfe23bd236dc0c1b20f0ce9a7b5605c88`. One offline award and its gallery detail are implemented in the feature modules. The production mount is pending shared-file integration. No new dependencies, XP changes, art, native commands or database migrations.
+The gallery reads settled grants from the workspace provider. The original Bronze evaluator remains the source for block eligibility. The earlier workspace.patch is an archived proposal. Its provider changes were reconciled with the current snapshot writer and gallery route.
 
-## Integration handoff
+## Catalogue
 
-- **E and the workspace owner** — `workspace.patch` contains the proposed three shared-file edits. From a clean copy at the common base with this feature present, check with `git apply --check docs/achievements/workspace.patch`. At integration, apply the patch or port the hunks to the assembled provider. It adds an optional `achievements` field to the workspace snapshot, wires the confirmation from the ordinary save, clears it on Study Data reset and mounts the detail above the Focus history rail. It preserves the existing XP ledger. The future gallery route should resolve `ach.deep_focus_craft` and reveal tier 1 only inside the current workspace. No new router. Guard legacy links when the gallery is unavailable.
-- **C** — Pass only settled completed history to `useBronze`. Provide `Review.pending` for disputed run IDs and `Review.acceptedPhone` for reviewed phone IDs. The proposed mount consumes approved inbox IDs. The full replica review feed is still required for broader sync. Windows retains active-timer precedence. The evaluator holds competing evidence without mutating it. The workspace hook runs on history, scope, review or zone changes, independently of timer ticks.
-- **B** — The version 1 event example is `tests/achievements/pip-event.json`. Call `pipEvent` only after durable acknowledgement and verify owner/workspace at dispatch. Use `grant_key` for idempotency. Suppress historical or remote backfill. A temporary Focus suppression is a deferral. Maintain delivery, dismissal and equipment outside the grant. Bronze unlocks one medal and no cosmetic. This milestone sends no message.
-- **D** — `manifest.json` enumerates 27 progressive/personal medals, two discoveries, two trophies, four Pip items and one illustration. Five fallbacks and six text titles are separate. No new files of artwork are bundled. Count every future export and fallback against 3 MiB. Require file digests before enabling generated assets. The next art decision is one original Nano Banana sample.
+| Family | Thresholds | Evidence |
+| --- | --- | --- |
+| Sustainable Rhythm | 3, 8, 16, 28 weeks | Two 25-minute days, one day under 15 minutes, 90 minutes total capped at two hours per day. Skip weeks with sessions over three hours or days over eight hours. |
+| Deep Focus Craft | 8, 25, 65, 150 blocks | Completed 25–90 minute runs, five minutes apart, maximum three per local start day. |
+| Planning Accuracy | 1, 3, 6, 12 periods | Two complete weeks, four advance blocks, 180 minutes total, 75% started and aligned. Grace extends to 125% before excess adds to the denominator. |
+| Meaningful Delivery | 10, 35, 90, 200 tasks | Subject or milestone tasks observed open for ten minutes and complete for 24 hours, up to five per day. |
+| Backlog Recovery | 1, 3, 6 groups | Freeze at least five items three days overdue. Complete four and at least 75% across two days within 21 days with one hour of related focus. Keep removed items in the denominator. Wait another 14 days before a new group. |
+| Milestone Finisher | 1, 4, 10 goals and trophy at 20 | Each goal must reach its target with all milestones done, two distinct prelinked settled tasks and one hour of subject focus. Count each linked task once. |
+| Long Horizon | 10/3, 20/6, 34/9 weeks/months and trophy at 56/15 | Count closed weeks with two 20-minute days or an hour of work. Assign each to its Monday month. |
+| Personal Calibration | 1, 3 periods | Observe at least 16 starts over eight active weeks. Exclude under-five-minute starts and targets below 15 minutes. Require eight sessions over four active weeks and a 10-point improvement to at least 70%, or eight weeks at 88% for a baseline of 85% or above. Silver requires six active months. |
+| Subject Comeback | Discovery | Two hours over three days, subject history spanning 35 days, 21 days away, then 90 minutes across three days and two weeks within 21 days. |
+| Quiet Recovery | Discovery | Three active weeks, 14 days away, then two 20-minute days within ten days without deleting over half of open tasks. |
 
-## Evidence map
+## Offline data
 
-| Family | Current evidence and boundary |
-| --- | --- |
-| Deep Focus Craft | Enabled in the adapter. Reviewed interval history through `src/utils/focusCredits.ts` and `src/study/intervals.ts` supports exact break subtraction. Rated PC completions in `src/context/AppContext.tsx` preserve elapsed seconds as fractional minutes. Unrated PC switches, plans and duration-only entries cannot prove a completed run. Phone totals need an accepted receipt. |
-| Sustainable Rhythm and Long Horizon | Exact intervals support day splits, weekly totals and streak-free progress. Without pause timestamps or an original zone, hold any historical claim needing those details. |
-| Planning Accuracy | Forward-only until immutable plan evidence exists. Lock at the later of creation and one hour before scheduled start, if created at least 15 minutes ahead. Retain original and cancellation history. Match explicit links first, consume each active second at most once and leave ambiguous matches uncredited. |
-| Backlog Recovery and Meaningful Delivery | `TaskItem` has status and due date. Capture creation, completion, reopening, baseline cohort membership and deletion history going forward. A current done flag cannot establish those dates. |
-| Milestone Finisher | `GoalMilestone.taskId` is singular. Evaluate at goal level across at least two distinct settled task IDs on different milestones once link times and focus evidence exist. Avoid awarding twice for a linked task. |
-| Subject Comeback and Gentle Restart | Require known history coverage, subject age, pauses and reviewed deletion evidence. An empty imported period cannot prove a break. |
-| Personal Calibration | Needs reliable starts, original targets, false starts and outcomes. Completed rows alone bias the denominator. |
+Existing timestamped and verified Focus records qualify for block and week awards. Unrated switches, unreviewed phone data and planned hours cannot establish work. Legacy cross-midnight totals without reliable splits do not supply daily credit. Other rules collect task transitions, advance plans, targets and observed coverage from rollout. Old completed flags have no assumed timestamp. Ambiguous matches earn no plan credit. The first observed goal and task dates are conservative lower bounds for age. A removal from history resets coverage for discoveries. Dates on block awards use the completing run. Other awards record evaluation time.
 
-Only the first rule is active. Start day determines cap allocation. Exact intervals retain their own zone. The proposed host uses calendar zone for legacy timestamps and never invents an exact split for cross-midnight legacy totals. A completed run of 1,500–5,400 active seconds qualifies after a verified five-minute separation from the preceding measured run. The first requires no preceding run. The cap is three per start day.
+The optional achievements field in the revision-checked SQLite workspace contains an audit journal, immutable grants, corrections, display choices and a separate acknowledgement list. The existing signed updater backs up the database before installation. No database schema change is needed. Import restores a full SQLite snapshot with its workspace identity. The study reset clears awards. Older snapshots without a ledger remain valid. Pre-2.1 clients may drop the field on resave. Keep the backup for rollback. This implementation provides local progression and reviewed phone evidence. It does not introduce a new sync protocol.
 
-## Persistence and recovery
+## Artwork
 
-`src/desktop/storage.ts` queues versioned workspace snapshots. The Rust store in `src-tauri/storage/src/lib.rs` uses a revision-checked JSON document. Browser workspaces in `src/browserWorkspace.ts` are account-keyed. The proposed adapter embeds the reward ID and grant in a single ledger record. Active profiles come from verified sessions, browser account scope or the one local SQLite profile with a generated workspace UUID retained with its first award. The adapter excludes demo and private-site mode. A foreign ledger must be reviewed, never re-keyed. Calendar credentials confer no rights.
+The runtime ZIP SHA-256 is e677ccc44e35977a3c169d71586a4a8b40601f477a8d3526c3843c1d31b0bfd2. The original manifest in source-manifest.json lists 36 masters and 102 WebP exports. Only the unchanged runtime WebPs ship, totaling 605,320 bytes. The PNG digests are reference metadata. The separate PNG archive was unavailable. The cap, scarf and pin use separate anchors. The satchel replaces the pin. Display choices are filtered through durable grant ownership.
 
-Use `correctCorruption` only on reviewed corrupt records. Retain its tombstone across replay. Only trusted authorized corrections may enter `mergeReviewed`. Routine history edits recompute visible progress and keep an earned medal. Recompute from verified history after a failed pre-commit write. After lost acknowledgement reopen the committed snapshot before retrying. A pre-feature build may discard unfamiliar fields on resave. Preserve a verified backup before rollback and retain any newer work separately. Revert only this feature commit and any later integration hunks, with no destructive schema rollback.
-
-## Checks
-
-Run from the source root with the dependencies installed.
-
-```sh
-node --import tsx --test tests/achievements/bronze.test.tsx src/utils/focusCredits.test.ts src/utils/analyticsDuration.test.ts
-git apply --check docs/achievements/workspace.patch
-```
-
-17 passes on Node 24 with a disposable SQLite database and the existing snapshot writer. The fixture uses seven prior study days plus one 23:50–00:20 Colombo session with a 00:00–00:05 break. The result is 600 seconds then 900 seconds, one additional block and one entitlement. Includes restart after lost acknowledgement, duplicate evidence, definition changes, corrections, foreign accounts, DST, bad timing, gallery status and manifest checks.
-
-Targeted strict type check in the isolated verification checkout with TypeScript 5.9.3 and the selected source dependencies:
-
-```sh
-node_modules/.bin/tsc --target es2022 --module esnext --moduleResolution bundler --strict --jsx react-jsx --skipLibCheck --noEmit --allowImportingTsExtensions src/achievements/*.ts* --allowJs --resolveJsonModule tests/achievements/*.tsx
-```
-
-For the disposable React fixture bundle `tests/achievements/preview.tsx` with esbuild and load it in a page with a root div. At 320 and 1366 px, activate the summary with Enter and verify the seven-block state. Complete the eighth, simulate failure, acknowledge the save, edit history and switch owners. Verify pending → failed → earned, retained medal with seven current blocks, then no other-owner detail. This is a functional fixture without the full theme.
-
-Verified against hash-matched selected repository sources via GitHub. The patch applied cleanly and the three mounted sources transpiled in the temporary checkout. Full application build, installed Tauri persistence, native Windows UI, real Android device sync, portable backup round trips, full theme review and mixed-version restore remain unqualified.
+Run Node 24 with `node --import tsx --test tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts` and run the offline checks in a disposable copy. The Windows release workflow is manual.

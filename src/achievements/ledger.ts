@@ -1,3 +1,5 @@
+import type { Journal } from './evidence';
+import { extras } from './catalogue';
 import { bronze, type Progress } from './deepFocus.ts';
 
 export type Scope = Readonly<{ owner: string; workspace: string }>;
@@ -21,6 +23,9 @@ export type Ledger = {
   scope: Scope;
   grants: Record<string, Grant>;
   corrections: Record<string, true>;
+  journal?: Journal;
+  display?: {pins:string[]; equipped:string[]; muted:boolean};
+  seen?: string[];
 };
 
 export function sameScope(a: Scope, b?: Scope): boolean {
@@ -105,6 +110,6 @@ export function pipEvent(row: Grant) {
     reason_code, reason_parameters } = row;
   return {
     schema_version: 1, grant_key, owner, workspace, achievement_id, tier, awarded_at,
-    historical, reason_code, reason_parameters, unlocked_cosmetic_ids: [] as string[],
+    historical, reason_code, reason_parameters, unlocked_cosmetic_ids: (extras[row.reward_id] ?? []).filter(id=>id.startsWith("cosmetic.")),
   };
 }

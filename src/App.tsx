@@ -1,4 +1,4 @@
-import { AchievementGallery, useAchievementGallery } from './components/shell/AchievementGallery';
+import { Celebration, AchievementGallery, useAchievementGallery } from './components/shell/AchievementGallery';
 import {CalendarZoneContext} from './study/calendarZone';
 import {validZone} from './study/intervals';
 import {getDeviceTimeZone} from './utils/timezones';
@@ -139,6 +139,7 @@ const StudyFlowShell: React.FC = () => {
       <SessionStartBanner />
       <FloatingMiniTimer />
       <FloatingAssistant />
+      <Celebration />
       <QuickModals />
       <WhatsNewModal />
       <Onboarding/>
