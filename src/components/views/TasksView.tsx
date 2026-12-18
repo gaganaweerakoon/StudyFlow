@@ -1,3 +1,4 @@
+import { uniqueHistory } from '../../study/history';
 import {SharedStudy} from '../../sync/SharedStudy';
 import { localDay } from '../../assistant/workspaceContext';
 import React, { startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -44,7 +45,7 @@ const PRIORITY_STYLE: Record<Priority, { label: string; color: string }> = {
 
 export const TasksView: React.FC = () => {
   const {
-    tasks,
+    tasks, focusHistory,
     desktopSession,
     taskDueView,
     setTaskDueView,
@@ -60,6 +61,12 @@ export const TasksView: React.FC = () => {
     setActiveModal,
     pushToast,
   } = useApp();
+  const logged = React.useMemo(()=>{
+    const totals = new Map<string,number>();
+    for(const row of uniqueHistory(focusHistory)) if(row.taskId)
+      totals.set(row.taskId,(totals.get(row.taskId) ?? 0)+row.durationMinutes);
+    return totals;
+  },[focusHistory]);
 
   const [layout, setLayout] = useState<TasksLayout>('list');
   const [scope, setScope] = useState<TaskScope>(() => taskDueView?.scope ?? 'all');
@@ -499,6 +506,7 @@ export const TasksView: React.FC = () => {
                           )}
                           <span aria-hidden="true">·</span>
                           <span className="font-mono-num">{task.estimatedMinutes}m</span>
+                          {logged.has(task.id) && <span>{Math.round(logged.get(task.id)!*60)/60}m logged</span>}
                         </div>
                       </div>
 

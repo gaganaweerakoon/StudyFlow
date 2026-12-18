@@ -20,6 +20,12 @@ test('requires preparation, opt-in and unique anchors before any shared edit', t
     spawnSync(process.execPath,['offline/'+name+'.mjs'],{cwd,encoding:'utf8',
       env:{...process.env,STUDYFLOW_DISPOSABLE:flag}});
   assert.match(run().stderr,/prepare.mjs first/);
+  // The production pipeline now installs every feature. Stop this disposable
+  // fixture just before the stage whose input and rejection paths we exercise.
+  const prepare = join(cwd,'offline/prepare.mjs');
+  const stages = readFileSync(prepare,'utf8').split("await import('./features/context/apply.mjs')");
+  assert.equal(stages.length,2);
+  writeFileSync(prepare,stages[0]);
   assert.equal(run('prepare').status,0);
   assert.match(run(undefined,'0').stderr,/STUDYFLOW_DISPOSABLE/);
   const baseline = readFileSync(controller,'utf8');

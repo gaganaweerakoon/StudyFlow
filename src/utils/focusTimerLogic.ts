@@ -1,3 +1,4 @@
+import { measuredSpans } from './studyRecords';
 import type { FocusTimerState } from '../context/AppContext';
 import type { ScheduleBlock } from '../mobile/types';
 import type { StudySession } from '../types/studyflow';
@@ -377,6 +378,10 @@ export function reconcileFocusTimer(
     deltaSec,
     configuredPomodoroFocusSeconds,
   );
+
+  if (advanced !== timer && advanced.elapsedSeconds > timer.elapsedSeconds && timer.phase === 'focus' && !timer.mobileRunId) {
+    advanced.activeSpans = measuredSpans(timer, advanced.elapsedSeconds, anchorMs, baseElapsedSeconds);
+  }
 
   // Phase completed or stopwatch hit cap and stopped running
   if (!advanced.running || advanced.phase !== timer.phase) {

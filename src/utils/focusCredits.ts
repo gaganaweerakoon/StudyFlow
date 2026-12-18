@@ -25,7 +25,12 @@ const cache = new WeakMap<FocusHistoryItem, {zone:string; credits:readonly Credi
 export function focusCredits(log: FocusHistoryItem, zone = log.interval?.zone): readonly Credit[] {
   const cached = cache.get(log);
   if (cached && cached.zone === zone) return cached.credits;
-  const past = log.interval;
+  const {startedAtMs:start,endedAtMs:end}=log;
+  // Legacy placement is knowable when the whole interval was active.
+  const contiguous = !!start && !!end && end>start && end<=8.64e15 && start>0 &&
+    end-start===Math.round(log.durationMinutes*60000);
+  const past = log.interval ?? (contiguous ? {start:new Date(start).toISOString(),end:new Date(end).toISOString(),
+    breaks:[],zone:zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,subjectId:log.subjectId,source:'pc' as const} : undefined);
   const spans = past && past.subjectId === log.subjectId && activeIntervals(past);
   if (!spans || !past) return [{day:log.completedAt.slice(0,10), seconds:durationDisplayMs(log.durationMinutes)/1000}];
   const displayZone = zone ?? past.zone;

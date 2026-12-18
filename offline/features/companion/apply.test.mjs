@@ -28,6 +28,12 @@ test('installer rejects unsafe or changed inputs before writing and wires only p
     cpSync(path, join(cwd, path), { recursive: true });
   assert.match(run(apply, '').stderr, /STUDYFLOW_DISPOSABLE=1/);
   assert.match(run(apply).stderr, /prepare.mjs first/);
+  // The production pipeline now installs every feature. Stop this disposable
+  // fixture just before the stage whose input and rejection paths we exercise.
+  const prepare = join(cwd,'offline/prepare.mjs');
+  const stages = readFileSync(prepare,'utf8').split("await import('./features/companion/apply.mjs')");
+  assert.equal(stages.length,2);
+  writeFileSync(prepare,stages[0]);
   const prepared = run('offline/prepare.mjs');
   assert.equal(prepared.status, 0, prepared.stderr);
   const floating = 'src/assistant/FloatingAssistant.tsx';

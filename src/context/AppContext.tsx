@@ -1,3 +1,4 @@
+import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
 import type {Ledger as AchievementLedger} from '../achievements/ledger';
 import {getDeviceTimeZone} from '../utils/timezones';
@@ -165,6 +166,8 @@ export interface ToastMessage {
 }
 
 export interface FocusTimerState {
+  taskId?: string;
+  activeSpans?: import('../study/intervals').Interval[];
   startedAtMs?: number;
   /** Unique run identifier for idempotent completion logging. */
   runId?: string;
@@ -326,6 +329,7 @@ interface AppContextValue {
     isAuthorized: () => boolean,
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
+  saveStudyRecord?: (row: FocusHistoryItem, original:FocusHistoryItem|undefined, complete:boolean)=>Promise<void>;
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
@@ -525,7 +529,7 @@ interface AppContextValue {
   takeFocusBreak: (breakMinutes?: number) => void;
   endFocusBreak: () => void;
   resetFocusTimer: () => void;
-  setFocusContext: (subjectId: string, taskTitle: string, calendarSessionId?: string) => void;
+  setFocusContext: (subjectId: string, taskTitle: string, calendarSessionId?: string, taskId?: string) => void;
   setMiniTimerVisible: (visible: boolean) => void;
   focusOverlayOpen: boolean;
   setFocusOverlayOpen: (open: boolean) => void;
@@ -968,6 +972,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     timer: initial?.focusClock
       ? (() => {
           const restored = restoreFocusCompletion(initial.focusClock.timer);
+          if (workspace?.offlineAchievements && !restored.mobileRunId && !restored.completionModalOpen &&
+              (restored.pausedFocus || restored.phase === 'focus' && (restored.running || restored.elapsedSeconds > 0 || restored.startedAtMs)))
+            return freezeCheckpoint(restored);
           const withAnchor: FocusTimerState = restored.running
             ? {
                 ...restored,
@@ -1088,7 +1095,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     at: Date.now(), timer: focusTimer,
     ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
   }), [
-    dismissedOverlayRunId, focusTimer.runId,
+    dismissedOverlayRunId, focusTimer.runId, focusTimer.taskId,
+    workspace?.offlineAchievements && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
     focusTimer.completionModalOpen, focusTimer.lastCompletedMinutes, focusTimer.startedAtMs, focusTimer.mobileRunId,
@@ -2148,6 +2156,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         taskTitle: focusTimer.taskTitle,
         calendarSessionId: focusTimer.calendarSessionId ?? null,
         mode: outgoingMode,
+        taskId: focusTimer.taskId,
+        interval: recordedInterval(focusTimer,Math.round(outgoingMinutes*60)),
         durationMinutes: outgoingMinutes,
         completedAt: localDay(),
         qualityRating: 0,
@@ -2182,6 +2192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           runId: undefined,
           mobileRunId: undefined,
           calendarSessionId: target.id,
+          taskId: target.linkedTaskId,
           subjectId: target.subjectId,
           taskTitle: target.title,
           totalSeconds: freshRemaining,
@@ -2326,6 +2337,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             runId: undefined,
             mobileRunId: undefined,
             calendarSessionId: active.session.id,
+            taskId: active.session.linkedTaskId,
             subjectId: active.session.subjectId,
             taskTitle: active.session.title,
             totalSeconds: active.remainingSeconds,
@@ -2384,6 +2396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             runId: undefined,
             mobileRunId: undefined,
             calendarSessionId: active.session.id,
+            taskId: active.session.linkedTaskId,
             subjectId: active.session.subjectId,
             taskTitle: active.session.title,
             totalSeconds: active.remainingSeconds,
@@ -2400,6 +2413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           runId: undefined,
           mobileRunId: undefined,
           calendarSessionId: base.manualDurationOverride ? null : active?.session.id,
+          taskId: base.manualDurationOverride || !active ? base.taskId : active.session.linkedTaskId,
           subjectId: base.manualDurationOverride ? base.subjectId : active?.session.subjectId ?? base.subjectId,
           taskTitle: base.manualDurationOverride ? base.taskTitle : active?.session.title ?? base.taskTitle,
         },
@@ -2657,7 +2671,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       phase: 'focus',
       pausedFocus: undefined,
       manualDurationOverride: prev.manualDurationOverride,
-      runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
+      activeSpans: undefined, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
       phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
       running: false,
       completionModalOpen: false,
@@ -2667,8 +2681,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }));
   }, []);
 
-  const setFocusContext = useCallback((subjectId: string, taskTitle: string, calendarSessionId?: string) => {
-    setFocusTimer((prev) => ({ ...prev, subjectId, taskTitle, calendarSessionId: calendarSessionId ?? null }));
+  const setFocusContext = useCallback((subjectId: string, taskTitle: string, calendarSessionId?: string, taskId?: string) => {
+    setFocusTimer((prev) => ({ ...prev, subjectId, taskTitle, taskId, calendarSessionId: calendarSessionId ?? null }));
   }, []);
 
   const setMiniTimerVisible = useCallback((visible: boolean) => {
@@ -2733,6 +2747,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         taskTitle: focusTimer.taskTitle,
         calendarSessionId: focusTimer.calendarSessionId ?? null,
         mode: focusTimer.mode,
+        taskId: tasks.find(task => task.id === focusTimer.taskId && task.subjectId === focusTimer.subjectId)?.id,
+        interval: recordedInterval(focusTimer,elapsed),
         durationMinutes: elapsed / 60,
         completedAt: localDay(new Date(endedAt)),
         qualityRating: rating,
@@ -2756,7 +2772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           phaseBaseSecondsLeft: undefined,
           phaseBaseElapsedSeconds: undefined,
           lastReconciledAtMs: endedAt,
-          completedRunIds: once.completedRunIds,
+          activeSpans: undefined, completedRunIds: once.completedRunIds,
         };
         return {
           ...current,
@@ -2766,9 +2782,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           timerOrder: order,
         };
       }));
-      if (logged) pushToast('Focus session logged');
+      if (logged) void saveLatestOrdinaryWorkspace().then(
+        () => pushToast('Focus session logged'), () => pushToast('Focus save failed. Retry saving before closing.'));
     },
-    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
+    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
@@ -3818,6 +3835,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   // Whole-snapshot actions share the A04 lane. Derive replacement only AFTER any exact note
   // ACK and ordinary flush, and do not let an old render's autosave overwrite the replacement.
   // Hold the replacement fence until reload, so the old renderer cannot autosave over the import.
+  const saveStudyRecord = (row:FocusHistoryItem, original:FocusHistoryItem|undefined, complete:boolean) =>
+    queueExclusiveWorkspaceWrite(async () => {
+      if (!exactWriter || workspaceReplacementRef.current || reviewedAttempt.current || taskWorkspaceReplacingRef.current)
+        throw Error('Workspace is busy. Try again after saving.');
+      await saveLatestOrdinaryWorkspace();
+      await workspace!.writer.flush();
+      const base = latestSnapshotRef.current;
+      const current = base.focusHistory.find(item=>item.id===row.id);
+      const task = base.tasks.find(item=>item.id===row.taskId && item.subjectId===row.subjectId);
+      if (base !== savedSnapshot.current || current !== original || (row.taskId && !task) ||
+          !base.subjects.some(s=>s.id===row.subjectId) || latestPlannerFocusTimer.current.running)
+        throw Error('Study data changed or focus is running. Pause and reopen History.');
+      const next = {...base,
+        focusHistory: current ? base.focusHistory.map(item=>item===current?row:item) : [row,...base.focusHistory],
+        tasks: complete && task ? base.tasks.map(item=>item===task?{...task,status:'done' as const}:item) : base.tasks,
+        goals: complete && task ? syncGoalsForTaskStatusChange(base.goals,task.id,true) : base.goals};
+      workspaceReplacementRef.current = true;
+      localReplacementWriting.current = true;
+      try {
+        await exactWriter.saveExact(next);
+        flushSync(()=>{
+          setFocusHistory(next.focusHistory);
+          if (complete && task) {
+            setTasks(prev=>prev.map(item=>item.id===task.id?{...item,status:'done'}:item));
+            setGoals(prev=>syncGoalsForTaskStatusChange(prev,task.id,true));
+          }
+        });
+      } finally {
+        localReplacementWriting.current = false;
+        workspaceReplacementRef.current = false;
+        void saveLatestOrdinaryWorkspace().catch(()=>{});
+      }
+    });
+
   const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
     queueExclusiveWorkspaceWrite(async () => {
       if (!exactWriter || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current)
@@ -4427,6 +4478,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         commitImportedWorkspace,
+        saveStudyRecord: workspace?.offlineAchievements ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||

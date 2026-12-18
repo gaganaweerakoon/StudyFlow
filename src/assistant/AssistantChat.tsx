@@ -1930,7 +1930,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         const task = message.suggestedTask!;
                         if (app.focusTimer.running || !app.tasks.some(t => t.id === task.id && t.status !== 'done')) return;
                         app.setFocusDuration(0, 10);
-                        app.setFocusContext(task.subjectId, task.title);
+                        app.setFocusContext(task.subjectId, task.title, undefined, task.id);
                         app.toggleFocusRunning();
                       }}>Start 10 min</button>}
                       {Boolean(message.appliedActions?.length) && (

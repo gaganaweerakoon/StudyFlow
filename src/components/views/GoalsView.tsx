@@ -1,3 +1,4 @@
+import {historySlices} from '../../study/history';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ResponsiveContainer,
@@ -673,12 +674,11 @@ export const GoalsView: React.FC = () => {
   const weekStart = localDay(monday);
   const weekEnd = localDay(today);
   const weeklyMinutes = new Map<string, number>();
-  for (const session of focusHistory) {
-    const date = session.completedAt.slice(0, 10);
+  for (const {day:date,log:session,ms} of historySlices(focusHistory)) {
     if (date >= weekStart && date <= weekEnd) {
       weeklyMinutes.set(
         session.subjectId,
-        (weeklyMinutes.get(session.subjectId) ?? 0) + session.durationMinutes,
+        (weeklyMinutes.get(session.subjectId) ?? 0) + ms/60000,
       );
     }
   }

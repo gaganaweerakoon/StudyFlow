@@ -742,7 +742,7 @@ export const DashboardView: React.FC = () => {
                       {t.title}
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)] shrink-0">
-                      {t.dueLabel.split(',')[0]}
+                      {(t.dueLabel ?? t.dueDate ?? 'No due date').split(',')[0]}
                     </span>
                   </div>
                 ))}

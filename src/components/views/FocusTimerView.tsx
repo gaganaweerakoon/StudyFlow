@@ -1,3 +1,4 @@
+import {StudyRecordEditor} from '../focus/StudyRecordEditor';
 import { useCalendarZone } from '../../study/calendarZone';
 import { dailyHistory, uniqueHistory } from '../../study/history';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -75,7 +76,7 @@ export const FocusTimerView: React.FC = () => {
     openFocusOverlay,
     hideFocusOverlay,
     triggerCompleteFocusSession,
-    focusHistory: rawHistory,
+    focusHistory: rawHistory, saveStudyRecord,
     subjects,
     sessions,
     tasks,
@@ -85,6 +86,7 @@ export const FocusTimerView: React.FC = () => {
     pushToast,
   } = useApp();
 
+  const [editing,setEditing] = useState<{original?:typeof rawHistory[number]}>();
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
   const initialSplit = splitMinutesToHoursMinutes(Math.round(focusTimer.totalSeconds / 60));
   const [customHours, setCustomHours] = useState(initialSplit.hours);
@@ -261,7 +263,7 @@ export const FocusTimerView: React.FC = () => {
 
   const handlePickTask = (task: (typeof tasks)[number]) => {
     if (!isIdle) return;
-    setFocusContext(task.subjectId || focusSubject, task.title);
+    setFocusContext(task.subjectId || focusSubject, task.title, undefined, task.id);
   };
 
   const openBreakPopup = () => {
@@ -830,7 +832,8 @@ export const FocusTimerView: React.FC = () => {
           </div>
           {timerInstrument}
         </div>
-        {breakDurationPopup}
+        {editing && <StudyRecordEditor original={editing.original} close={()=>setEditing(undefined)}/>}
+      {breakDurationPopup}
       </div>
     );
   }
@@ -1231,7 +1234,7 @@ export const FocusTimerView: React.FC = () => {
                     boxShadow: rightTab === 'recent' ? 'var(--shadow-subtle)' : 'none',
                   }}
                 >
-                  Recent
+                  {saveStudyRecord ? 'History' : 'Recent'}
                   <span className="ml-1.5 font-mono-num text-[11px] opacity-75">
                     {focusHistory.length}
                   </span>
@@ -1248,6 +1251,7 @@ export const FocusTimerView: React.FC = () => {
                 </button>
               ) : (
                 <span className="text-[11.5px] font-mono-num text-[var(--text-muted)] whitespace-nowrap">
+                  {saveStudyRecord && <button type="button" className="text-[var(--accent)] mr-2" onClick={()=>setEditing({})}>Log study time</button>}
                   {formatFocusElapsedSeconds(totalLoggedMinutes * 60)} total
                 </span>
               )}
@@ -1347,6 +1351,8 @@ export const FocusTimerView: React.FC = () => {
                           {item.mode} · {item.completedAt}
                         </div>
                       </div>
+                      {saveStudyRecord && <button type="button" aria-label={'Edit study record '+item.taskTitle}
+                        className="text-sm text-[var(--accent)]" onClick={()=>setEditing({original:rawHistory.find(row=>row.id===item.id)})}>Edit</button>}
                       <div
                         className="flex items-center gap-1 shrink-0"
                         aria-label={item.qualityRating ? `Rated ${item.qualityRating || '—'} of 5` : "Unrated"}
@@ -1365,6 +1371,7 @@ export const FocusTimerView: React.FC = () => {
         </div>
       </div>
 
+      {editing && <StudyRecordEditor original={editing.original} close={()=>setEditing(undefined)}/>}
       {breakDurationPopup}
     </div>
   );

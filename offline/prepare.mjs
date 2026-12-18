@@ -21,8 +21,9 @@ edit('src/main.tsx',s=>"import { backupOnExit } from './OfflineImport';\n"+splic
 edit('src/App.tsx',s=>s.split('function AccountWorkspace(')[0].replace('<Onboarding/>','')
  .replace(/^import .* from '(?:\.\/companion\/DesktopPairing|\.\/integrations\/googleCalendar\/NativeCalendarSettingsCard|\.\/firebase\/[^']+|\.\/components\/auth\/[^']+|\.\/siteMode|\.\/browserWorkspace)';$/gm,'')+
 `import {BackupSchedule} from './OfflineImport';
+import {InterruptedFocus} from './components/focus/StudyRecordEditor';
 export default function App({workspace,desktopUsage,desktopHistory}){
-return <ErrorBoundary><AppProvider workspace={workspace}><BackupSchedule /><AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}><UpdateProvider><StudyFlowShell /></UpdateProvider></AssistantProvider></AppProvider></ErrorBoundary>
+return <ErrorBoundary><AppProvider workspace={workspace}><BackupSchedule /><InterruptedFocus /><AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}><UpdateProvider><StudyFlowShell /></UpdateProvider></AssistantProvider></AppProvider></ErrorBoundary>
 }`)
 write('src/firebase/AuthContext.tsx',`export const AuthProvider=({children})=>children
 const local={user:null,authReady:true,syncing:false,signingIn:false,profile:null}

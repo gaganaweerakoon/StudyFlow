@@ -343,6 +343,7 @@ export interface PracticeQuiz {
 }
 
 export interface FocusHistoryItem {
+  taskId?: string;
   interval?: import('../study/intervals').Past;
   startedAtMs?: number;
   endedAtMs?: number;

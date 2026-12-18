@@ -29,7 +29,13 @@ function backup(force = false) {
       message = 'Verifying backup…';
       failure = '';
       notify();
-      await invoke('offline_copy', {revision,action:'backup'});
+      try {
+        await invoke('offline_copy', {revision,action:'backup'});
+      } catch (error) {
+        if (writer.getRevision() === revision && !writer.hasPending()) throw error;
+        requested = true;
+        continue;
+      }
       lastRevision = revision;
       message = 'Backup verified';
       force = false;
@@ -62,7 +68,10 @@ export function BackupSchedule() {
     return () => window.clearInterval(interval);
   }, [enabled]);
   useEffect(() => {
-    if (enabled) void backup().catch(() => {});
+    if (!enabled) return;
+    // Let an exact history write release its replacement fence before flushing.
+    const timer = window.setTimeout(() => void backup().catch(() => {}), 100);
+    return () => window.clearTimeout(timer);
   }, [enabled, app.focusHistory]);
   return failure ? <div role="alert" className="fixed bottom-3 left-3 z-[100] bg-rose-950 text-white p-3 rounded-lg">
     Backup failed. {failure} <button className="underline" onClick={() => void backup(true).catch(()=>{})}>Retry</button>
