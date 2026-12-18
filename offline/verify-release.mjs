@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 
 const [directory, expected, sha] = process.argv.slice(2);
 const mcp = process.argv.includes('--mcp');
-const config = JSON.parse(readFileSync('src-tauri/tauri.'+(mcp?'mcp':'offline')+'.conf.json','utf8'));
-if (mcp) assert.equal(config.plugins.updater.pubkey,JSON.parse(readFileSync('src-tauri/tauri.offline.conf.json','utf8')).plugins.updater.pubkey);
+// A promoted MCP build uses the Offline release naming and stable feed.
+const mcpBuild = mcp || process.argv.includes('--stable-mcp');
+const config = JSON.parse(readFileSync('src-tauri/tauri.'+(mcpBuild?'mcp':'offline')+'.conf.json','utf8'));
+if (mcpBuild) assert.equal(config.plugins.updater.pubkey,JSON.parse(readFileSync('src-tauri/tauri.offline.conf.json','utf8')).plugins.updater.pubkey);
 const version = expected || config.version;
 const repo = 'gaganaweerakoon/StudyFlow';
 const base = 'https://github.com/'+repo+'/releases/';
