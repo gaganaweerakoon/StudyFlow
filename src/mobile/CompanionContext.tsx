@@ -150,6 +150,7 @@ interface SnoozedWakeUp {
 
 interface CompanionContextValue {
   study?: LiveCompanionData['study'];
+  reviewOwner?: OfflineFocusOwner;
   // Navigation & overlays
   liveMode: boolean;
   manualCalendarSyncStatus?: ManualCalendarSyncStatus;
@@ -1703,6 +1704,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
 
   const value: CompanionContextValue = {
     study: live?.study,
+    reviewOwner: live?.focusOwner,
     liveMode: Boolean(live),
     manualCalendarSyncStatus: live?.manualCalendarSyncStatus,
     calendarWeekStartMs,
