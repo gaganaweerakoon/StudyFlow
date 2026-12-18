@@ -27,6 +27,7 @@ let { browser, page } = native
   : { browser: await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' }) };
 const client = new Client({ name: 'mcp-test', version: '1' });
 let failSave = false;
+let raceEdit;
 try {
   if (!native) {
     page = await browser.newPage();
@@ -39,6 +40,11 @@ try {
       }
       if (cmd === 'save_snapshot') {
         if (failSave) throw Error('disk full');
+        if (raceEdit && data.mcpReceipts?.at(-1)?.id === 'test-race-1') {
+          const edit = raceEdit;
+          raceEdit = undefined;
+          await edit();
+        }
         const r = db.prepare('SELECT revision FROM docs WHERE document=?').get(document);
         assert.equal(revision, r?.revision ?? 0);
         db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(
@@ -157,7 +163,9 @@ try {
   await client.connect(
     new StreamableHTTPClientTransport(new URL(base + '/mcp'), { requestInit: { headers } }),
   );
-  assert.equal((await client.listTools()).tools.length, 5);
+  const discovered = (await client.listTools()).tools;
+  for (const name of ['apply', 'delete', 'undo'])
+    assert.equal(discovered.find((t) => t.name === 'studyflow_' + name)?.annotations.readOnlyHint, false);
   async function call(name, args, fail = false) {
     const response = await client.callTool({ name: 'studyflow_' + name, arguments: args });
     assert.equal(Boolean(response.isError), fail, response.content[0].text);
@@ -205,18 +213,51 @@ try {
   await page.getByLabel('Note title', { exact: true }).fill('Local edit');
   await page.waitForTimeout(600);
   assert.equal((await call('read', { collection: 'notes', id })).record.title, 'Local edit');
+  if (!native) {
+    raceEdit = () => page.getByLabel('Note title', { exact: true }).fill('Local wins');
+    const race = await call(
+      'apply',
+      {
+        operationId: 'test-race-1',
+        version: (await call('list', { collection: 'tasks' })).version,
+        changes: [
+          { collection: 'tasks', values: { title: 'Should roll back' } },
+          { collection: 'notes', id, values: { title: 'Remote' } },
+        ],
+      },
+      true,
+    );
+    assert.match(race, /rolled back/);
+    assert.equal((await call('list', { collection: 'tasks' })).total, 0);
+    assert.equal((await call('read', { collection: 'notes', id })).record.title, 'Local wins');
+    await page.getByLabel('Note title', { exact: true }).fill('Local edit');
+    await page.waitForTimeout(600);
+  }
   const after = await call('list', { collection: 'notes' });
   const task = await call('apply', {
     version: after.version,
     changes: [{ collection: 'tasks', values: { title: 'Temporary' } }],
   });
-  const removed = await call('delete', {
+  const deletion = {
+    operationId: 'delete-task-1',
     version: task.version,
     collection: 'tasks',
     id: task.results[0].id,
-  });
+  };
+  const removed = await call('delete', deletion);
+  assert.equal((await call('delete', deletion)).replayed, true);
   assert.ok(removed.saved);
   assert.equal((await call('list', { collection: 'tasks' })).total, 0);
+  assert.ok(
+    (
+      await call('undo', {
+        operationId: 'undo-test-01',
+        targetOperationId: removed.operationId,
+        version: removed.version,
+      })
+    ).saved,
+  );
+  assert.equal((await call('list', { collection: 'tasks' })).total, 1);
   await button(/Settings/).click();
   await button('Disconnect ChatGPT').click();
   await page.waitForTimeout(300);

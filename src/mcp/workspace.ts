@@ -73,6 +73,7 @@ export const tables = [
   'exams',
   'quizzes',
   'focusHistory',
+  'mcpReceipts',
 ] as const;
 // Ignore timer ticks, UI preferences and private binary payloads. The native writer
 // separately compares the actual SQLite revision before replacing a snapshot.
@@ -385,7 +386,14 @@ function remove(w: Workspace, c: Collection, id: string) {
   Object.assign(w, { [c]: w[c].filter((r) => r.id !== id) });
 }
 
-export function prepare(base: Workspace, input: unknown) {
+// Only use a checkpoint captured by this renderer. An imported document must
+// never be able to supply a replacement snapshot via an MCP argument.
+export type Checkpoint = { before: Workspace; after: Workspace; epoch: number };
+export function prepare(
+  base: Workspace,
+  input: unknown,
+  checkpoint?: Checkpoint,
+): { next?: Workspace; result: Record<string, unknown> } {
   const call = request.parse(input);
   const current = version(base);
   if (call.name === 'studyflow_list') {
@@ -434,15 +442,56 @@ export function prepare(base: Workspace, input: unknown) {
       },
     };
   }
+  const digest = canonicalJsonSha256(call);
+  const operationId = call.args.operationId ?? crypto.randomUUID();
+  const previous = base.mcpReceipts?.find((r) => r.id === operationId);
+  if (previous) {
+    check(previous.digest === digest, 'Operation ID already used with different arguments.');
+    return {
+      result: { replayed: true, operationId, version: current, recordedAt: previous.at, ids: previous.ids },
+    };
+  }
   check(
     current === call.args.version,
     'Workspace changed. Read the latest version and review the proposed edits.',
   );
   const next = { ...base };
+  function finish(details: object, ids: string[]) {
+    validateWorkspaceStructure(next);
+    if (call.name === 'studyflow_list' || call.name === 'studyflow_read')
+      throw new StudyError('Expected write.');
+    if (call.args.preview) return { result: { ...details, preview: true, version: current } };
+    next.mcpReceipts = [
+      ...(base.mcpReceipts ?? []).slice(-127),
+      { id: operationId, digest, at: new Date().toISOString(), action: call.name, ids },
+    ];
+    return { next, result: { ...details, operationId, version: version(next) } };
+  }
+  if (call.name === 'studyflow_undo') {
+    check(
+      checkpoint &&
+        checkpoint.after.mcpReceipts?.at(-1)?.id === call.args.targetOperationId &&
+        base.mcpReceipts?.at(-1)?.id === call.args.targetOperationId,
+      'Undo unavailable for this operation.',
+    );
+    check(
+      !base.focusClock?.timer.running && !base.focusClock?.timer.elapsedSeconds,
+      'Finish active focus first.',
+    );
+    for (const key of tables) {
+      if (key === 'mcpReceipts') continue;
+      check(
+        base[key] === checkpoint.after[key],
+        'Local records changed since this operation. Undo would overwrite edits.',
+      );
+      if (checkpoint.before[key] !== checkpoint.after[key])
+        Object.assign(next, { [key]: checkpoint.before[key] });
+    }
+    return finish({ undone: call.args.targetOperationId }, []);
+  }
   if (call.name === 'studyflow_delete') {
     remove(next, call.args.collection, call.args.id);
-    validateWorkspaceStructure(next);
-    return { next, result: { deleted: call.args.id, version: version(next) } };
+    return finish({ deleted: call.args.id }, [call.args.id]);
   }
   const aliases = new Map<string, string>();
   const results = call.args.changes.map(({ collection: c, id, alias, values }) => {
@@ -455,8 +504,8 @@ export function prepare(base: Workspace, input: unknown) {
     }
     return { collection: c, id: key, alias, action: old ? 'update' : 'create', fields: Object.keys(values) };
   });
-  validateWorkspaceStructure(next);
-  return call.args.preview
-    ? { result: { preview: true, results, version: current } }
-    : { next, result: { results, version: version(next) } };
+  return finish(
+    { results },
+    results.map((item) => item.id),
+  );
 }

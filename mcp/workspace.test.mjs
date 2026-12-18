@@ -228,3 +228,51 @@ test('OAuth rejects an expired access token while the desktop is still connected
   t.mock.method(Date, 'now', () => later);
   assert.equal((await fetch(base + '/mcp', { headers })).status, 401);
 });
+
+test('operation receipts survive reopen, reject ID reuse, and never log note text', () => {
+  const call = {
+    name: 'studyflow_apply',
+    args: {
+      operationId: 'create_01',
+      version: version(empty),
+      changes: [change('notes', { title, content: 'sensitive content' })],
+    },
+  };
+  const { next, result } = prepare(empty, call);
+  const reopened = JSON.parse(JSON.stringify(next));
+  const retry = prepare(reopened, call);
+  assert.equal(retry.next, undefined);
+  assert.equal(retry.result.replayed, true);
+  assert.deepEqual(retry.result.ids, [result.results[0].id]);
+  assert.doesNotMatch(JSON.stringify(next.mcpReceipts), /sensitive content/);
+  call.args.changes[0].values.content = 'different';
+  assert.throws(() => prepare(reopened, call), /already used/);
+});
+
+test('undo restores one coordinated edit and refuses concurrent changes', () => {
+  const w = populated();
+  const after = apply(
+    w,
+    change('tasks', { status: 'done' }, undefined, w.tasks[0].id),
+    change('notes', { title: 'Revised' }, undefined, w.notes[0].id),
+  );
+  const undo = (current) =>
+    prepare(
+      current,
+      {
+        name: 'studyflow_undo',
+        args: {
+          operationId: 'undo_001',
+          version: version(current),
+          targetOperationId: after.mcpReceipts.at(-1).id,
+        },
+      },
+      { before: w, after, epoch: 1 },
+    );
+  const restored = undo(after).next;
+  for (const key of ['tasks', 'goals', 'notes']) assert.deepEqual(restored[key], w[key]);
+  assert.throws(
+    () => undo({ ...after, notes: after.notes.map((n) => ({ ...n, drawings: [{}] })) }),
+    /changed/,
+  );
+});

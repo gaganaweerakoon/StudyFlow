@@ -571,6 +571,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
   const restoreBrowserWorkspace = reviewedFixture ? undefined : workspace?.writer.restoreBrowserWorkspace;
   const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
+  const [mcpReceipts, setMcpReceipts] = useState<WorkspaceSnapshot['mcpReceipts']>(initial?.mcpReceipts);
+  const mcpCheckpoint = useRef<import('../mcp/workspace').Checkpoint | undefined>(undefined);
   const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
   const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
     setPipWriteReceipts(previous => ({ ...previous, [key]: receipt }));
@@ -894,10 +896,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
     ...(achievements ? {achievements} : {}), ...(sampleWorkspace ? {sampleWorkspace} : {}),
-    pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
+    ...(mcpReceipts?.length ? {mcpReceipts} : {}), pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
     ...(nativeCalendarSync ? { nativeCalendarSync } : {}),
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [achievements, sampleWorkspace, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [achievements, sampleWorkspace, mcpReceipts, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -3944,6 +3946,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         throw new Error(LOCAL_RECOVERY_RELOAD);
       }
       flushSync(() => {
+        setMcpReceipts(replacement.mcpReceipts);
+        mcpCheckpoint.current = undefined;
         setSubjects(replacement.subjects);
         setTasks(replacement.tasks);
         setSessions(replacement.sessions);
@@ -4057,7 +4061,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const base = latestSnapshotRef.current;
       if (!ready() || base !== savedSnapshot.current || exactWriter.hasPending() || exactWriter.isBusy())
         throw new StudyError('Changes are pending. Wait for the app to finish saving.');
-      const {next, result} = prepare(base, input);
+      const epoch = taskWorkspaceEpochRef.current;
+      const {next, result} = prepare(base, input, mcpCheckpoint.current?.epoch === epoch ? mcpCheckpoint.current : undefined);
+      if ('replayed' in result) {
+        const persisted = await exactWriter.inspect();
+        if (!ready() || persisted?.revision !== exactWriter.getRevision() ||
+            canonicalJsonSha256(persisted?.data.mcpReceipts) !== canonicalJsonSha256(base.mcpReceipts))
+          throw new StudyError('Could not verify the stored operation receipt.');
+      }
       if (!next) return result;
       const changed = tables.filter(key => next[key] !== base[key]);
       if (!ready()) throw new StudyError('Authorization expired.');
@@ -4069,11 +4080,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
           // If a local editor raced this batch, keep all of its edits and let
           // the ordinary writer persist that state. Do not adopt half a batch.
-          if (changed.some(key => latestSnapshotRef.current[key] !== base[key])) return;
+          if (tables.some(key => latestSnapshotRef.current[key] !== base[key])) return;
           flushSync(() => {
             const adopt = <K extends typeof tables[number],>(key: K, set: React.Dispatch<React.SetStateAction<WorkspaceSnapshot[K]>>) => {
               if (next[key] !== base[key]) set(current => current === base[key] ? next[key] : current);
             };
+            adopt('mcpReceipts', setMcpReceipts);
             adopt('subjects', setSubjects);
             adopt('tasks', setTasks);
             adopt('goals', setGoals);
@@ -4087,6 +4099,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             adopt('focusHistory', setFocusHistory);
           });
         });
+        // A local edit may land during native I/O. If the remote batch wasn't
+        // adopted, persist and verify the full local snapshot before unblocking.
+        if (mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+            latestSnapshotRef.current.mcpReceipts !== next.mcpReceipts) {
+          const local = latestSnapshotRef.current;
+          try {
+            const rollback = await exactWriter.saveExact(local);
+            const stored = await exactWriter.inspect();
+            if (stored?.revision !== rollback || canonicalJsonSha256(stored.data)!==canonicalJsonSha256(local)) throw Error();
+            savedSnapshot.current = local;
+          } catch {
+            const message = 'Concurrent edit recovery failed. Reopen StudyFlow and check the workspace.';
+            exactWriter.fence?.(message);
+            setSaveError(message);
+            throw new StudyError(message);
+          }
+          throw new StudyError('A local edit arrived. The remote batch was rolled back. Read the workspace again.');
+        }
         const actual = await exactWriter.inspect();
         const live = latestSnapshotRef.current;
         if (actual?.revision !== revision ||
@@ -4099,6 +4129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         if (!mountedWorkspaceRef.current || !authorized() || changed.some(key => live[key] !== next[key]))
           throw new StudyError('Write could not be verified. Check the app before retrying.');
         if (Object.keys(next).every(k => Reflect.get(live,k) === Reflect.get(next,k))) savedSnapshot.current = live;
+        mcpCheckpoint.current = 'undone' in result ? undefined : {before:base,after:next,epoch};
         pushToast('ChatGPT updated your StudyFlow workspace');
         return {...result, saved: true, revision};
       } finally {
@@ -4170,6 +4201,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setAccentColor(replacement.accentColor);
       setDensity(replacement.density);
       setDashboardWidgets(replacement.dashboardWidgets);
+      setMcpReceipts(replacement.mcpReceipts);
+      mcpCheckpoint.current = undefined;
       setSubjects(replacement.subjects);
       setTasks(replacement.tasks);
       setSessions(replacement.sessions);
@@ -4258,6 +4291,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setTasks(INITIAL_TASKS);
     setSessions(INITIAL_SESSIONS);
     setRemovedOccurrences([]);
+    setMcpReceipts(undefined);
+    mcpCheckpoint.current = undefined;
     setArchive(undefined);
     setGoals(INITIAL_GOALS);
     setFolders(INITIAL_FOLDERS);

@@ -9,7 +9,7 @@ import { fields, tools, request } from '../src/mcp/contract.ts';
 import { installOAuth, scope, secret } from './oauth.mjs';
 
 const description = Object.entries(tools).map(([name, tool]) => {
-  const write = name === 'studyflow_delete' || name === 'studyflow_apply';
+  const write = !['studyflow_schema', 'studyflow_read', 'studyflow_list'].includes(name);
   const securitySchemes = [{ type: 'oauth2', scopes: [scope] }];
   return {
     name,
@@ -105,7 +105,7 @@ export function createRelay(publicUrl, desktopOrigin = 'http://tauri.localhost')
       job.sent = true;
       return res.json({ job: job.id, call: job.call, expires: job.expires });
     }
-    res.json({ authorized: !session.pin });
+    res.json({ authorized: session.authorized === true, consenting: !session.pin });
   });
   local.post('/result', (req, res) => {
     if (!job || !job.sent || job.id !== req.body.job) return res.sendStatus(409);
@@ -133,7 +133,7 @@ export function createRelay(publicUrl, desktopOrigin = 'http://tauri.localhost')
       };
     });
   }
-  const auth = installOAuth(app, issuer, current);
+  const auth = installOAuth(app, issuer, current, clear);
   app.use(
     '/mcp',
     (req, res, next) => {

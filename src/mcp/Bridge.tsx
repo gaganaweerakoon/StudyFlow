@@ -47,6 +47,8 @@ export default function Bridge() {
   const [connection, setConnection] = useState<Connection>();
   const [pin, setPin] = useState('');
   const [status, setStatus] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
+  const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const active = useRef<Connection | undefined>(undefined);
   const epoch = app.getTaskWorkspaceEpoch();
@@ -61,6 +63,7 @@ export default function Bridge() {
       if (epoch === undefined || epoch !== live.current.getTaskWorkspaceEpoch()) throw Error();
       active.current = { key, id, pin, url, epoch };
       setConnection(active.current);
+      setActivity([]);
       setPin(pin);
       setStatus('');
     } catch {
@@ -87,17 +90,27 @@ export default function Bridge() {
       active.current === connection &&
       connection.epoch === live.current.getTaskWorkspaceEpoch();
     let timer: number;
+    let failures = 0;
     async function poll() {
       if (!valid()) return stop('Workspace changed. Connect again.');
       try {
         const data = await send(key, 'poll', { id }, signal);
         if (!valid()) return;
+        failures = 0;
         if (data.authorized) setPin('');
+        setStatus(data.consenting && !data.authorized ? 'Waiting for ChatGPT to finish authorization…' : '');
         if (data.job) {
           let result: unknown,
             failed = false;
           try {
             const authorized = () => valid() && Date.now() < data.expires;
+            if (
+              readOnly &&
+              !['studyflow_read', 'studyflow_list', 'studyflow_inspect', 'studyflow_plan'].includes(
+                data.call.name,
+              )
+            )
+              throw new StudyError('Read-only connection. Reconnect in StudyFlow to enable changes.');
             result = await live.current.runMcp!(data.call, authorized);
           } catch (error) {
             failed = true;
@@ -108,11 +121,34 @@ export default function Bridge() {
                   ? error.issues.slice(0, 3).map((issue) => ({ path: issue.path, message: issue.message }))
                   : 'Could not verify the operation. Check the workspace before retrying.';
           }
+          if (valid()) {
+            const state = failed
+              ? 'Check request'
+              : (result as { replayed?: boolean })?.replayed
+                ? 'Already recorded'
+                : (result as { saved?: boolean })?.saved
+                  ? 'Saved'
+                  : data.call.args?.preview
+                    ? 'Preview'
+                    : 'Read';
+            const event =
+              new Date().toLocaleTimeString() +
+              ' · ' +
+              state +
+              ' · ' +
+              data.call.name.replace('studyflow_', '') +
+              (data.call.args?.collection ? ' ' + data.call.args.collection : '');
+            setActivity((previous) => [event, ...previous].slice(0, 6));
+          }
           if (valid()) await send(key, 'result', { id, job: data.job, result, failed }, signal);
         }
         if (valid()) timer = window.setTimeout(poll, 600);
       } catch {
-        if (!signal.aborted) stop('Relay disconnected. Check recent changes before reconnecting.');
+        if (!valid()) return;
+        if (++failures <= 3) {
+          setStatus('Connection interrupted. Retrying…');
+          timer = window.setTimeout(poll, failures * 1000);
+        } else stop('Relay disconnected. Check recent changes before reconnecting.');
       }
     }
     void poll();
@@ -121,7 +157,7 @@ export default function Bridge() {
       clearTimeout(timer);
       void send(key, 'disconnect', { id }).catch(() => {});
     };
-  }, [connection]);
+  }, [connection, readOnly]);
   useEffect(() => {
     if (connection && epoch !== connection.epoch) stop('Workspace changed. Connect again.');
   }, [epoch, connection]);
@@ -160,12 +196,34 @@ export default function Bridge() {
           ChatGPT {connection ? (pin ? '· Pairing' : '· Connected') : '· Connect'}
         </summary>
         <p className="my-2">
-          Allow ChatGPT to read, edit and delete study records, including private notes, until disconnected.
+          {readOnly
+            ? 'Read-only access to study records, including private notes.'
+            : 'Allow ChatGPT to read, edit and delete study records, including private notes, until disconnected.'}
           Keep this app and your relay running.
         </p>
         {connection ? (
           <div className="space-y-2">
             <p className="break-all select-text">{connection.url}</p>
+            <button
+              className="underline"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(connection.url)
+                  .catch(() => setStatus('Select the URL above to copy it.'))
+              }
+            >
+              Copy MCP URL
+            </button>
+            {activity.length > 0 && (
+              <div>
+                <strong>Recent activity</strong>
+                <ul>
+                  {activity.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {pin && (
               <p>
                 Enter this code only on your relay’s OAuth page{' '}
@@ -179,6 +237,15 @@ export default function Bridge() {
         ) : (
           <form className="space-y-2" onSubmit={connect}>
             <label>
+              <input
+                type="checkbox"
+                checked={readOnly}
+                disabled={busy}
+                onChange={(e) => setReadOnly(e.target.checked)}
+              />{' '}
+              Read only
+            </label>
+            <label className="block">
               Desktop key from the relay
               <input
                 className="block w-full rounded border p-2"

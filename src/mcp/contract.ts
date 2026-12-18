@@ -167,6 +167,10 @@ export type Collection = keyof typeof fields;
 export const collections = Object.keys(fields) as Collection[];
 const collection = z.enum(collections);
 const version = z.string().regex(/^[0-9a-f]{64}$/);
+const operationId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,96}$/)
+  .describe('Unique per intended write. Retry with identical arguments and ID.');
 const change = z.strictObject({
   collection,
   id: id.optional().describe('Existing ID to edit. Omit to create.'),
@@ -201,9 +205,10 @@ export const tools = {
   },
   studyflow_apply: {
     description:
-      'Create or patch study records atomically. Only on user request. Use the latest read/list version. Reference earlier creations by $alias in ID fields. Preview first for complex edits. On conflict re-read and review. On uncertain result inspect before retrying.',
+      'Create or patch study records atomically. Only on user request. Supply a fresh operationId for each write and reuse it unchanged on retry. Use the latest read/list version. Reference earlier creations by $alias in ID fields. Preview first for complex edits. On conflict re-read and review. On uncertain result inspect before retrying.',
     input: z.strictObject({
       version,
+      operationId: operationId.optional(),
       changes: z.array(change).min(1).max(100),
       preview: z.boolean().default(false),
     }),
@@ -211,13 +216,30 @@ export const tools = {
   studyflow_delete: {
     description:
       'Permanently delete one unreferenced record by exact ID and current version. Ask the user to confirm deletion first. Prefer archiving syllabus items.',
-    input: z.strictObject({ collection, id, version }),
+    input: z.strictObject({
+      collection,
+      id,
+      version,
+      operationId: operationId.optional(),
+      preview: z.boolean().default(false),
+    }),
+  },
+  studyflow_undo: {
+    description:
+      'Undo the most recent saved study edit in this desktop connection by its returned operation ID. Refuses conflicts. Read the current workspace version first.',
+    input: z.strictObject({
+      version,
+      operationId,
+      targetOperationId: operationId,
+      preview: z.boolean().default(false),
+    }),
   },
 };
 export const request = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('studyflow_list'), args: tools.studyflow_list.input }),
   z.strictObject({ name: z.literal('studyflow_read'), args: tools.studyflow_read.input }),
   z.strictObject({ name: z.literal('studyflow_apply'), args: tools.studyflow_apply.input }),
+  z.strictObject({ name: z.literal('studyflow_undo'), args: tools.studyflow_undo.input }),
   z.strictObject({ name: z.literal('studyflow_delete'), args: tools.studyflow_delete.input }),
 ]);
 export type Request = z.infer<typeof request>;

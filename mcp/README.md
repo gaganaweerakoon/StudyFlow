@@ -52,3 +52,11 @@ node --import tsx mcp/acceptance.mjs
 ```
 
 The acceptance test uses the built React frontend, Chromium, real HTTP and the MCP SDK with disposable SQLite behind simulated Tauri IPC. It needs port 43181 free. Run it immediately after building the MCP frontend because the other frontend builds replace dist. Native Windows, an actual HTTPS tunnel and a live ChatGPT account require separate acceptance.
+
+## Write receipts and recovery
+
+Supply a new operationId (8–96 letters, digits, underscores or hyphens) on each write. After an interruption retry the identical arguments including the original version and ID. The last 128 receipts travel with the workspace. A verified replay identifies the original record IDs and reports the current version. Re-read those records to see later changes. Previews never consume IDs. Older clients that omit operationId receive a generated ID only on success.
+
+Use studyflow_undo with the saved targetOperationId, a fresh operationId and current version before closing the app. It restores the last batch from memory only while the same workspace and study tables remain unchanged and focus is idle. It does not reverse previously awarded rewards. Keep a separate backup for larger edits. If a local edit lands during a remote save, the app checks the replacement local snapshot before reporting a rollback. A crash between those two native saves requires rechecking the data after restart.
+
+Select Read only while pairing for a session that cannot write. Activity displays method names and outcomes, never study text or keys. Temporary polling failures retry within the same authenticated session. Token revocation invalidates that session. A new desktop session still requires pairing.

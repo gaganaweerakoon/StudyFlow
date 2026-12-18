@@ -6,7 +6,7 @@ permissions:
   contents: read
 concurrency:
   group: studyflow-mcp-native
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   windows:
     runs-on: windows-2025

@@ -25,7 +25,7 @@ export const scope = 'studyflow.workspace';
 
 // One local user, one paired desktop, one grant. No persisted client secrets,
 // refresh tokens or authorization codes. Disconnect invalidates all of them.
-export function installOAuth(app, issuer, current) {
+export function installOAuth(app, issuer, current, disconnect = () => {}) {
   const resource = new URL('/mcp', issuer);
   const clients = new Map(),
     pending = new Map();
@@ -50,6 +50,7 @@ export function installOAuth(app, issuer, current) {
     return code;
   }
   function issue(session, client) {
+    session.authorized = true;
     grant = {
       session,
       client,
@@ -152,8 +153,10 @@ export function installOAuth(app, issuer, current) {
       };
     },
     async revokeToken(client, { token }) {
-      if (grant && grant.client === clientId(client) && [grant.access, grant.refresh].includes(token))
+      if (grant && grant.client === clientId(client) && [grant.access, grant.refresh].includes(token)) {
+        if (grant.session === current()) disconnect();
         grant = undefined;
+      }
     },
   };
   app.post('/consent', express.urlencoded({ extended: false, limit: '2kb' }), (req, res) => {
