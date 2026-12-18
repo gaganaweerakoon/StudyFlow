@@ -21,7 +21,7 @@ dest = local / "StudyFlow Offline"
 exe = dest / "studyflow.exe"
 setup = Path(os.environ["RUNNER_TEMP"]) / "baseline-setup.exe"
 edition = 'mcp' if os.environ.get('MCP_CANDIDATE') == 'true' else 'offline'
-config = json.loads(Path(f"src-tauri/tauri.{edition}.conf.json").read_text())
+config = json.loads(Path(f"src-tauri/tauri.{edition}.conf.json").read_text(encoding="utf-8-sig"))
 version = config['version']
 title = config['app']['windows'][0]['title']
 baseline = os.environ['BASELINE']
@@ -128,8 +128,15 @@ try:
     wait_for(lambda: exe.exists() and hashlib.sha256(exe.read_bytes()).hexdigest()!=old, 100)
     wait_for(lambda: check_version(version), 60)
     # A public upgrade must relaunch by itself. Never launch it here to mask a failure.
-    window = wait_for(lambda: next(w for w in desktop.windows()
-        if w.window_text() == title and (candidate or w.process_id()!=app.pid)), 90)
+    # A manually launched candidate has an exact process identity. Its title
+    # can change during startup and may contain non-ASCII characters.
+    if candidate:
+        window = wait_for(lambda: next(w for w in desktop.windows()
+            if w.process_id() == app.pid and w.window_text()), 90)
+        print('Opened installed candidate', ascii(window.window_text()), flush=True)
+    else:
+        window = wait_for(lambda: next(w for w in desktop.windows()
+            if w.window_text() == title and w.process_id() != app.pid), 90)
     window.set_focus()
     wait_for(lambda: find("Dashboard"))
     assert not find('Sign in with Google')
