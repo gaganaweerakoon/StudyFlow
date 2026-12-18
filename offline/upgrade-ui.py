@@ -20,12 +20,11 @@ local = Path(os.environ["LOCALAPPDATA"])
 dest = local / "StudyFlow Offline"
 exe = dest / "studyflow.exe"
 setup = Path(os.environ["RUNNER_TEMP"]) / "baseline-setup.exe"
-edition = 'mcp' if os.environ.get('MCP_CANDIDATE') == 'true' else 'offline'
-config = json.loads(Path(f"src-tauri/tauri.{edition}.conf.json").read_text(encoding="utf-8-sig"))
+config = json.loads(Path("src-tauri/tauri.offline.conf.json").read_text(encoding="utf-8-sig"))
 version = config['version']
 title = config['app']['windows'][0]['title']
 baseline = os.environ['BASELINE']
-assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3')
+assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4')
 candidate = os.environ.get('CANDIDATE')
 name = f"StudyFlow-Offline_{baseline}_x64-setup.exe"
 length, expected = json.loads(Path("tests/windows-updater/releases.json").read_text())[baseline][name]
@@ -101,6 +100,11 @@ def check_version(expected_version):
 
 try:
     assert check_version(baseline)
+    relay = dest / 'studyflow-relay'
+    bundled = [relay / file for file in ('node.exe', 'relay.cjs', 'NOTICES.txt')]
+    if baseline == '2.1.4':
+        assert all(file.is_file() for file in bundled)
+
     wait_for(lambda: find("Dashboard"))
     verify(live, fixture)
     if candidate:
@@ -119,7 +123,7 @@ try:
         click("Restart & Update")
         app.wait(timeout=90)
         # Only the old executable determines this path.
-        if baseline in ('2.1.1', '2.1.2', '2.1.3'):
+        if baseline in ('2.1.1', '2.1.2', '2.1.3', '2.1.4'):
             backup = fixed.parent / 'Safety' / 'StudyFlow-pre-update.studyflow.sqlite'
             wait_for(backup.is_file)
         else:
@@ -140,6 +144,8 @@ try:
     window.set_focus()
     wait_for(lambda: find("Dashboard"))
     assert not find('Sign in with Google')
+    assert not any(file.exists() for file in bundled), 'Retired relay files remain'
+    print('Verified no bundled relay files remain', flush=True)
     verify(live, fixture)
     wait_for(lambda: fixed.exists() and verify(fixed, fixture))
     if not candidate:

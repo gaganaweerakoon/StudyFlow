@@ -290,7 +290,6 @@ export type DurableReceiptInspectionResult =
   | { status: 'present_replaced'; noteId: string; receipt: PipWriteReceipt };
 
 export interface WorkspaceSnapshot {
-  mcpReceipts?: {id: string; digest: string; at: string; action: string; ids: string[]}[];
   companionSwitchReceipts?: CompanionSwitchReceipt[];
   pipWriteReceipts?: Record<string, PipWriteReceipt>;
   legacyArchive?: LegacyArchive;
