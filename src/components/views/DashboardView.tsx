@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import { focusAction } from '../../utils/presentationLabels';
 import { DashboardActions } from '../dashboard/DashboardActions';
 import { useCalendarZone } from '../../study/calendarZone';
@@ -343,7 +344,7 @@ export const DashboardView: React.FC = () => {
                     }}
                     labelStyle={{ color: 'var(--text-primary)', fontWeight: 600, marginBottom: 4 }}
                     formatter={(value, name) => [
-                      `${value ?? 0} hrs`,
+                      `${formatChartValue(value)} hrs`,
                       name === 'planned' ? 'Planned' : 'Actual',
                     ]}
                   />

@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import {historySlices} from '../../study/history';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1690,6 +1691,7 @@ export const GoalsView: React.FC = () => {
                     unit="h"
                   />
                   <Tooltip
+                    formatter={formatChartValue}
                     contentStyle={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',

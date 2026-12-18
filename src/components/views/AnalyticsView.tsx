@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import { focusCredits } from '../../utils/focusCredits';
 import { DailyTimeline } from './DailyTimeline';
 import { dailyHistory, uniqueHistory } from '../../study/history';
@@ -311,7 +312,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="label" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="h" />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Line type="monotone" dataKey="planned" name="Planned (h)" stroke="var(--chart-planned)" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} isAnimationActive={false} />
                 <Line type="monotone" dataKey="actual" name="Actual (h)" stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 3.5 }} isAnimationActive={false} />
               </LineChart>
@@ -379,7 +380,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="label" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[60, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Area type="monotone" dataKey="score" name="Focus Score" stroke="var(--accent)" fill="var(--accent-soft)" strokeWidth={2.5} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
@@ -397,7 +398,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="bucket" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Bar dataKey="sessions" name="Sessions" fill="var(--accent)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
@@ -481,7 +482,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="h" />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Bar dataKey="target" name="Planned (h)" fill="var(--border-strong)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 <Bar dataKey="actual" name="Logged (h)" fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
@@ -500,7 +501,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="week" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Bar dataKey="completed" name="Completed" fill="#059669" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 <Bar dataKey="pending" name="Pending" fill="#D97706" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
@@ -550,7 +551,7 @@ export const AnalyticsView: React.FC = () => {
                   <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
                   <Tooltip
                     contentStyle={tooltipStyle}
-                    formatter={(val) => [`${val}%`, 'Projected Recall']}
+                    formatter={(val) => [`${formatChartValue(val)}%`, 'Projected Recall']}
                   />
                   <Area
                     type="monotone"
@@ -580,7 +581,7 @@ export const AnalyticsView: React.FC = () => {
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="date" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[70, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
-                <Tooltip contentStyle={tooltipStyle} />
+                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Line type="monotone" dataKey="score" name="Mock exam score (%)" stroke="var(--accent)" strokeWidth={2} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>

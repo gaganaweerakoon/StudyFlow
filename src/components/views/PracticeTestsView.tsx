@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
 import { SyllabusLinkPicker } from '../syllabus/SyllabusLinkPicker';
@@ -213,6 +214,7 @@ export const PracticeTestsView: React.FC = () => {
                 <XAxis dataKey="topic" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
                 <Tooltip
+                  formatter={formatChartValue}
                   contentStyle={{
                     backgroundColor: 'var(--bg-elevated)',
                     border: '1px solid var(--border-subtle)',

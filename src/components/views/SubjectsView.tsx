@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import { SyllabusImport } from '../../notes/SyllabusImport';
 import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
@@ -2356,6 +2357,7 @@ export const SubjectsView: React.FC = () => {
                     unit="%"
                   />
                   <Tooltip
+                    formatter={formatChartValue}
                     contentStyle={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',

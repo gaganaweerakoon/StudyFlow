@@ -1,3 +1,4 @@
+import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
 import { SyllabusLinkPicker } from '../syllabus/SyllabusLinkPicker';
@@ -862,7 +863,7 @@ export const FlashcardsView: React.FC = () => {
                       borderRadius: 10,
                       fontSize: 12,
                     }}
-                    formatter={(val, name) => [name === 'avgRetention' ? `${val}%` : val, name === 'avgRetention' ? 'Projected Recall' : 'At-Risk Cards']}
+                    formatter={(val, name) => [name === 'avgRetention' ? `${formatChartValue(val)}%` : val, name === 'avgRetention' ? 'Projected Recall' : 'At-Risk Cards']}
                     labelFormatter={(label, payload) => {
                       const pt = payload?.[0]?.payload as { date?: string; examTitles?: string[] } | undefined;
                       const examsText = pt?.examTitles?.length ? ` · Exam: ${pt.examTitles.join(', ')}` : '';
