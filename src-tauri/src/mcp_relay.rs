@@ -64,8 +64,8 @@ pub async fn start_mcp_relay(
     let dir = exe.parent().ok_or("Missing application directory")?.join("studyflow-relay");
     let node = dir.join("node.exe");
     let script = dir.join("relay.cjs");
-    verify(&node, include_str!("../target/release/studyflow-relay/node.exe.sha256"))?;
-    verify(&script, include_str!("../target/release/studyflow-relay/relay.cjs.sha256"))?;
+    verify(&node, include_str!("../target/mcp-resources/node.exe.sha256"))?;
+    verify(&script, include_str!("../target/mcp-resources/relay.cjs.sha256"))?;
     let mut cmd = Command::new(node);
     cmd.current_dir(&dir)
         .env_clear()

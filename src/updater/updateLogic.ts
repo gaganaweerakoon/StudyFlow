@@ -1,4 +1,5 @@
-export const APP_VERSION = '2.1.3';
+const mcp = import.meta.env?.MODE === 'mcp';
+export const APP_VERSION: string = mcp ? '2.1.4' : '2.1.3';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +12,16 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  ...(mcp ? [{
+    version: '2.1.4',
+    date: '18 December 2026',
+    title: 'Optional ChatGPT connection preview',
+    highlights: [
+      'Open Settings → Advanced → ChatGPT MCP to view the screenshot guide and connect a workspace.',
+      'Connection is off until you start it. Each new connection starts read-only with private notes hidden.',
+      'A trusted HTTPS forwarding service is required. Future standard Offline updates may replace this preview.',
+    ],
+  }] : []),
   {
     version: '2.1.3',
     date: '18 December 2026',

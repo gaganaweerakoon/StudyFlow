@@ -1,10 +1,12 @@
 # StudyFlow for ChatGPT
 
-This is an opt-in, single-user Windows development build. It uses the **same local SQLite workspace as StudyFlow Offline**. Close other instances and back up first. Start with a disposable Windows profile and synthetic study records. The standard Offline release has no MCP connection.
+The [Windows x64 preview](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.4-mcp) installs StudyFlow with the optional ChatGPT relay. Choose the file ending in x64-setup.exe. This replaces the regular Offline executable. The regular update feed stays unchanged and a later Offline update may replace the preview. Live ChatGPT account compatibility still needs verification.
+
+This is an opt-in, single-user Windows build. It uses the **same local SQLite workspace as StudyFlow Offline**. Close other instances and back up first. Start with a disposable Windows profile and synthetic study records. The standard Offline release has no MCP connection.
 
 ## Run on the Windows PC
 
-1. Install Node 24, Bun 1.4.5, the stable Rust MSVC toolchain, Microsoft C++ Build Tools and WebView2. From the repository root, run the following commands in PowerShell.
+1. If you used the installer, open StudyFlow and skip to step 2. To build from source, install Node 24, Bun 1.4.5, the stable Rust MSVC toolchain, Microsoft C++ Build Tools and WebView2. From the repository root, run the following commands in PowerShell.
 
    ```powershell
    bun install --frozen-lockfile

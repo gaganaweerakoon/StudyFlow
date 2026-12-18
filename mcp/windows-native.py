@@ -47,7 +47,7 @@ def wait_for(fn, label):
 
 def start():
     global app, win
-    app = subprocess.Popen(['src-tauri/target/release/studyflow.exe'], env={
+    app = subprocess.Popen([os.environ.get('TEST_APP', 'src-tauri/target/release/studyflow.exe')], env={
         **os.environ, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--force-renderer-accessibility'
     })
     desktop = Desktop(backend='uia')

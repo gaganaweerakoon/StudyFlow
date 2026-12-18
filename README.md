@@ -13,6 +13,10 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 The [v2.1.3 release](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.3) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
+### Optional ChatGPT MCP preview
+
+The [MCP setup guide](mcp/README.md) covers the separate Windows preview and its permissions. This installer replaces the Offline executable and opens the same database. Back up before installing. The connection is off by default. A public HTTPS address and a ChatGPT workspace that allows custom MCP servers are required. Standard Offline installations stay on the normal update channel.
+
 ### What changed in 2.1.3
 
 - Set text zoom from **90% to 130%** and choose separate fonts for the interface and numbers.
