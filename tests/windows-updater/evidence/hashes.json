@@ -1,0 +1,50 @@
+{
+  "real-0-1": {
+    "base_sha": "a137368d08b1188957b50dac99dc4478310b373e07659ebf2815bcef5a0a56d4",
+    "target_sha": "cfaf46db249d8380f0e296c475188d7cd3ce2a7f4a1b4e8ec7449d20378a588d",
+    "patch_sha": "1de507a45be5ba3a97074ea453e4b8b1820e63d90fcc1d0d6a79481891cb23db",
+    "patch_size": "8008317"
+  },
+  "real-1-2": {
+    "base_sha": "cfaf46db249d8380f0e296c475188d7cd3ce2a7f4a1b4e8ec7449d20378a588d",
+    "target_sha": "64b6e07a26199d9f5346c105c270cabe660897a6cbddf37d564ab9a63761be20",
+    "patch_sha": "37cb2d9b7ef705e625b58584659417431897ae69652bfa8d2c46ef2e2be2222d",
+    "patch_size": "8019382"
+  },
+  "real-0-2": {
+    "base_sha": "a137368d08b1188957b50dac99dc4478310b373e07659ebf2815bcef5a0a56d4",
+    "target_sha": "64b6e07a26199d9f5346c105c270cabe660897a6cbddf37d564ab9a63761be20",
+    "patch_sha": "43edaa3e6bb82bb6ca7f375fbb84762c5e3476c7b86f73660a4c6a2a7e1d2949",
+    "patch_size": "8019384"
+  },
+  "text": {
+    "base_sha": "cf084dfd85adb5fe71d346d3aa2f87e53374a9d8fd71981b438a1d648b6d8a34",
+    "target_sha": "2992ef3f489b28379e6e08dca5ac88c8c27789f0c5f2b759b83ffe630cd3f63b",
+    "patch_sha": "c27b31deaee634cffbd0f4a5ffafdc59e7c7d2782be26ed6970ccaad9fd836dd",
+    "patch_size": "627868"
+  },
+  "style": {
+    "base_sha": "cf084dfd85adb5fe71d346d3aa2f87e53374a9d8fd71981b438a1d648b6d8a34",
+    "target_sha": "1b7f8916773190b278355157672dde7d1a2ef4dc150b2618a9be2ecec701c0af",
+    "patch_sha": "c91c61691dd3af866bca2b4679e80e69b9993a2fd29d2a29f869f0657d7b887b",
+    "patch_size": "1625075"
+  },
+  "native": {
+    "base_sha": "cf084dfd85adb5fe71d346d3aa2f87e53374a9d8fd71981b438a1d648b6d8a34",
+    "target_sha": "efe7dab561a8e7b3ebffe5e551ee762db718dabe1c12fbbf0178748da4d6d146",
+    "patch_sha": "e63e84faab0b6dacc639afba172200549b0288522d78868de922a5ea4a5db13d",
+    "patch_size": "6486926"
+  },
+  "dependency": {
+    "base_sha": "cf084dfd85adb5fe71d346d3aa2f87e53374a9d8fd71981b438a1d648b6d8a34",
+    "target_sha": "9d74e2e067fec9c1f1a066709ab8d793907f743b90d55c34a735256a6115f79c",
+    "patch_sha": "3ba93532fb6b37c4de75f11f019ef3490dbd287aac4172b558ae7937b53f1bf7",
+    "patch_size": "7511999"
+  },
+  "art": {
+    "base_sha": "cf084dfd85adb5fe71d346d3aa2f87e53374a9d8fd71981b438a1d648b6d8a34",
+    "target_sha": "2ca9175fe77a4494476e9fc1e9e4b36051232047c7ba23bda2e9deaf59670b53",
+    "patch_sha": "78345cb1a51ebe3d3904f9811e97e8d3fe3de57f0c146c9ce54a541a284e9445",
+    "patch_size": "3146795"
+  }
+}
