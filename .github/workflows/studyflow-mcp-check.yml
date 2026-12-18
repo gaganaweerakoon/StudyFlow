@@ -1,0 +1,33 @@
+name: StudyFlow MCP native check
+on:
+  push:
+    branches: [feature/chatgpt-mcp]
+permissions:
+  contents: read
+concurrency:
+  group: studyflow-mcp-native
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: node --import tsx --test mcp/*.test.mjs
+      - name: Build Windows desktop without bundling or publishing
+        run: bun run desktop:mcp
+      - name: Exercise native WebView2 and reopen the disposable workspace
+        run: node --import tsx mcp/acceptance.mjs --native-ci

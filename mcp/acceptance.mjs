@@ -10,57 +10,63 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createRelay } from './server.mjs';
 
+const native = process.argv.includes('--native-ci') ? await import('./windows-ci.mjs') : null;
 const db = new DatabaseSync(':memory:');
 db.exec('CREATE TABLE docs(document TEXT PRIMARY KEY,revision INTEGER,data TEXT)');
 const ui = express().use(express.static('dist')).listen(0, '127.0.0.1');
 await once(ui, 'listening');
-const origin = 'http://127.0.0.1:' + ui.address().port;
+const origin = native ? 'http://tauri.localhost' : 'http://127.0.0.1:' + ui.address().port;
 const issuer = 'https://studyflow.example';
 const relay = createRelay(issuer, origin);
 const local = relay.local.listen(43181, '127.0.0.1');
 const server = relay.app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = 'http://127.0.0.1:' + server.address().port;
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' });
+let { browser, page } = native
+  ? await native.launch()
+  : { browser: await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' }) };
 const client = new Client({ name: 'mcp-test', version: '1' });
 let failSave = false;
 try {
-  const page = await browser.newPage();
-  page.setDefaultTimeout(6000);
-  page.on('pageerror', (e) => console.error(e));
-  await page.exposeFunction('native', async (cmd, { document, revision, data }) => {
-    if (cmd === 'load_snapshot') {
-      const r = db.prepare('SELECT * FROM docs WHERE document=?').get(document);
-      return r ? { revision: r.revision, data: JSON.parse(r.data) } : null;
-    }
-    if (cmd === 'save_snapshot') {
-      if (failSave) throw Error('disk full');
-      const r = db.prepare('SELECT revision FROM docs WHERE document=?').get(document);
-      assert.equal(revision, r?.revision ?? 0);
-      db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(
-        document,
-        revision + 1,
-        JSON.stringify(data),
-      );
-      return revision + 1;
-    }
-    if (cmd === 'assistant_saved_providers') return [];
-    if (cmd === 'check_for_app_update') return { available: false, current_version: '2.1.3' };
-    return null;
-  });
-  await page.addInitScript(() => {
-    window.isTauri = true;
-    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
-    const callbacks = [];
-    window.__TAURI_INTERNALS__ = {
-      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-      transformCallback: (fn) => callbacks.push(fn) - 1,
-      unregisterCallback: () => {},
-      invoke: async (cmd, args = {}) =>
-        cmd === 'plugin:event|listen' ? args.handler : window.native(cmd, args),
-    };
-  });
-  await page.goto(origin);
+  if (!native) {
+    page = await browser.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', (e) => console.error(e));
+    await page.exposeFunction('native', async (cmd, { document, revision, data }) => {
+      if (cmd === 'load_snapshot') {
+        const r = db.prepare('SELECT * FROM docs WHERE document=?').get(document);
+        return r ? { revision: r.revision, data: JSON.parse(r.data) } : null;
+      }
+      if (cmd === 'save_snapshot') {
+        if (failSave) throw Error('disk full');
+        const r = db.prepare('SELECT revision FROM docs WHERE document=?').get(document);
+        assert.equal(revision, r?.revision ?? 0);
+        db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(
+          document,
+          revision + 1,
+          JSON.stringify(data),
+        );
+        return revision + 1;
+      }
+      if (cmd === 'assistant_saved_providers') return [];
+      if (cmd === 'check_for_app_update') return { available: false, current_version: '2.1.3' };
+      return null;
+    });
+    await page.addInitScript(() => {
+      window.isTauri = true;
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+      const callbacks = [];
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        transformCallback: (fn) => callbacks.push(fn) - 1,
+        unregisterCallback: () => {},
+        invoke: async (cmd, args = {}) =>
+          cmd === 'plugin:event|listen' ? args.handler : window.native(cmd, args),
+      };
+    });
+    await page.goto(origin);
+  }
+  page.setDefaultTimeout(15000);
   const button = (name) => page.getByRole('button', { name }).first();
   await button(/Settings/).click();
   await page.locator('summary').filter({ hasText: 'ChatGPT' }).click();
@@ -188,12 +194,17 @@ try {
     version: read.version,
     changes: [{ collection: 'notes', id, values: { title: 'Inertia revised', content: '# Updated' } }],
   };
-  failSave = true;
-  await call('apply', patch, true);
-  await page.locator('input[value="Inertia"]').waitFor();
-  failSave = false;
+  if (!native) {
+    failSave = true;
+    await call('apply', patch, true);
+    await page.locator('input[value="Inertia"]').waitFor();
+    failSave = false;
+  }
   assert.ok((await call('apply', patch)).saved);
   await page.locator('input[value="Inertia revised"]').waitFor();
+  await page.getByLabel('Note title', { exact: true }).fill('Local edit');
+  await page.waitForTimeout(600);
+  assert.equal((await call('read', { collection: 'notes', id })).record.title, 'Local edit');
   const after = await call('list', { collection: 'notes' });
   const task = await call('apply', {
     version: after.version,
@@ -210,17 +221,28 @@ try {
   await button('Disconnect ChatGPT').click();
   await page.waitForTimeout(300);
   assert.equal((await fetch(base + '/mcp', { headers })).status, 401);
-  await page.reload();
+  if (native) {
+    await native.closeNative(browser);
+    ({ browser, page } = await native.launch());
+    page.setDefaultTimeout(15000);
+  } else await page.reload();
   await button(/^Notes/).click();
-  await page.locator('input[value="Inertia revised"]').waitFor();
-  const data = JSON.parse(db.prepare("SELECT data FROM docs WHERE document='workspace'").get().data);
-  assert.equal(data.subjects[0].chapters[0].topics[0].title, 'Forces');
-  assert.equal(data.notes.length, 1);
-  assert.equal(data.notes[0].content, '# Updated');
-  console.log('PASS OAuth, MCP SDK, live desktop, failed save, stale replay, disconnect and SQLite reopen');
+  await page.locator('input[value="Local edit"]').waitFor();
+  if (native) {
+    await button(/^Subjects/).click();
+    await page.getByText('Physics', { exact: true }).first().waitFor();
+    console.log('PASS native Windows OAuth, MCP, live edits in both directions and process restart');
+  } else {
+    const data = JSON.parse(db.prepare("SELECT data FROM docs WHERE document='workspace'").get().data);
+    assert.equal(data.subjects[0].chapters[0].topics[0].title, 'Forces');
+    assert.equal(data.notes.length, 1);
+    assert.equal(data.notes[0].content, '# Updated');
+    console.log('PASS OAuth, MCP SDK, live desktop, failed save, stale replay, disconnect and SQLite reopen');
+  }
 } finally {
   await client.close();
-  await browser.close();
+  if (native) await native.closeNative(browser);
+  else await browser.close();
   for (const http of [ui, server, local]) {
     http.close();
     http.closeAllConnections();
