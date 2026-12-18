@@ -55,6 +55,11 @@ try:
     win.set_focus()
     find('Dashboard')
     print('Local desktop opened')
+    click('Achievements')
+    find('Deep Focus Craft')
+    click('Pip & titles')
+    find('Lantern Scarf')
+    print('Achievement cabinet and equipment opened')
 
     click('AI Assistant')
     click('Add Gemini API key')

@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.0.2';
+export const APP_VERSION = '2.1.0';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.0',
+    date: '18 December 2026',
+    title: 'Achievements and Pip rewards',
+    highlights: [
+      'Explore 29 medals and two desk trophies. Pin up to three favorites to your showcase.',
+      'Check the exact requirements for your next tier and see which past focus blocks qualify.',
+      'Preview four accessories for Pip, equip compatible items and collect six study titles.',
+      'Keep rewards in your local workspace. Celebrations wait until you return from focus.',
+    ],
+  },
   {
     version: '2.0.2',
     date: '17 December 2026',

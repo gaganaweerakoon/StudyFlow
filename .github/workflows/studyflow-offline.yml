@@ -48,7 +48,7 @@ jobs:
         run: node offline/pip-check.mjs
 
       - name: Run automated release test suite on prepared checkout
-        run: node --import tsx --test tests/studyflow-release.test.ts
+        run: node --import tsx --test tests/studyflow-release.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -107,7 +107,7 @@ jobs:
 
           $bin = Get-ChildItem src-tauri/target/release/*.exe | Where-Object { $_.BaseName -like 'StudyFlow*' } | Select-Object -First 1
           if (-not $bin) { throw 'Built StudyFlow executable not found' }
-          Copy-Item $bin.FullName StudyFlow-Offline-Pip.exe
+          "REFERENCE_APP=$($bin.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           $nsisDir = 'src-tauri/target/release/bundle/nsis'
           $installer = Get-ChildItem $nsisDir -Filter '*-setup.exe' | Select-Object -First 1
@@ -147,7 +147,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Full-height Planner, scrollable tasks, upcoming sessions, and an expandable floating timer that stays visible on pause."
+              notes = "StudyFlow v$version — Collect 29 medals and two desk trophies, pin favorites, and unlock four Pip accessories and six titles. Your progress stays offline."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -175,7 +175,7 @@ jobs:
           $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
           $installed = Join-Path $dest "studyflow.exe"
-          python offline/check-installed.py $installed ./StudyFlow-Offline-Pip.exe
+          python offline/check-installed.py $installed $env:REFERENCE_APP
           if ($LASTEXITCODE -ne 0) { throw "Unexpected installed binary" }
           "TEST_APP=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -206,7 +206,6 @@ jobs:
           name: StudyFlow-Offline-Windows-x64-Installer
           path: |
             release-assets/*
-            StudyFlow-Offline-Pip.exe
           if-no-files-found: error
 
       - name: Publish signed GitHub Release
@@ -220,16 +219,35 @@ jobs:
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Use the full Planner height in Day, Week, Month and Agenda views.
-          - Access study load and the full task list in a drawer on narrow windows.
-          - Preview upcoming study sessions when space permits.
-          - Pause, resume and expand the floating timer without losing your place.
-          - Keep the timer on an available display and clear of the taskbar.
+          - Track ten achievement families, 29 medals and two desk trophies.
+          - Pin favorites and see which completed study records qualify.
+          - Preview and equip four Pip accessories and six titles.
+          - Preserve offline workspaces and use the signed Windows updater.
           "@
 
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             throw "Refusing to overwrite an existing release"
           } else {
-            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Responsive Planner & Redesigned Focus Timer" --notes $notes
+            gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Achievements and Pip rewards" --notes $notes
           }
+
+
+  upgrade:
+    name: Verify installed 2.0.2 can update from GitHub
+    needs: windows
+    if: inputs.publish_release == true
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test public update discovery, verified download and installation
+        shell: pwsh
+        run: |
+          python -m pip install pywinauto==0.6.9
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install UI test dependencies' }
+          python offline/upgrade-ui.py

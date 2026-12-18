@@ -1,3 +1,4 @@
+import {hasOverlaySession} from '../utils/focusOverlay';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { isTauri } from '../desktop/storage';
@@ -246,8 +247,8 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const restartAndInstallUpdate = useCallback(async () => {
     if (!isTauri() || !availableUpdate) return;
-    if (focusTimer.running || focusTimer.pausedFocus || focusTimer.completionModalOpen) {
-      pushToast('Finish or pause your focus session before restarting.');
+    if (hasOverlaySession(focusTimer)) {
+      pushToast('Finish your focus session before restarting.');
       return;
     }
     setStatus('installing');
