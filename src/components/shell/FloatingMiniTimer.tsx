@@ -12,6 +12,10 @@ import {
   Play,
   X,
 } from 'lucide-react';
+import { useMiniBounds } from '../../hooks/timerBounds';
+import { FloatingReadout } from '../focus/FloatingReadout';
+import { useNativeOverlay } from '../focus/useNativeOverlay';
+import { hasOverlaySession } from '../../utils/focusOverlay';
 import { useApp } from '../../context/AppContext';
 import { isTauri } from '../../desktop/storage';
 import { useFloatingPosition } from '../../hooks/useFloatingPosition';
@@ -29,13 +33,16 @@ export const FloatingMiniTimer: React.FC = () => {
     endFocusBreak,
     triggerCompleteFocusSession,
     setMiniTimerVisible,
-    focusOverlayOpen,
+    overlayRequest,
     focusOverlayDismissed,
     openFocusOverlay,
     subjects,
     preferences,
   } = useApp();
 
+  const native = useNativeOverlay();
+  const shouldShow = !native && !focusOverlayDismissed && route !== 'focus' &&
+    (overlayRequest.choice === 'show' || hasOverlaySession(focusTimer));
   const [expanded, setExpanded] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(EXPANDED_STORAGE_KEY) === '1';
@@ -68,15 +75,11 @@ export const FloatingMiniTimer: React.FC = () => {
   } = useFloatingPosition<HTMLDivElement>({
     storageKey: 'studyflow_floating_mini_timer_pos',
     margin: 12,
+    visible: shouldShow,
     ignoreSelector: 'button, a, input, select, textarea',
   });
 
-  // When the native always-on-top Tauri window is already open, don't show a duplicate in-DOM mini timer
-  if (focusOverlayOpen || focusOverlayDismissed) return null;
-
-  const shouldShow =
-    (focusTimer.miniVisible || focusTimer.running || Boolean(focusTimer.pausedFocus)) &&
-    route !== 'focus';
+  useMiniBounds(elementRef, shouldShow, position);
   if (!shouldShow) return null;
 
   const subject = subjects.find((s) => s.id === focusTimer.subjectId);
@@ -106,7 +109,7 @@ export const FloatingMiniTimer: React.FC = () => {
           ),
         );
 
-  const statusText = isBreak
+  const statusText = focusTimer.completionModalOpen ? 'Review' : isBreak
     ? focusTimer.running
       ? 'Break'
       : 'Break paused'
@@ -127,56 +130,42 @@ export const FloatingMiniTimer: React.FC = () => {
         if ((e.target as HTMLElement | null)?.closest('button')) return;
         resetPosition();
       }}
-      className={`fixed z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
+      className={`timer-surface fixed data-[reduced-motion=true]:[&_*]:transition-none motion-reduce:[&_*]:transition-none [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[var(--text-primary)] [&_button:focus-visible]:outline-offset-[-2px] max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
         position ? '' : 'bottom-4 right-4'
       } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
         ...(position ? { left: position.x, top: position.y } : {}),
-        backgroundColor: 'var(--bg-elevated)',
         border: isDragging ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-floating)',
       }}
+      data-reduced-motion={preferences.reducedMotion || undefined}
       role="region"
       aria-label="Floating Focus Mini-Timer"
       title="Drag to move timer · Double-click to reset position"
     >
       <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-1 items-center gap-2 min-w-0">
           <span
-            className="text-[var(--text-muted)] opacity-55 shrink-0 flex items-center"
+            className="text-[var(--text-secondary)] opacity-55 shrink-0 flex items-center"
             aria-hidden="true"
           >
             <GripVertical className="w-3.5 h-3.5" />
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{
-                  backgroundColor: isBreak
-                    ? '#10B981'
-                    : focusTimer.running
-                      ? subject?.color ?? 'var(--accent)'
-                      : '#F59E0B',
-                }}
-              />
-              <span className="truncate font-medium">{statusText}</span>
-            </div>
-            <div className="font-mono-num text-[18px] font-semibold text-[var(--text-primary)] leading-tight mt-0.5">
-              {displayTime}
-            </div>
-          </div>
+          <FloatingReadout key={overlayRequest.key + focusTimer.phase} status={statusText} value={displayTime}
+            elapsedSeconds={focusTimer.elapsedSeconds} secondsLeft={focusTimer.secondsLeft}
+            totalSeconds={focusTimer.totalSeconds} rest={isBreak} stopwatch={!isBreak && focusTimer.mode === 'Stopwatch'}
+            dotColor={isBreak ? '#10B981' : focusTimer.running ? subject?.color ?? 'var(--accent)' : '#F59E0B'} />
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={toggleFocusRunning}
-            aria-label={focusTimer.running ? 'Pause timer' : 'Resume timer'}
+            onClick={focusTimer.completionModalOpen ? () => setRoute('focus') : toggleFocusRunning}
+            aria-label={focusTimer.completionModalOpen ? 'Review in Focus' : focusTimer.running ? 'Pause timer' : 'Resume timer'}
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-opacity hover:opacity-90 cursor-pointer"
             style={{
-              backgroundColor: isBreak ? '#10B981' : 'var(--accent)',
-              color: '#FFFFFF',
+              backgroundColor: isBreak ? 'color-mix(in srgb, #10B981 16%, var(--bg-elevated))' : 'var(--accent-soft)',
+              color: 'var(--text-primary)',
             }}
           >
             {focusTimer.running ? (
@@ -188,9 +177,10 @@ export const FloatingMiniTimer: React.FC = () => {
           <button
             type="button"
             onClick={toggleExpanded}
+            aria-expanded={expanded}
             aria-label={expanded ? 'Collapse mini timer' : 'Expand mini timer'}
             title={expanded ? 'Collapse' : 'Expand'}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -200,7 +190,7 @@ export const FloatingMiniTimer: React.FC = () => {
               onClick={() => void openFocusOverlay(expanded)}
               aria-label="Pop out always-on-top window"
               title="Pop out always-on-top window"
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
@@ -210,7 +200,7 @@ export const FloatingMiniTimer: React.FC = () => {
             onClick={() => setMiniTimerVisible(false)}
             aria-label="Hide floating timer without stopping"
             title="Hide without stopping"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -233,7 +223,7 @@ export const FloatingMiniTimer: React.FC = () => {
                   {subject ? `${subject.code} · ${subject.name}` : 'Focus Session'}
                 </span>
               </span>
-              <span className="font-mono-num text-[var(--text-muted)] shrink-0">
+              <span className="font-mono-num text-[var(--text-secondary)] shrink-0">
                 {formatTimerSeconds(focusTimer.elapsedSeconds)} elapsed
               </span>
             </div>
@@ -249,7 +239,7 @@ export const FloatingMiniTimer: React.FC = () => {
                 onClick={() => takeFocusBreak(preferences.pomodoroBreakMin)}
                 aria-label="Take a break without ending session"
                 title="Take break"
-                className="h-8 px-2.5 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium text-emerald-500 hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                className="h-8 px-2.5 rounded-lg flex items-center justify-center gap-1 text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
                 style={{ border: '1px solid var(--border-subtle)' }}
               >
                 <Coffee className="w-3.5 h-3.5" />
@@ -290,7 +280,7 @@ export const FloatingMiniTimer: React.FC = () => {
               style={{
                 backgroundColor: 'var(--accent-soft)',
                 border: '1px solid var(--accent-border)',
-                color: 'var(--accent)',
+                color: 'var(--text-primary)',
               }}
             >
               <span>Return</span>

@@ -8,6 +8,7 @@ export interface FloatingPoint {
 interface UseFloatingPositionOptions {
   storageKey: string;
   margin?: number;
+  visible?: boolean;
   /** CSS selector for interactive descendants that should not initiate a drag */
   ignoreSelector?: string;
 }
@@ -64,6 +65,7 @@ function writeStoredPosition(storageKey: string, point: FloatingPoint | null) {
 export function useFloatingPosition<T extends HTMLElement = HTMLDivElement>({
   storageKey,
   margin = 12,
+  visible = true,
   ignoreSelector,
 }: UseFloatingPositionOptions) {
   const elementRef = useRef<T | null>(null);
@@ -86,7 +88,7 @@ export function useFloatingPosition<T extends HTMLElement = HTMLDivElement>({
 
   // Keep custom position clamped inside the viewport on initial mount and window resizes
   useEffect(() => {
-    if (!position) return;
+    if (!position || !visible) return;
 
     const clampCurrent = () => {
       const el = elementRef.current;
@@ -101,8 +103,13 @@ export function useFloatingPosition<T extends HTMLElement = HTMLDivElement>({
 
     clampCurrent();
     window.addEventListener('resize', clampCurrent);
-    return () => window.removeEventListener('resize', clampCurrent);
-  }, [position, margin, storageKey]);
+    const observer = new ResizeObserver(clampCurrent);
+    if (elementRef.current) observer.observe(elementRef.current);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', clampCurrent);
+    };
+  }, [position, margin, storageKey, visible]);
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {

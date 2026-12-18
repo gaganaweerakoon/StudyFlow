@@ -1,3 +1,5 @@
+import { useAchievementGallery } from '../shell/AchievementGallery';
+import { focusAction } from '../../utils/presentationLabels';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search,
@@ -11,6 +13,7 @@ import {
   ArrowRight,
   CalendarDays,
   BarChart3,
+  Award,
   Bot,
   X,
 } from 'lucide-react';
@@ -64,6 +67,7 @@ export const CommandPalette: React.FC = () => {
     setTheme,
     pushToast,
   } = useApp();
+  const gallery = useAchievementGallery();
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -77,6 +81,8 @@ export const CommandPalette: React.FC = () => {
     }
   }, [commandPaletteOpen]);
 
+  const hasGallery = !!gallery;
+  const focusTitle = focusAction(focusTimer).palette;
   const items = useMemo<CommandItem[]>(() => {
     const close = () => setCommandPaletteOpen(false);
     const q = query.trim().toLowerCase();
@@ -96,13 +102,13 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'act-focus',
         section: 'Quick Actions',
-        title: focusTimer.running ? 'Open Active Focus Timer' : 'Start Focus Session (25m Pomodoro)',
+        title: focusTitle,
         subtitle: 'Jump directly into distraction-free deep work',
         icon: Timer,
         onSelect: () => {
           close();
           setRoute('focus');
-          if (!focusTimer.running) toggleFocusRunning();
+          if (!focusTimer.running && !focusTimer.completionModalOpen) toggleFocusRunning();
         },
       },
       {
@@ -139,6 +145,12 @@ export const CommandPalette: React.FC = () => {
         },
       },
     ];
+
+    if (hasGallery) quickActions.push({
+      id: 'act-achievements', section: 'Quick Actions', title: 'View Achievements',
+      subtitle: 'Deep Focus Craft', icon: Award,
+      onSelect: () => { close(); setRoute('achievements'); },
+    });
 
     if (q && importLegacyBackup) quickActions.push({
       id: 'act-import-backup', section: 'Quick Actions', title: 'Import Legacy SQLite Backup',
@@ -196,6 +208,9 @@ export const CommandPalette: React.FC = () => {
     subjects,
     tasks,
     notes,
+    focusTitle,
+    hasGallery,
+    focusTimer.completionModalOpen,
     focusTimer.running,
     setCommandPaletteOpen,
     setActiveModal,

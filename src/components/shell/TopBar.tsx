@@ -1,3 +1,5 @@
+import { useAchievementGallery } from '../shell/AchievementGallery';
+import { openNotification } from '../shell/notificationDestination';
 import { GoogleAccount, GoogleMark } from '../../desktop/GoogleAccount';
 import { UserRound, Loader2 } from 'lucide-react';
 import React, { useState, useRef, useEffect } from 'react';
@@ -36,6 +38,7 @@ const ROUTE_META: Record<NavRoute, { group: string; title: string; actionLabel?:
   exams: { group: 'Learning', title: 'Exams', actionLabel: 'Add Exam', actionModal: 'create_exam' },
   lab: { group: 'Workspace', title: 'Dashboard' },
   analytics: { group: 'Intelligence', title: 'Analytics' },
+  achievements: { group: 'Intelligence', title: 'Achievements' },
   assistant: { group: 'Intelligence', title: 'AI Assistant' },
   settings: { group: 'Personal', title: 'Settings' },
 };
@@ -62,6 +65,7 @@ export const TopBar: React.FC = () => {
     preferences,
     demo,
   } = useApp();
+  const gallery = useAchievementGallery();
   const { user, authReady, signingIn, signInWithGoogle } = useAuth();
   const { openCompanionMessage } = useAssistant();
 
@@ -382,11 +386,7 @@ export const TopBar: React.FC = () => {
                     type="button"
                     onClick={() => {
                       markNotificationRead(n.id);
-                      if (n.companionMessageId) {
-                        openCompanionMessage(n.companionMessageId);
-                      } else {
-                        setRoute(n.route === 'achievements' ? 'dashboard' : n.route);
-                      }
+                      openNotification(n, setRoute, openCompanionMessage, gallery?.destination);
                       setOpenMenu(null);
                     }}
                     className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--bg-surface-hover)] transition-colors"

@@ -886,10 +886,8 @@ export const FocusTimerView: React.FC = () => {
               if (isTauri()) {
                 if (focusOverlayOpen) {
                   void hideFocusOverlay();
-                  pushToast('Floating timer window hidden (timer keeps running)');
                 } else {
                   void openFocusOverlay();
-                  pushToast('Always-on-top focus window opened');
                 }
               } else {
                 setMiniTimerVisible(true);

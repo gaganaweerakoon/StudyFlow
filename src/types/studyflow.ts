@@ -14,6 +14,7 @@ export type NavRoute =
   | 'exams'
   | 'lab'
   | 'analytics'
+  | 'achievements'
   | 'assistant'
   | 'settings';
 
@@ -383,8 +384,8 @@ export interface NotificationItem {
   detail: string;
   time: string;
   read: boolean;
-  /** Older workspace snapshots may still contain notifications for the removed page. */
-  route: NavRoute | 'achievements';
+  /** Legacy achievement destinations require a scoped resolver before navigation. */
+  route: NavRoute;
   companionMessageId?: string;
 }
 

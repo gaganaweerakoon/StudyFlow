@@ -38,9 +38,6 @@
 @container calendar (min-height: 602px) {
   .planner-next { display: block; }
 }
-@container calendar (min-height: 720px) {
-  .planner-next button:nth-of-type(3) { display: flex; }
-}
 @container planner (max-width: 995px) {
   .planner-split { grid-template-columns: minmax(0, 1fr); }
   .planner-toggle { display: inline-flex; }
@@ -63,4 +60,48 @@
   .planner-toolbar p { display: none; }
   .planner-toolbar > div:last-child { gap: 4px; }
   .planner-toolbar button { padding-inline: 7px; }
+}
+
+/* Give short queues their natural height and let long lists scroll within the rail. */
+.planner-rail > .planner-tasks[data-count="empty"] { flex: none; min-height: 0; }
+.planner-rail > .planner-tasks[data-count="few"] { flex: 0 1 auto; }
+.planner-tasks button { min-width: 26px; min-height: 26px; }
+.planner-tasks [draggable] { gap: 4px; }
+.planner-rail:focus-visible, .planner :is([tabindex], button):focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+.planner :is([role="button"], button) { scroll-margin-block: 3px; }
+.planner-event:focus-within { z-index: 10; }
+.planner-event > button:last-child:not(:first-child):focus-visible { height: 18px; }
+.planner [role="region"][aria-label="Calendar hours"] { scroll-padding-inline-start: 60px; }
+.planner [role="group"] [aria-pressed="true"] { font-weight: 650; }
+.planner :is(.planner-toolbar,.planner-rail) button:not([aria-label^="Extend"]) { min-height: 24px; }
+.planner .planner-toolbar button { min-width: 24px; }
+@container calendar (min-height: 602px) {
+  .planner-next button:nth-of-type(3) { display: flex; }
+  .planner-next { margin-top: clamp(0px, 100cqh - 598px, 36px); }
+}
+@container calendar (max-height: 420px) {
+  .planner-rail { gap: 8px; }
+  .planner-rail .planner-load { max-height: 112px; }
+  .planner-rail .planner-toggle { flex-shrink: 0; }
+}
+@container planner (max-width: 550px) {
+  .planner-filters, .planner-agenda-row { flex-wrap: wrap; }
+  .planner-filters > div:first-child { width: 100%; }
+  .planner-agenda-row > button:first-child { flex-wrap: wrap; gap: 4px; }
+  .planner-agenda-row > button:first-child > span:first-child { width: 100%; }
+  .planner-agenda-row > button:first-child > div { max-width: calc(100% - 18px); }
+  .planner-agenda-controls > div > div { flex-wrap: wrap; }
+  .planner-calendar:has(.planner-agenda-controls) > div { overflow: auto; }
+  .planner-calendar:has(.planner-agenda-controls) > div > div { flex: none; }
+}
+
+.planner { --text-muted: var(--text-secondary); }
+.planner-event { --text-secondary: color-mix(in srgb, var(--text-primary) 85%, var(--bg-surface)); }
+.planner[data-reduced-motion="true"] * { transition: none; animation: none; }
+/* A drawer must never sit under the floating launcher. */
+@media (max-width: 1264px) {
+  body:has(.planner-rail[data-open="true"]) .pip-launcher-fixed { visibility: hidden; }
 }

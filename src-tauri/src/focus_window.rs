@@ -196,11 +196,18 @@ pub async fn open_focus_overlay(
     let _ = save_prefs_to_disk(&app, &prefs);
     window.set_always_on_top(true).map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
+    report_bounds(&app);
     Ok(prefs)
 }
 
 #[tauri::command]
-pub fn close_focus_overlay(app: AppHandle) -> Result<(), String> {
+pub fn close_focus_overlay(
+    app: AppHandle,
+    state: State<'_, FocusOverlayState>,
+) -> Result<(), String> {
+    // A hidden WebView is reused. Clear both copies, even on a failed open.
+    *state.last_payload.lock().map_err(|e| e.to_string())? = None;
+    let _ = app.emit_to(FOCUS_WINDOW_LABEL, "focus-timer-state", Value::Null);
     if let Some(window) = app.get_webview_window(FOCUS_WINDOW_LABEL) {
         window.hide().map_err(|error| error.to_string())?;
     }
@@ -281,7 +288,11 @@ pub fn focus_main_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn dispatch_focus_overlay_command(app: AppHandle, command: String) -> Result<(), String> {
+pub fn dispatch_focus_overlay_command(
+    app: AppHandle,
+    command: String,
+    token: String,
+) -> Result<(), String> {
     const ALLOWED: &[&str] = &[
         "toggle",
         "finish",
@@ -293,9 +304,53 @@ pub fn dispatch_focus_overlay_command(app: AppHandle, command: String) -> Result
     if !ALLOWED.contains(&command.as_str()) {
         return Err("Unsupported focus overlay command.".into());
     }
-    if command == "return_to_app" {
-        let _ = focus_main_window(app.clone());
+    if current_token(&app).as_deref() != Some(token.as_str()) {
+        return Err("This timer is no longer active.".into());
     }
-    app.emit_to("main", "focus-timer-command", command)
+    emit_command(&app, &command, &token)
+}
+
+fn current_token(app: &AppHandle) -> Option<String> {
+    let state = app.state::<FocusOverlayState>();
+    let payload = state.last_payload.lock().ok()?;
+    payload.as_ref()?.get("token")?.as_str().map(str::to_owned)
+}
+
+pub fn request_hide(app: &AppHandle) {
+    if let Some(token) = current_token(app) {
+        let _ = emit_command(app, "hide", &token);
+    }
+}
+
+fn emit_command(app: &AppHandle, command: &str, token: &str) -> Result<(), String> {
+    // Only the currently mounted shell may bring the main window forward.
+    let event = serde_json::json!({ "command": command, "token": token });
+    app.emit_to("main", "focus-timer-command", event)
         .map_err(|error| error.to_string())
+}
+
+// Actual client rectangles in physical pixels. The main WebView converts the
+// difference to CSS pixels using its own (possibly different) display scale.
+pub fn report_bounds(app: &AppHandle) {
+    let Some(token) = current_token(app) else {
+        return;
+    };
+    let (Some(main), Some(timer)) = (
+        app.get_webview_window("main"),
+        app.get_webview_window(FOCUS_WINDOW_LABEL),
+    ) else {
+        return;
+    };
+    let (Ok(origin), Ok(pos), Ok(size)) = (
+        main.inner_position(),
+        timer.inner_position(),
+        timer.inner_size(),
+    ) else {
+        return;
+    };
+    let left = i64::from(pos.x) - i64::from(origin.x);
+    let top = i64::from(pos.y) - i64::from(origin.y);
+    let _ = app.emit_to("main", "focus-timer-bounds", serde_json::json!({
+        "token":token, "left":left, "top":top, "right":left+i64::from(size.width), "bottom":top+i64::from(size.height)
+    }));
 }

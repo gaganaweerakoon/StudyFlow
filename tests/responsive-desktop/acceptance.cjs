@@ -67,7 +67,11 @@ async function main(browser) {
       if(widget)await widget.evaluate(x=>window.fire('focus-timer-state',x),current);
     }
     if(cmd==='open_focus_overlay')opened++;
-    if(cmd==='close_focus_overlay')closed++;
+    if(cmd==='close_focus_overlay'){
+      closed++;
+      current=null;
+      if(widget)await widget.evaluate(()=>window.fire('focus-timer-state',null));
+    }
   });
   await p.clock.setFixedTime(new Date('2026-12-17T10:48:00Z'));
   await p.goto(url);
@@ -75,13 +79,16 @@ async function main(browser) {
   const cal=p.locator('.planner-calendar');
   await cal.waitFor();
   const mode=m=>p.getByRole('tab',{name:new RegExp('^'+m+'$','i')}).click();
+  await p.getByRole('tab',{selected:true}).press('ArrowLeft');
+  assert.equal((await p.getByRole('tab',{selected:true}).textContent()).toLowerCase(),'day');
+  await p.keyboard.press('ArrowRight');
   await shot(p,'01-week');
   const timeline = cal.locator('.overscroll-contain');
   const at = selector => p.locator(selector).evaluate(el=>el.getBoundingClientRect().top);
   const header = '.planner-calendar .sticky.top-0';
   const before = await at(header);
   const hour = await p.locator('[data-planner-cell="2026-12-17/15"]').boundingBox();
-  const event = button(cal,/^Chemical kinetics,/);
+  const event = cal.locator('.planner-event').filter({has:button(p,/^Chemical kinetics,/)});
   const block = await event.boundingBox();
   assert.ok(Math.abs(block.y-hour.y-hour.height/4)<1);
   assert.equal(await button(cal,/^Sleep,/).count(),2);
@@ -90,7 +97,7 @@ async function main(browser) {
   assert.ok(Math.abs(line.y+line.height/2-ten.y-ten.height*.8)<1);
   await timeline.evaluate(x=>x.scrollTop+=150);
   assert.equal(await at(header),before);
-  await button(event,'Extend Chemical kinetics by 30 minutes').click();
+  await button(cal,'Extend Chemical kinetics by 30 minutes').click();
   assert.ok((await event.boundingBox()).height > block.height);
   await p.locator('.planner-next button').first().click();
   await p.getByRole('region',{name:'Selected session details'}).waitFor();
@@ -102,6 +109,7 @@ async function main(browser) {
     await p.setViewportSize({width,height});
     for(const m of ['day','month','agenda','week']){
       await mode(m);
+      assert.equal(await p.getByRole('tab',{selected:true}).count(),1);
       const bounds=await p.evaluate(()=>{
         const box=s=>document.querySelector(s).getBoundingClientRect();
         const bottom=box('.planner-calendar').bottom;
@@ -111,11 +119,13 @@ async function main(browser) {
     }
     if(width===960){
       await shot(p,'03-narrow');
-      await button(p,'Study load and tasks').click();
+      await button(p,'Study load and tasks').press('Enter');
       await p.locator('.planner-tasks').waitFor();
       await shot(p,'04-drawer');
+      assert.ok(await button(p,'Close planning tools').evaluate(el=>el===document.activeElement));
       await p.keyboard.press('Escape');
       await p.locator('.planner-rail').waitFor({state:'hidden'});
+      assert.ok(await button(p,'Study load and tasks').evaluate(el=>el===document.activeElement));
     }
   }
   await p.setViewportSize({width:1366,height:768});
@@ -124,6 +134,9 @@ async function main(browser) {
   await button(p,'Expand sidebar').click();
   await mode('week');
   await shot(p,'05-populated');
+  await button(p,'Schedule Review heat transfer at a specific time').press('Enter');
+  await p.getByRole('dialog',{name:'Schedule Block'}).waitFor();
+  await p.keyboard.press('Escape');
   console.log('PASS all sizes, live resize, modes, navigation and drawer');
   for(const [i,scale] of [1,1.25,1.5,1.75].entries()){
     const q=await browser.newPage({viewport:{width:Math.round(1920/scale),height:Math.round(1080/scale)},deviceScaleFactor:scale,timezoneId:'UTC'});
@@ -132,7 +145,8 @@ async function main(browser) {
     await q.goto(url); await button(q,/Study Planner/).click();
     await q.locator('.planner-calendar').waitFor();
     if(await button(q,'Study load and tasks').isVisible())await button(q,'Study load and tasks').click();
-    if(i===0){await q.getByText('All caught up',{exact:true}).waitFor();await shot(q,'06-empty');}
+    if(i===0){await q.getByText('All caught up',{exact:true}).waitFor();assert.ok((await q.locator('.planner-tasks').boundingBox()).height < 145);
+      await shot(q,'06-empty');}
     else {
       const tasks=q.locator('.planner-tasks [draggable=true]');
       assert.equal(await tasks.count(),24);
@@ -155,7 +169,7 @@ async function main(browser) {
       await widget.setViewportSize(args.expanded?{width:332,height:214}:{width:296,height:68});
       return args;
     }
-    if(cmd==='dispatch_focus_overlay_command')await p.evaluate(x=>window.fire('focus-timer-command',x),args.command);
+    if(cmd==='dispatch_focus_overlay_command')await p.evaluate(x=>window.fire('focus-timer-command',x),{token:args.token,command:args.command});
   });
   await widget.clock.setFixedTime(new Date('2026-12-17T10:48:00Z'));
   await widget.goto(url+'?window=focus-timer');
@@ -188,6 +202,18 @@ async function main(browser) {
     await shot(widget,'10-expanded');
     await button(widget,'Collapse timer details').click();
   }
+  for(const key of ['Enter','Space']){
+    await button(widget,'Expand timer details').press(key);
+    const collapse=button(widget,'Collapse timer details');
+    await collapse.waitFor();
+    assert.ok(await collapse.evaluate(el=>document.activeElement===el));
+    assert.ok(await widget.locator('.widget-actions button').evaluateAll(buttons=>buttons.every(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+    })));
+    await collapse.press(key);
+    await button(widget,'Expand timer details').waitFor();
+  }
   await button(p,'Take a break without ending session').click();
   await button(p,'Start Break').click();
   await widget.getByText('Break',{exact:true}).waitFor();
@@ -198,13 +224,28 @@ async function main(browser) {
   await button(widget,'Expand timer details').click();await button(widget,'End break').click();
   await button(p,'Resume').click();await button(widget,'Pause').waitFor();
   await button(widget,'Collapse timer details').click();
+  const staleToken=current.token;
   await button(widget,'Hide floating timer without stopping').click();
+  await display.waitFor({state:'hidden'});
+  assert.equal(current,null);
   await button(p,'Show floating timer').waitFor();
   await button(p,'Pause').click();await button(p,'Resume').click();
   await p.waitForTimeout(300);
   assert.deepEqual([opened,closed],[1,1]);
   await button(p,'Show floating timer').click();await button(p,'Hide floating timer').waitFor();
   assert.deepEqual([opened,closed],[2,1]);
+  assert.notEqual(current.token,staleToken);
+  await p.evaluate(token=>window.fire('focus-timer-command',{token,command:'toggle'}),staleToken);
+  await p.waitForTimeout(150);
+  assert.equal(current.running,true);
+  await button(widget,'Expand timer details').press('Enter');
+  await button(widget,'Take a break').press('Space');
+  await widget.getByText('Break',{exact:true}).waitFor();
+  await button(widget,'End break').press('Enter');
+  await button(widget,'Resume').press('Space');
+  await button(widget,'Pause').waitFor();
+  await button(widget,'Collapse timer details').press('Enter');
+  await button(widget,'Expand timer details').waitFor();
   const later=new Date(current.phaseStartedAtMs+(current.phaseBaseSecondsLeft+504)*1000);
   await p.clock.setFixedTime(later);await widget.clock.setFixedTime(later);
   await widget.getByText('Overtime',{exact:true}).waitFor();
@@ -217,6 +258,8 @@ async function main(browser) {
   assert.equal(await p.evaluate(()=>window.latest.focusHistory.length),1);
   console.log('PASS two rendered windows, 30s pause, resume, break, hide, reopen, overtime and single completion');
 }
+module.exports={sample,bridge,button};
+if(require.main===module)
 (async()=>{
  const browser=await chromium.launch({args:['--no-sandbox'],executablePath:process.env.PIP_CHROMIUM});
  try {await main(browser);}

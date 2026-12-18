@@ -3,7 +3,6 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
   --status: var(--accent);
   height: 100%;
   padding-inline: 11px;
-  background: var(--bg-elevated);
   border-radius: 15px;
   border: 1px solid var(--border-strong);
   box-shadow: inset 0 1px 0 #ffffff0d, var(--shadow-subtle);
@@ -13,23 +12,16 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
 .focus-widget[data-state="Break"] { --status: #169eb4; }
 .focus-widget[data-state="Overtime"] { --status: #a172e6; }
 .focus-widget[data-state="Completed"] { --status: #1aa478; }
-.widget-row, .widget-grip, .widget-state, .widget-meta, .widget-stats, .widget-actions, .focus-widget button {
+.widget-row, .widget-grip, .widget-meta, .widget-stats, .widget-actions, .focus-widget button {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .widget-row { height: 66px; gap: 4px; }
-.widget-grip { flex: 1; height: 100%; cursor: grab; color: var(--text-muted); }
+.widget-grip { width: 20px; height: 100%; cursor: grab; color: var(--text-secondary); }
 .widget-grip * { pointer-events: none; }
 .widget-grip:active { cursor: grabbing; }
-.widget-state { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .focus-widget i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--status); }
-.widget-time {
-  font: 630 25px/1.15 var(--font-mono);
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.055em;
-}
 .focus-widget button {
   cursor: pointer;
   justify-content: center;
@@ -65,3 +57,13 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
 .focus-widget[data-motion="false"] button { transition: none; }
 @keyframes reveal-details { from { opacity: 0; transform: translateY(-5px); } }
 @keyframes hide-details { to { opacity: 0; transform: translateY(-5px); } }
+
+.widget-meta > span { min-width: 0; }
+.widget-row button { flex-shrink: 0; }
+.widget-body { max-height: calc(100% - 66px); overflow: auto; }
+.widget-actions button { width: auto; flex: 1 0 auto; padding-inline: 5px; }
+.widget-actions { flex-wrap: wrap; padding-bottom: 5px; }
+.widget-actions button:focus-visible, .widget-row button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}

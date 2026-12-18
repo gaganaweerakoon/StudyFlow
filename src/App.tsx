@@ -1,3 +1,4 @@
+import { AchievementGallery, useAchievementGallery } from './components/shell/AchievementGallery';
 import {CalendarZoneContext} from './study/calendarZone';
 import {validZone} from './study/intervals';
 import {getDeviceTimeZone} from './utils/timezones';
@@ -46,6 +47,10 @@ import { WhatsNewModal } from './updater/WhatsNewModal';
 const StudyFlowShell: React.FC = () => {
   const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
   const { availableUpdate } = useUpdate();
+  const hasGallery = !!useAchievementGallery();
+  React.useEffect(() => {
+    if (route === 'achievements' && !hasGallery) setRoute('dashboard');
+  }, [route, hasGallery, setRoute]);
   const calendar = React.useMemo(() => ({
     zone: preferences.calendarZone ?? getDeviceTimeZone(),
     setZone: (zone:string) => { if (validZone(zone)) updatePreferences({calendarZone:zone}); },
@@ -85,6 +90,8 @@ const StudyFlowShell: React.FC = () => {
         return <PracticeTestsView />;
       case 'exams':
         return <ExamsView />;
+      case 'achievements':
+        return hasGallery ? <AchievementGallery /> : <DashboardView />;
       case 'analytics':
         return <AnalyticsView />;
       case 'assistant':

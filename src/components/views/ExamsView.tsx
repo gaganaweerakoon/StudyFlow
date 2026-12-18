@@ -1,3 +1,4 @@
+import { examWeekdays } from '../../utils/presentationLabels';
 import React, { useState } from 'react';
 import { Plus, Calendar, MapPin, Target, ArrowRight, Sparkles, ClipboardCheck, FileText } from 'lucide-react';
 import { useAssistant } from '../../assistant/AssistantContext';
@@ -21,6 +22,8 @@ export const ExamsView: React.FC = () => {
 
   const [now,setNow]=useState(()=>new Date());
   React.useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return ()=>clearInterval(t);},[]);
+  const weekday = now.getDay();
+  const headings = React.useMemo(() => examWeekdays(now), [weekday]);
   function countdown(date:string,time:string) {
     const timed=/^\d{2}:\d{2}$/.test(time);
     const target=new Date(date+'T'+(timed?time:'00:00')+':00');
@@ -318,9 +321,9 @@ export const ExamsView: React.FC = () => {
               })()}
             </h2>
             <div className="grid grid-cols-7 gap-1.5 text-center text-[11px]">
-              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
-                <div key={`${d}-${i}`} className="text-[var(--text-muted)] font-medium py-1">
-                  {d}
+              {headings.map(d => (
+                <div key={d.full} title={d.full} className="text-[var(--text-muted)] font-medium py-1">
+                  {d.short}
                 </div>
               ))}
               {Array.from({ length: 28 }, (_, i) => {
@@ -333,6 +336,9 @@ export const ExamsView: React.FC = () => {
                 return (
                   <button
                     key={iso}
+                    aria-label={examOnDay ? `${iso}, ${examOnDay.title}` : iso}
+                    aria-current={isToday ? 'date' : undefined}
+                    disabled={!examOnDay}
                     type="button"
                     onClick={() => examOnDay && setSelectedExamId(examOnDay.id)}
                     title={examOnDay ? `${sub?.code}: ${examOnDay.title}` : iso}

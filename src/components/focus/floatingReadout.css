@@ -1,0 +1,56 @@
+/* Keep text, focus rings and controls opaque over the translucent surface. */
+.timer-surface {
+  background-color: var(--bg-elevated);
+}
+.timer-surface:not(:hover):not(:has(:focus-visible)) {
+  background-color: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+  --text-secondary: color-mix(in srgb, var(--text-primary) 83%, var(--bg-elevated));
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .timer-surface:not(:hover):not(:has(:focus-visible)) {
+    background-color: var(--bg-elevated);
+    --text-secondary: inherit;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .timer-surface:not([data-motion="false"]):not([data-reduced-motion="true"]) {
+    transition: background-color 140ms ease;
+  }
+}
+.floating-readout { min-width: 0; flex: 1; }
+.readout-state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: grab;
+}
+.readout-state > * { pointer-events: none; }
+.readout-state i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--status); }
+.readout-state span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+.readout-time {
+  font: 630 18px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+  color: var(--text-primary);
+}
+.focus-widget .readout-time { font-size: 25px; letter-spacing: -.055em; }
+.timer-surface .readout-time button {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 5px;
+  transform: none;
+}
+.timer-surface .readout-time button:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.timer-surface .readout-time button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }

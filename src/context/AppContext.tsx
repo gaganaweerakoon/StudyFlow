@@ -121,7 +121,6 @@ import { calendarProjectionDates, formatSessionDurationCompact } from '../utils/
 import { agendaSessionsOnDate, planCalendarOccupancyOnDate, type PlanCalendarOccupancy } from '../utils/agendaDate';
 import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srsIntelligence';
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
-import { isTauri } from '../desktop/storage';
 import {
   advanceFocusTimerState,
   clampBreakMinutes,
@@ -525,6 +524,8 @@ interface AppContextValue {
   setFocusContext: (subjectId: string, taskTitle: string, calendarSessionId?: string) => void;
   setMiniTimerVisible: (visible: boolean) => void;
   focusOverlayOpen: boolean;
+  setFocusOverlayOpen: (open: boolean) => void;
+  overlayRequest: { key: string; choice: 'auto' | 'hide' | 'show'; expanded?: boolean };
   focusOverlayDismissed: boolean;
   openFocusOverlay: (expanded?: boolean) => Promise<void>;
   hideFocusOverlay: () => Promise<void>;
@@ -577,7 +578,7 @@ export interface WorkspaceSnapshot {
   legacyArchive?: LegacyArchive;
   rewardLedger?: RewardLedger;
   cardReviews?: Record<string, number>;
-  focusClock?: { at: number; timer: FocusTimerState };
+  focusClock?: { at: number; timer: FocusTimerState; dismissedOverlayRunId?: string };
   removedOccurrences?: string[];
   previousWorkspace?: Omit<WorkspaceSnapshot, 'previousWorkspace'>;
   theme: ThemeId;
@@ -1056,8 +1057,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return [...savedSessions, ...legacyOccurrences(archive, dates).filter(item => !overridden.has(item.id))];
   }, [archive, calendarDay, calendarProjectionAnchor, removedOccurrences, savedSessions]);
 
+  // A display choice is scoped to this workspace's current run. A legacy run
+  // without a stable ID can be dismissed in memory, never by guessing on restore.
+  const activeOverlayRun = hasOverlaySession(focusTimer);
+  const stableRun = activeOverlayRun ? focusTimer.mobileRunId || focusTimer.runId : undefined;
+  const overlayKey = activeOverlayRun ? stableRun || `legacy:${focusTimer.startedAtMs ?? 'active'}` : 'idle';
+  const [overlayIntent, setOverlayIntent] = useState<AppContextValue['overlayRequest']>(() => ({
+    key: overlayKey,
+    choice: stableRun && initial?.focusClock?.dismissedOverlayRunId === stableRun ? 'hide' : 'auto',
+  }));
+  const overlayRequest = useMemo<AppContextValue['overlayRequest']>(() => overlayIntent.key === overlayKey
+    ? overlayIntent : { key: overlayKey, choice: 'auto' }, [overlayIntent, overlayKey]);
+  useEffect(() => {
+    if (overlayIntent.key !== overlayKey) setOverlayIntent(overlayRequest);
+  }, [overlayKey, overlayIntent, overlayRequest]);
+  const dismissedOverlayRunId = overlayRequest.choice === 'hide' ? stableRun : undefined;
+
   // Record timer commands and phase changes. The clock itself advances from the timestamp.
-  const focusClock = useMemo(() => ({ at: Date.now(), timer: focusTimer }), [
+  const focusClock = useMemo(() => ({
+    at: Date.now(), timer: focusTimer,
+    ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
+  }), [
+    dismissedOverlayRunId, focusTimer.runId,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
     focusTimer.completionModalOpen, focusTimer.lastCompletedMinutes, focusTimer.startedAtMs, focusTimer.mobileRunId,
@@ -2639,8 +2660,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const setMiniTimerVisible = useCallback((visible: boolean) => {
-    setFocusTimer((prev) => ({ ...prev, miniVisible: visible }));
-  }, []);
+    setOverlayIntent({key: overlayKey, choice: visible ? 'show' : 'hide'});
+  }, [overlayKey]);
 
   const triggerCompleteFocusSession = useCallback(() => {
     if (studyResetWriting.current || localReplacementWriting.current) {
@@ -2738,123 +2759,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast]
   );
 
-  // Keep user intent independent of ticking, page navigation and minimization.
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
-  const [overlayChoice, setOverlayChoice] = useState<'auto' | 'show' | 'hide'>('auto');
-  const requestedSize = useRef<boolean | undefined>(undefined);
-  const overlayQueue = useRef(Promise.resolve());
-  const inSession = hasOverlaySession(focusTimer);
-  const autoFloat = preferences.focusAlwaysOnTop !== false;
-  const wantsOverlay = overlayChoice === 'show' || (overlayChoice === 'auto' && inSession && autoFloat);
   const openFocusOverlay = useCallback(async (expanded?: boolean) => {
-    if (!isTauri()) return setMiniTimerVisible(true);
-    requestedSize.current = expanded;
-    setOverlayChoice('show');
-  }, [setMiniTimerVisible]);
-  const hideFocusOverlay = useCallback(async () => {
-    if (!isTauri()) return setMiniTimerVisible(false);
-    setOverlayChoice('hide');
-  }, [setMiniTimerVisible]);
-
-  const previousSession = useRef({ active: inSession, autoFloat, start: focusTimer.startedAtMs });
-  useEffect(() => {
-    const prev = previousSession.current;
-    previousSession.current = { active: inSession, autoFloat, start: focusTimer.startedAtMs };
-    if (prev.autoFloat !== autoFloat || (prev.active && !inSession) ||
-        (prev.start != null && focusTimer.startedAtMs != null && prev.start !== focusTimer.startedAtMs)) {
-      setOverlayChoice('auto');
-    }
-  }, [inSession, autoFloat, focusTimer.startedAtMs]);
-
-  // Send one baseline per segment. A pause always sends the exact frozen values.
-  const overlaySubject = subjects.find(s => s.id === focusTimer.subjectId);
-  const anchored = focusTimer.running && focusTimer.phaseStartedAtMs != null;
-  const overlayState = JSON.stringify({
-    running: focusTimer.running, phase: focusTimer.phase, mode: focusTimer.mode,
-    secondsLeft: anchored ? focusTimer.phaseBaseSecondsLeft ?? focusTimer.secondsLeft : focusTimer.secondsLeft,
-    elapsedSeconds: anchored ? focusTimer.phaseBaseElapsedSeconds ?? focusTimer.elapsedSeconds : focusTimer.elapsedSeconds,
-    totalSeconds: focusTimer.totalSeconds,
-    phaseStartedAtMs: focusTimer.phaseStartedAtMs,
-    phaseBaseSecondsLeft: focusTimer.phaseBaseSecondsLeft,
-    phaseBaseElapsedSeconds: focusTimer.phaseBaseElapsedSeconds,
-    completionModalOpen: focusTimer.completionModalOpen, cycles: focusTimer.cycleCount,
-    subjectName: overlaySubject?.name, subjectColor: overlaySubject?.color ?? accentColor,
-    taskTitle: focusTimer.taskTitle, theme, accentColor,
-    reducedMotion: preferences.reducedMotion,
-    dark: THEME_OPTIONS.find(t => t.id === theme)?.isDark,
-  });
-
-  // Serialize creation, refresh and hide so a slow first WebView cannot reopen
-  // after a close. No clock ticks or window-focus changes issue open commands.
-  const nativeVisible = useRef(false);
-  useEffect(() => {
-    if (!isTauri()) return;
-    let stale = false;
-    overlayQueue.current = overlayQueue.current.then(async () => {
-      const { invoke } = await import('@tauri-apps/api/core');
-      if (stale) return;
-      if (wantsOverlay) {
-        await invoke('sync_focus_overlay_state', { payload: JSON.parse(overlayState) });
-        if (!nativeVisible.current && !stale) {
-          await invoke('open_focus_overlay', { expanded: requestedSize.current ?? null });
-          requestedSize.current = undefined;
-          nativeVisible.current = true;
-        }
-      } else if (nativeVisible.current) {
-        await invoke('close_focus_overlay');
-        nativeVisible.current = false;
-      }
-      if (!stale) setFocusOverlayOpen(nativeVisible.current);
-    }).catch(() => {
-      if (!stale) pushToast('Could not update the floating timer. Try again from Focus.');
-    });
-    return () => { stale = true; };
-  }, [wantsOverlay, overlayState, pushToast]);
-
-  useEffect(() => () => {
-    if (isTauri()) {
-      overlayQueue.current = overlayQueue.current.then(async () => {
-        if (nativeVisible.current) {
-          const { invoke } = await import('@tauri-apps/api/core');
-          await invoke('close_focus_overlay');
-          nativeVisible.current = false;
-        }
-      }).catch(() => {});
-    }
-  }, []);
-
-  // Listen for control commands from the independent native overlay window
-  useEffect(() => {
-    if (!isTauri()) return;
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      const fn = await listen<string>('focus-timer-command', (event) => {
-        const cmd = event.payload;
-        if (cmd === 'toggle') {
-          toggleFocusRunning();
-        } else if (cmd === 'finish') {
-          triggerCompleteFocusSession();
-          setRoute('focus');
-          void import('@tauri-apps/api/core').then(({ invoke }) => invoke('focus_main_window')).catch(() => {});
-        } else if (cmd === 'hide') {
-          setOverlayChoice('hide');
-        } else if (cmd === 'return_to_app') {
-          setRoute('focus');
-        } else if (cmd === 'take_break') {
-          takeFocusBreak(preferences.pomodoroBreakMin);
-        } else if (cmd === 'end_break') {
-          endFocusBreak();
-        }
-      });
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [toggleFocusRunning, triggerCompleteFocusSession, takeFocusBreak, endFocusBreak, preferences.pomodoroBreakMin]);
+    setOverlayIntent({key: overlayKey, choice: 'show', expanded});
+  }, [overlayKey]);
+  const hideFocusOverlay = useCallback(async () => setMiniTimerVisible(false), [setMiniTimerVisible]);
 
   const dismissFocusCompletion = useCallback(() => {
     setFocusTimer((prev) => ({ ...prev, completionModalOpen: false }));
@@ -4659,7 +4568,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         setFocusContext,
         setMiniTimerVisible,
         focusOverlayOpen,
-        focusOverlayDismissed: overlayChoice === 'hide',
+        setFocusOverlayOpen,
+        overlayRequest,
+        focusOverlayDismissed: overlayRequest.choice === 'hide',
         openFocusOverlay,
         hideFocusOverlay,
         triggerCompleteFocusSession,

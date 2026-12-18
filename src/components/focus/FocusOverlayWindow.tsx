@@ -6,8 +6,10 @@ import { ArrowUpRight, Check, ChevronDown, ChevronUp, Coffee, Flag, GripVertical
 import { overlayDisplay, type OverlayClock } from '../../utils/focusOverlay';
 import { formatTimerSeconds } from '../../utils/studyLogic';
 import './focusOverlay.css';
+import { FloatingReadout } from './FloatingReadout';
 
 export interface FocusOverlayPayload extends OverlayClock {
+  token: string;
   subjectName?: string;
   subjectColor: string;
   taskTitle: string;
@@ -19,7 +21,7 @@ export interface FocusOverlayPayload extends OverlayClock {
 }
 
 type Prefs = { expanded: boolean };
-const send = (command: string) => invoke('dispatch_focus_overlay_command', { command });
+
 
 export const FocusOverlayWindow: React.FC = () => {
   const [payload, setPayload] = useState<FocusOverlayPayload>();
@@ -31,18 +33,18 @@ export const FocusOverlayWindow: React.FC = () => {
   useEffect(() => {
     let active = true;
     let received = false;
-    const refresh = (data: FocusOverlayPayload) => {
-      if (!active || !data) return;
-      setPayload(data);
+    const refresh = (data: FocusOverlayPayload | null) => {
+      if (!active) return;
+      setPayload(data ?? undefined);
       setNow(Date.now());
     };
     // Subscribe before reading so a pause during WebView startup cannot be lost.
-    const state = listen<FocusOverlayPayload>('focus-timer-state', event => {
+    const state = listen<FocusOverlayPayload | null>('focus-timer-state', event => {
       received = true;
       refresh(event.payload);
     });
     void state.then(async () => {
-      const data = await invoke<FocusOverlayPayload>('get_focus_overlay_state');
+      const data = await invoke<FocusOverlayPayload | null>('get_focus_overlay_state');
       if (!received) refresh(data);
     });
     void invoke<Prefs>('get_focus_overlay_prefs').then(prefs => {
@@ -99,7 +101,9 @@ export const FocusOverlayWindow: React.FC = () => {
   }, [payload?.theme, payload?.accentColor, payload?.dark]);
 
   if (!payload) return null;
-  const { label, value, elapsed, rest, progress } = overlayDisplay(payload, now);
+  const send = (command: string) => invoke('dispatch_focus_overlay_command', { command, token: payload.token })
+    .catch(() => { /* The owning shell may have retired this presentation. */ });
+  const { label, value, elapsed, left, rest, stopwatch, progress } = overlayDisplay(payload, now);
   const done = payload.completionModalOpen;
   const action = done ? 'Return to StudyFlow' : payload.running ? 'Pause' : 'Resume';
   const reduced = payload.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -116,21 +120,18 @@ export const FocusOverlayWindow: React.FC = () => {
   };
 
   return (
-    <section aria-label="StudyFlow floating timer" className="focus-widget"
+    <section aria-label="StudyFlow floating timer" className="focus-widget timer-surface"
       data-state={label} data-motion={!reduced} data-closing={expanded && resizing}>
       <div className="widget-row">
-        <div className="widget-grip" data-tauri-drag-region>
-          <GripVertical size={16} />
-          <div>
-            <div className="widget-state" role="status"><i />{label}</div>
-            <div className="widget-time" role="timer">{value}</div>
-          </div>
-        </div>
+        <div className="widget-grip" data-tauri-drag-region><GripVertical size={16} /></div>
+        <FloatingReadout key={payload.token + payload.phase} native status={label} value={value}
+          elapsedSeconds={elapsed} secondsLeft={left} totalSeconds={payload.totalSeconds}
+          rest={rest} stopwatch={stopwatch} />
         <button className="widget-primary" aria-label={action} title={action}
           onClick={() => void send(done ? 'return_to_app' : 'toggle')}>
           {done ? <Check /> : payload.running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
-        <button aria-expanded={expanded} disabled={resizing} onClick={() => void resize()}
+        <button aria-expanded={expanded} aria-disabled={resizing} onClick={() => void resize()}
           aria-label={expanded ? 'Collapse timer details' : 'Expand timer details'}>
           {expanded ? <ChevronUp /> : <ChevronDown />}
         </button>
@@ -152,10 +153,15 @@ export const FocusOverlayWindow: React.FC = () => {
             {payload.cycles > 0 && <span>{payload.cycles} {payload.cycles === 1 ? 'cycle' : 'cycles'}</span>}
           </div>
           <div className="widget-actions">
+            {!done && !rest && <button aria-label="Take a break" title="Take a break"
+              disabled={!payload.running && elapsed === 0} onClick={() => void send('take_break')}>
+              <Coffee /> Break
+            </button>}
             {!done && <button disabled={!rest && elapsed === 0} onClick={() => void send(rest ? 'end_break' : 'finish')}>
               {rest ? <Coffee /> : <Flag />} {rest ? 'End break' : 'Finish session'}
             </button>}
-            <button onClick={() => void send('return_to_app')}>{done ? 'Review in StudyFlow' : 'StudyFlow'} <ArrowUpRight /></button>
+            <button aria-label="Return to StudyFlow" title="Return to StudyFlow"
+              onClick={() => void send('return_to_app')}>{done ? 'Review in StudyFlow' : 'Return'} <ArrowUpRight /></button>
           </div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { focusAction } from '../../utils/presentationLabels';
 import { DashboardActions } from '../dashboard/DashboardActions';
 import { useCalendarZone } from '../../study/calendarZone';
 import { isChapterArchived } from '../../utils/syllabusHierarchy';
@@ -446,8 +447,9 @@ export const DashboardView: React.FC = () => {
         );
 
       case 'quick_focus': {
+        const action = focusAction(focusTimer);
         const idle =
-          !focusTimer.running &&
+          action.verb === 'Start' &&
           focusTimer.elapsedSeconds === 0 &&
           !focusTimer.pausedFocus &&
           focusTimer.phase === 'focus' &&
@@ -531,7 +533,9 @@ export const DashboardView: React.FC = () => {
                 <button
                   type="button"
                   onClick={idle && activeSessionInfo ? startCurrentSessionFocus : toggleFocusRunning}
-                  aria-label={focusTimer.running ? 'Pause quick focus timer' : 'Start quick focus timer'}
+                  aria-label={action.quick}
+                  aria-description={isBreak ? 'Break' : activeSessionInfo ? 'Scheduled session' : focusTimer.mode}
+                  disabled={focusTimer.completionModalOpen}
                   className="h-10 px-4 rounded-xl inline-flex items-center gap-2 text-[13px] font-medium shrink-0 transition-opacity hover:opacity-90"
                   style={{
                     backgroundColor: isBreak ? '#10B981' : 'var(--accent)',
@@ -539,15 +543,7 @@ export const DashboardView: React.FC = () => {
                   }}
                 >
                   {focusTimer.running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  {isBreak
-                    ? focusTimer.running
-                      ? 'Pause'
-                      : 'Start'
-                    : focusTimer.running
-                      ? 'Pause'
-                      : idle
-                        ? 'Start'
-                        : 'Resume'}
+                  {action.verb}
                 </button>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { QrCode, Smartphone } from 'lucide-react';
@@ -197,9 +198,9 @@ export function DesktopPairing() {
           <span className="text-[var(--text-secondary)]">
             This PC: <strong className="font-semibold text-[var(--text-primary)]">{link.pc}</strong>
           </span>
-          {link.phone && link.lastSync && (
+          {link.phone && (
             <span className="font-mono-num tabular-nums text-[11.5px] text-[var(--text-muted)]">
-              Last synced {new Date(link.lastSync * 1000).toLocaleTimeString()}
+              {lastSyncLabel(link.lastSync)}
             </span>
           )}
         </div>

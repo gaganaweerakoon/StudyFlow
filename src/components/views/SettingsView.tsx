@@ -1,3 +1,5 @@
+import { updateLabel } from '../shell/statusLabels';
+import { hasOverlaySession } from '../../utils/focusOverlay';
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -89,6 +91,7 @@ export const SettingsView: React.FC = () => {
     notes,
     goals,
     focusHistory,
+    focusTimer,
     quizzes,
     exams,
     flashcards,
@@ -107,6 +110,12 @@ export const SettingsView: React.FC = () => {
   } = useAssistant();
 
   const update = useUpdate();
+  const nativeUpdates = isTauri();
+  const deferRestart = hasOverlaySession(focusTimer);
+  const updateMessage = updateLabel(nativeUpdates, update, deferRestart);
+  const knownSize = update.totalBytes != null && Number.isFinite(update.totalBytes) && update.totalBytes > 0;
+  const percent = knownSize && Number.isFinite(update.progressPct)
+    ? Math.max(0, Math.min(100, update.progressPct)) : undefined;
 
   const integrationsMode: GoogleWorkspaceCardMode | null = isTauri()
     ? 'tauri_native'
@@ -786,12 +795,12 @@ export const SettingsView: React.FC = () => {
                     Updates &amp; About
                   </h2>
                   <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                    StudyFlow v{update.currentVersion} · Signed Windows x64 releases from GitHub.
+                    StudyFlow v{update.currentVersion}{nativeUpdates && ' · Signed Windows x64 releases from GitHub.'}
                   </p>
                 </div>
-                <button
+                {nativeUpdates && <button
                   type="button"
-                  disabled={update.status === 'checking' || update.status === 'downloading' || update.status === 'installing'}
+                  disabled={update.status === 'ready' || update.status === 'checking' || update.status === 'downloading' || update.status === 'installing'}
                   onClick={() => void update.checkForUpdates(true)}
                   className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[12.5px] font-semibold text-white disabled:opacity-50 cursor-pointer"
                   style={{ backgroundColor: 'var(--accent)' }}
@@ -802,10 +811,12 @@ export const SettingsView: React.FC = () => {
                     <RefreshCw className="w-3.5 h-3.5" />
                   )}
                   <span>{update.status === 'checking' ? 'Checking…' : 'Check for updates'}</span>
-                </button>
+                </button>}
               </div>
 
-              {/* Update Status Card */}
+              {!nativeUpdates ? (
+                <p role="status" className="text-sm text-[var(--text-secondary)]">{updateMessage}</p>
+              ) : <>
               <div
                 className="rounded-xl p-4 space-y-3"
                 style={{
@@ -820,21 +831,7 @@ export const SettingsView: React.FC = () => {
                     {(update.status === 'available' || update.status === 'ready') && (
                       <Download className="w-4 h-4 text-[var(--accent)]" />
                     )}
-                    <span>
-                      {update.status === 'checking'
-                        ? 'Checking GitHub Releases for signed updates…'
-                        : update.status === 'available' && update.availableUpdate
-                          ? `StudyFlow v${update.availableUpdate.version} is available`
-                          : update.status === 'downloading'
-                            ? `Downloading StudyFlow v${update.availableUpdate?.version ?? ''}…`
-                            : update.status === 'ready'
-                              ? `StudyFlow v${update.availableUpdate?.version ?? ''} is verified and ready to install`
-                              : update.status === 'installing'
-                                ? 'Creating SQLite safety backup and installing update…'
-                                : update.status === 'error'
-                                  ? 'Update check failed'
-                                  : `StudyFlow v${update.currentVersion} is up to date`}
-                    </span>
+                    <span role="status" aria-atomic="true">{updateMessage}</span>
                   </div>
                   <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">
                     {update.availableUpdate
@@ -842,10 +839,6 @@ export const SettingsView: React.FC = () => {
                       : `Current: v${update.currentVersion}`}
                   </span>
                 </div>
-
-                {update.errorMessage && (
-                  <p className="text-[12px] text-rose-400">{update.errorMessage}</p>
-                )}
 
                 {update.availableUpdate?.body && (
                   <p className="text-[12px] text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
@@ -855,15 +848,12 @@ export const SettingsView: React.FC = () => {
 
                 {update.status === 'downloading' && (
                   <div className="space-y-1.5">
-                    <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface)' }}>
-                      <div
-                        className="h-full transition-all duration-200"
-                        style={{ width: `${update.progressPct}%`, backgroundColor: 'var(--accent)' }}
-                      />
-                    </div>
+                    <progress aria-label="Update download" className="w-full h-2" max={100}
+                      value={percent} style={{accentColor:'var(--accent)'}} />
                     <div className="flex items-center justify-between text-[11.5px] font-mono-num text-[var(--text-muted)]">
                       <span>
-                        {formatBytes(update.downloadedBytes)} / {formatBytes(update.totalBytes)} ({update.progressPct}%)
+                        {update.downloadedBytes > 0 ? formatBytes(update.downloadedBytes) : '0 B'}
+                        {percent != null ? ` / ${formatBytes(update.totalBytes)} (${percent}%)` : ' received'}
                       </span>
                       <span>{formatDownloadSpeed(update.speedBps)}</span>
                     </div>
@@ -895,7 +885,8 @@ export const SettingsView: React.FC = () => {
                     <>
                       <button
                         type="button"
-                        onClick={() => void update.restartAndInstallUpdate()}
+                        disabled={deferRestart}
+                        onClick={() => { if (!deferRestart) void update.restartAndInstallUpdate(); }}
                         className="h-8 px-3.5 rounded-lg text-[12px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                         style={{ backgroundColor: 'var(--accent)' }}
                       >
@@ -938,6 +929,8 @@ export const SettingsView: React.FC = () => {
                   onChange={(v) => updatePreferences({ autoCheckUpdates: v })}
                 />
               </div>
+
+              </>}
 
               {/* Changelog & GitHub Links */}
               <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
