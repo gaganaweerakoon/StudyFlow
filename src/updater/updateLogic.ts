@@ -20,6 +20,7 @@ export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
       'Check the exact requirements for your next tier and see which past focus blocks qualify.',
       'Preview four accessories for Pip, equip compatible items and collect six study titles.',
       'Keep rewards in your local workspace. Celebrations wait until you return from focus.',
+      'The floating timer background is 50% transparent while idle. Hover or use the keyboard for a solid background.',
     ],
   },
   {

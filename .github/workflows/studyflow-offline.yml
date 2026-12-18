@@ -147,7 +147,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Collect 29 medals and two desk trophies, pin favorites, and unlock four Pip accessories and six titles. Your progress stays offline."
+              notes = "StudyFlow v$version — Collect 29 medals and two desk trophies, pin favorites, and unlock four Pip accessories and six titles. The idle timer background is now 50% transparent."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -222,6 +222,7 @@ jobs:
           - Track ten achievement families, 29 medals and two desk trophies.
           - Pin favorites and see which completed study records qualify.
           - Preview and equip four Pip accessories and six titles.
+          - Read through the 50% transparent idle timer background. Hover or use keyboard focus for a solid surface.
           - Preserve offline workspaces and use the signed Windows updater.
           "@
 

@@ -3,7 +3,7 @@
   background-color: var(--bg-elevated);
 }
 .timer-surface:not(:hover):not(:has(:focus-visible)) {
-  background-color: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+  background-color: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
   --text-secondary: color-mix(in srgb, var(--text-primary) 83%, var(--bg-elevated));
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
