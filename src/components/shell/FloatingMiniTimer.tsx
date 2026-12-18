@@ -12,6 +12,8 @@ import {
   Play,
   X,
 } from 'lucide-react';
+import { useNativeOverlay } from '../focus/useNativeOverlay';
+import { hasOverlaySession } from '../../utils/focusOverlay';
 import { useApp } from '../../context/AppContext';
 import { isTauri } from '../../desktop/storage';
 import { useFloatingPosition } from '../../hooks/useFloatingPosition';
@@ -29,13 +31,14 @@ export const FloatingMiniTimer: React.FC = () => {
     endFocusBreak,
     triggerCompleteFocusSession,
     setMiniTimerVisible,
-    focusOverlayOpen,
+    overlayRequest,
     focusOverlayDismissed,
     openFocusOverlay,
     subjects,
     preferences,
   } = useApp();
 
+  const native = useNativeOverlay();
   const [expanded, setExpanded] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(EXPANDED_STORAGE_KEY) === '1';
@@ -72,10 +75,10 @@ export const FloatingMiniTimer: React.FC = () => {
   });
 
   // When the native always-on-top Tauri window is already open, don't show a duplicate in-DOM mini timer
-  if (focusOverlayOpen || focusOverlayDismissed) return null;
+  if (native || focusOverlayDismissed) return null;
 
   const shouldShow =
-    (focusTimer.miniVisible || focusTimer.running || Boolean(focusTimer.pausedFocus)) &&
+    (overlayRequest.choice === 'show' || hasOverlaySession(focusTimer)) &&
     route !== 'focus';
   if (!shouldShow) return null;
 
@@ -106,7 +109,7 @@ export const FloatingMiniTimer: React.FC = () => {
           ),
         );
 
-  const statusText = isBreak
+  const statusText = focusTimer.completionModalOpen ? 'Review' : isBreak
     ? focusTimer.running
       ? 'Break'
       : 'Break paused'
@@ -127,7 +130,7 @@ export const FloatingMiniTimer: React.FC = () => {
         if ((e.target as HTMLElement | null)?.closest('button')) return;
         resetPosition();
       }}
-      className={`fixed z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
+      className={`fixed max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
         position ? '' : 'bottom-4 right-4'
       } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
@@ -160,9 +163,9 @@ export const FloatingMiniTimer: React.FC = () => {
                       : '#F59E0B',
                 }}
               />
-              <span className="truncate font-medium">{statusText}</span>
+              <span role="status" className="truncate font-medium">{statusText}</span>
             </div>
-            <div className="font-mono-num text-[18px] font-semibold text-[var(--text-primary)] leading-tight mt-0.5">
+            <div role="timer" className="font-mono-num text-[18px] font-semibold text-[var(--text-primary)] leading-tight mt-0.5">
               {displayTime}
             </div>
           </div>
@@ -171,8 +174,8 @@ export const FloatingMiniTimer: React.FC = () => {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={toggleFocusRunning}
-            aria-label={focusTimer.running ? 'Pause timer' : 'Resume timer'}
+            onClick={focusTimer.completionModalOpen ? () => setRoute('focus') : toggleFocusRunning}
+            aria-label={focusTimer.completionModalOpen ? 'Review in Focus' : focusTimer.running ? 'Pause timer' : 'Resume timer'}
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-opacity hover:opacity-90 cursor-pointer"
             style={{
               backgroundColor: isBreak ? '#10B981' : 'var(--accent)',
@@ -188,6 +191,7 @@ export const FloatingMiniTimer: React.FC = () => {
           <button
             type="button"
             onClick={toggleExpanded}
+            aria-expanded={expanded}
             aria-label={expanded ? 'Collapse mini timer' : 'Expand mini timer'}
             title={expanded ? 'Collapse' : 'Expand'}
             className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"

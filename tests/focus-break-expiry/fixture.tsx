@@ -5,6 +5,7 @@ import { AuthProvider } from '../../src/firebase/AuthContext';
 import { AssistantProvider } from '../../src/assistant/AssistantContext';
 import { FocusTimerView } from '../../src/components/views/FocusTimerView';
 import { DashboardView } from '../../src/components/views/DashboardView';
+import { FloatingMiniTimer } from '../../src/components/shell/FloatingMiniTimer';
 import { QuickModals } from '../../src/components/shell/QuickModals';
 import { INITIAL_DASHBOARD_WIDGETS, INITIAL_SUBJECTS } from '../../src/data/mockData';
 import '../../src/index.css';
@@ -43,6 +44,7 @@ function Fixture(){
     </nav>
     <output hidden data-testid="fixture-clock">{JSON.stringify(app.focusTimer)}</output>
     <div className="h-[calc(100vh-2rem)]">{app.route==='dashboard'?<DashboardView/>:<FocusTimerView/>}</div>
+    {scenario==='dismiss' && <FloatingMiniTimer/>}
     <QuickModals/>
   </div>;
 }

@@ -182,7 +182,7 @@ fn main() {
             if window.label() == focus_window::FOCUS_WINDOW_LABEL {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
-                    let _ = focus_window::dispatch_focus_overlay_command(window.app_handle().clone(), "hide".into());
+                    focus_window::request_hide(window.app_handle());
                 }
             }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {

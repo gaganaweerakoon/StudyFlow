@@ -102,6 +102,40 @@ async function main(){
  assert.match(origin,/^http:\/\/127[.]0[.]0[.]1:\d+$/u);
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'studyflow-break-expiry-'));
  try{
+  if(!baseline)await scenario(root,'dismiss',async(p,restart)=>{
+   const mini=()=>p.getByRole('region',{name:'Floating Focus Mini-Timer'});
+   await startFocus(p,40);
+   await p.clock.fastForward(15_000);
+   await btn(p,'Fixture Dashboard').click();
+   await btn(mini(),'Pause timer').press('Enter');
+   await btn(mini(),'Resume timer').waitFor();
+   const paused=await clock(p);
+   assert.ok(paused.runId);
+   assert.equal(paused.elapsedSeconds,15);
+   await btn(mini(),'Hide floating timer without stopping').press('Space');
+   await p.clock.runFor(2000);
+   const saved=await until(()=>disk(p),s=>s?.focusClock?.dismissedOverlayRunId===paused.runId,'dismissal recorded');
+   assert.deepEqual(JSON.parse(JSON.stringify(saved.focusClock.timer)),paused);
+   p=await restart(epoch+90_000);
+   await btn(p,'Fixture Dashboard').click();
+   assert.equal(await mini().count(),0);
+   assert.equal((await clock(p)).runId,paused.runId);
+   await btn(p,'Fixture Focus').click();
+   await btn(p,'Mini-Timer').click();
+   await btn(mini(),'Resume timer').waitFor();
+   assert.equal((await clock(p)).elapsedSeconds,15);
+   await p.clock.runFor(2000);
+   await until(()=>disk(p),s=>s?.focusClock&&!s.focusClock.dismissedOverlayRunId,'reopened');
+   await btn(mini(),'Hide floating timer without stopping').click();
+   await btn(p,'Fixture Focus').click();
+   await btn(p,'Reset focus timer').click();
+   await startFocus(p,40);
+   assert.notEqual((await clock(p)).runId,paused.runId);
+   await btn(p,'Fixture Dashboard').click();
+   await btn(mini(),'Pause timer').waitFor();
+   await preserved(p,saved);
+   console.log('PASS keyboard pause, dismissal across cold restore, explicit reopen and fresh run');
+  });
   for(const [name,focusMin,breakMin] of [['default',25,5],['custom',40,3]]){
    await scenario(root,name,async p=>{
     const rated=await rateOneMinute(p,focusMin,breakMin);

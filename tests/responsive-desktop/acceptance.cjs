@@ -67,7 +67,11 @@ async function main(browser) {
       if(widget)await widget.evaluate(x=>window.fire('focus-timer-state',x),current);
     }
     if(cmd==='open_focus_overlay')opened++;
-    if(cmd==='close_focus_overlay')closed++;
+    if(cmd==='close_focus_overlay'){
+      closed++;
+      current=null;
+      if(widget)await widget.evaluate(()=>window.fire('focus-timer-state',null));
+    }
   });
   await p.clock.setFixedTime(new Date('2026-12-17T10:48:00Z'));
   await p.goto(url);
@@ -165,7 +169,7 @@ async function main(browser) {
       await widget.setViewportSize(args.expanded?{width:332,height:214}:{width:296,height:68});
       return args;
     }
-    if(cmd==='dispatch_focus_overlay_command')await p.evaluate(x=>window.fire('focus-timer-command',x),args.command);
+    if(cmd==='dispatch_focus_overlay_command')await p.evaluate(x=>window.fire('focus-timer-command',x),{token:args.token,command:args.command});
   });
   await widget.clock.setFixedTime(new Date('2026-12-17T10:48:00Z'));
   await widget.goto(url+'?window=focus-timer');
@@ -198,6 +202,18 @@ async function main(browser) {
     await shot(widget,'10-expanded');
     await button(widget,'Collapse timer details').click();
   }
+  for(const key of ['Enter','Space']){
+    await button(widget,'Expand timer details').press(key);
+    const collapse=button(widget,'Collapse timer details');
+    await collapse.waitFor();
+    assert.ok(await collapse.evaluate(el=>document.activeElement===el));
+    assert.ok(await widget.locator('.widget-actions button').evaluateAll(buttons=>buttons.every(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+    })));
+    await collapse.press(key);
+    await button(widget,'Expand timer details').waitFor();
+  }
   await button(p,'Take a break without ending session').click();
   await button(p,'Start Break').click();
   await widget.getByText('Break',{exact:true}).waitFor();
@@ -208,13 +224,28 @@ async function main(browser) {
   await button(widget,'Expand timer details').click();await button(widget,'End break').click();
   await button(p,'Resume').click();await button(widget,'Pause').waitFor();
   await button(widget,'Collapse timer details').click();
+  const staleToken=current.token;
   await button(widget,'Hide floating timer without stopping').click();
+  await display.waitFor({state:'hidden'});
+  assert.equal(current,null);
   await button(p,'Show floating timer').waitFor();
   await button(p,'Pause').click();await button(p,'Resume').click();
   await p.waitForTimeout(300);
   assert.deepEqual([opened,closed],[1,1]);
   await button(p,'Show floating timer').click();await button(p,'Hide floating timer').waitFor();
   assert.deepEqual([opened,closed],[2,1]);
+  assert.notEqual(current.token,staleToken);
+  await p.evaluate(token=>window.fire('focus-timer-command',{token,command:'toggle'}),staleToken);
+  await p.waitForTimeout(150);
+  assert.equal(current.running,true);
+  await button(widget,'Expand timer details').press('Enter');
+  await button(widget,'Take a break').press('Space');
+  await widget.getByText('Break',{exact:true}).waitFor();
+  await button(widget,'End break').press('Enter');
+  await button(widget,'Resume').press('Space');
+  await button(widget,'Pause').waitFor();
+  await button(widget,'Collapse timer details').press('Enter');
+  await button(widget,'Expand timer details').waitFor();
   const later=new Date(current.phaseStartedAtMs+(current.phaseBaseSecondsLeft+504)*1000);
   await p.clock.setFixedTime(later);await widget.clock.setFixedTime(later);
   await widget.getByText('Overtime',{exact:true}).waitFor();

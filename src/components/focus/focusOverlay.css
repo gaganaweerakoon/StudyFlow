@@ -65,3 +65,13 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
 .focus-widget[data-motion="false"] button { transition: none; }
 @keyframes reveal-details { from { opacity: 0; transform: translateY(-5px); } }
 @keyframes hide-details { to { opacity: 0; transform: translateY(-5px); } }
+
+.widget-grip, .widget-grip > div, .widget-meta > span { min-width: 0; }
+.widget-row button { flex-shrink: 0; }
+.widget-body { max-height: calc(100% - 66px); overflow: auto; }
+.widget-actions button { width: auto; flex: 1 0 auto; padding-inline: 5px; }
+.widget-actions { flex-wrap: wrap; padding-bottom: 5px; }
+.widget-actions button:focus-visible, .widget-row button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
