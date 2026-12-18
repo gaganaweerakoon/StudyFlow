@@ -15,13 +15,14 @@ assert.deepEqual(normalize([pair[1]]),[pair[1]])
 assert.deepEqual(normalize(normalize(pair)),normalize(pair))
 write('src/sleep.mjs',load('offline/sleep.mjs'))
 write('src/OfflineImport.tsx',load('offline/OfflineImport.tsx.in'))
-edit('src/main.tsx',s=>splice(s,'  const path =','  root.render(<p role="status"').replace('await openDesktopWorkspace();','await openDesktopWorkspace();\n    host.workspace.offlineAchievements=true;\n    window.offlineHost=host;'))
+edit('src/main.tsx',s=>"import { backupOnExit } from './OfflineImport';\n"+splice(s,'  const path =','  root.render(<p role="status"').replace('await openDesktopWorkspace();','await openDesktopWorkspace();\n    host.workspace.offlineAchievements=true;\n    window.offlineHost=host;').replace('await host.flush();', 'await host.flush(); await backupOnExit();'))
 // Keep the original assistant route, floating Pip, local history, focus timer overlay, updater and model usage.
 // Drop the account gates and calendar publishers only in this build.
 edit('src/App.tsx',s=>s.split('function AccountWorkspace(')[0].replace('<Onboarding/>','')
  .replace(/^import .* from '(?:\.\/companion\/DesktopPairing|\.\/integrations\/googleCalendar\/NativeCalendarSettingsCard|\.\/firebase\/[^']+|\.\/components\/auth\/[^']+|\.\/siteMode|\.\/browserWorkspace)';$/gm,'')+
-`export default function App({workspace,desktopUsage,desktopHistory}){
-return <ErrorBoundary><AppProvider workspace={workspace}><AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}><UpdateProvider><StudyFlowShell /></UpdateProvider></AssistantProvider></AppProvider></ErrorBoundary>
+`import {BackupSchedule} from './OfflineImport';
+export default function App({workspace,desktopUsage,desktopHistory}){
+return <ErrorBoundary><AppProvider workspace={workspace}><BackupSchedule /><AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}><UpdateProvider><StudyFlowShell /></UpdateProvider></AssistantProvider></AppProvider></ErrorBoundary>
 }`)
 write('src/firebase/AuthContext.tsx',`export const AuthProvider=({children})=>children
 const local={user:null,authReady:true,syncing:false,signingIn:false,profile:null}
@@ -43,10 +44,10 @@ edit('src/components/views/SettingsView.tsx',s=>{
               >
                 <div className="space-y-1">
                   <h3 id="offline-sqlite-import-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                    Import SQLite Database
+                    Local SQLite backups
                   </h3>
                   <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                    StudyFlow stores your planner, notes, and chat history on this PC. Validate any StudyFlow SQLite database, review counts, create an automatic rollback backup, and switch atomically. Calendar, Drive, and cloud account sync stay disabled.
+                    Keep the latest backup and seven earlier versions on this PC. Restore replaces the study workspace, including progress and rewards. Pip chat history and API keys stay unchanged.
                   </p>
                 </div>
                 <div className="pt-1">
@@ -71,15 +72,7 @@ edit('src-tauri/src/credentials.rs',s=>s.replace('StudyFlow/API/{provider}', 'St
 edit('src-tauri/src/main.rs',s=>{
  s=splice(s,'mod google;','mod credentials;')
  s=splice(s,'#[tauri::command]\nasync fn sync_replica_read','        .setup(|app|',`
-#[tauri::command]
-fn offline_copy(database:State<'_,WorkspaceDatabase>,revision:u64)->Result<String,String>{
- let path=&database.0;
- let saved=Storage::open(path).and_then(|db|db.load(Document::Workspace)).map_err(|e|e.to_string())?.ok_or("No saved workspace")?;
- if saved.revision!=revision{return Err("Workspace changed. Retry import.".into());}
- let dest=path.with_file_name(format!("StudyFlow-rollback-{}.studyflow.sqlite",uuid::Uuid::new_v4()));
- Storage::open(path).and_then(|db|db.backup_verified(&dest)).map_err(|e|e.to_string())?;
- Ok(dest.display().to_string())
-}
+${load('offline/commands.rs.in')}
 fn main(){
  tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -88,7 +81,7 @@ fn main(){
         .manage(focus_window::FocusOverlayState::default())
         .manage(updater::UpdaterState::default())
 `)
- s=splice(s,'            sync_replica_read,','            load_snapshot,','            offline_copy,\n')
+ s=splice(s,'            sync_replica_read,','            load_snapshot,','            offline_copy,\n            backup_info,\n')
  return splice(s,'            companion::companion_request,','        ])')
 })
 const app=load('src/App.tsx'),settings=load('src/components/views/SettingsView.tsx'),sidebar=load('src/components/shell/Sidebar.tsx'),native=load('src-tauri/src/main.rs')

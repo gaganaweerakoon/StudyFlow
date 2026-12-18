@@ -185,10 +185,20 @@ pub async fn download_app_update(
 
 #[tauri::command]
 pub async fn prepare_for_update_install(
+    app: AppHandle,
+    revision: Option<u64>,
     database: State<'_, WorkspaceDatabase>,
     target_version: String,
 ) -> Result<String, String> {
     let db_path = database.0.clone();
+    if app.config().identifier == "io.github.gaganaweerakoon.studyflowoffline" {
+        let root = tauri::Manager::path(&app).local_data_dir().map_err(|e| e.to_string())?.join("StudyFlow/Backups");
+        let expected = revision.ok_or("Save the workspace before updating")?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            studyflow_storage::offline_backup::save(&db_path, &root, expected, "update")
+                .map(|path| path.display().to_string()).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?;
+    }
     let safe_version = sanitize_version_tag(&target_version);
 
     tauri::async_runtime::spawn_blocking(move || {

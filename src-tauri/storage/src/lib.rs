@@ -1,3 +1,4 @@
+pub mod offline_backup;
 pub mod enrollment;
 pub mod restore;
 pub mod recovery;

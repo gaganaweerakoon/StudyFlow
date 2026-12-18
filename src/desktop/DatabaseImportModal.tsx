@@ -27,6 +27,7 @@ interface DatabaseImportModalProps {
   createRollbackBackup: (revision: number) => Promise<string | null>;
   onCompleteReload?: () => void;
   buttonLabel?: string;
+  readManaged?: () => Promise<InspectedDatabaseImport>;
 }
 
 const COUNT_ROWS: Array<{ key: keyof WorkspaceCounts; label: string }> = [
@@ -63,7 +64,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
   host,
   createRollbackBackup,
   onCompleteReload,
-  buttonLabel = 'Import SQLite Database',
+  buttonLabel = 'Import SQLite Database', readManaged,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -100,15 +101,21 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
     setResult(null);
   };
 
-  const handleFileChosen = async (file: File) => {
+  const handleFileChosen = async (file?: File) => {
     resetModal();
     setOpen(true);
     setStage('validating');
-    setStageMessage(`Checking integrity and schema of ${file.name}…`);
+    setStageMessage(`Checking integrity and schema of ${file?.name ?? 'backup'}…`);
     try {
+      if (!file && readManaged) {
+        setInspected(await readManaged());
+        setStage('preview');
+        return;
+      }
+      if (!file) throw new Error('Choose a backup file.');
       const { default: wasmUrl } = await import('sql.js/dist/sql-wasm.wasm?url');
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const info = await inspectSqliteDatabaseBytes(bytes, file.name, {
+      const info = await inspectSqliteDatabaseBytes(bytes, file.name + ' · ' + new Date(file.lastModified).toLocaleString(), {
         locateWasm: () => wasmUrl,
         stripCloudIntegrations: true,
       });
@@ -144,7 +151,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
     <>
       <button
         type="button"
-        onClick={() => fileInputRef.current?.click()}
+        onClick={() => readManaged ? void handleFileChosen() : fileInputRef.current?.click()}
         className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-[12.5px] font-semibold transition-opacity hover:opacity-95 cursor-pointer"
         style={{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }}
       >
@@ -199,10 +206,10 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h2 id="db-import-dialog-title" className="font-display text-[15px] font-semibold truncate">
-                    Import StudyFlow Database
+                    {readManaged ? 'Restore backup' : 'Import StudyFlow Database'}
                   </h2>
                   <p className="text-[11.5px] text-[var(--text-muted)] truncate">
-                    {inspected ? `${inspected.fileName} (${formatFileSize(inspected.fileSizeBytes)})` : 'Validated local SQLite replacement'}
+                    {inspected ? `${inspected.fileName} ${inspected.fileSizeBytes ? formatFileSize(inspected.fileSizeBytes) : ""}` : 'Validated local SQLite replacement'}
                   </p>
                 </div>
               </div>
@@ -279,7 +286,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                     <div>
                       <strong className="text-[var(--text-primary)]">Integrity verified</strong>{' '}
                       <span className="text-[var(--text-secondary)]">
-                        · {inspected.format === 'studyflow-v2' ? 'StudyFlow v2 Workspace' : 'Legacy v1 Migrated'} · SQLite quick_check OK
+                        · {inspected.format === 'studyflow-v2' ? 'StudyFlow v2 Workspace' : 'Legacy v1 Migrated'} · SQLite integrity check OK
                       </span>
                     </div>
                   </div>
@@ -454,7 +461,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => readManaged ? void handleFileChosen() : fileInputRef.current?.click()}
                     className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
                     style={{ border: '1px solid var(--border-subtle)' }}
                   >

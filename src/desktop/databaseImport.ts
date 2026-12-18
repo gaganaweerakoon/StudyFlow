@@ -116,7 +116,7 @@ export function hasSqliteMagicHeader(bytes: Uint8Array): boolean {
   return true;
 }
 
-function validateWorkspaceStructure(raw: unknown): WorkspaceSnapshot {
+export function validateWorkspaceStructure(raw: unknown): WorkspaceSnapshot {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('The database workspace document is malformed.');
   }
@@ -143,6 +143,16 @@ function validateWorkspaceStructure(raw: unknown): WorkspaceSnapshot {
     throw new Error('Workspace preferences are missing or corrupted.');
   }
 
+  for (const key of ['focusHistory','flashcards','exams','quizzes','decks','folders','challenges','notifications']) {
+    if (key in w && !Array.isArray(w[key])) throw new Error('Invalid ' + key + ' collection.');
+  }
+  const ids = new Set<string>();
+  for (const item of (w.focusHistory ?? []) as WorkspaceSnapshot['focusHistory']) {
+    if (!item?.id || ids.has(item.id) || typeof item.completedAt !== 'string' ||
+        !Number.isFinite(item.durationMinutes) || item.durationMinutes < 0)
+      throw new Error('Invalid or duplicate study record.');
+    ids.add(item.id);
+  }
   const sessions = w.sessions as Array<Record<string, unknown>>;
   for (const r of sessions) {
     if (
@@ -203,7 +213,7 @@ export async function inspectSqliteDatabaseBytes(
     // Hardened read-only inspection against malicious SQLite schemas/triggers
     db.run('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;');
 
-    const checkResult = db.exec('PRAGMA quick_check;');
+    const checkResult = db.exec('PRAGMA integrity_check;');
     const checkValue = String(checkResult[0]?.values?.[0]?.[0] ?? '').toLowerCase();
     if (checkValue !== 'ok') {
       throw new Error(`SQLite integrity check failed (${checkValue || 'corrupt pages'}).`);
@@ -387,6 +397,8 @@ export async function executeSafeDatabaseImport(params: {
     baselineRevision = host.getRevision();
     rollbackBackupPath = baselineRevision > 0 ? await createRollbackBackup(baselineRevision) : null;
 
+    if (baselineRevision > 0 && !rollbackBackupPath) throw new Error('A verified safety copy is required.');
+
     onStage?.('staging', 'Verifying workspace lock before atomic switch…');
     if (host.getRevision() !== baselineRevision || host.hasPending() || host.isBusy()) {
       throw new Error('Your workspace changed while preparing the import. No data was modified — please retry.');
@@ -400,6 +412,12 @@ export async function executeSafeDatabaseImport(params: {
       throw new Error('Database commit verification failed.');
     }
 
+    if (host.inspect) {
+      const reopened = await host.inspect();
+      if (!reopened || reopened.revision !== newRevision ||
+          canonical(reopened.data) !== canonical(inspected.workspace))
+        throw new Error('The write finished but verification failed. Reopen StudyFlow before continuing. Your safety copy is preserved.');
+    }
     onStage?.('complete', 'Workspace imported and verified.');
     return {
       ok: true,
@@ -425,4 +443,10 @@ export async function executeSafeDatabaseImport(params: {
       rolledBack,
     };
   }
+}
+
+// SQLite/Rust serializes object keys in a different order from JavaScript.
+function canonical(value: unknown) {
+  return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }

@@ -255,16 +255,20 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setErrorMessage(null);
     try {
       // 1. Flush any pending frontend workspace/note/assistant writes
-      const host = (window as unknown as { offlineHost?: { flush?: () => Promise<void> } }).offlineHost;
+      const host = (window as unknown as { offlineHost?: { flush?: () => Promise<void>; workspace: { writer: {getRevision():number; hasPending():boolean} } } }).offlineHost;
       await saveWorkspace();
       if (host?.flush) {
         await host.flush();
       }
       // 2. Checkpoint SQLite WAL and create a verified pre-update backup in Rust
       const { invoke } = await import('@tauri-apps/api/core');
+      const writer = host?.workspace.writer;
+      const revision = writer?.getRevision();
       const backupPath = await invoke<string>('prepare_for_update_install', {
-        targetVersion: availableUpdate.version,
+        targetVersion: availableUpdate.version, revision,
       });
+      if (writer && (writer.hasPending() || writer.getRevision() !== revision))
+        throw new Error('Workspace changed while backing up. Retry the update.');
       setPreUpdateBackupPath(backupPath);
       // 3. Install verified package and relaunch
       await invoke('install_and_relaunch_update');

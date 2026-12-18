@@ -1124,7 +1124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const readPlanCalendarOccupancy = useCallback((date: string) => planCalendarOccupancyOnDate(latestSnapshotRef.current, date), []);
   const focusTimerRunningRef = useRef(focusTimer.running);
   focusTimerRunningRef.current = focusTimer.running;
-  const savedSnapshot = useRef(initial?.focusClock?.timer.running && !focusTimer.running ? undefined : snapshot);
+  const savedSnapshot = useRef((workspace?.offlineAchievements && !initial) || (initial?.focusClock?.timer.running && !focusTimer.running) ? undefined : snapshot);
 
   const pendingSave = useRef<{ snapshot: WorkspaceSnapshot; promise: Promise<void> } | undefined>(undefined);
   const inFlightA04CommitRef = useRef<{ promise: Promise<void> } | null>(null);
