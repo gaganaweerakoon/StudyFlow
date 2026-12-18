@@ -32,7 +32,7 @@ export function Access({
               type="checkbox"
               role="switch"
               aria-label={permissions[key][0]}
-              className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+              className="relative cursor-pointer appearance-none h-5 w-9 shrink-0 rounded-full bg-slate-400 checked:bg-[var(--accent)] after:content-[''] after:absolute after:h-4 after:w-4 after:left-0.5 after:top-0.5 after:rounded-full after:bg-white checked:after:translate-x-4 focus-visible:outline-2"
               disabled={disabled}
               checked={grants[key]}
               onChange={(e) => {

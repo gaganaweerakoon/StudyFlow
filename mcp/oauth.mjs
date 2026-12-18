@@ -94,8 +94,7 @@ export function installOAuth(app, issuer, current, disconnect = () => {}) {
       if (pending.size >= 64) return res.sendStatus(429);
       pending.set(nonce, { session, client: clientId(client), params, expires: Date.now() + 300000 });
       res.set({
-        'Content-Security-Policy':
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://chatgpt.com",
+        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://chatgpt.com`,
         'Referrer-Policy': 'no-referrer',
         'X-Frame-Options': 'DENY',
       });
@@ -107,8 +106,14 @@ export function installOAuth(app, issuer, current, disconnect = () => {}) {
         maxAge: 300000,
       });
       res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Connect StudyFlow</title>
-        <main><h1>Allow ChatGPT to use StudyFlow?</h1>
-        <p>ChatGPT can read, change and delete study records in the connected desktop workspace, including private note text. Disconnect in StudyFlow to stop access.</p>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <style nonce="${nonce}">body{background:#f5f6fc;color:#1b2334;font:16px/1.5 system-ui,sans-serif}
+        main{max-width:460px;margin:6vh auto;background:white;border:1px solid #dde0eb;padding:32px;border-radius:20px}
+        h1{font-size:24px;margin:10px 0 12px}strong{font-size:13px;color:#5046e5;letter-spacing:1px}
+        p{color:#475569}label{font-weight:600}input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;border:1px solid #bbc3d5;border-radius:10px;margin:8px 0}
+        button{background:#5046e5;color:white;cursor:pointer;border:0;font-weight:600}</style>
+        <main><strong>STUDYFLOW / CHATGPT</strong><h1>Allow ChatGPT to use StudyFlow?</h1>
+        <p>ChatGPT can read study records. The switches in StudyFlow control private notes, edits and other actions. Disconnect in Advanced to stop access.</p>
         <p>Continue only if you opened this page from your own ChatGPT account.</p>
         <form action="/consent" method="post"><input type="hidden" name="nonce" value="${nonce}">
         <label>One-time code from StudyFlow <input required name="pin" type="password" autocomplete="off"></label>

@@ -16,7 +16,7 @@
     "tauri": "tauri",
     "mcp": "node --import tsx mcp/server.mjs",
     "build:mcp": "vite build --mode mcp --config vite.offline.config.ts",
-    "desktop:mcp": "bun run tauri build --config src-tauri/tauri.mcp.conf.json --no-bundle -- --locked --no-default-features --features offline"
+    "desktop:mcp": "node mcp/package-relay.mjs && bun run tauri build --config src-tauri/tauri.mcp.conf.json --no-bundle -- --locked --no-default-features --features mcp"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

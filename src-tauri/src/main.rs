@@ -8,6 +8,8 @@ mod google_loopback;
 mod companion;
 #[cfg(feature = "offline")]
 mod offline_commands;
+#[cfg(feature = "mcp")]
+mod mcp_relay;
 mod credentials;
 mod ocr;
 mod focus_window;
@@ -183,6 +185,9 @@ fn main() {
         .manage(companion::LocalCompanion::default())
         .manage(google::GoogleCalendarTokenCache::default());
 
+    #[cfg(feature = "mcp")]
+    let builder = builder.manage(mcp_relay::Relay::default());
+
     let builder = builder
         .setup(|app| {
             let directory = app.path().app_local_data_dir()?;
@@ -211,6 +216,10 @@ fn main() {
 
     #[cfg(feature = "offline")]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(feature = "mcp")]
+        mcp_relay::start_mcp_relay,
+        #[cfg(feature = "mcp")]
+        mcp_relay::stop_mcp_relay,
         offline_commands::offline_copy,
         offline_commands::backup_info,
         load_snapshot,

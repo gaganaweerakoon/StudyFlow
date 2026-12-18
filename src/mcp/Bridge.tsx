@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ZodError } from 'zod';
 import { useApp } from '../context/AppContext';
+import { invoke } from '@tauri-apps/api/core';
+import { Guide } from './Guide';
 import { Access } from './Setup';
 import { defaults, required, permissions, type Permission } from './permissions';
 import { StudyError } from './workspace';
@@ -57,16 +59,31 @@ export default function Bridge() {
     setChoices(grants.current);
   }
   const [activity, setActivity] = useState<string[]>([]);
+  const [manual, setManual] = useState(false);
+  const [host, setHost] = useState('');
+  const managed = useRef(false);
+  function stopRelay() {
+    if (managed.current)
+      void invoke('stop_mcp_relay').catch(() => setStatus('Close StudyFlow to stop the relay.'));
+    managed.current = false;
+  }
   const [busy, setBusy] = useState(false);
   const active = useRef<Connection | undefined>(undefined);
   const epoch = app.getTaskWorkspaceEpoch();
 
   async function connect(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const key = String(new FormData(event.currentTarget).get('key')).trim();
+    let key = String(new FormData(event.currentTarget).get('key') ?? '').trim();
     event.currentTarget.reset();
     setBusy(true);
     try {
+      if (!manual) {
+        const url = new URL(host.trim());
+        if (url.protocol !== 'https:' || url.href !== url.origin + '/' || url.username || url.password)
+          throw Error('origin');
+        key = await invoke<string>('start_mcp_relay', { origin: url.origin });
+        managed.current = true;
+      }
       const { id, pin, url } = await send(key, 'pair', {});
       if (epoch === undefined || epoch !== live.current.getTaskWorkspaceEpoch()) throw Error();
       active.current = { key, id, pin, url, epoch };
@@ -75,14 +92,18 @@ export default function Bridge() {
       setPin(pin);
       setStatus('');
     } catch {
+      stopRelay();
       setStatus(
-        'Could not pair. Check the desktop key, start the relay, or wait 30 seconds for a previous connection to expire.',
+        manual
+          ? 'Check the desktop key and relay. Wait 30 seconds if a previous connection has not expired.'
+          : 'Could not start the relay. Check the HTTPS address, packaged relay files and ports 43180 and 43181.',
       );
     } finally {
       setBusy(false);
     }
   }
   function stop(message: string) {
+    stopRelay();
     active.current = undefined;
     prior.current = undefined;
     grants.current = defaults();
@@ -214,10 +235,11 @@ export default function Bridge() {
         Connect this workspace to your ChatGPT account. Data you request passes through your HTTPS provider
         and ChatGPT. Never paste a key or pairing code into chat.
       </p>
+      <Guide />
       {connection ? (
         <div className="space-y-2">
           <p>
-            In ChatGPT developer mode, create an app with this MCP URL. Choose OAuth and dynamic client
+            In ChatGPT Plugins, add a custom MCP server with this URL. Choose OAuth and dynamic client
             registration, then authorize in your browser.
           </p>
           <p className="break-all select-text">{connection.url}</p>
@@ -252,22 +274,49 @@ export default function Bridge() {
         </div>
       ) : (
         <form className="space-y-2" onSubmit={connect}>
-          <p className="text-xs">
-            Start the relay on this PC with a trusted HTTPS origin. Forward only port 43180. Keep 43181
-            private.
-          </p>
-          <label className="block">
-            Desktop key from the relay
-            <input
-              className="block w-full rounded border p-2"
-              required
-              type="password"
-              name="key"
-              autoComplete="off"
-            />
+          <label className="block font-medium">
+            Connection method
+            <select
+              className="block mt-1 w-full rounded-lg p-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+              disabled={busy}
+              value={manual ? 'external' : 'managed'}
+              onChange={(e) => setManual(e.target.value === 'external')}
+            >
+              <option value="managed">Start the included relay</option>
+              <option value="external">Use a running relay</option>
+            </select>
           </label>
+          <p className="text-xs text-[var(--text-muted)]">
+            Use a trusted HTTPS address already forwarding to this PC on port 43180. Keep port 43181 private.
+          </p>
+          {manual ? (
+            <label className="block">
+              Desktop key from the relay
+              <input
+                className="block w-full rounded border p-2"
+                required
+                type="password"
+                name="key"
+                autoComplete="off"
+              />
+            </label>
+          ) : (
+            <label className="block font-medium">
+              Public HTTPS address
+              <input
+                className="block w-full mt-1 rounded-lg border border-[var(--border-subtle)] p-2"
+                required
+                type="url"
+                name="origin"
+                value={host}
+                placeholder="https://study.example.com"
+                onChange={(e) => setHost(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+          )}
           <button
-            className="rounded bg-indigo-600 text-white px-3 py-2"
+            className="rounded-lg bg-[var(--accent)] text-white px-3 py-2"
             disabled={busy || epoch === undefined}
           >
             Connect workspace

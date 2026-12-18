@@ -40,4 +40,6 @@ jobs:
             Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
           }
       - name: Exercise native WebView2 and reopen the disposable workspace
-        run: node --import tsx mcp/acceptance.mjs --native-ci
+        run: |
+          python -m pip install pywinauto==0.6.9
+          python mcp/windows-native.py

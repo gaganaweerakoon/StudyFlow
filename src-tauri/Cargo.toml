@@ -9,6 +9,7 @@ publish = false
 default = ["connected"]
 connected = []
 offline = []
+mcp = ["offline"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

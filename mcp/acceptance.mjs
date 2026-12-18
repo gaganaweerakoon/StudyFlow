@@ -30,7 +30,7 @@ let failSave = false;
 let raceEdit;
 try {
   if (!native) {
-    page = await browser.newPage();
+    page = await browser.newPage({ viewport: { width: 1370, height: 1020 } });
     page.setDefaultTimeout(6000);
     page.on('pageerror', (e) => console.error(e));
     await page.exposeFunction('native', async (cmd, { document, revision, data }) => {
@@ -81,12 +81,45 @@ try {
     await permission(name).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Enable for this connection' }).click();
   }
+  const capture = async (name, locator, options = {}) => {
+    if (process.env.MCP_GUIDE && !native) {
+      await page.waitForTimeout(400);
+      await locator.screenshot({
+        path: 'src/mcp/guide/' + name + '.jpg',
+        type: 'jpeg',
+        quality: 88,
+        animations: 'disabled',
+        ...options,
+      });
+    }
+  };
+  if (!process.env.MCP_GUIDE) {
+    await button('View screenshot guide').click();
+    for (let i = 0; i < 5; i++) {
+      const guide = page.getByRole('dialog');
+      await guide.locator('img').waitFor();
+      assert.ok(
+        await guide.locator('img').evaluate(async (el) => {
+          await el.decode();
+          return el.naturalWidth > 200;
+        }),
+      );
+      await guide.getByRole('button', { name: i === 4 ? 'Done' : 'Next', exact: true }).click();
+    }
+  }
+  await capture('setup', page.locator('#mcp-settings').locator('..').locator('..'));
   await permission('Edit study records').click();
+  await capture('confirm', page.getByRole('dialog'));
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await permission('Edit study records').isChecked(), false);
+  await page.getByRole('combobox', { name: 'Connection method' }).selectOption('external');
   await page.locator('input[name=key]').fill(relay.key);
   await button('Connect workspace').click();
   const pin = await page.locator('#mcp-settings code').innerText();
+  await capture('pair', page.locator('#mcp-settings'), {
+    mask: [page.locator('#mcp-settings code')],
+    maskColor: '#64748b',
+  });
   const unsigned = await fetch('http://127.0.0.1:43181/poll', {
     method: 'POST',
     headers: { origin, 'content-type': 'application/json' },
@@ -134,7 +167,14 @@ try {
   assert.ok(rejected.searchParams.has('error'));
   const auth = await fetch(base + '/authorize?' + query);
   assert.equal(auth.status, 200);
-  const nonce = (await auth.text()).match(/name="nonce" value="([^"]+)"/)[1];
+  const consentHTML = await auth.text();
+  if (process.env.MCP_GUIDE && !native) {
+    const consentPage = await browser.newPage();
+    await consentPage.setContent(consentHTML);
+    await capture('authorize', consentPage.locator('main'));
+    await consentPage.close();
+  }
+  const nonce = consentHTML.match(/name="nonce" value="([^"]+)"/)[1];
   const allowed = await fetch(base + '/consent', {
     method: 'POST',
     redirect: 'manual',
@@ -181,6 +221,8 @@ try {
   }
   await call('schema', { collection: 'notes' });
   const initial = await call('list', { collection: 'subjects' });
+  await page.locator('#mcp-settings code').waitFor({ state: 'detached' });
+  await capture('connected', page.locator('#mcp-settings'), { mask: [page.locator('#mcp-settings code')] });
   const changes = [
     { collection: 'subjects', alias: 's', values: { name: 'Physics' } },
     { collection: 'units', alias: 'u', values: { subjectId: '$s', title: 'Mechanics' } },
@@ -199,6 +241,7 @@ try {
   const args = { version: initial.version, changes };
   assert.match(await call('apply', args, true), /Disabled/);
   assert.match(await call('list', { collection: 'notes' }, true), /Private notes/);
+
   await enable('Edit study records');
   await enable('Private notes');
   assert.match(await call('apply', args, true), /Bulk changes/);

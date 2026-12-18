@@ -109,7 +109,12 @@ export function createRelay(publicUrl, desktopOrigin = 'http://tauri.localhost')
   local.post('/poll', (req, res) => {
     if (job && !job.sent) {
       job.sent = true;
-      return res.json({ job: job.id, call: job.call, expires: job.expires });
+      return res.json({
+        authorized: session.authorized === true,
+        job: job.id,
+        call: job.call,
+        expires: job.expires,
+      });
     }
     res.json({ authorized: session.authorized === true, consenting: !session.pin });
   });

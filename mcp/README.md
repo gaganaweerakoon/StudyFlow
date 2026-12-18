@@ -12,19 +12,16 @@ This is an opt-in, single-user Windows development build. It uses the **same loc
    .\src-tauri\target\release\studyflow.exe
    ```
 
-   The build uses the offline Rust feature, the MCP frontend, and a CSP that permits the loopback bridge. It skips bundling. Leave this app running.
+   The mcp Rust feature includes offline. Keep the studyflow-relay directory beside studyflow.exe. Both the Node runtime and relay script are checked against build-time SHA-256 hashes. No installer is built. Leave the app running.
 
 2. Configure a dedicated, trusted public HTTPS origin with a reverse proxy or tunnel to **http://127.0.0.1:43180 only** on this PC. Forward all paths, including OAuth discovery, with authorization headers and request bodies intact. Never expose port 43181, the Vite dev server or the database. Disable body, credential and query logging. For a temporary test, run `cloudflared tunnel --url http://127.0.0.1:43180` and use its assigned HTTPS origin. A new hostname requires new ChatGPT configuration.
 
-3. In another terminal at the repository root, substitute the actual origin without a path.
+3. Open **Settings → Advanced → ChatGPT MCP → View screenshot guide**. Choose **Start the included relay**, enter your HTTPS origin without /mcp, then select **Connect workspace**. StudyFlow starts the packaged relay and exchanges the desktop key locally. No desktop key is stored. The included relay stops on disconnect or when StudyFlow exits. No public host or tunnel is provisioned by entering the address.
 
-   ```powershell
-   node --import tsx mcp/server.mjs https://studyflow.example.com
-   ```
+4. If using a separately managed relay instead, start it with `node --import tsx mcp/server.mjs https://YOUR-HTTPS-HOST` and choose **Use a running relay**. Enter the desktop key only in Advanced. For either method, choose **Copy MCP URL** and keep the pairing code private.
 
-4. Open **Settings → Advanced → ChatGPT MCP** in StudyFlow. Enter the private desktop key printed in the terminal. Choose **Connect workspace**. Keep the displayed one-time code private.
-5. In a ChatGPT account with [developer mode and custom MCP write tools](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt/), create a custom app using the printed HTTPS URL ending in `/mcp`. Select OAuth and dynamic client registration. The relay supports PKCE S256, RFC 9207 and the stable ChatGPT callback. If the builder shows a callback-specific URL, set `STUDYFLOW_CHATGPT_CALLBACK` to that exact https://chatgpt.com/connector/oauth/… URL before starting the relay. Only enter the one-time code on your own HTTPS authorization page. Never paste either key into a conversation.
-6. Select the app in ChatGPT. Try “List my StudyFlow subjects. Create a Mechanics unit in Physics, a Dynamics chapter and a linked Markdown note explaining inertia. Preview the changes first.” Confirm the changes in StudyFlow, reopen the app and check again. Use **Disconnect ChatGPT** to revoke access. Stop the tunnel when finished.
+5. In [ChatGPT Plugins](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt/), select + and Add custom MCP server using the printed HTTPS URL ending in `/mcp`. Select OAuth and dynamic client registration. The relay supports PKCE S256, RFC 9207 and the stable ChatGPT callback. If the builder shows a callback-specific URL, use a separately managed relay and set `STUDYFLOW_CHATGPT_CALLBACK` to that exact https://chatgpt.com/connector/oauth/… URL before starting the relay. Only enter the one-time code on your own HTTPS authorization page. Never paste either key into a conversation.
+6. Select the app in ChatGPT. First request a subject list with every permission off. For a disposable write test, enable Private notes, Edit study records and Bulk changes. Try “List my StudyFlow subjects. Create a Mechanics unit in Physics, a Dynamics chapter and a linked Markdown note explaining inertia. Preview the changes first.” Confirm the changes in StudyFlow, reopen the app and check again. Use **Disconnect ChatGPT** to revoke access. Stop the tunnel when finished.
 
 The relay holds one desktop session and one OAuth grant in memory. Closing the app stops execution. A missing heartbeat for 30 seconds invalidates the session. Reconnect and reauthorize after disconnecting. Restarting the relay loses dynamic client registrations and may require recreating the custom app. A write already dispatched to SQLite can finish during disconnect. Read back the record after any interruption before retrying.
 
