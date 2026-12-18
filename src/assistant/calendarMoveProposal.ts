@@ -56,7 +56,7 @@ export function resolveCalendarMove(input:string, mention:string, subjectId:stri
   if(!name || name.length>300) return;
   const candidates=ws.sessions.filter(row=>row.subjectId===subjectId && row.date===oldDate && Number.isFinite(row.startHour) &&
     time(row.startHour)===oldTime && compareTitle(row.title)===name);
-  if(candidates.length!==1 || !ordinary(candidates[0]) || !candidates[0].id ||
+  if(candidates.length!==1 || candidates[0].status==='completed' || !ordinary(candidates[0]) || !candidates[0].id ||
       !Number.isFinite(candidates[0].durationHours) || candidates[0].durationHours <=0 ||
       ws.sessions.filter(row=>row.id===candidates[0].id).length!==1) return;
   const before=candidates[0];

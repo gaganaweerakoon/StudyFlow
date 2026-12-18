@@ -120,10 +120,11 @@ const prompt = `    const selectedId = explicitSourceId ?? (notesAllowed && expl
       memory: activePrivacy.memory,
       history: activePrivacy.history,
     };
-    const accepted = activePrivacy.confirmBeforeSend
+    const requested = activePrivacy.confirmBeforeSend
       ? await review(reviewed, control.signal, options?.turnContext?.disclosure ?? persistentChoice,
           canClassify ? 'classify' : 'chat', Boolean(isolated || pendingSource || focusIntent))
       : (options?.turnContext?.disclosure ?? persistentChoice);
+    const accepted = requested && Object.fromEntries(groups.map(key => [key, requested[key] && persistentChoice[key]])) as Choice;
     if (!accepted || !stillCurrent()) return cancelReview(accepted ? 'Context changed. Review your question again.' : '');
     turnContext.disclosure = accepted;
     const partial = !groups.every(key => accepted[key]);
@@ -137,6 +138,7 @@ const prompt = `    const selectedId = explicitSourceId ?? (notesAllowed && expl
     }
     usedGemini = canClassify && !partial;
 `;
+replace('    if (!stillMounted() || !confirmOnline(activePrivacy)) return;', '    if (!stillMounted()) return;');
 before('    const meaningInput =',prompt);
 between('    const meaningInput =', '    const meaning: Awaited<ReturnType<typeof interpretTurn>> =',
   "    const meaningInput = usedGemini ? reviewed.prompt : '';\n");
@@ -214,24 +216,6 @@ replace('            request => sendChat(request, key, control.signal),\n       
             }),
             '',`);
 
-// Always keep the original local title. No outbound title or chat digest.
-between('        if (status === \'complete\' && !taskDate && !sendsPracticeContext && shouldAutoTitle', '      }\n\n      const updated = mergeUsage([\n        ...records,\n        {\n          id: assistantId,');
-between('    const shouldAutoTitle =','    const previousTitle = preTitle;');
-between('  async function generateAiChatTitle(', '  const isCalendarRemoval =');
-replace('              // The existing automatic title request sees the same snippet as before.\n              interactiveTitleText = replacement;\n','');
-replace('    let interactiveTitleText: string | undefined;\n','');
-// Manual suggestion refresh respects persistent privacy controls without a recurring modal.
-replace('      buildActivityDigest({\n        conversations,\n        subjects: app.subjects,\n        notes: app.notes,',
-  '      buildActivityDigest({\n        conversations: [],\n        subjects: app.subjects,\n        notes: [],');
-before('      let rawText = \'\';\n      try {\n        for await (const event of sendChat(', `      const suggestion = snapshot({ prompt: 'Suggest study activities.', study: activitySummary.digest });
-      const activePrefPrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
-      const permission = activePrefPrivacy.confirmBeforeSend
-        ? await review(suggestion, control.signal, activePrefPrivacy)
-        : activePrefPrivacy;
-      if (!permission || !isTauri() || control.signal.aborted) { setStartersLoading(false); return; }
-`);
-replace("            context: '',\n            history: [],\n            prompt: buildStarterPrompt(activitySummary.digest),",
-  "            context: permission.study ? suggestion.study : '',\n            history: [],\n            prompt: suggestion.prompt,\n            clientContext: buildStarterPrompt(''),");
 // Progress-card review respects persistent privacy controls (study group required).
 between('    let body = \'\';\n    try {\n      for await (const event of sendChat({\n        provider: \'gemini\', model, maxOutput: settings.maxOutput,', '      }, keys.current.gemini, control.signal)) {',`    let body = '';
     const progress = snapshot({
