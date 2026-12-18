@@ -1,0 +1,35 @@
+name: StudyFlow Offline installer dcba4b0
+on:
+  push:
+    branches: ['build/offline-dcba4b0']
+    paths: ['.github/workflows/offline-dcba4b0.yml']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcba4b04a58cbe6534c29a01bae28f4614fcd70f
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: bun install
+      - name: Prepare offline desktop
+        run: node offline/prepare.mjs
+      - name: Build offline NSIS installer
+        run: |
+          Set-Content -Path setup.json -Value '{"bundle":{"createUpdaterArtifacts":false}}' -Encoding utf8
+          bun run tauri build --bundles nsis --config setup.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyFlow-Offline-Setup-dcba4b0
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
