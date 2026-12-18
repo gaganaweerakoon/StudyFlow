@@ -7,6 +7,8 @@ import { StudyFlowShell } from './components/shell/StudyFlowShell';
 import { BackupSchedule } from './OfflineImport';
 import { InterruptedFocus } from './components/focus/StudyRecordEditor';
 
+const ChatGPTBridge = import.meta.env?.MODE === 'mcp' ? React.lazy(() => import('./mcp/Bridge')) : null;
+
 /**
  * Explicit StudyFlow Offline application root.
  * Preserves local-first workspace, Pip assistant, focus recovery, backups, and updater
@@ -24,6 +26,7 @@ export default function OfflineApp({
   return (
     <ErrorBoundary>
       <AppProvider workspace={workspace}>
+        {ChatGPTBridge && <React.Suspense fallback={null}><ChatGPTBridge /></React.Suspense>}
         <BackupSchedule />
         <InterruptedFocus />
         <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>

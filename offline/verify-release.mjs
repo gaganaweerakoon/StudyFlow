@@ -6,13 +6,16 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const [directory, expected, sha] = process.argv.slice(2);
-const config = JSON.parse(readFileSync('src-tauri/tauri.offline.conf.json','utf8'));
+const mcp = process.argv.includes('--mcp');
+const config = JSON.parse(readFileSync('src-tauri/tauri.'+(mcp?'mcp':'offline')+'.conf.json','utf8'));
+if (mcp) assert.equal(config.plugins.updater.pubkey,JSON.parse(readFileSync('src-tauri/tauri.offline.conf.json','utf8')).plugins.updater.pubkey);
 const version = expected || config.version;
 const repo = 'gaganaweerakoon/StudyFlow';
 const base = 'https://github.com/'+repo+'/releases/';
-const filename = 'StudyFlow-Offline_'+version+'_x64-setup.exe';
+const filename = (mcp?'StudyFlow-MCP_':'StudyFlow-Offline_')+version+'_x64-setup.exe';
+const tag = 'v'+version+(mcp?'-mcp':'');
 const names = [filename,filename+'.sig','latest.json','SHA256SUMS.txt'];
-const url = name => base+'download/v'+version+'/'+name;
+const url = name => base+'download/'+tag+'/'+name;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 async function download(address) {
   const response=await fetch(address,{signal:AbortSignal.timeout(90000)});
@@ -55,10 +58,10 @@ assert.ok(!valid(damaged));
 if (published) {
   assert.ok(sha && version===config.version);
   const api='https://api.github.com/repos/'+repo;
-  const release=JSON.parse(await download(api+'/releases/latest'));
-  assert.equal(release.tag_name,'v'+version);
-  assert.ok(!release.draft && !release.prerelease);
-  assert.equal(JSON.parse(await download(api+'/commits/v'+version)).sha,sha);
+  const release=JSON.parse(await download(api+'/releases/'+(mcp?'tags/'+tag:'latest')));
+  assert.equal(release.tag_name,tag);
+  assert.ok(!release.draft && release.prerelease===mcp);
+  assert.equal(JSON.parse(await download(api+'/commits/'+tag)).sha,sha);
   assert.deepEqual(release.assets.map(a=>a.name).sort(),[...names].sort());
   for (const [i,name] of names.entries()){
     const asset=release.assets.find(a=>a.name===name);
@@ -66,7 +69,8 @@ if (published) {
     assert.equal(asset.size,files[i].length);
     assert.equal(asset.digest,'sha256:'+digest(files[i]));
   }
-  assert.ok(raw.equals(await download(base+'latest/download/latest.json')));
+  if (!mcp) assert.ok(raw.equals(await download(base+'latest/download/latest.json')));
+  else assert.notEqual(JSON.parse(await download(api+'/releases/latest')).tag_name,tag);
 }
 console.log('Verified',version,'signature and signed version, rejected tampering');
 for (const [i,name] of names.entries()) console.log(name,files[i].length,digest(files[i]));

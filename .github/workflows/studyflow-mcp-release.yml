@@ -1,0 +1,153 @@
+name: StudyFlow MCP Windows preview
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish tested MCP installer as a GitHub prerelease from main'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: studyflow-mcp-manual-release
+  cancel-in-progress: false
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: node offline/prepare.mjs
+      - run: node offline/pip-check.mjs
+      - run: node --import tsx --test mcp/*.test.mjs tests/studyflow-release.test.ts tests/refactor-*.test.ts src/desktop/workspaceHost.test.ts
+      - name: Prepare verified runtime and pinned updater key
+        env:
+          PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          $path = 'src-tauri/tauri.mcp.conf.json'
+          $cfg = Get-Content $path -Raw | ConvertFrom-Json
+          if (!$env:PUBLIC_KEY -or $cfg.plugins.updater.pubkey -cne $env:PUBLIC_KEY.Trim()) { throw 'Updater key mismatch' }
+          $cfg.bundle.createUpdaterArtifacts = $true
+          $cfg | ConvertTo-Json -Depth 12 | Set-Content $path -Encoding utf8
+          node mcp/package-relay.mjs
+      - name: Build signed Windows installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Missing signing key' }
+          bun run tauri build --config src-tauri/tauri.mcp.conf.json --bundles nsis -- --locked --no-default-features --features mcp
+      - name: Bundle release assets and verify signature and checksums
+        run: |
+          node mcp/release-assets.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          node offline/verify-release.mjs release-assets 2.1.4 $env:GITHUB_SHA --mcp
+      - name: Install, compare installed files and test native MCP through the installed app
+        timeout-minutes: 7
+        run: |
+          $setup = (Get-ChildItem release-assets/*-setup.exe).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'StudyFlow Preview'
+          $auth = Get-AuthenticodeSignature $setup
+          "Windows publisher status: $($auth.Status)"
+          $proc = Start-Process -FilePath $setup -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
+          $env:TEST_APP = Join-Path $dest 'studyflow.exe'
+          python offline/check-installed.py $env:TEST_APP src-tauri/target/release/studyflow.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Installed executable mismatch' }
+          foreach ($name in 'node.exe','relay.cjs','NOTICES.txt') {
+            $installed = Join-Path $dest "studyflow-relay/$name"
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash "src-tauri/target/mcp-resources/$name").Hash) { throw "Relay mismatch $name" }
+          }
+          $wv = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          if (!$wv) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile wvsetup.exe
+            if ((Get-AuthenticodeSignature ./wvsetup.exe).Status -ne 'Valid') { throw 'Invalid runtime installer signature' }
+            Start-Process ./wvsetup.exe -ArgumentList '/silent /install' -Wait
+          }
+          python -m pip install pywinauto==0.6.9
+          if ($LASTEXITCODE -ne 0) { throw 'UI test dependency failure' }
+          python mcp/windows-native.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyFlow-MCP-Windows-x64
+          path: release-assets/*
+          if-no-files-found: error
+  migration:
+    needs: installer
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-MCP-Windows-x64
+          path: release-assets
+      - name: Rehearse upgrade from the current stable installation
+        env:
+          BASELINE: '2.1.3'
+          MCP_CANDIDATE: 'true'
+        run: |
+          node offline/verify-release.mjs release-assets 2.1.4 $env:GITHUB_SHA --mcp
+          if ($LASTEXITCODE -ne 0) { throw 'Installer verification failed' }
+          python -m pip install pywinauto==0.6.9
+          if ($LASTEXITCODE -ne 0) { throw 'UI test dependency failure' }
+          $env:CANDIDATE = (Get-ChildItem release-assets/*-setup.exe).FullName
+          python offline/upgrade-ui.py
+  publish:
+    needs: migration
+    if: github.ref == 'refs/heads/main' && inputs.publish_release == true
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-MCP-Windows-x64
+          path: release-assets
+      - name: Publish the verified preview without replacing the stable updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node offline/verify-release.mjs release-assets 2.1.4 $env:GITHUB_SHA --mcp
+          if ($LASTEXITCODE -ne 0) { throw 'Installer verification failed' }
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          $head = gh api "$repo/branches/main" --jq .commit.sha
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'Main changed. Retest first.' }
+          $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head&event=push" --jq '.workflow_runs[0].conclusion'
+          if ($LASTEXITCODE -ne 0 -or $checks -ne 'success') { throw 'Source checks must pass first' }
+          $stable = gh api "$repo/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0 -or $stable -ne 'v2.1.3') { throw 'Unexpected stable release' }
+          $tag = 'v2.1.4-mcp'
+          $refs = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
+          if ($LASTEXITCODE -ne 0 -or $refs -contains "refs/tags/$tag") { throw 'Expected a fresh preview tag' }
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --prerelease --latest=false --title 'StudyFlow 2.1.4 — ChatGPT MCP preview for Windows x64' --notes-file mcp/RELEASE.md
+      - name: Verify public assets, signature, tag and stable feed isolation
+        run: |
+          for ($i = 0; $i -lt 8; $i++) {
+            node offline/verify-release.mjs public 2.1.4 $env:GITHUB_SHA --mcp
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep 10
+          }
+          throw 'Public verification failed'

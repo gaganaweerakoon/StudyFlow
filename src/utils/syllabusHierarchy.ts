@@ -114,7 +114,7 @@ export function mergeImportedChapters(subject: Subject, incoming: IncomingChapte
   return { ...normalized, units, chapters };
 }
 
-export interface SyllabusLinks { unitIds?: string[]; chapterIds?: string[] }
+export interface SyllabusLinks { unitIds?: string[]; chapterIds?: string[]; topicIds?: string[] }
 export interface SyllabusScope { subjectId: string; unitId?: string; chapterId?: string }
 
 /** Links use stable IDs; unit membership of a chapter is always derived, never duplicated. */
@@ -123,13 +123,16 @@ export function sanitizeSyllabusLinks(subject: Subject | undefined, links: Sylla
   const normalized = normalizeSyllabus(subject);
   const unitIds = [...new Set(links.unitIds ?? [])].filter(id => normalized.units?.some(unit => unit.id === id));
   const chapterIds = [...new Set(links.chapterIds ?? [])].filter(id => normalized.chapters.some(ch => ch.id === id));
-  return unitIds.length || chapterIds.length ? { unitIds, chapterIds } : undefined;
+  const validTopics = new Set(normalized.chapters.flatMap(ch => ch.topics.map(t => t.id)));
+  const topicIds = [...new Set(links.topicIds ?? [])].filter(id => validTopics.has(id));
+  return unitIds.length || chapterIds.length || topicIds.length ? { unitIds, chapterIds, ...(topicIds.length ? {topicIds} : {}) } : undefined;
 }
 export function matchesSyllabusScope(item: {subjectId: string; syllabusLinks?: SyllabusLinks}, subject: Subject | undefined, scope: SyllabusScope): boolean {
   if (scope.subjectId && item.subjectId !== scope.subjectId) return false;
   const links = item.syllabusLinks;
-  if (scope.chapterId) return !!links?.chapterIds?.includes(scope.chapterId);
-  if (scope.unitId) return !!links?.unitIds?.includes(scope.unitId) || !!subject && normalizeSyllabus(subject).chapters.some(ch => ch.unitId === scope.unitId && links?.chapterIds?.includes(ch.id));
+  const covers = (ch: ChapterItem) => !!links?.chapterIds?.includes(ch.id) || ch.topics.some(t => links?.topicIds?.includes(t.id));
+  if (scope.chapterId) return !!links?.chapterIds?.includes(scope.chapterId) || !!subject?.chapters.some(ch => ch.id === scope.chapterId && covers(ch));
+  if (scope.unitId) return !!links?.unitIds?.includes(scope.unitId) || !!subject && normalizeSyllabus(subject).chapters.some(ch => ch.unitId === scope.unitId && covers(ch));
   return true;
 }
 export function removeChapterLink<T extends {subjectId: string; syllabusLinks?: SyllabusLinks}>(item: T, subjectId: string, chapterId: string): T {
@@ -142,6 +145,7 @@ export function syllabusLinkLabels(subject: Subject | undefined, links: Syllabus
   return [
     ...(normalized.units ?? []).flatMap((unit, index) => links.unitIds?.includes(unit.id) ? [formatUnitTitle(index + 1, unit.title)] : []),
     ...normalized.chapters.flatMap(ch => links.chapterIds?.includes(ch.id) ? [formatChapterTitle(normalized, ch)] : []),
+    ...normalized.chapters.flatMap(ch => ch.topics.filter(t => links.topicIds?.includes(t.id)).map(t => t.title)),
   ];
 }
 
@@ -150,10 +154,10 @@ export function parseSyllabusLinks(subject: Subject | undefined, raw: unknown): 
   if (raw === undefined) return {valid: true};
   if (!subject || !raw || typeof raw !== 'object' || Array.isArray(raw)) return {valid:false};
   const data = raw as Record<string, unknown>;
-  if (Object.keys(data).some(key => key !== 'unitIds' && key !== 'chapterIds')) return {valid:false};
-  for (const key of ['unitIds','chapterIds'] as const) if (data[key] !== undefined && (!Array.isArray(data[key]) || (data[key] as unknown[]).length > 100 || (data[key] as unknown[]).some(id=>typeof id !== 'string'))) return {valid:false};
-  const requested = {unitIds:[...new Set((data.unitIds ?? []) as string[])],chapterIds:[...new Set((data.chapterIds ?? []) as string[])]};
+  if (Object.keys(data).some(key => key !== 'unitIds' && key !== 'chapterIds' && key !== 'topicIds')) return {valid:false};
+  for (const key of ['unitIds','chapterIds','topicIds'] as const) if (data[key] !== undefined && (!Array.isArray(data[key]) || (data[key] as unknown[]).length > 100 || (data[key] as unknown[]).some(id=>typeof id !== 'string'))) return {valid:false};
+  const requested = {unitIds:[...new Set((data.unitIds ?? []) as string[])],chapterIds:[...new Set((data.chapterIds ?? []) as string[])],topicIds:[...new Set((data.topicIds ?? []) as string[])]};
   const links = sanitizeSyllabusLinks(subject, requested);
-  if ((links?.unitIds?.length ?? 0) !== requested.unitIds.length || (links?.chapterIds?.length ?? 0) !== requested.chapterIds.length) return {valid:false};
+  if ((links?.unitIds?.length ?? 0) !== requested.unitIds.length || (links?.chapterIds?.length ?? 0) !== requested.chapterIds.length || (links?.topicIds?.length ?? 0) !== requested.topicIds.length) return {valid:false};
   return {valid:true, links:links ?? {unitIds:[],chapterIds:[]}};
 }

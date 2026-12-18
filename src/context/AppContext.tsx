@@ -194,6 +194,7 @@ import {
 
 
 interface AppContextValue {
+  runMcp?: (input: unknown, authorized: () => boolean) => Promise<unknown>;
   cabinet?: Cabinet;
   pipWriteReceipts: Record<string, PipWriteReceipt>;
   recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
@@ -570,6 +571,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
   const restoreBrowserWorkspace = reviewedFixture ? undefined : workspace?.writer.restoreBrowserWorkspace;
   const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
+  const [mcpReceipts, setMcpReceipts] = useState<WorkspaceSnapshot['mcpReceipts']>(initial?.mcpReceipts);
+  const mcpCheckpoint = useRef<import('../mcp/workspace').Checkpoint | undefined>(undefined);
   const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
   const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
     setPipWriteReceipts(previous => ({ ...previous, [key]: receipt }));
@@ -893,10 +896,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
     ...(achievements ? {achievements} : {}), ...(sampleWorkspace ? {sampleWorkspace} : {}),
-    pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
+    ...(mcpReceipts?.length ? {mcpReceipts} : {}), pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
     ...(nativeCalendarSync ? { nativeCalendarSync } : {}),
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [achievements, sampleWorkspace, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [achievements, sampleWorkspace, mcpReceipts, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -2780,6 +2783,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
+  const unlinkRemovedTopics = useCallback((subjectId: string, ids: Set<string>) => {
+    if (!ids.size) return;
+    const unlink = <T extends {subjectId: string; syllabusLinks?: SyllabusLinks},>(item: T): T => {
+      const links = item.syllabusLinks;
+      if (item.subjectId !== subjectId || !links?.topicIds?.some(id => ids.has(id))) return item;
+      return {...item, syllabusLinks: {...links, topicIds: links.topicIds.filter(id => !ids.has(id))}};
+    };
+    setNotes(rows => rows.map(unlink));
+    setDecks(rows => rows.map(unlink));
+    setQuizzes(rows => rows.map(unlink));
+    setTasks(rows => rows.map(t => t.subjectId === subjectId && t.topicId && ids.has(t.topicId) ? {...t, topicId: undefined} : t));
+  }, []);
+
   const deleteTopic = useCallback(
     (subjectId: string, chapterId: string, topicId: string) => {
       setSubjects((prev) =>
@@ -2795,9 +2811,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           };
         })
       );
+      unlinkRemovedTopics(subjectId, new Set([topicId]));
       pushToast('Topic removed');
     },
-    [pushToast]
+    [pushToast, unlinkRemovedTopics]
   );
 
   type CompletedTaskAttempt = {
@@ -2910,9 +2927,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setNotes(previous => previous.map(note => removeChapterLink(note, subjectId, chapterId)));
       setDecks(previous => previous.map(deck => removeChapterLink(deck, subjectId, chapterId)));
       setQuizzes(previous => previous.map(quiz => removeChapterLink(quiz, subjectId, chapterId)));
+      const chapter = latestSnapshotRef.current.subjects.find(s => s.id === subjectId)?.chapters.find(c => c.id === chapterId);
+      if (chapter) unlinkRemovedTopics(subjectId, new Set(chapter.topics.map(t => t.id)));
       pushToast('Chapter deleted; linked resources kept');
     },
-    [pushToast]
+    [pushToast, unlinkRemovedTopics]
   );
 
   // Task mutations
@@ -3943,6 +3962,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         throw new Error(LOCAL_RECOVERY_RELOAD);
       }
       flushSync(() => {
+        setMcpReceipts(replacement.mcpReceipts);
+        mcpCheckpoint.current = undefined;
         setSubjects(replacement.subjects);
         setTasks(replacement.tasks);
         setSessions(replacement.sessions);
@@ -4040,6 +4061,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     },
   } : undefined;
 
+  // A remote request uses the same exclusive writer and live state as a local
+  // edit. Only the explicit MCP build can load this adapter. Never accept a
+  // replacement snapshot, arbitrary table name, or persistence command.
+  const runMcp: AppContextValue['runMcp'] = import.meta.env?.MODE === 'mcp' && exactWriter &&
+    !workspace?.desktopSession && !demo ? (input, authorized) => queueExclusiveWorkspaceWrite(async () => {
+      const {prepare, tables, StudyError} = await import('../mcp/workspace');
+      const ready = () => authorized() && mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+        !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !exactWriter.isFenced?.() &&
+        !goalLinkWritesPendingNow() && !localReplacementRequests.current && !studyResetRequests.current &&
+        issuedCalendarWrites.current === latestSettledCalendarWrites.current &&
+        issuedFlashcardUpdates.current === latestFlashcardReview.current.settled;
+      if (!ready()) throw new StudyError('Workspace busy or disconnected.');
+      await saveLatestOrdinaryWorkspace();
+      const base = latestSnapshotRef.current;
+      if (!ready() || base !== savedSnapshot.current || exactWriter.hasPending() || exactWriter.isBusy())
+        throw new StudyError('Changes are pending. Wait for the app to finish saving.');
+      const epoch = taskWorkspaceEpochRef.current;
+      const {next, result} = prepare(base, input, mcpCheckpoint.current?.epoch === epoch ? mcpCheckpoint.current : undefined);
+      if ('replayed' in result) {
+        const persisted = await exactWriter.inspect();
+        if (!ready() || persisted?.revision !== exactWriter.getRevision() ||
+            canonicalJsonSha256(persisted?.data.mcpReceipts) !== canonicalJsonSha256(base.mcpReceipts))
+          throw new StudyError('Could not verify the stored operation receipt.');
+      }
+      if (!next) return result;
+      const timerChange = next.focusClock !== base.focusClock;
+      const changed = tables.filter(key => next[key] !== base[key]);
+      if (phoneSwitchWrite.current || latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current)
+        throw new StudyError('Wait for pending timer actions.');
+      if (!ready()) throw new StudyError('Authorization expired.');
+      workspaceReplacementRef.current = true;
+      localReplacementWriting.current = true;
+      try {
+        const revision = await exactWriter.saveExact(next, () => {
+          savedSnapshot.current = next;
+          if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
+          // If a local editor raced this batch, keep all of its edits and let
+          // the ordinary writer persist that state. Do not adopt half a batch.
+          if (tables.some(key => latestSnapshotRef.current[key] !== base[key]) ||
+              latestSnapshotRef.current.focusClock !== base.focusClock) return;
+          flushSync(() => {
+            const adopt = <K extends typeof tables[number],>(key: K, set: React.Dispatch<React.SetStateAction<WorkspaceSnapshot[K]>>) => {
+              if (next[key] !== base[key]) set(current => current === base[key] ? next[key] : current);
+            };
+            if (timerChange && next.focusClock) {
+              pipFocusTimerEpoch.current++;
+              setUnfencedFocusTimer(next.focusClock.timer);
+            }
+            adopt('mcpReceipts', setMcpReceipts);
+            adopt('subjects', setSubjects);
+            adopt('tasks', setTasks);
+            adopt('goals', setGoals);
+            adopt('sessions', setSessions);
+            adopt('folders', setFolders);
+            adopt('notes', setNotes);
+            adopt('decks', setDecks);
+            if (next.flashcards !== base.flashcards || next.cardReviews !== base.cardReviews)
+              dispatchFlashcardUpdate(() => ({cards:next.flashcards,history:next.cardReviews ?? {}}));
+            adopt('xpPoints', setXpPoints);
+            adopt('exams', setExams);
+            adopt('quizzes', setQuizzes);
+            adopt('focusHistory', setFocusHistory);
+          });
+        });
+        // A local edit may land during native I/O. If the remote batch wasn't
+        // adopted, persist and verify the full local snapshot before unblocking.
+        if (mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+            latestSnapshotRef.current.mcpReceipts !== next.mcpReceipts) {
+          const local = latestSnapshotRef.current;
+          try {
+            const rollback = await exactWriter.saveExact(local);
+            const stored = await exactWriter.inspect();
+            if (stored?.revision !== rollback || canonicalJsonSha256(stored.data)!==canonicalJsonSha256(local)) throw Error();
+            savedSnapshot.current = local;
+          } catch {
+            const message = 'Concurrent edit recovery failed. Reopen StudyFlow and check the workspace.';
+            exactWriter.fence?.(message);
+            setSaveError(message);
+            throw new StudyError(message);
+          }
+          throw new StudyError('A local edit arrived. The remote batch was rolled back. Read the workspace again.');
+        }
+        const actual = await exactWriter.inspect();
+        const live = latestSnapshotRef.current;
+        if (actual?.revision !== revision ||
+            (timerChange && canonicalJsonSha256(actual.data.focusClock)!==canonicalJsonSha256(next.focusClock)) ||
+            changed.some(key => canonicalJsonSha256(actual.data[key]) !== canonicalJsonSha256(next[key]))) {
+          const message = 'The stored workspace changed unexpectedly. Reopen StudyFlow before editing.';
+          exactWriter.fence?.(message);
+          setSaveError(message);
+          throw new StudyError(message);
+        }
+        if (!mountedWorkspaceRef.current || !authorized() ||
+            (timerChange && (live.focusClock?.timer.runId !== next.focusClock?.timer.runId ||
+              live.focusClock?.timer.running !== next.focusClock?.timer.running || live.focusClock?.timer.phase !== next.focusClock?.timer.phase)) ||
+            changed.some(key => live[key] !== next[key]))
+          throw new StudyError('Write could not be verified. Check the app before retrying.');
+        if (Object.keys(next).every(k => Reflect.get(live,k) === Reflect.get(next,k))) savedSnapshot.current = live;
+        mcpCheckpoint.current = 'undone' in result ? undefined : {before:base,after:next,epoch};
+        pushToast('ChatGPT updated your StudyFlow workspace');
+        return {...result, saved: true, revision};
+      } finally {
+        localReplacementWriting.current = false;
+        workspaceReplacementRef.current = false;
+        if (mountedWorkspaceRef.current && exactWriterRef.current === exactWriter && !exactWriter.isFenced?.())
+          void saveLatestOrdinaryWorkspace().catch(() => {});
+      }
+    }) : undefined;
+
   const getBackupWorkspaceState = () => {
     if (workspace && !restoreBrowserWorkspace) {
       throw new DriveBackupError('transport_error', 'This workspace is unavailable for Google Drive backup.');
@@ -4101,6 +4231,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setAccentColor(replacement.accentColor);
       setDensity(replacement.density);
       setDashboardWidgets(replacement.dashboardWidgets);
+      setMcpReceipts(replacement.mcpReceipts);
+      mcpCheckpoint.current = undefined;
       setSubjects(replacement.subjects);
       setTasks(replacement.tasks);
       setSessions(replacement.sessions);
@@ -4189,6 +4321,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setTasks(INITIAL_TASKS);
     setSessions(INITIAL_SESSIONS);
     setRemovedOccurrences([]);
+    setMcpReceipts(undefined);
+    mcpCheckpoint.current = undefined;
     setArchive(undefined);
     setGoals(INITIAL_GOALS);
     setFolders(INITIAL_FOLDERS);
@@ -4254,6 +4388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        runMcp,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,

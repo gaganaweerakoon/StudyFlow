@@ -57,6 +57,7 @@ type SettingsSection =
   | 'notifications'
   | 'assistant'
   | 'backup'
+  | 'advanced'
   | 'updates';
 
 const SECTIONS: {
@@ -72,6 +73,10 @@ const SECTIONS: {
   { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
   { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
+
+if (import.meta.env?.MODE === 'mcp') SECTIONS.push({
+  id: 'advanced', label: 'Advanced', description: 'ChatGPT MCP & permissions', icon: ShieldCheck,
+});
 
 export const SettingsView: React.FC = () => {
   const {
@@ -211,7 +216,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Consolidated 6-Category Navigation */}
+        {/* Settings navigation */}
         <nav
           aria-label="Settings categories"
           className="lg:col-span-3 rounded-xl p-2 space-y-1"
@@ -251,6 +256,7 @@ export const SettingsView: React.FC = () => {
 
         {/* Settings Main Content */}
         <div className="lg:col-span-9 rounded-xl p-5 space-y-6" style={surfaceStyle}>
+          {import.meta.env?.MODE === 'mcp' && section === 'advanced' && <div id="mcp-settings" />}
           {/* 1. GENERAL */}
           {section === 'general' && (
             <div className="space-y-6">

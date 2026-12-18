@@ -55,7 +55,7 @@ export function SyllabusLinkPicker({
     [groups],
   );
 
-  const selectedCount = (links?.unitIds?.length ?? 0) + (links?.chapterIds?.length ?? 0);
+  const selectedCount = (links?.unitIds?.length ?? 0) + (links?.chapterIds?.length ?? 0) + (links?.topicIds?.length ?? 0);
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const matches = (text: string) =>
@@ -68,7 +68,7 @@ export function SyllabusLinkPicker({
         const unitLabel = formatUnitTitle(group.number, group.unit.title);
         const unitMatches = matches(unitLabel);
         const matchingChapters = group.chapters.filter(
-          (ch) => unitMatches || matches(formatChapterTitle(resolvedSubject, ch)),
+          (ch) => unitMatches || matches(formatChapterTitle(resolvedSubject, ch)) || ch.topics.some(t => matches(t.title)),
         );
         if (!unitMatches && matchingChapters.length === 0) return null;
         return { ...group, unitLabel, matchingChapters };
@@ -76,14 +76,11 @@ export function SyllabusLinkPicker({
       .filter((g): g is NonNullable<typeof g> => g !== null);
   }, [groups, resolvedSubject, normalizedQuery]);
 
-  const toggle = (kind: 'unitIds' | 'chapterIds', id: string) => {
+  const toggle = (kind: keyof SyllabusLinks, id: string) => {
     const ids = new Set(links?.[kind] ?? []);
     if (ids.has(id)) ids.delete(id);
     else ids.add(id);
-    onChange({
-      unitIds: kind === 'unitIds' ? [...ids] : [...(links?.unitIds ?? [])],
-      chapterIds: kind === 'chapterIds' ? [...ids] : [...(links?.chapterIds ?? [])],
-    });
+    onChange({ ...links, [kind]: [...ids] });
   };
 
   const pickerBody = (
@@ -127,7 +124,7 @@ export function SyllabusLinkPicker({
                 aria-label="Search syllabus links"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter units or chapters…"
+                placeholder="Filter units, chapters or topics…"
                 className="w-full h-8 rounded-lg pl-8 pr-7 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
@@ -156,7 +153,7 @@ export function SyllabusLinkPicker({
           >
             {filteredGroups.length === 0 ? (
               <div className="px-3 py-4 text-center text-[12px] text-[var(--text-muted)]">
-                No matching units or chapters.
+                No matching units, chapters or topics.
               </div>
             ) : (
               filteredGroups.map(({ unit, unitLabel, matchingChapters }) => {
@@ -191,28 +188,43 @@ export function SyllabusLinkPicker({
                         {matchingChapters.map((ch) => {
                           const chChecked = links?.chapterIds?.includes(ch.id) ?? false;
                           return (
-                            <label
-                              key={ch.id}
-                              className="flex items-center gap-2.5 min-h-[32px] px-2 py-1 rounded-md cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
-                              style={{
-                                backgroundColor: chChecked ? 'var(--accent-soft)' : undefined,
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={chChecked}
-                                onChange={() => toggle('chapterIds', ch.id)}
-                                className="w-3.5 h-3.5 rounded accent-[var(--accent)] shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                              />
-                              <span className="flex-1 min-w-0 text-[12.5px] text-[var(--text-secondary)] truncate">
-                                {formatChapterTitle(resolvedSubject, ch)}
-                                {ch.archived ? (
-                                  <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
-                                    Archived
-                                  </span>
-                                ) : null}
-                              </span>
-                            </label>
+                            <React.Fragment key={ch.id}>
+                              <label
+                                className="flex items-center gap-2.5 min-h-[32px] px-2 py-1 rounded-md cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
+                                style={{
+                                  backgroundColor: chChecked ? 'var(--accent-soft)' : undefined,
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={chChecked}
+                                  onChange={() => toggle('chapterIds', ch.id)}
+                                  className="w-3.5 h-3.5 rounded accent-[var(--accent)] shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                                />
+                                <span className="flex-1 min-w-0 text-[12.5px] text-[var(--text-secondary)] truncate">
+                                  {formatChapterTitle(resolvedSubject, ch)}
+                                  {ch.archived ? (
+                                    <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
+                                      Archived
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </label>
+                              {ch.topics.length > 0 && (
+                                <details className="ml-8 text-xs text-[var(--text-secondary)]"
+                                  open={!!normalizedQuery && ch.topics.some(t => matches(t.title))}>
+                                  <summary className="cursor-pointer py-1">Topics ({ch.topics.length})</summary>
+                                  {ch.topics.map(t => (
+                                    <label key={t.id} className="flex cursor-pointer items-center gap-2 py-1">
+                                      <input type="checkbox" className="accent-[var(--accent)]"
+                                        checked={links?.topicIds?.includes(t.id) ?? false}
+                                        onChange={() => toggle('topicIds', t.id)} />
+                                      {t.title}
+                                    </label>
+                                  ))}
+                                </details>
+                              )}
+                            </React.Fragment>
                           );
                         })}
                       </div>
@@ -226,7 +238,7 @@ export function SyllabusLinkPicker({
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-[11.5px] text-[var(--text-muted)]">
               {selectedCount === 0 ? (
-                'Not linked to a unit or chapter'
+                'No syllabus links'
               ) : (
                 <>
                   <span className="font-mono-num tabular-nums font-medium text-[var(--text-secondary)]">
@@ -264,7 +276,7 @@ export function SyllabusLinkPicker({
         </>
       ) : (
         <p className="text-[12px] text-[var(--text-muted)] py-1">
-          Select a subject above to link specific units or chapters.
+          Select a subject above to link specific units, chapters or topics.
         </p>
       )}
     </div>
