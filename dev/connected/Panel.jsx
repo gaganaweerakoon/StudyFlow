@@ -73,13 +73,15 @@ function Pilot(){
     {view&&<>
       <p>{view.online?'Connected':view.mode==='linked'?'Offline':'On this device'} · {view.pending} pending · {view.unshared} local only · {view.reviews.length+view.overlaps.length} to review</p>
       <p>Last confirmed · {view.lastConfirmed?new Date(view.lastConfirmed).toLocaleString():'Never'} {view.paused&&' · Paused '+view.paused}</p>
-      {phone&&!view.task&&<button onClick={()=>run('capture',new Date().toISOString().slice(0,10))}>Create Physics task and 90 min plan</button>}
+      {phone&&!view.planned&&<button onClick={()=>run('capture')}>
+        {view.task?'Finish saving the 90 min plan':'Create Physics task and 90 min plan'}
+      </button>}
       {view.task&&<article><strong>{view.task.title}</strong>
         <p>Physics · {view.planned??0} min planned · {view.milestones.length} milestone complete</p>
         <label>New title<input value={title} onChange={e=>rename(e.target.value)} maxLength={120}/></label>
         <button disabled={!title.trim()} onClick={()=>run('edit',title.trim(),view.task.revision)}>Rename</button>
         <button disabled={view.task.completed} onClick={()=>run('edit',null,view.task.revision)}>{view.task.completed?'Completed':'Complete task'}</button>
-        {phone&&(view.timer?.id?<div><p>{view.timer.paused?'On break':'Focusing'} · started {new Date(view.timer.wall).toLocaleTimeString()}</p>
+        {phone&&Boolean(view.planned)&&(view.timer?.id?<div><p>{view.timer.paused?'On break':'Focusing'} · started {new Date(view.timer.wall).toLocaleTimeString()}</p>
           <button onClick={()=>run('timer',view.timer.paused?'resume':'pause')}>{view.timer.paused?'Resume':'Take break'}</button>
           <button onClick={()=>run('timer','finish')}>Finish</button></div>:<button onClick={()=>run('timer','start')}>Start subject timer</button>)}
       </article>}

@@ -95,7 +95,7 @@ export function openStudy(platform,port,{now=Date.now,wait}={}){
     requirePilot(result.status==='committed')
   }
   // A resumable, deterministic subject/task/block graph for the first journey.
-  async function capture(date){
+  async function capture(date=localClock('Asia/Colombo')(now()).slice(0,10)){
     const plans=[
       ['subject','physics',{title:'Physics'}],
       ['task','motion',{title:'Mechanics exercise',subjectId:'physics',completed:false}],

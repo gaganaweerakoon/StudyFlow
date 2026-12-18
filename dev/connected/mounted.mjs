@@ -14,7 +14,7 @@ const android=await desktopServer({directory,key,port:0,root:resolve('android/bu
 const db=sqlitePort(join(directory,'phone.db'),key,'android')
 const signer=await deviceKey(db,'signer')
 const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM,args:['--no-sandbox']})
-let socket
+let socket,failPlan=true
 try{
   const request=await fetch(host.origin+'/pilot-command',{method:'POST',body:'{}'})
   assert.equal(request.status,403)
@@ -28,7 +28,14 @@ try{
         const row=db.read(r.name)
         return row&&{revision:row.revision,json:JSON.stringify(row.data)}
       }
-      case 'save':return db.save(r.name,r.expected,r.nonce,JSON.parse(r.json))
+      case 'save':{
+        const value=JSON.parse(r.json)
+        if(failPlan&&r.name==='replica'&&value.journal.changes.some(op=>op.entityType==='planner')){
+          failPlan=false
+          throw Error('Interrupted plan write')
+        }
+        return db.save(r.name,r.expected,r.nonce,value)
+      }
       case 'sign':return Buffer.from(await signer.sign(Buffer.from(r.text))).toString('base64url')
       case 'dial':socket=await dial(r.host,r.port);return true
       case 'send':return JSON.stringify(await socket.send(JSON.parse(r.frame),r.reply))
@@ -53,6 +60,13 @@ try{
   await pc.getByLabel('Local console code').fill(host.token)
   await button(pc,'Open test profile')
   await button(phone,'Create Physics task and 90 min plan')
+  await phone.locator('.sf-pilot [role="alert"]').waitFor()
+  assert.equal(await phone.locator('.sf-pilot').getByText('Saved locally').count(),0)
+  await phone.reload()
+  await phone.locator('.pilot-open').click()
+  await button(phone,'Finish saving the 90 min plan')
+  await phone.locator('.sf-pilot').getByText('Saved locally',{exact:true}).waitFor()
+  assert.deepEqual(db.read('replica').data.journal.changes.map(op=>op.entityType),['subject','task','planner'])
   await button(phone,'Start subject timer')
   await button(phone,'Take break')
   await button(phone,'Resume')
