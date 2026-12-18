@@ -42,7 +42,7 @@ import { useApp } from '../../context/AppContext';
 import { markdownToPlainPreview } from '../../assistant/markdownNormalize';
 import type { ChapterItem, Subject, TopicItem } from '../../types/studyflow';
 import { calculateSubjectProgress } from '../../utils/studyLogic';
-import { chapterNumber, chapterUnit, formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, stripSyllabusNumberPrefix, syllabusUnits } from '../../utils/syllabusHierarchy';
+import { matchesSyllabusScope, chapterNumber, chapterUnit, formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, stripSyllabusNumberPrefix, syllabusUnits } from '../../utils/syllabusHierarchy';
 import {
   getChapterStats,
   SUBJECT_ICONS,
@@ -978,7 +978,7 @@ export const SubjectsView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button type="button" onClick={()=>{ const scope={subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}; setNotesSyllabusScope(scope); setRoute('notes'); }} className="rounded-lg px-3 py-2 text-xs border border-[var(--border-subtle)]">Linked notes ({notes.filter(note=>note.subjectId===activeSubject.id && note.syllabusLinks?.chapterIds?.includes(activeChapter.id)).length})</button>
+            <button type="button" onClick={()=>{ const scope={subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}; setNotesSyllabusScope(scope); setRoute('notes'); }} className="rounded-lg px-3 py-2 text-xs border border-[var(--border-subtle)]">Linked notes ({notes.filter(note=>matchesSyllabusScope(note, activeSubject, {subjectId: activeSubject.id, chapterId: activeChapter.id})).length})</button>
             <button type="button" onClick={()=>{createNote(activeSubject.id,'fld-all',{title:stripSyllabusNumberPrefix(activeChapter.title),syllabusLinks:{chapterIds:[activeChapter.id]}}); setNotesSyllabusScope({subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}); setRoute('notes');}} className="rounded-lg px-3 py-2 text-xs bg-[var(--accent)] text-[var(--accent-fg)]">+ Create Note</button>
             <button
               type="button"
@@ -1565,7 +1565,7 @@ export const SubjectsView: React.FC = () => {
                         n.subjectId === activeSubject.id &&
                         (n.syllabusLinks?.unitIds?.includes(unit.id) ||
                           groupChapters.some((ch) =>
-                            n.syllabusLinks?.chapterIds?.includes(ch.id),
+                            n.syllabusLinks?.chapterIds?.includes(ch.id) || ch.topics.some(t => n.syllabusLinks?.topicIds?.includes(t.id)),
                           )),
                     ).length;
 

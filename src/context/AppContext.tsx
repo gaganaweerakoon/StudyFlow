@@ -2783,6 +2783,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
+  const unlinkRemovedTopics = useCallback((subjectId: string, ids: Set<string>) => {
+    if (!ids.size) return;
+    const unlink = <T extends {subjectId: string; syllabusLinks?: SyllabusLinks},>(item: T): T => {
+      const links = item.syllabusLinks;
+      if (item.subjectId !== subjectId || !links?.topicIds?.some(id => ids.has(id))) return item;
+      return {...item, syllabusLinks: {...links, topicIds: links.topicIds.filter(id => !ids.has(id))}};
+    };
+    setNotes(rows => rows.map(unlink));
+    setDecks(rows => rows.map(unlink));
+    setQuizzes(rows => rows.map(unlink));
+    setTasks(rows => rows.map(t => t.subjectId === subjectId && t.topicId && ids.has(t.topicId) ? {...t, topicId: undefined} : t));
+  }, []);
+
   const deleteTopic = useCallback(
     (subjectId: string, chapterId: string, topicId: string) => {
       setSubjects((prev) =>
@@ -2798,9 +2811,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           };
         })
       );
+      unlinkRemovedTopics(subjectId, new Set([topicId]));
       pushToast('Topic removed');
     },
-    [pushToast]
+    [pushToast, unlinkRemovedTopics]
   );
 
   type CompletedTaskAttempt = {
@@ -2913,9 +2927,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setNotes(previous => previous.map(note => removeChapterLink(note, subjectId, chapterId)));
       setDecks(previous => previous.map(deck => removeChapterLink(deck, subjectId, chapterId)));
       setQuizzes(previous => previous.map(quiz => removeChapterLink(quiz, subjectId, chapterId)));
+      const chapter = latestSnapshotRef.current.subjects.find(s => s.id === subjectId)?.chapters.find(c => c.id === chapterId);
+      if (chapter) unlinkRemovedTopics(subjectId, new Set(chapter.topics.map(t => t.id)));
       pushToast('Chapter deleted; linked resources kept');
     },
-    [pushToast]
+    [pushToast, unlinkRemovedTopics]
   );
 
   // Task mutations

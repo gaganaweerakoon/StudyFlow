@@ -7,7 +7,7 @@ import { gradePracticeTest } from '../utils/studyLogic';
 import { readGeneratedObjectiveKey } from '../utils/objectiveQuiz';
 import { computeInitialGoalProgress, syncGoalsForTaskStatusChange } from '../utils/goalProgress';
 import { studyRecord, possibleOverlap } from '../utils/studyRecords';
-import { localClock } from '../study/intervals';
+import { activeIntervals, localClock } from '../study/intervals';
 import { fields, request, type Collection } from './contract';
 
 import { control } from './timer';
@@ -56,6 +56,10 @@ function project(c: Collection, row: Row) {
       zone,
       completedAt: f.completedAt,
       durationMinutes: f.durationMinutes,
+      breaks: f.interval?.breaks.map((b) => ({
+        offsetSeconds: (Date.parse(b.start) - Date.parse(f.interval!.start)) / 1000,
+        seconds: (Date.parse(b.end) - Date.parse(b.start)) / 1000,
+      })),
     });
   }
   if (c === 'sessions') v.seriesId = (row as Workspace['sessions'][number]).seriesId;
@@ -202,6 +206,11 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
     }
     case 'notes': {
       const v = fields.notes.parse(raw);
+      if (old && previous.subjectId !== v.subjectId)
+        check(
+          !w.tasks.some((t) => t.noteId === id) && !w.quizzes.some((q) => q.sourceNoteId === id),
+          'Unlink tasks and quizzes before changing note subject.',
+        );
       const folder = one(w.folders, v.folderId);
       check(!folder.subjectId || folder.subjectId === v.subjectId, 'Note and folder subjects differ.');
       if (folder.unitId)
@@ -264,6 +273,13 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
     case 'sessions': {
       const v = fields.sessions.parse(raw);
       check(!old || !one(w.sessions, id).recurring, 'Edit recurring blocks in the planner.');
+      if (old && previous.subjectId !== v.subjectId)
+        check(
+          !w.tasks.some((t) => t.lessonSessionId === id) &&
+            !w.focusHistory.some((h) => h.calendarSessionId === id) &&
+            w.focusClock?.timer.calendarSessionId !== id,
+          'This session is linked to a task or focus record.',
+        );
       if (v.linkedTaskId)
         check(one(w.tasks, v.linkedTaskId).subjectId === v.subjectId, 'Planner task subject mismatch.');
       if (v.blockType !== 'study') v.countsTowardStudy = false;
@@ -346,7 +362,30 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
       const v = fields.focusHistory.parse(raw);
       check(!w.focusClock?.timer.running, 'Pause the focus timer before editing history.');
       const task = v.taskId ? one(w.tasks, v.taskId) : undefined;
-      const row = studyRecord(id, { ...v, task }, old ? one(w.focusHistory, id) : undefined);
+      const original = old ? one(w.focusHistory, id) : undefined;
+      const row = studyRecord(id, { ...v, task }, original);
+      if ('breaks' in patch || (v.breaks?.length && row.interval?.breaks !== original?.interval?.breaks)) {
+        const start = row.startedAtMs!;
+        const iso = (offset: number) => new Date(start + offset).toISOString();
+        const pauses = (v.breaks ?? []).map((b) => ({
+          offset: Math.round(b.offsetSeconds * 1000),
+          duration: Math.round(b.seconds * 1000),
+        }));
+        const span = v.seconds * 1000 + pauses.reduce((sum, b) => sum + b.duration, 0);
+        const interval = {
+          ...row.interval!,
+          start: iso(0),
+          end: iso(span),
+          breaks: pauses.map((b) => ({ start: iso(b.offset), end: iso(b.offset + b.duration) })),
+        };
+        check(
+          activeIntervals(interval, Date.now()),
+          'Check break order, overlap and total elapsed time, including pauses.',
+        );
+        row.interval = interval;
+        row.endedAtMs = start + span;
+        row.completedAt = localClock(interval.zone)(row.endedAtMs).slice(0, 10);
+      }
       check(!possibleOverlap(row, w.focusHistory), 'Recorded time overlaps an existing session.');
       w.focusHistory = replace(w.focusHistory, {
         ...row,
@@ -357,12 +396,13 @@ function edit(w: Workspace, c: Collection, id: string, old: Row | undefined, pat
     }
   }
   if (c === 'notes' || c === 'decks' || c === 'quizzes') {
-    const links = one<{ id: string; syllabusLinks?: { unitIds?: string[]; chapterIds?: string[] } }>(
-      w[c],
-      id,
-    ).syllabusLinks;
+    const links = one<{
+      id: string;
+      syllabusLinks?: { unitIds?: string[]; chapterIds?: string[]; topicIds?: string[] };
+    }>(w[c], id).syllabusLinks;
     for (const key of links?.unitIds ?? []) one(subject?.units ?? [], key);
     for (const key of links?.chapterIds ?? []) one(subject?.chapters ?? [], key);
+    for (const key of links?.topicIds ?? []) one(subject?.chapters.flatMap((ch) => ch.topics) ?? [], key);
   }
 }
 
@@ -410,7 +450,10 @@ function remove(w: Workspace, c: Collection, id: string) {
         );
         w.subjects = replace(w.subjects, { ...s, chapters: s.chapters.filter((r) => r.id !== id) });
       } else {
-        free(w.tasks.some((t) => t.topicId === id));
+        free(
+          w.tasks.some((t) => t.topicId === id) ||
+            resources.some((r) => r.syllabusLinks?.topicIds?.includes(id)),
+        );
         const ch = one(s.chapters, String(chapterId));
         w.subjects = replace(w.subjects, {
           ...s,
@@ -449,6 +492,12 @@ function remove(w: Workspace, c: Collection, id: string) {
           timer?.calendarSessionId === id ||
           w.focusHistory.some((f) => f.calendarSessionId === id),
       );
+      break;
+    case 'quizzes':
+      free(one(w.quizzes, id).attempts?.length);
+      break;
+    case 'flashcards':
+      free(one(w.flashcards, id).reviewCount || one(w.flashcards, id).lastReviewedAt);
       break;
     case 'decks':
       free(id === 'review' || w.flashcards.some((f) => f.deckId === id));

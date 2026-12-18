@@ -391,3 +391,63 @@ test('new connections deny every sensitive operation, including nested and indir
     ['timer', 'remove'],
   );
 });
+
+test('topic links follow moves and reject broken references or silent history deletion', async () => {
+  const { matchesSyllabusScope, syllabusLinkLabels } = await import('../src/utils/syllabusHierarchy.ts');
+  const w = populated(),
+    s = w.subjects[0],
+    topic = s.chapters[0].topics[0],
+    note = w.notes[0],
+    task = w.tasks[0];
+  const links = { topicIds: [topic.id] };
+  const linked = apply(
+    w,
+    change('notes', { syllabusLinks: links }, undefined, note.id),
+    change('tasks', { noteId: note.id, topicId: topic.id }, undefined, task.id),
+    change('chapters', { title: 'Destination', subjectId: s.id, unitId: s.units[0].id }, 'new'),
+    change('topics', { chapterId: '$new' }, undefined, topic.id),
+  );
+  const subject = linked.subjects[0];
+  assert.ok(
+    matchesSyllabusScope(linked.notes[0], subject, { subjectId: s.id, chapterId: subject.chapters[1].id }),
+  );
+  assert.deepEqual(syllabusLinkLabels(subject, linked.notes[0].syllabusLinks), ['1. Mechanics', topic.title]);
+  const unlinked = apply(linked, change('tasks', { noteId: null, topicId: null }, undefined, task.id));
+  assert.equal(unlinked.tasks[0].noteId, undefined);
+  assert.throws(() => remove(unlinked, 'topics', topic.id), /dependents/);
+  assert.throws(
+    () => apply(w, change('notes', { syllabusLinks: { topicIds: ['absent'] } }, undefined, note.id)),
+    /ambiguous/,
+  );
+  const quiz = w.quizzes[0],
+    card = w.flashcards[0];
+  const answered = apply(
+    w,
+    { ...change('quizzes', {}, undefined, quiz.id), answers: { [quiz.questions[0].id]: 'Newton' } },
+    { ...change('flashcards', {}, undefined, card.id), rating: 'good' },
+  );
+  assert.throws(() => remove(answered, 'quizzes', quiz.id), /protected/);
+  assert.throws(() => remove(answered, 'flashcards', card.id), /protected/);
+});
+
+test('history corrections preserve breaks, split active time and reject impossible spans', () => {
+  const w = populated(),
+    id = w.focusHistory[0].id;
+  const update = (before, values) => apply(before, change('focusHistory', values, undefined, id));
+  const breaks = [{ offsetSeconds: 300, seconds: 600 }];
+  const paused = update(w, { breaks });
+  assert.deepEqual(read(paused, 'focusHistory', id).record.breaks, breaks);
+  assert.equal(inspect(paused, 'progress', { from: date }).items[0].actualSeconds, 300);
+  assert.equal(inspect(paused, 'progress', { from: '2024-09-22' }).items[0].actualSeconds, 1500);
+  const shifted = update(paused, { time: '18:00', taskId: null });
+  assert.deepEqual(read(shifted, 'focusHistory', id).record.breaks, breaks);
+  assert.equal(shifted.focusHistory[0].taskId, undefined);
+  assert.equal(shifted.focusHistory[0].endedAtMs - shifted.focusHistory[0].startedAtMs, 2400000);
+  assert.throws(
+    () => update(shifted, { breaks: [...breaks, { offsetSeconds: 600, seconds: 50 }] }),
+    /break order/,
+  );
+  assert.throws(() => update(shifted, { seconds: 50 }), /break order/);
+  const cleared = update(shifted, { breaks: [] });
+  assert.deepEqual(read(cleared, 'focusHistory', id).record.breaks, []);
+});

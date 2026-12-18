@@ -162,8 +162,8 @@ try:
         dict(collection='subjects', alias='s', values=dict(name='Physics')),
         dict(collection='units', alias='u', values=dict(subjectId='$s', title='Mechanics')),
         dict(collection='chapters', alias='c', values=dict(subjectId='$s', unitId='$u', title='Dynamics')),
-        dict(collection='topics', values=dict(subjectId='$s', chapterId='$c', title='Forces')),
-        dict(collection='notes', values=dict(subjectId='$s', title='Inertia', content='## Newton', syllabusLinks=dict(chapterIds=['$c'])))])
+        dict(collection='topics', alias='t', values=dict(subjectId='$s', chapterId='$c', title='Forces')),
+        dict(collection='notes', values=dict(subjectId='$s', title='Inertia', content='## Newton', syllabusLinks=dict(chapterIds=['$c'], topicIds=['$t'])))])
     assert created['saved']
     note = created['results'][-1]['id']
     click('Notes')
@@ -179,6 +179,7 @@ try:
     with sqlite3.connect((profile / 'studyflow.sqlite').as_uri()+'?mode=ro', uri=True) as db:
         data = json.loads(db.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
         assert data['subjects'][0]['chapters'][0]['topics'][0]['title'] == 'Forces'
+        assert data['notes'][0]['syllabusLinks']['topicIds'] == [data['subjects'][0]['chapters'][0]['topics'][0]['id']]
         assert data['notes'][0]['id'] == note and data['notes'][0]['content'] == '## Newton'
     print('PASS Windows WebView2, bundled relay, MCP tools, native SQLite and process restart')
 finally:

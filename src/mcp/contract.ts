@@ -3,6 +3,10 @@ import { z } from 'zod';
 const title = z.string().trim().min(1).max(500);
 const text = z.string().max(12000);
 const id = z.string().min(1).max(256);
+const optionalLink = id
+  .nullish()
+  .transform((v) => v ?? undefined)
+  .describe('Set null to unlink.');
 const subjectId = id.or(z.literal('')).default('');
 const date = z.iso.date();
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -12,6 +16,7 @@ const links = z
   .strictObject({
     unitIds: z.array(id).max(100).optional(),
     chapterIds: z.array(id).max(200).optional(),
+    topicIds: z.array(id).max(200).optional(),
   })
   .optional();
 const child = { id: id.optional() };
@@ -68,9 +73,9 @@ export const fields = {
   }),
   tasks: z.strictObject({
     prerequisiteIds: z.array(id).max(50).optional(),
-    topicId: id.optional(),
-    noteId: id.optional(),
-    lessonSessionId: id.optional(),
+    topicId: optionalLink,
+    noteId: optionalLink,
+    lessonSessionId: optionalLink,
     recording: z
       .strictObject({
         url: z.url({ protocol: /^https?$/ }).optional(),
@@ -103,7 +108,7 @@ export const fields = {
     countsTowardStudy: z.boolean().default(true),
     location: text.default(''),
     notes: text.default(''),
-    linkedTaskId: id.optional(),
+    linkedTaskId: optionalLink,
     alarms: z
       .strictObject({
         advanceNoticeMin: z.union([z.literal(0), z.literal(10), z.literal(15)]),
@@ -128,7 +133,7 @@ export const fields = {
           label: title,
           done: z.boolean().default(false),
           date,
-          taskId: id.optional(),
+          taskId: optionalLink,
         }),
       )
       .max(200)
@@ -158,7 +163,7 @@ export const fields = {
       .default([]),
   }),
   quizzes: z.strictObject({
-    sourceNoteId: id.optional(),
+    sourceNoteId: optionalLink,
     sourceSection: title.optional(),
     title,
     subjectId,
@@ -169,11 +174,23 @@ export const fields = {
   }),
   focusHistory: z.strictObject({
     subjectId: id,
-    taskId: id.optional(),
+    taskId: optionalLink,
     taskTitle: title.optional(),
     date,
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/),
-    seconds: z.int().positive().max(86400),
+    seconds: z.int().positive().max(86400).describe('Active study seconds, excluding breaks.'),
+    breaks: z
+      .array(
+        z.strictObject({
+          offsetSeconds: z.number().nonnegative().max(86400),
+          seconds: z.number().positive().max(86400),
+        }),
+      )
+      .max(500)
+      .optional()
+      .describe(
+        'Ordered breaks measured from the start of the whole session, including prior pauses. Omit to preserve, [] to clear.',
+      ),
     zone: title.optional(),
     qualityRating: z.int().min(0).max(5).default(0),
   }),
