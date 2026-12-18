@@ -211,7 +211,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
                       aria-current={active ? 'page' : undefined}
                       title={
                         item.id === 'settings' && updateAvailableVersion
-                          ? `${item.label} (Update v${updateAvailableVersion} ready)`
+                          ? `${item.label} (Update v${updateAvailableVersion} available)`
                           : compact
                             ? item.label
                             : undefined

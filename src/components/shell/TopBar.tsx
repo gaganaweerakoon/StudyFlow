@@ -1,3 +1,4 @@
+import { openNotification } from '../shell/notificationDestination';
 import { GoogleAccount, GoogleMark } from '../../desktop/GoogleAccount';
 import { UserRound, Loader2 } from 'lucide-react';
 import React, { useState, useRef, useEffect } from 'react';
@@ -382,11 +383,7 @@ export const TopBar: React.FC = () => {
                     type="button"
                     onClick={() => {
                       markNotificationRead(n.id);
-                      if (n.companionMessageId) {
-                        openCompanionMessage(n.companionMessageId);
-                      } else {
-                        setRoute(n.route === 'achievements' ? 'dashboard' : n.route);
-                      }
+                      openNotification(n, setRoute, openCompanionMessage);
                       setOpenMenu(null);
                     }}
                     className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--bg-surface-hover)] transition-colors"

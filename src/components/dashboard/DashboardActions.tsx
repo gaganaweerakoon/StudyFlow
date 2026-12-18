@@ -1,3 +1,4 @@
+import { openNotification } from '../shell/notificationDestination';
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Palette, Check } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -176,11 +177,7 @@ export function DashboardActions() {
                   type="button"
                   onClick={() => {
                     markNotificationRead(n.id);
-                    if (n.companionMessageId) {
-                      openCompanionMessage(n.companionMessageId);
-                    } else {
-                      setRoute(n.route === 'achievements' ? 'dashboard' : n.route);
-                    }
+                    openNotification(n, setRoute, openCompanionMessage);
                     setOpenMenu(null);
 
                   }}
