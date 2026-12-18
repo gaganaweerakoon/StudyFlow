@@ -24,3 +24,19 @@ export function openNotification(n: NotificationItem, route: (to:NavRoute)=>void
     route(n.route);
   }
 }
+
+export type AcknowledgedGrant = {
+  owner:string; workspace:string; achievement_id:string; tier:number; grant_key:string;
+};
+
+// Only accept the exact owner/workspace-bound key of the currently committed
+// grant. A bare item ID, stale correction or foreign grant cannot authorize a link.
+export function bronzeDestination(grant: AcknowledgedGrant | undefined,
+  route: (to:NavRoute)=>void): Gallery | undefined {
+  if (!grant?.owner || !grant.workspace || grant.achievement_id !== 'ach.deep_focus_craft' ||
+      grant.tier !== 1 || grant.grant_key !== JSON.stringify([grant.owner, grant.workspace, grant.achievement_id, 1, 'once'])) return;
+  const owner = JSON.stringify([grant.owner,grant.workspace]);
+  return {owner, current:new Set([grant.achievement_id]),
+    resolve:id=>id===grant.grant_key ? {owner,item:grant.achievement_id} : undefined,
+    open:()=>route('achievements')};
+}

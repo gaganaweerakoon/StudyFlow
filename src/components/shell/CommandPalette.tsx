@@ -1,3 +1,4 @@
+import { useAchievementGallery } from '../shell/AchievementGallery';
 import { focusAction } from '../../utils/presentationLabels';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -12,6 +13,7 @@ import {
   ArrowRight,
   CalendarDays,
   BarChart3,
+  Award,
   Bot,
   X,
 } from 'lucide-react';
@@ -65,6 +67,7 @@ export const CommandPalette: React.FC = () => {
     setTheme,
     pushToast,
   } = useApp();
+  const gallery = useAchievementGallery();
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -78,6 +81,7 @@ export const CommandPalette: React.FC = () => {
     }
   }, [commandPaletteOpen]);
 
+  const hasGallery = !!gallery;
   const focusTitle = focusAction(focusTimer).palette;
   const items = useMemo<CommandItem[]>(() => {
     const close = () => setCommandPaletteOpen(false);
@@ -142,6 +146,12 @@ export const CommandPalette: React.FC = () => {
       },
     ];
 
+    if (hasGallery) quickActions.push({
+      id: 'act-achievements', section: 'Quick Actions', title: 'View Achievements',
+      subtitle: 'Deep Focus Craft', icon: Award,
+      onSelect: () => { close(); setRoute('achievements'); },
+    });
+
     if (q && importLegacyBackup) quickActions.push({
       id: 'act-import-backup', section: 'Quick Actions', title: 'Import Legacy SQLite Backup',
       subtitle: 'Restore a schema 17 StudyFlow backup', icon: FileText,
@@ -199,6 +209,7 @@ export const CommandPalette: React.FC = () => {
     tasks,
     notes,
     focusTitle,
+    hasGallery,
     focusTimer.completionModalOpen,
     focusTimer.running,
     setCommandPaletteOpen,

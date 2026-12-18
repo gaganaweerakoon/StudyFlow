@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openNotification } from './notificationDestination';
+import { openNotification, bronzeDestination } from './notificationDestination';
 import { lastSyncLabel, updateLabel, updateOutcomeLabel } from './statusLabels';
 import type { NotificationItem } from '../../types/studyflow';
 
@@ -42,4 +42,17 @@ test('sanitized updater examples show additional bytes and never echo arbitrary 
 test('last confirmed pairing timestamps use seconds, include the date and tolerate missing status',()=>{
   for(const time of [null,0,-1,Infinity]) assert.equal(lastSyncLabel(time),'No sync confirmed yet');
   assert.equal(lastSyncLabel(1700000000),'Last synced '+new Date(1700000000000).toLocaleString());
+});
+
+test('A tier-one grant keys route only with a matching acknowledged workspace',()=>{
+  const seen:string[] = [];
+  const open = (id:string) => { seen.push(id); };
+  const grant = {owner:'fixture-A', workspace:'fixture-W', achievement_id:'ach.deep_focus_craft', tier:1,
+    grant_key:'["fixture-A","fixture-W","ach.deep_focus_craft",1,"once"]'};
+  const link = {...n,id:grant.grant_key};
+  openNotification(link,open,open,bronzeDestination(grant,open));
+  openNotification(link,open,open,bronzeDestination({...grant,workspace:'foreign'},open));
+  openNotification(link,open,open,bronzeDestination(undefined,open));
+  openNotification({...n,id:grant.achievement_id},open,open,bronzeDestination(grant,open));
+  assert.deepEqual(seen,['achievements','dashboard','dashboard','dashboard']);
 });

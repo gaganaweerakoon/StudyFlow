@@ -1,3 +1,4 @@
+import { useAchievementGallery } from '../shell/AchievementGallery';
 import { openNotification } from '../shell/notificationDestination';
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Palette, Check } from 'lucide-react';
@@ -8,6 +9,7 @@ import { THEME_OPTIONS, ACCENT_PRESETS } from '../../data/mockData';
 export function DashboardActions() {
   const { theme, setTheme, density, setDensity, accentColor, setAccentColor, notifications,
     markAllNotificationsRead, markNotificationRead, setRoute } = useApp();
+  const gallery = useAchievementGallery();
   const { openCompanionMessage } = useAssistant();
   const unreadNotifications = notifications.filter(n => !n.read).length;
   const [openMenu, setOpenMenu] = useState<'notifications' | 'theme' | null>(null);
@@ -177,7 +179,7 @@ export function DashboardActions() {
                   type="button"
                   onClick={() => {
                     markNotificationRead(n.id);
-                    openNotification(n, setRoute, openCompanionMessage);
+                    openNotification(n, setRoute, openCompanionMessage, gallery?.destination);
                     setOpenMenu(null);
 
                   }}

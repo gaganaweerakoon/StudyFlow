@@ -1,3 +1,4 @@
+import { useAchievementGallery } from '../shell/AchievementGallery';
 import { plannedProgress, plannedStudyHours, studyChart } from '../../utils/workspaceMetrics';
 import React from 'react';
 import {
@@ -12,6 +13,7 @@ import {
   ClipboardCheck,
   GraduationCap,
   BarChart3,
+  Award,
   Bot,
   Settings,
   PanelLeftClose,
@@ -57,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
     focusHistory,
     sessions,
   } = useApp();
+  const gallery = useAchievementGallery();
 
   const { companionUnreadCount } = useAssistant();
   const weeklyHours = studyChart('weekly', sessions, focusHistory).reduce((sum, day) => sum + day.actual, 0);
@@ -90,6 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
       title: 'Intelligence',
       items: [
         { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+        ...(gallery ? [{ id: 'achievements' as const, label: 'Achievements', icon: Award }] : []),
         { id: 'assistant', label: 'AI Assistant', icon: Bot, count: companionUnreadCount },
       ],
     },
