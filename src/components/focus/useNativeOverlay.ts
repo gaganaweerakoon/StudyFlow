@@ -1,3 +1,4 @@
+import { subjectAccent } from '../../utils/appearance';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -39,7 +40,8 @@ export function useNativeOverlay() {
     phaseBaseElapsedSeconds: focusTimer.phaseBaseElapsedSeconds,
     completionModalOpen: focusTimer.completionModalOpen, cycles: focusTimer.cycleCount,
     subjectName: overlaySubject?.name, subjectColor: overlaySubject?.color ?? accentColor,
-    taskTitle: focusTimer.taskTitle, theme, accentColor,
+    taskTitle: focusTimer.taskTitle, theme,
+    accentColor: preferences.smartAccent === false ? accentColor : subjectAccent(subjects, focusTimer.subjectId) ?? accentColor,
     reducedMotion: preferences.reducedMotion,
     dark: THEME_OPTIONS.find(t => t.id === theme)?.isDark,
   });

@@ -167,6 +167,11 @@ export interface CompanionOutreachLedger {
 }
 
 export interface UserPreferences {
+  uiFont?: import('../utils/appearance').FontChoice;
+  numberFont?: 'jetbrains' | 'roboto' | 'source';
+  textZoom?: number;
+  uiCorners?: 'straight' | 'standard' | 'round';
+  smartAccent?: boolean;
   calendarZone?: string;
   offlineFocusReceipts?: OfflineReceipts;
   onboarding?: 'open' | 'later' | 'complete';

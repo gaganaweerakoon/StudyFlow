@@ -1,3 +1,4 @@
+import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
@@ -32,6 +33,7 @@ import { WhatsNewModal } from '../../updater/WhatsNewModal';
 
 export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnboarding }) => {
   const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
+  const appearance = useWorkspaceAppearance();
   const { availableUpdate } = useUpdate();
   const caps = getEditionCapabilities();
   const shouldShowOnboarding = showOnboarding ?? caps.cloudAccount;
@@ -106,10 +108,7 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
 
   return (
     <CalendarZoneContext.Provider value={calendar}>
-      <div
-        className="flex h-screen w-screen overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
-      >
+      <div {...appearance}>
         <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />
 
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">

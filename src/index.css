@@ -3,6 +3,8 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 @import "@fontsource-variable/lora/index.css";
 @import "@fontsource-variable/plus-jakarta-sans/index.css";
+@import "@fontsource-variable/roboto-mono/index.css";
+@import "@fontsource-variable/source-code-pro/index.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -461,4 +463,22 @@ select option {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.45em 0.25em;
+}
+
+.sf-workspace[data-contrast="true"] {
+  --text-secondary: var(--text-primary);
+  --text-muted: color-mix(in srgb, var(--text-primary) 86%, var(--bg-canvas));
+}
+.sf-workspace[data-motion="reduced"] * {
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+.sf-workspace[data-corners="straight"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 3px; }
+.sf-workspace[data-corners="round"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 18px; }
+.sf-workspace :is(.font-mono, .font-mono-num, code, pre) { font-family: var(--font-mono); }
+.sf-workspace[data-smart] :is(button, a)[style*="background-color: var(--accent)"] {
+  color: var(--accent-fg) !important;
+}
+.sf-workspace[data-smart] .text-\[var\(--accent\)\] {
+  color: color-mix(in srgb, var(--accent) 58%, var(--text-primary));
 }

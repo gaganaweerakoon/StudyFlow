@@ -1,3 +1,4 @@
+import { TypeSettings } from '../shell/WorkspaceAppearance';
 import { updateLabel } from '../shell/statusLabels';
 import { hasOverlaySession } from '../../utils/focusOverlay';
 import React, { useEffect, useState } from 'react';
@@ -65,7 +66,7 @@ const SECTIONS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'general', label: 'General', description: 'Language, startup & accessibility', icon: SettingsIcon },
-  { id: 'appearance', label: 'Appearance', description: 'Themes, accents & density', icon: Palette },
+  { id: 'appearance', label: 'Appearance', description: 'Fonts, zoom, color & layout', icon: Palette },
   { id: 'notifications', label: 'Notifications', description: 'Reminders, alerts & sounds', icon: Bell },
   { id: 'assistant', label: 'Pip', description: 'Model, keys, context & privacy', icon: Sparkles },
   { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
@@ -402,7 +403,7 @@ export const SettingsView: React.FC = () => {
                   Appearance
                 </h2>
                 <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                  Select a workspace theme, customize your crimson/accent color, and tune layout density.
+                  Choose how your workspace looks. Changes appear immediately.
                 </p>
               </div>
 
@@ -438,6 +439,12 @@ export const SettingsView: React.FC = () => {
               </section>
 
               <section className="space-y-2.5 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <TypeSettings />
+              </section>
+              <section className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
+                <ToggleRow label="Smart Accent" checked={preferences.smartAccent !== false}
+                  description="Follow the focus timer, open subject or note, then the current study block. Your color below is the fallback."
+                  onChange={smartAccent => updatePreferences({ smartAccent })} />
                 <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Accent Color</h3>
                 <div className="flex flex-wrap items-center gap-2">
                   {ACCENT_PRESETS.map((preset) => {
@@ -493,6 +500,15 @@ export const SettingsView: React.FC = () => {
               </section>
 
               <div className="pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <ToggleRow
+                  label="Stronger text contrast"
+                  description="Make secondary labels and supporting text easier to read."
+                  checked={!!preferences.highContrastText}
+                  onChange={highContrastText => updatePreferences({ highContrastText })} />
+                <ToggleRow label="Reduce motion"
+                  description="Minimize transitions when switching views and controls."
+                  checked={!!preferences.reducedMotion}
+                  onChange={reducedMotion => updatePreferences({ reducedMotion })} />
                 <ToggleRow
                   label="Show focus streak on Dashboard"
                   description="Display your consecutive daily study streak in the dashboard summary."
