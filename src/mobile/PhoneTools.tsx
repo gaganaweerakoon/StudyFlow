@@ -1,3 +1,4 @@
+import {pendingFocusReviews} from '../companion/offlineFocus';
 import {SharedStudy} from '../sync/SharedStudy';
 import React, {useEffect, useState} from 'react';
 import {Check, Play, Plus, X, CalendarClock, CircleCheck, Pause, Timer, ChevronRight} from 'lucide-react';
@@ -15,13 +16,15 @@ export function saverStyle(){
   return styles[0];
 }
 export function LocalBoard({date,calendar=false}:{date:string;calendar?:boolean}){
-  const {study,focus,startCustomFocus,setActiveTab,connection}=useCompanion();
+  const {study,reviewOwner,focus,startCustomFocus,setActiveTab,connection}=useCompanion();
   const [plan,setPlan]=useState<PhoneEntry[]|null>(()=>{try{return readPlan(localStorage.getItem(PLAN_KEY))}catch{return null}});
   const [draft,edit]=useState<PhoneEntry|null>(null);
   const [task,input]=useState('');
   const [error,warn]=useState('');
   const [duration,choose]=useState(25);
   const idle=['idle','completed'].includes(focus.phase);
+  let reviews: ReturnType<typeof pendingFocusReviews> | undefined;
+  try { reviews = reviewOwner ? pendingFocusReviews(reviewOwner) : [] } catch { /* preserve unreadable records */ }
   if (!plan) return <p role="alert">Unable to read the phone plan. Saved data was left intact.</p>;
   const save=(next:PhoneEntry[])=>{
     try { localStorage.setItem(PLAN_KEY,JSON.stringify(next));setPlan(next);warn('');window.dispatchEvent(new Event('phone-plan'));return true }
@@ -42,6 +45,14 @@ export function LocalBoard({date,calendar=false}:{date:string;calendar?:boolean}
     </div>
   }
   return <div className="sf-board">
+    {!calendar && !reviews && <p role="alert">Phone Focus records need storage recovery.</p>}
+    {!calendar && !!reviews?.length && <details className="sf-panel">
+      <summary>Review phone Focus sessions ({reviews.length})</summary>
+      <p>Windows kept control. These phone records are saved separately and have no automatic credit.
+        Compare them with Windows History before correcting any missing time.</p>
+      {reviews.map(row => <p key={row.id}>{row.title} · {new Date(row.startedAt).toLocaleString()}
+        {' – '}{new Date(row.endedAt).toLocaleString()} · {row.elapsedSeconds} active seconds</p>)}
+    </details>}
     {!calendar&&study&&<SharedStudy client={study}/>}
     {!calendar&&idle&&<section className="sf-panel sf-quick">
       <div className="sf-row"><Timer size={17}/><strong>Quick focus</strong></div>

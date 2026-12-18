@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.20"
 }
 
+def connectedPilot = providers.gradleProperty("connectedPilot").orNull == "true"
+
 android {
     namespace = "io.github.gaganaweerakoon.studyflow"
     compileSdk = 35
@@ -18,12 +20,13 @@ android {
     buildFeatures { buildConfig = true }
     buildTypes {
         debug {
-            applicationIdSuffix = ".mobilepreview4"
+            applicationIdSuffix = connectedPilot ? ".connectedpilot" : ".mobilepreview4"
             versionNameSuffix = "-preview"
         }
     }
 
-    sourceSets.main.assets.srcDir(rootProject.layout.buildDirectory.dir("web"))
+    sourceSets.main.assets.srcDir(rootProject.layout.buildDirectory.dir(connectedPilot ? "pilot-web" : "web"))
+    if (connectedPilot) sourceSets.debug.java.srcDir("src/connected/java")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,8 +45,16 @@ dependencies {
 
 tasks.named("preBuild") {
     doFirst {
-        if (!rootProject.layout.buildDirectory.file("web/index.html").get().asFile.isFile()) {
+        if (!rootProject.layout.buildDirectory.file(connectedPilot ? "pilot-web/index.html" : "web/index.html").get().asFile.isFile()) {
             throw new GradleException("Build the Android web assets with vite.android.config.ts before assembling the app.")
         }
+    }
+}
+
+
+// The connected pilot can only be built as a separate debug application.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (connectedPilot) variant.enable = false
     }
 }

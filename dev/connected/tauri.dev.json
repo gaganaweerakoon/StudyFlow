@@ -1,0 +1,11 @@
+{
+  "identifier": "io.github.gaganaweerakoon.studyflow.connectedpilot",
+  "productName": "StudyFlow Connection Pilot",
+  "build": {
+    "beforeDevCommand": "node --import tsx dev/connected/windows.mjs",
+    "devUrl": "http://127.0.0.1:31479",
+    "frontendDist": "../android/build/pilot-desktop"
+  },
+  "bundle": {"active": false, "createUpdaterArtifacts": false},
+  "plugins": {"updater": {"endpoints": []}}
+}

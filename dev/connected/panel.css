@@ -1,0 +1,11 @@
+.pilot-open,.sf-pilot{position:fixed;z-index:2147483600;right:12px;top:12px;background:var(--bg-surface,#fff);color:var(--text-primary,#202923);border:1px solid var(--border-strong,#b7c6bd);box-shadow:0 5px 28px #1113;border-radius:16px;padding:12px;font:15px/1.5 system-ui}
+.sf-pilot{width:min(450px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:20px;overscroll-behavior:contain}
+.sf-pilot h2{font-weight:700;font-size:22px}
+.sf-pilot button,.sf-pilot summary,.pilot-open{min-height:48px;cursor:pointer;font-weight:600}
+.sf-pilot button{background:#245c48;color:white;border-radius:12px;padding:10px;margin:4px}
+.sf-pilot button:disabled{opacity:.55;cursor:default}
+.sf-pilot article,.sf-pilot details,.sf-pilot .verify{margin:14px 0;border-block-start:1px solid #8886;padding-top:12px}
+.sf-pilot p{margin:8px 0}
+.sf-pilot input,.sf-pilot textarea{display:block;width:100%;padding:10px;border:1px solid #888;border-radius:10px;margin:6px 0;user-select:text}
+.sf-pilot textarea{min-height:92px}
+.sf-pilot [role=alert]{border-inline-start:4px solid #c05526;padding:10px}

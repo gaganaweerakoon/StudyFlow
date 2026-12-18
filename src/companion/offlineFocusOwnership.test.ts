@@ -108,3 +108,38 @@ test('completion survives a crash before active cleanup and interrupted receipt 
     else Reflect.deleteProperty(globalThis,'localStorage');
   }
 });
+
+test('Windows precedence archives evidence before queue retirement and tolerates a crash between writes', async()=>{
+  const {pendingFocusReviews}=await import('./offlineFocus');
+  const owner=newPairingFocusBinding(), other=newPairingFocusBinding();
+  const id='phone-'+crypto.randomUUID();
+  const row:OfflineFocusRecord={id,subjectId:'physics',subjectName:'Physics',title:'Motion',
+    startedAt:1000,endedAt:61000,elapsedSeconds:40,totalSeconds:120,remainingSeconds:80,state:'completed'};
+  const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const db=new Map<string,string>();
+  let fail='';
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(k:string)=>db.get(k)??null,removeItem:(k:string)=>db.delete(k),
+    setItem:(k:string,v:string)=>{if(fail && k.includes(fail))throw Error('full');db.set(k,v)},
+  }});
+  try {
+    queueOfflineRecord(owner,row);
+    const retire=()=>removeAcknowledgedOfflineRecords(owner,{[id]:'pc-wins'});
+    fail='windowsPrecedence';
+    assert.throws(retire,/full/);
+    assert.deepEqual(readOfflineQueue(owner),[row]);
+    fail='unsyncedFocus';
+    assert.throws(retire,/full/);
+    assert.deepEqual(pendingFocusReviews(owner),[row]);
+    assert.deepEqual(readOfflineQueue(owner),[row]);
+    fail='';
+    retire();retire();
+    assert.deepEqual(readOfflineQueue(owner),[]);
+    assert.deepEqual(pendingFocusReviews(owner),[row]);
+    assert.deepEqual(pendingFocusReviews(other),[]);
+    assert.deepEqual(pendingFocusReviews(STANDALONE_FOCUS_OWNER),[]);
+  } finally {
+    if(before)Object.defineProperty(globalThis,'localStorage',before);
+    else Reflect.deleteProperty(globalThis,'localStorage');
+  }
+});

@@ -137,9 +137,45 @@ export function ownOfflineReceipt(receipts: OfflineReceipts | undefined, recordI
   const value = receipts && Object.hasOwn(receipts, recordId) ? receipts[recordId] : undefined;
   return value === 'imported' || value === 'pc-wins' || value === 'adopted' ? value : undefined;
 }
+const REVIEW_KEY = 'studyflow.phone.windowsPrecedence';
+
+export function pendingFocusReviews(owner: OfflineFocusOwner) {
+  if (!isPairingFocusBinding(owner)) return [];
+  return storedQueue(ownerKey(REVIEW_KEY, owner));
+}
+
+// A PC precedence receipt settles control only. Keep the exact local evidence
+// before retiring either copy. Replaying a receipt must not grow the archive.
+function preserveCompetingRuns(owner: PairingFocusBinding, queue: OfflineFocusRecord[], receipts: OfflineReceipts) {
+  const disputed = queue.filter(row => ownOfflineReceipt(receipts, row.id) === 'pc-wins');
+  const active = readActiveOfflineRecord(owner);
+  if (active && !queue.some(row => row.id === active.id) && ownOfflineReceipt(receipts, active.id) === 'pc-wins')
+    disputed.push(active);
+  if (!disputed.length) return;
+  const key = ownerKey(REVIEW_KEY, owner);
+  const saved = pendingFocusReviews(owner);
+  let changed = false;
+  for (const row of disputed) {
+    const index = saved.findIndex(old => old.id === row.id);
+    if (index < 0) saved.push(row);
+    else if (saved[index].state !== 'completed' && (row.state === 'completed' ||
+      row.elapsedSeconds > saved[index].elapsedSeconds)) saved[index] = row;
+    else if (row.state === 'completed' && JSON.stringify(saved[index]) !== JSON.stringify(row))
+      throw Error('Competing Focus completion needs recovery');
+    else continue;
+    changed = true;
+  }
+  if (changed) {
+    const bytes = JSON.stringify(saved);
+    localStorage.setItem(key, bytes);
+    if (localStorage.getItem(key) !== bytes) throw Error('Focus review save failed');
+  }
+}
+
 export function removeAcknowledgedOfflineRecords(owner: PairingFocusBinding, receipts: OfflineReceipts) {
   if (!isPairingFocusBinding(owner)) return;
   const q = storedQueue(ownerKey(QUEUE_KEY, owner));
+  preserveCompetingRuns(owner, q, receipts);
   const remaining = q.filter(r => {
     const outcome = ownOfflineReceipt(receipts, r.id);
     return outcome !== 'imported' && outcome !== 'pc-wins';
