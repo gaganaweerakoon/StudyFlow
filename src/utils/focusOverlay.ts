@@ -29,5 +29,5 @@ export function overlayDisplay(clock: OverlayClock, now: number) {
     : !clock.running ? (rest ? 'Break paused' : 'Paused')
     : rest ? 'Break' : overtime ? 'Overtime' : 'Focusing';
   const progress = stopwatch ? null : Math.min(100, Math.max(0, 100 * (1 - left / Math.max(1, clock.totalSeconds))));
-  return { label, value, elapsed, rest, progress };
+  return { label, value, elapsed, left, rest, stopwatch, progress };
 }

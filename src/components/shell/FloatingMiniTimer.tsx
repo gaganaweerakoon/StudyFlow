@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMiniBounds } from '../../hooks/timerBounds';
+import { FloatingReadout } from '../focus/FloatingReadout';
 import { useNativeOverlay } from '../focus/useNativeOverlay';
 import { hasOverlaySession } from '../../utils/focusOverlay';
 import { useApp } from '../../context/AppContext';
@@ -129,12 +130,11 @@ export const FloatingMiniTimer: React.FC = () => {
         if ((e.target as HTMLElement | null)?.closest('button')) return;
         resetPosition();
       }}
-      className={`fixed data-[reduced-motion=true]:[&_*]:transition-none motion-reduce:[&_*]:transition-none [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[var(--text-primary)] [&_button:focus-visible]:outline-offset-[-2px] max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
+      className={`timer-surface fixed data-[reduced-motion=true]:[&_*]:transition-none motion-reduce:[&_*]:transition-none [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[var(--text-primary)] [&_button:focus-visible]:outline-offset-[-2px] max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
         position ? '' : 'bottom-4 right-4'
       } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
         ...(position ? { left: position.x, top: position.y } : {}),
-        backgroundColor: 'var(--bg-elevated)',
         border: isDragging ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-floating)',
       }}
@@ -144,31 +144,17 @@ export const FloatingMiniTimer: React.FC = () => {
       title="Drag to move timer · Double-click to reset position"
     >
       <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-1 items-center gap-2 min-w-0">
           <span
             className="text-[var(--text-secondary)] opacity-55 shrink-0 flex items-center"
             aria-hidden="true"
           >
             <GripVertical className="w-3.5 h-3.5" />
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{
-                  backgroundColor: isBreak
-                    ? '#10B981'
-                    : focusTimer.running
-                      ? subject?.color ?? 'var(--accent)'
-                      : '#F59E0B',
-                }}
-              />
-              <span role="status" className="truncate font-medium">{statusText}</span>
-            </div>
-            <div role="timer" className="font-mono-num text-[18px] font-semibold text-[var(--text-primary)] leading-tight mt-0.5">
-              {displayTime}
-            </div>
-          </div>
+          <FloatingReadout key={overlayRequest.key + focusTimer.phase} status={statusText} value={displayTime}
+            elapsedSeconds={focusTimer.elapsedSeconds} secondsLeft={focusTimer.secondsLeft}
+            totalSeconds={focusTimer.totalSeconds} rest={isBreak} stopwatch={!isBreak && focusTimer.mode === 'Stopwatch'}
+            dotColor={isBreak ? '#10B981' : focusTimer.running ? subject?.color ?? 'var(--accent)' : '#F59E0B'} />
         </div>
 
         <div className="flex items-center gap-1 shrink-0">

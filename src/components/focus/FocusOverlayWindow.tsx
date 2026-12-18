@@ -6,6 +6,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronUp, Coffee, Flag, GripVertical
 import { overlayDisplay, type OverlayClock } from '../../utils/focusOverlay';
 import { formatTimerSeconds } from '../../utils/studyLogic';
 import './focusOverlay.css';
+import { FloatingReadout } from './FloatingReadout';
 
 export interface FocusOverlayPayload extends OverlayClock {
   token: string;
@@ -102,7 +103,7 @@ export const FocusOverlayWindow: React.FC = () => {
   if (!payload) return null;
   const send = (command: string) => invoke('dispatch_focus_overlay_command', { command, token: payload.token })
     .catch(() => { /* The owning shell may have retired this presentation. */ });
-  const { label, value, elapsed, rest, progress } = overlayDisplay(payload, now);
+  const { label, value, elapsed, left, rest, stopwatch, progress } = overlayDisplay(payload, now);
   const done = payload.completionModalOpen;
   const action = done ? 'Return to StudyFlow' : payload.running ? 'Pause' : 'Resume';
   const reduced = payload.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -119,16 +120,13 @@ export const FocusOverlayWindow: React.FC = () => {
   };
 
   return (
-    <section aria-label="StudyFlow floating timer" className="focus-widget"
+    <section aria-label="StudyFlow floating timer" className="focus-widget timer-surface"
       data-state={label} data-motion={!reduced} data-closing={expanded && resizing}>
       <div className="widget-row">
-        <div className="widget-grip" data-tauri-drag-region>
-          <GripVertical size={16} />
-          <div>
-            <div className="widget-state" role="status"><i />{label}</div>
-            <div className="widget-time" role="timer">{value}</div>
-          </div>
-        </div>
+        <div className="widget-grip" data-tauri-drag-region><GripVertical size={16} /></div>
+        <FloatingReadout key={payload.token + payload.phase} native status={label} value={value}
+          elapsedSeconds={elapsed} secondsLeft={left} totalSeconds={payload.totalSeconds}
+          rest={rest} stopwatch={stopwatch} />
         <button className="widget-primary" aria-label={action} title={action}
           onClick={() => void send(done ? 'return_to_app' : 'toggle')}>
           {done ? <Check /> : payload.running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
