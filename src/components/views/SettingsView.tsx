@@ -30,10 +30,12 @@ import { APP_LANGUAGES, ASSISTANT_LANGUAGE_OPTIONS } from '../../assistant/compa
 import { useApp } from '../../context/AppContext';
 import { ACCENT_PRESETS, THEME_OPTIONS } from '../../data/mockData';
 import { WIPE_OPTIONS, type WipeSection } from '../../desktop/wipeWorkspace';
+import { getEditionCapabilities } from '../../domain/capabilities';
 import {
   GoogleWorkspaceSettingsCard,
   type GoogleWorkspaceCardMode,
 } from '../../integrations/GoogleWorkspaceSettingsCard';
+import { OfflineImport } from '../../OfflineImport';
 import { isSitesBuild } from '../../siteMode';
 import { useUpdate } from '../../updater/UpdateContext';
 import {
@@ -117,13 +119,16 @@ export const SettingsView: React.FC = () => {
   const percent = knownSize && Number.isFinite(update.progressPct)
     ? Math.max(0, Math.min(100, update.progressPct)) : undefined;
 
-  const integrationsMode: GoogleWorkspaceCardMode | null = isTauri()
-    ? 'tauri_native'
-    : demo && !durableWorkspace
-      ? 'demo'
-      : !demo && !isSitesBuild
-        ? 'live'
-        : null;
+  const editionCaps = getEditionCapabilities();
+  const integrationsMode: GoogleWorkspaceCardMode | null = !editionCaps.googleWorkspaceSync
+    ? null
+    : isTauri()
+      ? 'tauri_native'
+      : demo && !durableWorkspace
+        ? 'demo'
+        : !demo && !isSitesBuild
+          ? 'live'
+          : null;
 
   const resetDialog = React.useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<WipeSection[]>([]);
@@ -622,16 +627,39 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
 
-              {/* OFFLINE_IMPORT_ANCHOR_START */}
-              {desktopSession?.backups && (
-                <BackupPanel controls={desktopSession.backups} session={desktopSession.session} />
+              {editionCaps.localBackupImport ? (
+                <section
+                  aria-labelledby="offline-sqlite-import-heading"
+                  className="rounded-xl p-4 space-y-3"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div className="space-y-1">
+                    <h3 id="offline-sqlite-import-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
+                      Local SQLite backups
+                    </h3>
+                    <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                      Keep the latest backup and seven earlier versions on this PC. Restore replaces the study workspace, including progress and rewards. Pip chat history and API keys stay unchanged.
+                    </p>
+                  </div>
+                  <div className="pt-1">
+                    <OfflineImport />
+                  </div>
+                </section>
+              ) : (
+                <>
+                  {desktopSession?.backups && (
+                    <BackupPanel controls={desktopSession.backups} session={desktopSession.session} />
+                  )}
+                  {!desktopSession && integrationsMode && (
+                    <div className="[&>section]:border-t-0 [&>section]:pt-0">
+                      <GoogleWorkspaceSettingsCard mode={integrationsMode} />
+                    </div>
+                  )}
+                </>
               )}
-              {!desktopSession && integrationsMode && (
-                <div className="[&>section]:border-t-0 [&>section]:pt-0">
-                  <GoogleWorkspaceSettingsCard mode={integrationsMode} />
-                </div>
-              )}
-              {/* OFFLINE_IMPORT_ANCHOR_END */}
 
               <section aria-labelledby="local-files-heading" className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
                 <div>

@@ -1,8 +1,13 @@
-import type { ChatMessage } from './AssistantContext';
-
-type HistoryEditMessage = Pick<ChatMessage,
-  'writeLocked' | 'savePending' | 'appliedActions' | 'actionLinks' |
-  'commandReview' | 'edit' | 'pendingEdits' | 'memoryProposal'>;
+export interface HistoryEditMessage {
+  writeLocked?: boolean;
+  savePending?: boolean;
+  appliedActions?: unknown[];
+  actionLinks?: unknown[];
+  commandReview?: unknown;
+  edit?: unknown;
+  pendingEdits?: unknown[];
+  memoryProposal?: { status?: 'saved' | 'dismissed'; [key: string]: unknown } | null;
+}
 
 /** An edit may replace ordinary conversation, but not its durable results or open approvals. */
 export function protectsHistoryFromRewrite(message: HistoryEditMessage): boolean {

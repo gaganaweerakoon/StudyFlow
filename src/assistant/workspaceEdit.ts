@@ -1,56 +1,17 @@
 import { matchInlineSubjectAliasPrefix, resolveSubjectReference } from './subjectAliases';
 import { hasUnboundOneOffTiming } from './calendarMoveProposal';
-import type { CompletedTaskResult } from './completedTaskReview';
-import type { SeriesSubjectCommit } from './seriesSubjectProposal';
+import type { BatchEditResult, CompletedTaskResult, SeriesSubjectCommit, Workspace, WorkspaceEdit, WorkspaceReviewItem } from './editTypes';
 import { resourceTitle } from '../utils/syllabusResources';
 import { isAgendaDate, type PlanCalendarOccupancy } from '../utils/agendaDate';
 import { parseSyllabusLinks, syllabusLinkLabels } from '../utils/syllabusHierarchy';
 import { readGeneratedCards, readGeneratedQuestions } from '../notes/generatedStudyItems';
-import type { useApp } from '../context/AppContext';
 import type { ExamItem, GoalItem, GoalMilestone, NavRoute, StudySession, TaskItem } from '../types/studyflow';
 import { applyMilestoneAdd, applyMilestoneRemove, computeInitialGoalProgress, hasGoalNameCollision } from '../utils/goalProgress';
 import { matchesPipFocusStart, PIP_FOCUS_BUSY, validatePipFocusAction, type PipFocusBinding } from './pipFocusStart';
 import { sanitizeSvgDiagram } from './svgDiagram';
 import { analyzeSrsRetention, planMicroReviewSessions } from '../utils/srsIntelligence';
 
-export type Workspace = ReturnType<typeof useApp>;
-
-export interface WorkspaceReviewItem {
-  id: string;
-  label: string;
-  meta?: string;
-}
-
-export interface WorkspaceEdit {
-  action: string;
-  title: string;
-  success?: string;
-  confirmation?: boolean;
-  destructive?: boolean;
-  reviewKind?: 'destructive' | 'approval';
-  reviewItems?: WorkspaceReviewItem[];
-  details?: string[];
-  route?: NavRoute;
-  routeLabel?: string;
-  itemId?: () => string | undefined;
-  linkSubjectId?: string;
-  verifyApplied?: (app: Workspace) => boolean;
-  verifyPersisted?: (app: Workspace) => Promise<boolean>;
-  commitSeriesSubject?: (app: Workspace) => Promise<SeriesSubjectCommit>;
-  commitCompletedTaskReview?: (app: Workspace) => Promise<CompletedTaskResult>;
-  cancelCompletedTaskReview?: () => void;
-  failureMessage?: string;
-  blockedReason?: string;
-  apply: (app: Workspace) => boolean;
-  applySelected?: (app: Workspace, selectedIds: string[]) => boolean;
-}
-
-export interface BatchEditResult {
-  appliedCount: number;
-  failedCount: number;
-  messages: string[];
-  links: Array<{ route: NavRoute; label: string }>;
-}
+export type { BatchEditResult, CompletedTaskResult, SeriesSubjectCommit, Workspace, WorkspaceEdit, WorkspaceReviewItem };
 
 const VALID_ROUTES = new Set<NavRoute>([
   'dashboard',

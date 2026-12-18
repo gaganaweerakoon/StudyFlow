@@ -1,7 +1,7 @@
 import type { GoalItem, GoalMilestone, Subject, TaskItem } from '../types/studyflow';
 import { applyMilestoneAdd } from '../utils/goalProgress';
-import { canonicalJsonSha256 } from './pdfNoteContinuation';
-import type { Workspace, WorkspaceEdit } from './workspaceEdit';
+import { canonicalJsonSha256 } from '../domain/canonicalJson';
+import type { Workspace, WorkspaceEdit } from './editTypes';
 
 export const GOAL_LINK_GUIDANCE =
   'Name one subject, one existing task, and one existing goal. Example: @Physics Link task "Read Motion" to goal "Mechanics review".';

@@ -1,6 +1,7 @@
 import { focusCredits } from './focusCredits';
-import { localDay } from '../assistant/workspaceContext';
-import type { FocusTimerState } from '../context/AppContext';
+import { localDay } from '../domain/dateTime';
+import { buildLiveFocusMetricEntry } from '../domain/focusLifecycle';
+import type { FocusTimerState } from '../domain/workspaceTypes';
 import type { FocusHistoryItem, StudySession } from '../types/studyflow';
 
 import { layoutCalendarDay } from './calendarLayout';
@@ -54,7 +55,8 @@ function loggedHoursByBlock(sessions: StudySession[], history: FocusHistoryItem[
 }
 
 type LiveFocus = Pick<FocusTimerState,
-  'phase' | 'elapsedSeconds' | 'pausedFocus' | 'mobileRunId' | 'calendarSessionId' | 'subjectId' | 'taskTitle' | 'mode'>;
+  'phase' | 'elapsedSeconds' | 'pausedFocus' | 'mobileRunId' | 'calendarSessionId' | 'subjectId' | 'taskTitle' | 'mode'> &
+  Partial<Pick<FocusTimerState, 'startedAtMs' | 'activeSpans' | 'runId'>>;
 
 export function studyChart(
   range: StudyRange,
@@ -65,18 +67,14 @@ export function studyChart(
   const today = new Date(options.date ?? new Date());
   const timer = options.liveFocus;
   const elapsedSeconds = timer?.pausedFocus?.elapsedSeconds ?? (timer?.phase === 'focus' ? timer.elapsedSeconds : 0);
-  // A live timer has no finalized interval yet.
-  const entries = timer && elapsedSeconds > 0 && !history.some(log => log.id === timer.mobileRunId)
-    ? [...history, {
-        id: timer.mobileRunId ?? 'live-focus',
-        calendarSessionId: timer.calendarSessionId ?? null,
-        subjectId: timer.subjectId,
-        taskTitle: timer.taskTitle,
-        completedAt: localDay(today),
-        durationMinutes: elapsedSeconds / 60,
-        mode: timer.pausedFocus?.mode ?? timer.mode,
-        qualityRating: 0,
-      }]
+  const alreadyLogged = Boolean(
+    timer && history.some(log =>
+      (timer.mobileRunId && log.id === timer.mobileRunId) ||
+      (timer.runId && log.id === timer.runId),
+    ),
+  );
+  const entries = timer && elapsedSeconds > 0 && !alreadyLogged
+    ? [...history, buildLiveFocusMetricEntry(timer, elapsedSeconds, localDay(today), options.zone)]
     : history;
   const seconds = new Map<string, number>();
   const seen = new Set<string>();

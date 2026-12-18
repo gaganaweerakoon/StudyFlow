@@ -1,6 +1,7 @@
-import type { FocusTimerState } from '../context/AppContext';
+import type { FocusTimerState } from '../domain/workspaceTypes';
 import type { FocusHistoryItem, StudySession } from '../types/studyflow';
-import { canonicalJsonSha256 } from '../assistant/pdfNoteContinuation';
+import { canonicalJsonSha256 } from '../domain/canonicalJson';
+import { buildSwitchHistoryEntry } from '../domain/focusLifecycle';
 import { clampFocusSeconds } from '../utils/focusTimerLogic';
 
 export interface CompanionSwitchRequest {
@@ -72,8 +73,9 @@ export function planCompanionFocusSwitch(input: {
   activeSubjectIds: ReadonlySet<string>;
   now: number;
   localCompletedDay: string;
+  zone?: string;
 }): CompanionSwitchPlan | undefined {
-  const { request, current, candidates, activeSubjectIds, now, localCompletedDay } = input;
+  const { request, current, candidates, activeSubjectIds, now, localCompletedDay, zone } = input;
   if (!safeMs(now) || !safeMs(current.startedAtMs) || now <= current.startedAtMs ||
       current.startedAtMs !== request.outgoing.startedAtMs || current.mobileRunId ||
       (current.calendarSessionId ?? null) !== request.outgoing.calendarSessionId ||
@@ -92,23 +94,21 @@ export function planCompanionFocusSwitch(input: {
   const elapsed = current.pausedFocus?.elapsedSeconds ?? current.elapsedSeconds;
   if (!Number.isFinite(elapsed) || elapsed < 0) return;
   const remaining = clampFocusSeconds(Math.ceil((time.startAtMs + time.durationMinutes * 60_000 - now) / 1000));
-  const history = elapsed > 0 ? {
-    id: 'pc-switch-' + request.id,
-    startedAtMs: current.startedAtMs,
-    endedAtMs: now,
-    source: 'pc' as const,
-    calendarSessionId: current.calendarSessionId ?? null,
-    subjectId: current.subjectId,
-    taskTitle: current.taskTitle,
-    mode: current.pausedFocus?.mode ?? current.mode,
-    durationMinutes: elapsed / 60,
-    completedAt: localCompletedDay,
-    qualityRating: 0,
-  } : undefined;
+  const history = elapsed > 0
+    ? buildSwitchHistoryEntry({
+        id: 'pc-switch-' + request.id,
+        timer: current,
+        elapsedSeconds: elapsed,
+        endedAtMs: now,
+        zone,
+        localCompletedDay,
+      })
+    : undefined;
   return {
     timer: {
       ...current, mode: 'Custom', phase: 'focus', running: true, pausedFocus: undefined,
       manualDurationOverride: false, completionModalOpen: false, startedAtMs: now, mobileRunId: undefined,
+      activeSpans: undefined,
       calendarSessionId: target.id, subjectId: target.subjectId, taskTitle: target.title,
       totalSeconds: remaining, secondsLeft: remaining, elapsedSeconds: 0,
     },

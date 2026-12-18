@@ -1,0 +1,99 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { useApp } from '../../context/AppContext';
+import { ExternalLink, X } from 'lucide-react';
+import { readToday, type TodayIntent } from './today';
+import './today.css';
+
+type Plan = ReturnType<typeof readToday>;
+type Slot = Plan['current'][number];
+
+function Session({ row, label }: { row: Slot; label: string }) {
+  return (
+    <article>
+      <div className="pip-today-time">{label} · {row.range} · {row.subject}</div>
+      <strong>{row.title}</strong>
+      {row.chapter && row.chapter !== row.title && <div>{row.chapter}</div>}
+      {row.task && row.task !== row.title && <div>Task · {row.task}</div>}
+      {row.url ? (
+        <a className="pip-result-link" href={row.url} target="_blank" rel="noopener noreferrer">
+          Open recording · {new URL(row.url).hostname} <ExternalLink size={12} aria-hidden="true" />
+        </a>
+      ) : <div className="pip-muted">Recording link unavailable</div>}
+    </article>
+  );
+}
+
+function Schedule({ plan, intent }: { plan: Plan; intent: TodayIntent }) {
+  const [current, ...overlaps] = plan.current;
+  const [next, ...later] = plan.upcoming;
+  const showNext = intent !== 'now' || !current;
+  const more = [...overlaps, ...(showNext ? later : plan.upcoming)];
+  const remaining = plan.current.length + plan.upcoming.length;
+  return (
+    <>
+      <div className="pip-muted">Local · {plan.time} · {plan.zone}</div>
+      {plan.rest && <strong>{plan.rest}</strong>}
+      {current && <Session row={current} label={current.live ? 'Live now' : 'Now'} />}
+      {showNext && next && <Session row={next} label="Next" />}
+      {!plan.planned ? <strong>Open day · No study sessions planned today.</strong>
+        : !next && (!current || intent === 'next') && <div>No more sessions start today.</div>}
+      {more.length > 0 && (
+        <details open={intent === 'left'}>
+          <summary>{more.length} more on the schedule</summary>
+          {more.map(row => <Session key={row.id} row={row} label={
+            overlaps.includes(row) ? 'Also scheduled now' : 'Later'} />)}
+        </details>
+      )}
+      {plan.unscheduled.length > 0 && (
+        <details open={intent === 'left'}>
+          <summary>Unfinished recordings from other slots</summary>
+          {plan.unscheduled.map(row => <Session key={row.id} row={row} label="Planned slot" />)}
+        </details>
+      )}
+      <div className="pip-today-stats">
+        <span>{plan.planned} planned</span>
+        <span>{remaining} current or upcoming</span>
+        <span>{plan.focus} min verified focus</span>
+        <span>{plan.incomplete} incomplete recording{plan.incomplete === 1 ? '' : 's'}</span>
+      </div>
+    </>
+  );
+}
+
+type Props = {
+  app: Pick<ReturnType<typeof useApp>, 'sessions' | 'tasks' | 'subjects' | 'focusHistory' | 'readAgendaDateSessions'>;
+  timezone?: string;
+  intent: TodayIntent;
+  paused: boolean;
+  close: () => void;
+};
+
+export function TodayPanel({ app, timezone, intent, paused, close }: Props) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      setNow(new Date());
+      timer = window.setTimeout(refresh, 60_000 - Date.now() % 60_000);
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  const { tasks, subjects, focusHistory, readAgendaDateSessions } = app;
+  const plan = useMemo(() => paused ? null :
+    readToday({ tasks, subjects, focusHistory, readAgendaDateSessions }, timezone, now),
+    [tasks, subjects, focusHistory, readAgendaDateSessions, app.sessions, timezone, now, paused]);
+
+  return (
+    <section className="pip-today" aria-label="Today in Pip" aria-live="polite">
+      <button type="button" className="pip-icon" aria-label="Close Today" onClick={close}><X size={15} /></button>
+      {plan ? <Schedule key={intent} plan={plan} intent={intent} /> :
+        <p>To see Today, enable Workspace and its calendar, tasks, syllabus and focus channels in Study Chats.</p>}
+    </section>
+  );
+}

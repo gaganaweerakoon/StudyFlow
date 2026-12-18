@@ -1,32 +1,16 @@
-import { localDay } from '../assistant/workspaceContext';
+import { localDay } from '../domain/dateTime';
+import type {
+  GoalSortBy,
+  GoalStatus,
+  GoalStatusFilter,
+  GoalViewMode,
+  GoalViewPreferences,
+} from '../domain/workspaceTypes';
 import { isAgendaDate } from './agendaDate';
 import type { GoalItem, TaskItem } from '../types/studyflow';
 import type { MilestoneOrder } from './milestoneSort';
 
-export type GoalViewMode = 'cards' | 'list';
-export type GoalStatusFilter = 'all' | 'in_progress' | 'completed' | 'not_started' | 'overdue';
-export type GoalStatus = 'completed' | 'overdue' | 'in_progress' | 'not_started';
-export type GoalSortBy =
-  | 'due-asc'
-  | 'due-desc'
-  | 'title-asc'
-  | 'title-desc'
-  | 'created-desc'
-  | 'created-asc'
-  | 'progress-desc'
-  | 'progress-asc'
-  | 'remaining-asc'
-  | 'remaining-desc';
-
-export interface GoalViewPreferences {
-  viewMode: GoalViewMode;
-  categoryFilter: string;
-  subjectFilter: string;
-  statusFilter: GoalStatusFilter;
-  searchQuery: string;
-  sortBy: GoalSortBy;
-  milestoneOrders: Record<string, MilestoneOrder>;
-}
+export type { GoalSortBy, GoalStatus, GoalStatusFilter, GoalViewMode, GoalViewPreferences };
 
 export const GOALS_PREFS_STORAGE_KEY = 'studyflow.goals.viewPrefs.v1';
 

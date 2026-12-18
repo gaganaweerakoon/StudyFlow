@@ -5,12 +5,9 @@ import { CheckCircle2, Cloud, Loader2, LogOut } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
 
-export interface GoogleProfile {
-  id: string;
-  name: string;
-  email: string;
-  photoURL?: string;
-}
+import type { GoogleProfile } from '../domain/workspaceTypes';
+
+export type { GoogleProfile };
 
 export const GoogleMark: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>

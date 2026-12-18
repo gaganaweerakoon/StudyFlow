@@ -1,4 +1,5 @@
-import type { WorkspacePersistence, WorkspaceSnapshot } from './context/AppContext';
+import type { WorkspacePersistence } from './domain/persistenceTypes';
+import type { WorkspaceSnapshot } from './domain/workspaceTypes';
 
 export const isSitesBuild = import.meta.env?.MODE === 'sites';
 

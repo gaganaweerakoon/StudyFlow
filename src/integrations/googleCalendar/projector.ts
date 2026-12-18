@@ -1,4 +1,4 @@
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import { legacyOccurrences, type LegacyArchive } from '../../desktop/legacy';
 import type { ExamItem, FocusHistoryItem, StudySession, Subject } from '../../types/studyflow';
 import { calendarProjectionDates } from '../../utils/calendarLayout';

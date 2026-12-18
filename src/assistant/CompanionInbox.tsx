@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAssistant } from './AssistantContext';
+import { todayIntent } from './today/today';
+import { LocalAgenda } from './localCompanion/LocalPip';
+import { getEditionCapabilities } from '../domain/capabilities';
 import {
   formatTimeLabel,
   getEffectiveClock,
@@ -104,11 +107,18 @@ export function CompanionInbox({
     void assistant.sendCompanionMessage();
   }
 
-  const outreachEnabled = Boolean(app.preferences.pipCheckIns?.enabled);
+  const editionCaps = getEditionCapabilities();
+  const localPip = app.preferences.localPip;
+  const outreachEnabled = editionCaps.localCompanionSync
+    ? Boolean(localPip?.before || localPip?.after || localPip?.recap)
+    : Boolean(app.preferences.pipCheckIns?.enabled);
   const activeFollowUps = upcomingFollowUps.filter((f) => f.status === 'scheduled');
 
   return (
     <div className="flex flex-1 flex-col min-h-0 bg-[var(--bg-surface)]">
+      {editionCaps.localCompanionSync && (
+        <LocalAgenda settings={assistant.openSettings} close={() => assistant.setPetOpen(false)} />
+      )}
       {/* Upcoming Agreed Follow-ups Strip (only when scheduled follow-ups exist) */}
       {activeFollowUps.length > 0 && (
         <div
@@ -172,14 +182,16 @@ export function CompanionInbox({
             </div>
             {!outreachEnabled && (
               <p className="text-[11.5px] text-[var(--text-muted)] pt-2">
-                Want Pip to text first occasionally while StudyFlow is open?{' '}
+                {editionCaps.localCompanionSync
+                  ? 'Want a local reminder while StudyFlow is open? '
+                  : 'Want Pip to text first occasionally while StudyFlow is open? '}
                 <button
                   type="button"
                   onClick={assistant.openSettings}
                   className="font-medium underline underline-offset-2 hover:text-[var(--text-primary)]"
                   style={{ color: 'var(--accent)' }}
                 >
-                  Turn on Companion check-ins
+                  {editionCaps.localCompanionSync ? 'Set up local check-ins' : 'Turn on Companion check-ins'}
                 </button>
               </p>
             )}
@@ -520,7 +532,7 @@ export function CompanionInbox({
           ) : (
             <button
               type="submit"
-              disabled={!assistant.companionDraft.trim() || !assistant.available}
+              disabled={!assistant.companionDraft.trim() || (!assistant.available && !(editionCaps.pipTodayBrief && todayIntent(assistant.companionDraft)))}
               aria-label="Send Companion message"
               className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 transition-opacity disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}

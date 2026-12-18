@@ -1,3 +1,5 @@
+#![cfg_attr(feature = "offline", allow(dead_code))]
+
 #[cfg(windows)]
 pub use vault::{
     delete_google_calendar, read, read_google_calendar, update, write_google_calendar,
@@ -42,7 +44,11 @@ mod vault {
         if !matches!(provider, "openai" | "gemini" | "claude" | "pip-relay") {
             return Err("Unknown AI provider.".into());
         }
-        Ok(format!("StudyFlow/API/{provider}").encode_utf16().chain([0]).collect())
+        #[cfg(feature = "offline")]
+        let target_name = format!("StudyFlowOffline/API/{provider}");
+        #[cfg(not(feature = "offline"))]
+        let target_name = format!("StudyFlow/API/{provider}");
+        Ok(target_name.encode_utf16().chain([0]).collect())
     }
 
     fn calendar_target(account_sub: &str, scoped: bool) -> Result<Vec<u16>, String> {

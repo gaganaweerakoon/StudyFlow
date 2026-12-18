@@ -1,8 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(not(feature = "offline"))]
 mod google;
+#[cfg(not(feature = "offline"))]
 mod google_loopback;
+#[cfg(not(feature = "offline"))]
 mod companion;
+#[cfg(feature = "offline")]
+mod offline_commands;
 mod credentials;
 mod ocr;
 mod focus_window;
@@ -13,7 +18,7 @@ use std::path::PathBuf;
 use studyflow_storage::{Document, Snapshot, Storage};
 use tauri::{Manager, State};
 
-struct WorkspaceDatabase(PathBuf);
+pub(crate) struct WorkspaceDatabase(pub(crate) PathBuf);
 
 #[tauri::command]
 async fn load_snapshot(
@@ -143,6 +148,7 @@ fn cancel_assistant_chat(state: State<'_, ActiveChat>, id: String) -> Result<(),
     Ok(())
 }
 
+#[cfg(not(feature = "offline"))]
 #[tauri::command]
 async fn sync_replica_read(
     boundary: State<'_, google::boundary::Boundary>,
@@ -151,6 +157,7 @@ async fn sync_replica_read(
     boundary.replica_read(&handle)
 }
 
+#[cfg(not(feature = "offline"))]
 #[tauri::command]
 async fn sync_replica_commit(
     boundary: State<'_, google::boundary::Boundary>,
@@ -163,15 +170,20 @@ async fn sync_replica_commit(
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(ActiveChat::default())
         .manage(focus_window::FocusOverlayState::default())
-        .manage(updater::UpdaterState::default())
+        .manage(updater::UpdaterState::default());
+
+    #[cfg(not(feature = "offline"))]
+    let builder = builder
         .manage(google::boundary::Boundary::default())
         .manage(companion::LocalCompanion::default())
-        .manage(google::GoogleCalendarTokenCache::default())
+        .manage(google::GoogleCalendarTokenCache::default());
+
+    let builder = builder
         .setup(|app| {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
@@ -195,46 +207,79 @@ fn main() {
                     let _ = overlay.destroy();
                 }
             }
-        })
-        .invoke_handler(tauri::generate_handler![
-            sync_replica_read,
-            sync_replica_commit,
-            load_snapshot,
-            save_snapshot,
-            inspect_legacy_backup,
-            recognize_pdf_page,
-            assistant_chat,
-            assistant_saved_providers,
-            update_assistant_key,
-            cancel_assistant_chat,
-            focus_window::open_focus_overlay,
-            focus_window::close_focus_overlay,
-            focus_window::sync_focus_overlay_state,
-            focus_window::get_focus_overlay_state,
-            focus_window::get_focus_overlay_prefs,
-            focus_window::set_focus_overlay_expanded,
-            focus_window::save_focus_overlay_position,
-            focus_window::focus_main_window,
-            focus_window::dispatch_focus_overlay_command,
-            updater::check_for_app_update,
-            updater::download_app_update,
-            updater::prepare_for_update_install,
-            updater::install_and_relaunch_update,
-            updater::open_external_url,
-            updater::open_note_link,
-            companion::companion_request,
-            companion::pip_relay,
-            companion::local_companion,
-            google::google_sign_in,
-            google::google_calendar_connect,
-            google::google_calendar_cancel_sign_in,
-            google::google_calendar_status,
-            google::google_calendar_disconnect,
-            google::google_calendar_ensure_calendar,
-            google::google_calendar_create_event,
-            google::google_calendar_get_event,
-            google::google_calendar_update_event
-        ])
+        });
+
+    #[cfg(feature = "offline")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        offline_commands::offline_copy,
+        offline_commands::backup_info,
+        load_snapshot,
+        save_snapshot,
+        inspect_legacy_backup,
+        recognize_pdf_page,
+        assistant_chat,
+        assistant_saved_providers,
+        update_assistant_key,
+        cancel_assistant_chat,
+        focus_window::open_focus_overlay,
+        focus_window::close_focus_overlay,
+        focus_window::sync_focus_overlay_state,
+        focus_window::get_focus_overlay_state,
+        focus_window::get_focus_overlay_prefs,
+        focus_window::set_focus_overlay_expanded,
+        focus_window::save_focus_overlay_position,
+        focus_window::focus_main_window,
+        focus_window::dispatch_focus_overlay_command,
+        updater::check_for_app_update,
+        updater::download_app_update,
+        updater::prepare_for_update_install,
+        updater::install_and_relaunch_update,
+        updater::open_external_url,
+        updater::open_note_link
+    ]);
+
+    #[cfg(not(feature = "offline"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        sync_replica_read,
+        sync_replica_commit,
+        load_snapshot,
+        save_snapshot,
+        inspect_legacy_backup,
+        recognize_pdf_page,
+        assistant_chat,
+        assistant_saved_providers,
+        update_assistant_key,
+        cancel_assistant_chat,
+        focus_window::open_focus_overlay,
+        focus_window::close_focus_overlay,
+        focus_window::sync_focus_overlay_state,
+        focus_window::get_focus_overlay_state,
+        focus_window::get_focus_overlay_prefs,
+        focus_window::set_focus_overlay_expanded,
+        focus_window::save_focus_overlay_position,
+        focus_window::focus_main_window,
+        focus_window::dispatch_focus_overlay_command,
+        updater::check_for_app_update,
+        updater::download_app_update,
+        updater::prepare_for_update_install,
+        updater::install_and_relaunch_update,
+        updater::open_external_url,
+        updater::open_note_link,
+        companion::companion_request,
+        companion::pip_relay,
+        companion::local_companion,
+        google::google_sign_in,
+        google::google_calendar_connect,
+        google::google_calendar_cancel_sign_in,
+        google::google_calendar_status,
+        google::google_calendar_disconnect,
+        google::google_calendar_ensure_calendar,
+        google::google_calendar_create_event,
+        google::google_calendar_get_event,
+        google::google_calendar_update_event
+    ]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("failed to start StudyFlow");
 }

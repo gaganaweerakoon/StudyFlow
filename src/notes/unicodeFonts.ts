@@ -1,5 +1,8 @@
 import type { NoteItem } from '../types/studyflow';
 
+// The Offline build must never request a stylesheet based on note contents.
+declare const __STUDYFLOW_EDITION__: 'standard' | 'offline' | undefined;
+
 export type NoteFontMode = NonNullable<NoteItem['fontMode']>;
 
 interface ScriptFontSpec {
@@ -171,7 +174,8 @@ export function detectUnicodeScripts(text: string): ScriptFontSpec[] {
  */
 export function ensureUnicodeFontsForText(text: string): ScriptFontSpec[] {
   const detected = detectUnicodeScripts(text);
-  if (typeof document === 'undefined') return detected;
+  if (typeof document === 'undefined' ||
+      (typeof __STUDYFLOW_EDITION__ !== 'undefined' && __STUDYFLOW_EDITION__ === 'offline')) return detected;
 
   for (const spec of detected) {
     if (loadedScripts.has(spec.id)) continue;

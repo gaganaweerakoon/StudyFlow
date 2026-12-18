@@ -83,14 +83,16 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
     stage === 'committing' ||
     stage === 'verifying';
 
+  const lockedReload = stage === 'complete' || Boolean(result?.requiresReload) || (stage === 'error' && Boolean(result) && !result?.rolledBack);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy && stage !== 'complete') setOpen(false);
+      if (e.key === 'Escape' && !busy && !lockedReload) setOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, busy, stage]);
+  }, [open, busy, lockedReload]);
 
   const resetModal = () => {
     setStage('idle');
@@ -177,7 +179,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
           className="fixed inset-0 z-[70] flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(10, 15, 28, 0.72)', backdropFilter: 'blur(4px)' }}
           onClick={() => {
-            if (!busy && stage !== 'complete') setOpen(false);
+            if (!busy && !lockedReload) setOpen(false);
           }}
         >
           <div
@@ -213,7 +215,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                   </p>
                 </div>
               </div>
-              {!busy && stage !== 'complete' && (
+              {!busy && !lockedReload && (
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
@@ -403,15 +405,34 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                     <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                        Database import could not complete
+                        {lockedReload
+                          ? 'Verification failed — reload required'
+                          : 'Database import could not complete'}
                       </div>
                       <p className="text-[12px] text-[var(--text-secondary)]">{errorMessage}</p>
                     </div>
                   </div>
-                  <p className="text-[12px] text-[var(--text-muted)]">
-                    Your existing StudyFlow workspace was kept safe and unchanged.
-                    {result?.rollbackBackupPath ? ` Rollback backup: ${result.rollbackBackupPath}` : ''}
-                  </p>
+                  {!result || result.rolledBack ? (
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      Your existing StudyFlow workspace was verified safe and unchanged.
+                      {result?.rollbackBackupPath ? ` Safety backup preserved at: ${result.rollbackBackupPath}` : ''}
+                    </p>
+                  ) : (
+                    <div
+                      className="rounded-xl p-3 text-[12px] space-y-1.5"
+                      style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}
+                    >
+                      <p className="text-[var(--text-primary)] font-medium">
+                        Further edits in this window have been locked to prevent overwriting on-disk data. Reload StudyFlow to inspect the active database.
+                      </p>
+                      {result.rollbackBackupPath && (
+                        <div className="text-[11.5px] text-[var(--text-secondary)]">
+                          <span className="font-semibold text-[var(--text-primary)]">Safety backup preserved at: </span>
+                          <span className="font-mono break-all">{result.rollbackBackupPath}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -458,24 +479,39 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
               )}
 
               {stage === 'error' && (
-                <>
+                lockedReload ? (
                   <button
                     type="button"
-                    onClick={() => readManaged ? void handleFileChosen() : fileInputRef.current?.click()}
-                    className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                    style={{ border: '1px solid var(--border-subtle)' }}
-                  >
-                    Choose Another File
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-white cursor-pointer"
+                    onClick={() => {
+                      if (onCompleteReload) onCompleteReload();
+                      else window.location.reload();
+                    }}
+                    className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                     style={{ backgroundColor: 'var(--accent)' }}
                   >
-                    Close
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Reload StudyFlow</span>
                   </button>
-                </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => readManaged ? void handleFileChosen() : fileInputRef.current?.click()}
+                      className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+                      style={{ border: '1px solid var(--border-subtle)' }}
+                    >
+                      Choose Another File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOpen(false)}
+                      className="h-9 px-4 rounded-lg text-[12.5px] font-semibold text-white cursor-pointer"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    >
+                      Close
+                    </button>
+                  </>
+                )
               )}
             </div>
           </div>

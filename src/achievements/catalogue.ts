@@ -1,4 +1,4 @@
-import type { Definition } from './ledger';
+import type { Definition } from './types';
 
 export const families = [
   [

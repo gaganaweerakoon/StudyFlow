@@ -62,7 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
   const gallery = useAchievementGallery();
 
   const { companionUnreadCount } = useAssistant();
-  const weeklyHours = studyChart('weekly', sessions, focusHistory).reduce((sum, day) => sum + day.actual, 0);
+  const weeklyHours = studyChart('weekly', sessions, focusHistory, { creditCompletedBlocks: false }).reduce((sum, day) => sum + day.actual, 0);
   const weeklyPlan = plannedStudyHours(sessions, 'weekly');
   const pendingTasksCount = tasks.filter((t) => t.status !== 'done').length;
   const dueCardsCount = flashcards.filter((c) => c.dueToday).length;

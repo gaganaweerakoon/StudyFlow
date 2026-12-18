@@ -1,6 +1,8 @@
-import type { LegacyArchive } from '../desktop/legacy';
+import type { LegacyArchive } from '../domain/workspaceTypes';
 import type { StudySession, Subject } from '../types/studyflow';
-import type { WorkspaceEdit } from './workspaceEdit';
+import type { SeriesSubjectCommit, WorkspaceEdit } from './editTypes';
+
+export type { SeriesSubjectCommit };
 
 type Row = LegacyArchive[string][number];
 type SubjectLabel = Pick<Subject, 'id' | 'name' | 'code' | 'archived'>;
@@ -43,7 +45,6 @@ export interface SeriesSubjectApproved extends SeriesSubjectBinding {
   epoch: number;
   stillAuthorized: () => boolean;
 }
-export type SeriesSubjectCommit = 'saved' | 'unavailable' | 'unverified';
 
 function oneLiveLabel(subjects: SubjectLabel[], name: string) {
   const hits = subjects.filter(subject => !subject.archived && labelMatches(subject, name));

@@ -1,7 +1,7 @@
 import { readSessionTimeFields, SessionTimeFields } from './SessionTimeFields';
 import React, { useState } from 'react';
 import { X, Star, CheckCircle2 } from 'lucide-react';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import { useApp } from '../../context/AppContext';
 import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
 import { isGoalDeadlineInput } from '../../utils/goalFilters';

@@ -1,6 +1,6 @@
 import { legacyOccurrences, type LegacyArchive } from './desktop/legacy';
 import type { StudySession } from './types/studyflow';
-import type { WorkspaceSnapshot } from './context/AppContext';
+import type { WorkspaceSnapshot } from './domain/workspaceTypes';
 
 // This account-local sidecar is not a portable import format, and contains no preferences,
 // auth/cloud metadata, current focus timer, Pip state or earlier checkpoint.

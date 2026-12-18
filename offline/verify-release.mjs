@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const [directory, expected, sha] = process.argv.slice(2);
-const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'));
+const config = JSON.parse(readFileSync('src-tauri/tauri.offline.conf.json','utf8'));
 const version = expected || config.version;
 const repo = 'gaganaweerakoon/StudyFlow';
 const base = 'https://github.com/'+repo+'/releases/';

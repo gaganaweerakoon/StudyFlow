@@ -1,6 +1,5 @@
-import { canonicalJsonSha256 } from '../../assistant/pdfNoteContinuation';
-import type { UserPreferences, WorkspaceSnapshot } from '../../context/AppContext';
-import type { LegacyArchive } from '../../desktop/legacy';
+import { canonicalJsonSha256 } from '../../domain/canonicalJson';
+import type { LegacyArchive, UserPreferences, WorkspaceSnapshot } from '../../domain/workspaceTypes';
 import type { NoteItem } from '../../types/studyflow';
 import {
   DEFAULT_MAX_DRIVE_BACKUP_BYTES,

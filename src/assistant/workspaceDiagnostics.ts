@@ -1,7 +1,11 @@
 import { practiceQuizWireMetadata, projectPracticeQuizzes, readOwnedWeakTopics } from './practiceDiagnostics';
 import { isChapterArchived } from '../utils/syllabusHierarchy';
 import { plannedStudyHours, studyChart } from '../utils/workspaceMetrics';
-import { layoutCalendarDay } from '../utils/calendarLayout';
+import { findOpenSlotsForDay, layoutCalendarDay, type OpenSlot } from '../utils/calendarLayout';
+import { formatHourLabel } from '../domain/dateTime';
+
+export { findOpenSlotsForDay, formatHourLabel };
+export type { OpenSlot };
 import type {
   ExamItem,
   FlashcardDeck,
@@ -30,12 +34,7 @@ export interface WorkspaceDiagnosticsInput {
   weeklyGoalHours?: number;
 }
 
-export interface OpenSlot {
-  date: string;
-  startHour: number;
-  endHour: number;
-  label: string;
-}
+
 
 export interface SubjectDiagnostic {
   id: string;
@@ -89,54 +88,7 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((to - from) / 86_400_000);
 }
 
-export function formatHourLabel(hour: number): string {
-  const totalMinutes = Math.round(hour * 60);
-  const h24 = Math.floor(totalMinutes / 60) % 24;
-  const mins = totalMinutes % 60;
-  const period = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return mins === 0 ? `${h12}:00 ${period}` : `${h12}:${String(mins).padStart(2, '0')} ${period}`;
-}
 
-export function findOpenSlotsForDay(
-  sessions: StudySession[],
-  date: string,
-  minStartHour = 8,
-  maxEndHour = 21,
-  minDurationHours = 1,
-): OpenSlot[] {
-  const dayBlocks = layoutCalendarDay(sessions, date)
-    .filter(({ session }) => session.status !== 'missed')
-    .map(({ from, to }) => ({
-      start: Math.max(minStartHour, from),
-      end: Math.min(maxEndHour, to),
-    }))
-    .filter((b) => b.end > b.start)
-    .sort((a, b) => a.start - b.start);
-
-  const slots: OpenSlot[] = [];
-  let cursor = minStartHour;
-  for (const block of dayBlocks) {
-    if (block.start - cursor >= minDurationHours) {
-      slots.push({
-        date,
-        startHour: cursor,
-        endHour: block.start,
-        label: `${formatHourLabel(cursor)}–${formatHourLabel(block.start)}`,
-      });
-    }
-    cursor = Math.max(cursor, block.end);
-  }
-  if (maxEndHour - cursor >= minDurationHours) {
-    slots.push({
-      date,
-      startHour: cursor,
-      endHour: maxEndHour,
-      label: `${formatHourLabel(cursor)}–${formatHourLabel(maxEndHour)}`,
-    });
-  }
-  return slots.slice(0, 3);
-}
 
 export function computeWorkspaceDiagnostics(
   input: WorkspaceDiagnosticsInput,
@@ -290,7 +242,7 @@ export function computeWorkspaceDiagnostics(
     today: todayIso,
     todaySessionsCount: todaySessions.length,
     todayPlannedHours,
-    recordedStudyHoursToday: studyChart('daily', input.sessions, input.focusHistory, { date: planDate })[0].actual,
+    recordedStudyHoursToday: studyChart('daily', input.sessions, input.focusHistory, { date: planDate, creditCompletedBlocks: false })[0].actual,
     upcomingSessionsCount,
     openTasksCount: openTasks.length,
     overdueTasksCount,

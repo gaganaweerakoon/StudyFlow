@@ -41,7 +41,8 @@ export function InterruptedFocus() {
 
 export function StudyRecordEditor({original,close}:{original?:FocusHistoryItem;close:()=>void}) {
   const {subjects,tasks,focusHistory,saveStudyRecord}=useApp();
-  const clock=localClock(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const recordZone = original?.interval?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const clock=localClock(recordZone);
   const start=clock(original?.startedAtMs ?? Date.now()-1800000);
   const duration=Math.round((original?.durationMinutes ?? 30)*60);
   const [id]=useState(()=>original?.id ?? 'study-'+crypto.randomUUID());
@@ -61,7 +62,7 @@ export function StudyRecordEditor({original,close}:{original?:FocusHistoryItem;c
       const linked=tasks.find(t=>t.id===task && t.subjectId===subject);
       if (task && !linked) throw Error('Choose a task in this subject or select No task.');
       const seconds=Number(form.get('hours'))*3600+Number(form.get('minutes'))*60+Number(form.get('seconds'));
-      const entry=studyRecord(id,{subjectId:subject,task:linked,date:String(form.get('date')),time:String(form.get('time')),seconds},original);
+      const entry=studyRecord(id,{subjectId:subject,task:linked,date:String(form.get('date')),time:String(form.get('time')),seconds,zone:recordZone},original);
       if (!warning && possibleOverlap(entry,focusHistory)) {
         setWarning('Possible duplicate or overlap with another study record. Check the time before saving both.');
         return;

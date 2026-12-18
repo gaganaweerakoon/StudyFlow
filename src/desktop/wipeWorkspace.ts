@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from '../context/AppContext';
+import type { WorkspaceSnapshot } from '../domain/workspaceTypes';
 import { removeTaskLinks } from '../utils/goalProgress';
 import { detachPlannerTasks } from '../utils/taskPlannerLink';
 import { localRecoveryHasEngagedFocus } from '../localRecovery';

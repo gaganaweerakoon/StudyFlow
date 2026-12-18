@@ -1,0 +1,336 @@
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useApp } from '../../context/AppContext';
+import { localDay } from '../../domain/dateTime';
+import { focusCredits } from '../../utils/focusCredits';
+import { formatAnalyticsDuration } from '../../utils/analyticsDuration';
+import {
+  decide,
+  eligible,
+  linkedTask,
+  loggedFocus,
+  requestRecovery,
+  snoozeTime,
+  studyBlocks,
+  type Block,
+  type Preferences,
+} from './rules';
+import './local.css';
+
+function useLocal() {
+  const app = useApp();
+  const prefs = app.preferences.localPip ?? {};
+  const save = (patch: Preferences) => app.updatePreferences({ localPip: { ...prefs, ...patch } });
+  return { app, prefs, save };
+}
+
+function useSchedule(watch: boolean) {
+  const { readAgendaDateSessions } = useApp();
+  const [, tick] = useReducer((n) => n + 1, 0);
+  useEffect(() => {
+    if (!watch) return;
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('focus', tick);
+    window.addEventListener('pageshow', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('focus', tick);
+      window.removeEventListener('pageshow', tick);
+    };
+  }, [watch]);
+  const now = Date.now();
+  const today = new Date(now);
+  const day = localDay(today);
+  const midnight = today.setHours(0, 0, 0, 0);
+  const blocks = watch
+    ? studyBlocks([
+        ...readAgendaDateSessions(localDay(new Date(midnight - 1))),
+        ...readAgendaDateSessions(day),
+      ]).filter((b) => b.end > midnight)
+    : [];
+  return { now, day, blocks };
+}
+
+const time = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+type Schedule = ReturnType<typeof useSchedule>;
+
+function BlockInfo({ block, schedule }: { block: Block; schedule: Schedule }) {
+  const { tasks, focusHistory } = useApp();
+  const { session, start, end } = block;
+  const task = linkedTask(session, tasks);
+  const focus = loggedFocus(focusHistory, schedule.now, schedule.day, focusCredits, session);
+  return (
+    <div className="sf-local-block">
+      <strong>{session.title}</strong>
+      <div>
+        {session.date} · {time(start)}–{time(end)}
+        {localDay(new Date(end)) !== session.date && ' (+1)'}
+      </div>
+      {task && (
+        <div>
+          Task · {task.title}
+          {task.status === 'done' && ' (done)'}
+        </div>
+      )}
+      <div>{focus ? formatAnalyticsDuration(focus) + ' logged in Focus' : 'No linked Focus log'}</div>
+    </div>
+  );
+}
+
+function Summary({ schedule }: { schedule: Schedule }) {
+  const { focusHistory } = useApp();
+  const { blocks, day, now } = schedule;
+  const logged = loggedFocus(focusHistory, now, day, focusCredits);
+  const completed = blocks.filter((b) => b.session.status === 'completed').length;
+  return (
+    <p>
+      {blocks.length ? completed + ' of ' + blocks.length + ' marked complete' : 'No study blocks today'}
+      {' · '}
+      {logged ? formatAnalyticsDuration(logged) + ' logged in Focus' : 'No Focus time logged today'}
+    </p>
+  );
+}
+
+export function LocalSettings() {
+  const { app, prefs, save } = useLocal();
+  return (
+    <fieldset className="sf-local sf-local-settings">
+      <legend>Local Pip check-ins</legend>
+      <p>
+        Only in this workspace while StudyFlow is open. Quiet during Focus and 21:30–05:00 local time. No Gemini
+        or phone delivery. Mute also pauses one-time reminders you request in Companion.
+      </p>
+      {app.preferences.desktopNotifications === false && (
+        <p role="status">Paused while desktop notifications are off.</p>
+      )}
+      {(
+        [
+          ['before', '10 minutes before class'],
+          ['after', 'After a study session'],
+          ['recap', 'Daily recap at 20:30'],
+          ['muted', 'Mute all local check-ins'],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key}>
+          <input
+            type="checkbox"
+            checked={prefs[key] === true}
+            onChange={(e) => save({ [key]: e.target.checked, snooze: undefined })}
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+// User-opened schedule stays available even if alerts are muted or notifications are disabled.
+export function LocalAgenda({ settings, close }: { settings: () => void; close: () => void }) {
+  const { app, prefs, save } = useLocal();
+  const [open, setOpen] = useState(false);
+  const schedule = useSchedule(open);
+  const enabled =
+    prefs.before ||
+    prefs.after ||
+    prefs.recap ||
+    app.companionFollowUps.some((row) => row.status === 'scheduled');
+  return (
+    <details className="sf-local sf-local-agenda" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        Today on this PC ·{' '}
+        {prefs.muted
+          ? 'Muted'
+          : enabled && app.preferences.desktopNotifications !== false
+            ? 'Check-ins on'
+            : 'Check-ins off'}
+      </summary>
+      {open && (
+        <>
+          <Summary schedule={schedule} />
+          <div className="sf-local-actions">
+            <button type="button" onClick={settings}>
+              Check-in settings
+            </button>
+            {(enabled || prefs.muted) && (
+              <button type="button" onClick={() => save({ muted: !prefs.muted, snooze: undefined })}>
+                {prefs.muted ? 'Unmute' : 'Mute'}
+              </button>
+            )}
+          </div>
+          {schedule.blocks.map((block) => {
+            const session = block.session;
+            const planner = () => app.openCalendarEvent(session.id, session.date);
+            return (
+              <div key={session.id}>
+                <BlockInfo block={block} schedule={schedule} />
+                <div className="sf-local-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      planner();
+                    }}
+                  >
+                    Open in Planner
+                  </button>
+                  {session.status === 'missed' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close();
+                        requestRecovery(window, session, planner);
+                      }}
+                    >
+                      Review missed class
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </details>
+  );
+}
+
+export function LocalPrompt({ anchor, restore }: { anchor: CSSProperties; restore: () => void }) {
+  const { app, prefs, save } = useLocal();
+  const { focusTimer: timer } = app;
+  const [visible, setVisible] = useState<string>();
+  const card = useRef<HTMLElement>(null);
+  const requests = app.companionFollowUps;
+  const watch =
+    prefs.before ||
+    prefs.after ||
+    prefs.recap ||
+    visible ||
+    prefs.snooze ||
+    requests.some((item) => item.status === 'scheduled');
+  const notifications = app.preferences.desktopNotifications !== false;
+  const focus =
+    timer.running ||
+    !!timer.pausedFocus ||
+    timer.completionModalOpen ||
+    !!app.pendingSessionPrompt ||
+    (timer.phase === 'focus' && timer.elapsedSeconds > 0);
+  const schedule = useSchedule(Boolean(watch && !prefs.muted && notifications && !focus));
+  const { day, now, blocks } = schedule;
+  const due = eligible(
+    now,
+    day,
+    blocks,
+    prefs,
+    {
+      notifications,
+      focus,
+      hidden: document.hidden || app.route === 'settings',
+    },
+    requests,
+    visible,
+  );
+  const { prompt, next } = decide(now, due, prefs, visible);
+  useEffect(() => {
+    if (next) {
+      app.updatePreferences({ localPip: next });
+      for (const item of due) {
+        if (item.followUp?.status === 'scheduled' && next.seen?.includes(item.key))
+          app.updateCompanionFollowUp(item.followUp.id, { status: item === prompt ? 'delivered' : 'skipped' });
+      }
+    }
+    for (const item of requests) {
+      if (item.status === 'scheduled' && now >= item.dueAt + 15 * 60_000)
+        app.updateCompanionFollowUp(item.id, { status: 'skipped' });
+    }
+    if (visible !== prompt?.key) setVisible(prompt?.key);
+  });
+
+  if (!prompt || prompt.key !== visible) return null;
+  const session = prompt.block?.session;
+  const snooze = snoozeTime(now, prompt);
+  const close = () => {
+    if (card.current?.contains(document.activeElement)) restore();
+    setVisible(undefined);
+  };
+  const planner = () => (session ? app.openCalendarEvent(session.id, session.date) : app.setRoute('planner'));
+  const heading = prompt.followUp
+    ? 'Your reminder'
+    : prompt.kind === 'before'
+      ? 'Coming up'
+      : prompt.kind === 'after'
+        ? 'How did it go?'
+        : 'Your day so far';
+  return (
+    <section
+      ref={card}
+      className="sf-local sf-local-card"
+      aria-label="Pip check-in"
+      style={{ ...anchor, height: 'auto', maxHeight: anchor.height }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <div role="status" aria-atomic="true">
+        <strong>Pip · {heading}</strong>
+        {prompt.followUp ? (
+          <p>{prompt.followUp.topic}</p>
+        ) : prompt.block ? (
+          <BlockInfo block={prompt.block} schedule={schedule} />
+        ) : (
+          <Summary schedule={schedule} />
+        )}
+      </div>
+      <div className="sf-local-actions">
+        {session?.status === 'missed' ? (
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              requestRecovery(window, session, planner);
+            }}
+          >
+            Review missed class
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              planner();
+            }}
+          >
+            Open Planner
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={!snooze}
+          title={snooze ? undefined : 'Less than five minutes left'}
+          onClick={() => {
+            const until = snoozeTime(Date.now(), prompt);
+            if (until) save({ snooze: { key: prompt.key, until } });
+            close();
+          }}
+        >
+          Snooze 5 min
+        </button>
+        <button type="button" onClick={close}>
+          Dismiss
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            save({ muted: true, snooze: undefined });
+            close();
+          }}
+        >
+          Mute
+        </button>
+      </div>
+    </section>
+  );
+}

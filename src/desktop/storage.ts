@@ -16,6 +16,14 @@ export class ExactWriteBlockedError extends Error {
   }
 }
 
+export class WorkspaceFencedError extends Error {
+  readonly code = 'WORKSPACE_FENCED_RELOAD_REQUIRED';
+  constructor(message = 'This workspace writer is fenced after an unverified write. Reload StudyFlow before making further edits.') {
+    super(message);
+    this.name = 'WorkspaceFencedError';
+  }
+}
+
 export interface SnapshotStorageOps<T> {
   load: (document: SnapshotDocument) => Promise<StoredSnapshot<T> | null>;
   save: (document: SnapshotDocument, revision: number, data: T) => Promise<number>;
@@ -41,13 +49,28 @@ export function snapshotWriter<T>(
   let failedDuringLeave = false;
   let exactRunning: Promise<void> | undefined;
   let deferredWrites: Promise<void> | undefined;
+  let fencedReason: string | null = null;
+
+  function assertUnfenced() {
+    if (fencedReason !== null) {
+      throw new WorkspaceFencedError(fencedReason);
+    }
+  }
 
   function flush(): Promise<void> {
+    if (fencedReason !== null) {
+      pending = undefined;
+      return Promise.resolve();
+    }
     if (running) return running;
     running = (async () => {
       while (exactRunning || pending) {
         if (exactRunning) {
           await exactRunning.catch(() => {});
+        }
+        if (fencedReason !== null) {
+          pending = undefined;
+          throw new WorkspaceFencedError(fencedReason);
         }
         if (!pending) break;
         const snapshot = pending;
@@ -59,7 +82,12 @@ export function snapshotWriter<T>(
   }
 
   function saveExact(data: T, onCommitted?: () => void): Promise<number> {
-    try { admit(); } catch (error) { return Promise.reject(error); }
+    try {
+      assertUnfenced();
+      admit();
+    } catch (error) {
+      return Promise.reject(error);
+    }
     if (pending !== undefined || running !== undefined || exactRunning !== undefined) {
       return Promise.reject(new ExactWriteBlockedError());
     }
@@ -94,7 +122,12 @@ export function snapshotWriter<T>(
   // ordinary save callback or the architecture of its owning desktop window.
   const save = Object.assign(
     (data: T) => {
-      try { admit(); } catch (error) { return Promise.reject(error); }
+      try {
+        assertUnfenced();
+        admit();
+      } catch (error) {
+        return Promise.reject(error);
+      }
       pending = { data };
       return flush().then(admit);
     },
@@ -109,6 +142,13 @@ export function snapshotWriter<T>(
 
   return {
     exactDurableCas: true as const,
+    fence(reason: string) {
+      fencedReason = reason || 'Workspace writer fenced. Reload StudyFlow before editing.';
+      pending = undefined;
+    },
+    isFenced() {
+      return fencedReason !== null;
+    },
     async flush() {
       // Bridge writes waiting to enter this writer must also complete before desktop close.
       let observed: Promise<void> | undefined;
@@ -138,6 +178,7 @@ export function snapshotWriter<T>(
     },
     saveExact,
     adoptCommittedRevision(expectedCurrentRevision: number, nextRevision: number): boolean {
+      if (fencedReason !== null) return false;
       admit();
       if (
         revision !== expectedCurrentRevision ||

@@ -66,7 +66,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run build
 
-      - name: Verify Offline generators and History in a prepared disposable checkout
+      - name: Verify Offline entry points, architecture, and History
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: |
           node --test offline/features/*/apply.test.mjs
@@ -78,8 +78,26 @@ jobs:
           node offline/pip-check.mjs
           bun run lint
           node --import tsx --test offline/features/{context/context,companion/rules,today/today,recovery/recovery}.test.mjs tests/studyflow-release.test.ts tests/achievements/*.test.ts*
-          bun run build
+          node --import tsx --test tests/refactor-*.test.ts
+          bun run build:offline
           PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node offline/study-ui.cjs
+
+  windows-source:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check Connected desktop
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+      - name: Check Offline desktop
+        shell: pwsh
+        run: |
+          $env:TAURI_CONFIG = Get-Content src-tauri/tauri.offline.conf.json -Raw
+          cargo check --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features offline
 
   android-source:
     runs-on: ubuntu-latest

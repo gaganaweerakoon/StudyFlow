@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, undo } from './changes.ts';
-import { preview, blocked, clock } from './plan.ts';
-import { evidence } from './lessons.ts';
+import { apply, undo } from '../../../src/assistant/recovery/changes.ts';
+import { preview, blocked, clock } from '../../../src/assistant/recovery/plan.ts';
+import { evidence } from '../../../src/assistant/recovery/lessons.ts';
 
 const now = Date.parse('2032-01-01T23:31Z'); // 05:01 on the 2nd in Colombo.
 const yesterday = '2032-01-01', today = '2032-01-02', tomorrow = '2032-01-03';

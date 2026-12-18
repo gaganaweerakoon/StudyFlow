@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useFloatingPosition } from '../hooks/useFloatingPosition';
+import { getEditionCapabilities } from '../domain/capabilities';
+import { LocalPrompt } from './localCompanion/LocalPip';
 import { avoidTimer, useTimerBounds } from '../hooks/timerBounds';
 import { useAssistant } from './AssistantContext';
 import { AssistantChat, PetFace } from './AssistantChat';
@@ -112,6 +114,9 @@ export function FloatingAssistant() {
 
   return (
     <>
+      {!petOpen && getEditionCapabilities().localCompanionSync && (
+        <LocalPrompt anchor={panelStyle} restore={() => launcher.current?.focus()} />
+      )}
       {petOpen && (
         <div
           ref={panel}

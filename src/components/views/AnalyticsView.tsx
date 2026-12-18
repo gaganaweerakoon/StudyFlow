@@ -26,7 +26,7 @@ import { useApp } from '../../context/AppContext';
 import { studyChart } from '../../utils/workspaceMetrics';
 import { durationDisplayMs, formatAnalyticsDuration, formatCompletionPercent } from '../../utils/analyticsDuration';
 import { analyzeSrsExamReadiness, buildForgettingCurveSeries } from '../../utils/srsIntelligence';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 
 const timeSlots = Array.from({ length: 8 }, (_, index) => index * 3);
 const shortDate = (date: Date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });

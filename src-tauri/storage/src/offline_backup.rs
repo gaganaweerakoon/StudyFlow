@@ -68,6 +68,17 @@ fn valid(work: &Value) -> Result<bool> {
     if !work["preferences"].is_object() {
         return Err("Invalid workspace preferences".into());
     }
+    if let Some(clock) = work.get("focusClock") {
+        if !clock.is_null() {
+            let valid_timer = clock
+                .as_object()
+                .and_then(|obj| obj.get("timer"))
+                .is_some_and(Value::is_object);
+            if !valid_timer {
+                return Err("Invalid focus clock state".into());
+            }
+        }
+    }
     for name in [
         "tasks",
         "subjects",
@@ -97,6 +108,11 @@ fn valid(work: &Value) -> Result<bool> {
                 .ok_or("Missing record ID")?;
             if !ids.insert(id) {
                 return Err("Duplicate record ID".into());
+            }
+            if name == "subjects"
+                && row.get("chapters").is_some_and(|chapters| !chapters.is_array())
+            {
+                return Err("Invalid subject chapters".into());
             }
             if name == "focusHistory"
                 && (!row["completedAt"].is_string()
@@ -426,6 +442,22 @@ mod tests {
         save(&live, &root, 2, "backup").unwrap();
         assert_eq!(checked(&slot(&root, 1).unwrap()).unwrap().data, sample(1));
     }
+    #[test]
+    fn rejects_malformed_focus_clock_and_non_array_subject_chapters() {
+        let mut bad_clock = sample(1);
+        bad_clock["focusClock"] = json!({"at": 100});
+        assert!(valid(&bad_clock).is_err());
+
+        let mut bad_chapters = sample(1);
+        bad_chapters["subjects"][0]["chapters"] = json!("corrupt");
+        assert!(valid(&bad_chapters).is_err());
+
+        let mut good = sample(1);
+        good["subjects"][0]["chapters"] = json!([]);
+        good["focusClock"] = json!({"at": 100, "timer": {"running": false}});
+        assert_eq!(valid(&good).unwrap(), true);
+    }
+
     #[cfg(windows)]
     #[test]
     fn locked_primary_is_not_removed() {

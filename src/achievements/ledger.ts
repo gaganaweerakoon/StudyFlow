@@ -1,32 +1,8 @@
-import type { Journal } from './evidence';
 import { extras } from './catalogue';
 import { bronze, type Progress } from './deepFocus.ts';
+import type { Definition, Grant, Journal, Ledger, Scope } from './types';
 
-export type Scope = Readonly<{ owner: string; workspace: string }>;
-export type Definition = { id: string; tier: number; revision: number; reward: string };
-export type Grant = {
-  grant_key: string;
-  owner: string;
-  workspace: string;
-  achievement_id: string;
-  tier: number;
-  revision: number;
-  repeat: string;
-  awarded_at: string;
-  historical: boolean;
-  reward_id: string;
-  reason_code: string;
-  reason_parameters: { blocks: number };
-};
-export type Ledger = {
-  version: 1;
-  scope: Scope;
-  grants: Record<string, Grant>;
-  corrections: Record<string, true>;
-  journal?: Journal;
-  display?: {pins:string[]; equipped:string[]; muted:boolean};
-  seen?: string[];
-};
+export type { Definition, Grant, Journal, Ledger, Scope };
 
 export function sameScope(a: Scope, b?: Scope): boolean {
   return typeof a.owner === 'string' && typeof a.workspace === 'string' && !!a.owner.trim() && !!a.workspace.trim() &&

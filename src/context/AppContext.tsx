@@ -20,6 +20,9 @@ import {
 import { verifyExplicitReviewedPdfNoteDestination } from '../notes/reviewedPdfNoteDraft';
 
 import { buildPipFocusStart, pipPomodoroMinutes, type PipFocusBinding, type PipFocusStart } from '../assistant/pipFocusStart';
+import { matchesDurableNoteReceipt } from '../assistant/pipReceipts';
+import { hasGoalMilestoneForAnyTask } from '../domain/plannerTaskGoalLinks';
+import { createWorkspaceTransactionQueue } from '../services/workspaceTransactions';
 import { collectRewards, rewardLedgerPoints, type RewardLedger } from '../utils/rewards';
 import { hasGoalNameCollision, removeTaskLinks, reviewGoalTargetRebase, syncGoalsForTaskStatusChange, type GoalTargetRebaseIntent } from '../utils/goalProgress';
 import type { GoalViewPreferences } from '../utils/goalFilters';
@@ -106,7 +109,36 @@ import {
   type DriveRestoreGuard,
   type SanitizedBackupWorkspace,
 } from '../integrations/googleDrive/types';
-import { localDay } from '../assistant/workspaceContext';
+import { localDay } from '../domain/dateTime';
+import { resolveWorkspaceCapabilities } from '../domain/capabilities';
+import { buildFocusInterval, buildSwitchHistoryEntry } from '../domain/focusLifecycle';
+import { hydrateFocusClock, hydrateWorkspaceSubjects } from '../domain/workspaceHydration';
+import type {
+  DurablePipNoteCommitInput,
+  DurablePipNoteCommitResult,
+  DurableReceiptInspectionResult,
+  FocusTimerState,
+  PhoneFocusAction,
+  PipWriteReceipt,
+  ToastMessage,
+  UserPreferences,
+  WorkspaceSnapshot,
+} from '../domain/workspaceTypes';
+import type { ExactDesktopWorkspaceWriter, WorkspacePersistence } from '../domain/persistenceTypes';
+
+export type {
+  DurablePipNoteCommitInput,
+  DurablePipNoteCommitResult,
+  DurableReceiptInspectionResult,
+  ExactDesktopWorkspaceWriter,
+  FocusTimerState,
+  PhoneFocusAction,
+  PipWriteReceipt,
+  ToastMessage,
+  UserPreferences,
+  WorkspacePersistence,
+  WorkspaceSnapshot,
+};
 import {
   LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_RELOAD, LOCAL_RECOVERY_STALE,
   localRecoveryHasEngagedFocus, localRecoveryRecurringSeries, type BrowserLocalRecovery, type LocalRecoveryControls,
@@ -159,160 +191,7 @@ import {
   type CompanionOutreachLedger,
 } from '../assistant/companion';
 
-export interface ToastMessage {
-  id: string;
-  text: string;
-  replaceKey?: string;
-}
 
-export interface FocusTimerState {
-  taskId?: string;
-  activeSpans?: import('../study/intervals').Interval[];
-  startedAtMs?: number;
-  /** Unique run identifier for idempotent completion logging. */
-  runId?: string;
-  /** Authoritative wall-clock timestamp when the current running phase began/resumed. */
-  phaseStartedAtMs?: number;
-  /** Remaining seconds at phaseStartedAtMs (for countdown/pomodoro/custom/break). */
-  phaseBaseSecondsLeft?: number;
-  /** Elapsed seconds at phaseStartedAtMs. */
-  phaseBaseElapsedSeconds?: number;
-  /** Last timestamp when wall-clock reconciliation ran. */
-  lastReconciledAtMs?: number;
-  /** Run IDs already recorded in focusHistory so a session can never be logged twice. */
-  completedRunIds?: string[];
-  mobileRunId?: string;
-  calendarSessionId?: string | null;
-  mode: 'Pomodoro' | 'Countdown' | 'Stopwatch' | 'Custom';
-  phase: 'focus' | 'break';
-  secondsLeft: number;
-  totalSeconds: number;
-  elapsedSeconds: number;
-  running: boolean;
-  subjectId: string;
-  taskTitle: string;
-  cycleCount: number;
-  miniVisible: boolean;
-  completionModalOpen: boolean;
-  lastCompletedMinutes: number;
-  pausedFocus?: PausedFocusSnapshot;
-  breakDurationMin?: number;
-  manualDurationOverride?: boolean;
-}
-
-export type PhoneFocusAction = {
-  action: 'start' | 'pause' | 'resume' | 'reset' | 'complete' | 'take_break' | 'end_break' | 'offline_sync';
-  sessionId?: string;
-  scope?: import('../companion/client').CompanionControlScope;
-  record?: OfflineFocusRecord;
-};
-
-export interface UserPreferences {
-  calendarZone?: string;
-  offlineFocusReceipts?: OfflineReceipts;
-  onboarding?: 'open'|'later'|'complete';
-  focusScene?: string;
-  focusTrack?: string;
-  musicVolume?: number;
-  musicMuted?: boolean;
-  googleAccount?: import('../desktop/GoogleAccount').GoogleProfile;
-  name: string;
-  email: string;
-  major: string;
-  dailyGoalHours?: number;
-  weeklyGoalHours?: number;
-  pomodoroFocusMin: number;
-  pomodoroBreakMin: number;
-  breaksEnabled?: boolean;
-  autoStartBreaks: boolean;
-  focusAlwaysOnTop?: boolean;
-  ambientSound: 'None' | 'Soft Rain' | 'Library Hum' | 'Brown Noise';
-  desktopNotifications: boolean;
-  soundAlerts?: boolean;
-  examReminders: boolean;
-  weeklyDigest: boolean;
-  reducedMotion: boolean;
-  highContrastText: boolean;
-  showFocusStreak: boolean;
-  localBackupAuto: boolean;
-  launchOnStartup?: boolean;
-  reopenLastView?: boolean;
-  appLanguage?: string;
-  pipPrivacy?: import('../types/studyflow').PipPrivacySettings;
-  pipCheckIns?: import('../assistant/checkIns').CheckInSettings;
-  pipMemoryEnabled?: boolean;
-  pipMemory?: import('../assistant/studyPreferences').StudyPreferences;
-  goalsPrefs?: GoalViewPreferences;
-  autoCheckUpdates?: boolean;
-  lastSeenReleaseVersion?: string;
-  googleCalendarSync?: import('../integrations/googleCalendar/types').CalendarSyncLedger;
-  googleCalendarSyncByAccount?: Record<string, import('../integrations/googleCalendar/types').CalendarSyncLedger>;
-}
-
-export interface PipWriteReceipt {
-  summary: string;
-  link?: { route: NavRoute; label: string; itemId?: string };
-  noteHash?: string;
-}
-
-export interface DurablePipNoteCommitInput {
-  isAuthorized: () => boolean;
-  operationId: string;
-  noteId: string;
-  noteHash: string;
-  subjectId: string;
-  subjectName?: string;
-  unitId?: string;
-  chapterId?: string;
-  syllabusLinks?: SyllabusLinks;
-  title: string;
-  content: string;
-  tags?: string[];
-  summary: string;
-}
-
-export type DurablePipNoteCommitResult =
-  | { ok: true; noteId: string; receipt: PipWriteReceipt; revision: number }
-  | {
-      ok: false;
-      reason:
-        | 'not_supported'
-        | 'authorization_lost'
-        | 'ordinary_save_pending'
-        | 'destination_invalid'
-        | 'already_recorded'
-        | 'conflict'
-        | 'write_failed';
-      error?: string;
-    };
-
-export type DurableReceiptInspectionResult =
-  | { status: 'not_supported' }
-  | { status: 'authorization_lost' }
-  | { status: 'inspection_failed'; error: string }
-  | { status: 'absent'; diskRevision: number; localRevision: number; stale: boolean }
-  | {
-      status: 'present_live_synced';
-      noteId: string;
-      receipt: PipWriteReceipt;
-      diskRevision: number;
-    }
-  | {
-      status: 'present_live_reconciled';
-      noteId: string;
-      receipt: PipWriteReceipt;
-      diskRevision: number;
-    }
-  | {
-      status: 'present_live_needs_reload';
-      noteId: string;
-      receipt: PipWriteReceipt;
-      diskRevision: number;
-      localRevision: number;
-      reason: 'ordinary_pending' | 'foreign_snapshot' | 'revision_mismatch';
-    }
-  | { status: 'present_deleted'; noteId: string; receipt: PipWriteReceipt }
-  | { status: 'present_replaced'; noteId: string; receipt: PipWriteReceipt };
 
 interface AppContextValue {
   cabinet?: Cabinet;
@@ -333,6 +212,7 @@ interface AppContextValue {
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
+  recoveryPending: () => boolean;
   hasPendingCalendarWrites: () => boolean;
   applyReviewedCalendarMove: (plan:CalendarMovePlan) => boolean;
   verifySavedCalendarMove: (plan:CalendarMovePlan) => Promise<boolean>;
@@ -457,7 +337,7 @@ interface AppContextValue {
   beginPlannerTaskPlacement: (task: TaskItem) => TaskPlacement | undefined;
   approveFlashcardMicroReviews: (selected: readonly ReviewedMicroReview[], epoch: number) => Promise<boolean>;
   addPlannerTaskSession: (placement: TaskPlacement, fields: Pick<StudySession, 'date' | 'startHour' | 'durationHours'>
-    & Partial<Pick<StudySession, 'title' | 'location' | 'alarms'>>) => string | undefined;
+    & Partial<Pick<StudySession, 'title' | 'location' | 'alarms' | 'notes'>>) => string | undefined;
   openPlannerLinkedTask: (sessionId: string, expectedTaskId: string) => void;
   calendarEventToOpen: { id: string; date: string } | null;
   openCalendarEvent: (id: string, date: string) => void;
@@ -580,90 +460,7 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export interface WorkspaceSnapshot {
-  companionSwitchReceipts?: CompanionSwitchReceipt[];
-  pipWriteReceipts?: Record<string, PipWriteReceipt>;
-  legacyArchive?: LegacyArchive;
-  rewardLedger?: RewardLedger;
-  achievements?: AchievementLedger;
-  sampleWorkspace?: boolean;
-  cardReviews?: Record<string, number>;
-  focusClock?: { at: number; timer: FocusTimerState; dismissedOverlayRunId?: string };
-  removedOccurrences?: string[];
-  previousWorkspace?: Omit<WorkspaceSnapshot, 'previousWorkspace'>;
-  theme: ThemeId;
-  accentColor: string;
-  density: DensityMode;
-  dashboardWidgets: DashboardWidgetConfig[];
-  subjects: Subject[];
-  tasks: TaskItem[];
-  sessions: StudySession[];
-  goals: GoalItem[];
-  folders: NoteFolder[];
-  notes: NoteItem[];
-  decks: FlashcardDeck[];
-  flashcards: FlashcardItem[];
-  exams: ExamItem[];
-  quizzes: PracticeQuiz[];
-  focusHistory: FocusHistoryItem[];
-  challenges: ChallengeItem[];
-  xpPoints: number;
-  notifications: NotificationItem[];
-  companionOutreachLedger?: CompanionOutreachLedger;
-  companionFollowUps?: CompanionFollowUp[];
-  nativeCalendarSync?: NativeCalendarWorkspaceState;
-  preferences: UserPreferences;
-}
 
-export interface ExactDesktopWorkspaceWriter {
-  exactDurableCas: true;
-  flush: () => Promise<void>;
-  save: ((data: WorkspaceSnapshot) => Promise<void>) & {
-    flushOrdinary?: () => Promise<void>;
-    trackDeferredWrites?: (completion: Promise<void>) => void;
-  };
-  hasPending: () => boolean;
-  isBusy: () => boolean;
-  getRevision: () => number;
-  inspect: () => Promise<StoredSnapshot<WorkspaceSnapshot> | null>;
-  saveExact: (data: WorkspaceSnapshot, onCommitted?: () => void) => Promise<number>;
-  adoptCommittedRevision: (expectedCurrentRevision: number, nextRevision: number) => boolean;
-}
-
-export interface WorkspacePersistence {
-  offlineAchievements?: boolean;
-  desktopSession?: {
-    sync?: import('../desktop/workspaceHost').DesktopBinding['sync'];
-    session: import('../account/session').Session;
-    inbox?: ReturnType<typeof import('../desktop/focusInbox').bindFocusInbox>;
-    devices?: import('../desktop/workspaceHost').DesktopBinding['devices'];
-    backups?: import('../desktop/workspaceHost').DesktopBinding['backups'];
-    publisher?: import('../integrations/googleCalendar/publisher').Publisher;
-    newQueue?: NativeCalendarWorkspaceState;
-    leave: () => Promise<void>;
-  };
-  initial: WorkspaceSnapshot | undefined;
-  /** Explicit disposable/test host only. Production desktop/browser constructors do not set this. */
-  reviewedNoteFixtureTransport?: ReviewedNoteFixtureTransport;
-  writer: {
-    localRecovery?: BrowserLocalRecovery;
-    flush: () => Promise<void>;
-    inspectSavedRecurringWorkspace?: () => Promise<WorkspaceSnapshot | undefined>;
-    commitPipMemoryWorkspace?: (build: () => WorkspaceSnapshot, verify: () => void) => Promise<WorkspaceSnapshot>;
-    save: (data: WorkspaceSnapshot) => Promise<void>;
-    restoreBrowserWorkspace?: (
-      build: () => WorkspaceSnapshot, verify: () => void, verifyConnection: () => Promise<void>,
-    ) => Promise<void>;
-    withCurrentBrowserWorkspace?: <T>(work: (persist: (data: WorkspaceSnapshot) => Promise<void>) => Promise<T>) => Promise<T>;
-    exactDurableCas?: true;
-    hasPending?: () => boolean;
-    isBusy?: () => boolean;
-    getRevision?: () => number;
-    inspect?: () => Promise<StoredSnapshot<WorkspaceSnapshot> | null>;
-    saveExact?: (data: WorkspaceSnapshot, onCommitted?: () => void) => Promise<number>;
-    adoptCommittedRevision?: (expectedCurrentRevision: number, nextRevision: number) => boolean;
-  };
-}
 
 function isExactDesktopWriter(
   writer: WorkspacePersistence['writer'] | undefined,
@@ -801,8 +598,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [accentColor, setAccentColor] = useState<string>(initial?.accentColor ?? '#4F46E5');
   const [density, setDensity] = useState<DensityMode>(initial?.density ?? 'compact');
 
+  const workspaceCaps = resolveWorkspaceCapabilities({
+    capabilities: workspace?.capabilities,
+    offlineAchievements: workspace?.offlineAchievements,
+  });
   const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidgetConfig[]>(initial?.dashboardWidgets ?? INITIAL_DASHBOARD_WIDGETS);
-  const [subjects, setSubjects, subjectLinkWritesPending] = useTrackedLinkRows<Subject>(() => (initial?.subjects ?? (!demo ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus));
+  const [subjects, setSubjects, subjectLinkWritesPending] = useTrackedLinkRows<Subject>(() =>
+    hydrateWorkspaceSubjects(initial?.subjects ?? (!demo ? [] : INITIAL_SUBJECTS)).map(normalizeSyllabus),
+  );
   const [tasks, setTasks, taskLinkWritesPending] = useTrackedLinkRows<TaskItem>(initial?.tasks ?? (!demo ? [] : INITIAL_TASKS));
   const tasksRef = useRef<TaskItem[]>(tasks);
   tasksRef.current = tasks;
@@ -969,40 +772,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     companionSwitchReceipts: initial?.companionSwitchReceipts?.slice(-32) ?? [],
     focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
     xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
-    timer: initial?.focusClock
-      ? (() => {
-          const restored = restoreFocusCompletion(initial.focusClock.timer);
-          if (workspace?.offlineAchievements && !restored.mobileRunId && !restored.completionModalOpen &&
-              (restored.pausedFocus || restored.phase === 'focus' && (restored.running || restored.elapsedSeconds > 0 || restored.startedAtMs)))
-            return freezeCheckpoint(restored);
-          const withAnchor: FocusTimerState = restored.running
-            ? {
-                ...restored,
-                phaseStartedAtMs: restored.phaseStartedAtMs ?? initial.focusClock.at,
-                phaseBaseSecondsLeft: restored.phaseBaseSecondsLeft ?? restored.secondsLeft,
-                phaseBaseElapsedSeconds: restored.phaseBaseElapsedSeconds ?? restored.elapsedSeconds,
-              }
-            : restored;
-          return reconcileFocusTimer(
-            withAnchor,
-            Date.now(),
-            clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60,
-          );
-        })()
-      : {
-          mode: 'Pomodoro',
-          phase: 'focus',
-          secondsLeft: 25 * 60,
-          totalSeconds: 25 * 60,
-          elapsedSeconds: 0,
-          running: false,
-          subjectId: subjects[0]?.id ?? '',
-          taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
-          cycleCount: desktop ? 0 : 1,
-          miniVisible: false,
-          completionModalOpen: false,
-          lastCompletedMinutes: 0,
-        },
+    timer: hydrateFocusClock(initial?.focusClock, {
+      subjectId: subjects[0]?.id ?? '',
+      taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
+      desktop,
+      pomodoroFocusMin: preferences.pomodoroFocusMin,
+      interruptedFocusRecovery: workspaceCaps.interruptedFocusRecovery,
+    }),
   }));
   const latestFocusTimerOrder = useRef(timerOrder);
   latestFocusTimerOrder.current = timerOrder;
@@ -1096,7 +872,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
   }), [
     dismissedOverlayRunId, focusTimer.runId, focusTimer.taskId,
-    workspace?.offlineAchievements && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
+    workspaceCaps.periodicTimerCheckpoints && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
     focusTimer.completionModalOpen, focusTimer.lastCompletedMinutes, focusTimer.startedAtMs, focusTimer.mobileRunId,
@@ -1132,11 +908,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const readPlanCalendarOccupancy = useCallback((date: string) => planCalendarOccupancyOnDate(latestSnapshotRef.current, date), []);
   const focusTimerRunningRef = useRef(focusTimer.running);
   focusTimerRunningRef.current = focusTimer.running;
-  const savedSnapshot = useRef((workspace?.offlineAchievements && !initial) || (initial?.focusClock?.timer.running && !focusTimer.running) ? undefined : snapshot);
+  const savedSnapshot = useRef((workspaceCaps.offlineAchievements && !initial) || (initial?.focusClock?.timer?.running && !focusTimer.running) ? undefined : snapshot);
 
   const pendingSave = useRef<{ snapshot: WorkspaceSnapshot; promise: Promise<void> } | undefined>(undefined);
   const inFlightA04CommitRef = useRef<{ promise: Promise<void> } | null>(null);
-  const a04CommitQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const txQueueRef = useRef(createWorkspaceTransactionQueue());
   const workspaceReplacementRef = useRef(false);
   const taskWorkspaceEpochRef = useRef(0);
   const taskWorkspaceReplacingRef = useRef(false);
@@ -1154,11 +930,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     merged: boolean;
   } | undefined>(undefined);
 
-
   const queueExclusiveWorkspaceWrite = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
-    const result = a04CommitQueueRef.current.then(work);
-    a04CommitQueueRef.current = result.then(() => {}, () => {});
-    return result;
+    return txQueueRef.current.enqueue(work);
   }, []);
   const lastAttemptedA04CommitRef = useRef<{
     operationId: string;
@@ -1825,8 +1598,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
       const noteId = expectedNoteId;
       const matchesExpectedReceipt = (candidate: PipWriteReceipt | undefined) =>
-        candidate?.link?.route === 'notes' && candidate.link.itemId === expectedNoteId &&
-        candidate.noteHash === expectedNoteHash;
+        matchesDurableNoteReceipt(candidate, expectedNoteId, expectedNoteHash);
       if (expectedNoteId !== computeDeterministicPdfNoteId(operationId) || !matchesExpectedReceipt(receipt)) {
         return { status: 'present_replaced', noteId, receipt };
       }
@@ -2142,41 +1914,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
     if (!pendingSessionPrompt) return;
     const target = pendingSessionPrompt.session;
-    const outgoingMinutes = computeSwitchElapsedMinutes(focusTimer);
+    const now = Date.now();
+    const measuredTimer = focusTimer.running && focusTimer.phaseStartedAtMs != null
+      ? reconcileFocusTimer(focusTimer, now, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60)
+      : focusTimer;
+    const outgoingSeconds = measuredTimer.pausedFocus?.elapsedSeconds ?? measuredTimer.elapsedSeconds;
+    const outgoingMinutes = computeSwitchElapsedMinutes(measuredTimer);
+    const zone = preferences.calendarZone || getDeviceTimeZone();
 
-    if (outgoingMinutes >= 1) {
-      const outgoingMode = focusTimer.pausedFocus?.mode ?? focusTimer.mode;
-      const endedAt = Date.now();
-      const outgoingEntry: FocusHistoryItem = {
-        id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
-        startedAtMs: focusTimer.startedAtMs ?? endedAt - outgoingMinutes * 60000,
-        endedAtMs: endedAt,
-        source: focusTimer.mobileRunId ? 'phone' : 'pc',
-        subjectId: focusTimer.subjectId,
-        taskTitle: focusTimer.taskTitle,
-        calendarSessionId: focusTimer.calendarSessionId ?? null,
-        mode: outgoingMode,
-        taskId: focusTimer.taskId,
-        interval: recordedInterval(focusTimer,Math.round(outgoingMinutes*60)),
-        durationMinutes: outgoingMinutes,
-        completedAt: localDay(),
-        qualityRating: 0,
-      };
-      setFocusLedger((current) => {
-        const result = recordFocusCompletionOnce(current.focusHistory, current.timer, outgoingEntry);
-        if (!result.recorded) return current;
-        return {
-          ...current,
-          focusHistory: result.history,
-          xpPoints: current.xpPoints + 60,
-          timer: { ...current.timer, completedRunIds: result.completedRunIds },
-        };
+    if (outgoingSeconds > 0) {
+      const outgoingEntry = buildSwitchHistoryEntry({
+        id: measuredTimer.mobileRunId || measuredTimer.runId || `fh-${now}`,
+        timer: measuredTimer,
+        elapsedSeconds: outgoingSeconds,
+        endedAtMs: now,
+        zone,
+        localCompletedDay: localDay(new Date(now)),
       });
+      if (outgoingEntry) {
+        setFocusLedger((current) => {
+          const result = recordFocusCompletionOnce(current.focusHistory, current.timer, outgoingEntry);
+          if (!result.recorded) return current;
+          return {
+            ...current,
+            focusHistory: result.history,
+            xpPoints: current.xpPoints + (outgoingSeconds >= 60 ? 60 : 0),
+            timer: { ...current.timer, completedRunIds: result.completedRunIds },
+          };
+        });
+      }
     }
 
     const freshRemaining =
-      studySessionRemainingSeconds(target, new Date()) ?? pendingSessionPrompt.remainingSeconds;
-    const now = Date.now();
+      studySessionRemainingSeconds(target, new Date(now)) ?? pendingSessionPrompt.remainingSeconds;
 
     setFocusTimer((prev) =>
       stampRunningWallClock(
@@ -2191,6 +1961,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           startedAtMs: now,
           runId: undefined,
           mobileRunId: undefined,
+          activeSpans: undefined,
           calendarSessionId: target.id,
           taskId: target.linkedTaskId,
           subjectId: target.subjectId,
@@ -2209,7 +1980,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         ? `Logged ${outgoingMinutes}m & started ${target.title}`
         : `Started ${target.title}`
     );
-  }, [pendingSessionPrompt, focusTimer, workspace, pushToast]);
+  }, [pendingSessionPrompt, focusTimer, preferences.pomodoroFocusMin, preferences.calendarZone, pushToast]);
 
   const setFocusMode = useCallback((mode: FocusTimerState['mode'], customMinutes?: number) => {
     const mins =
@@ -2602,14 +2373,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             const at = Date.now();
             // Count outgoing focus up to its durable handoff, not just
             // up to the last React tick before the storage fence.
+            const focusSec = clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60;
             const carry = current.running && focusTickAnchor.current > 0
               ? Math.max(0, Math.floor((at - focusTickAnchor.current) / 1000)) : 0;
-            const measured = carry ? advanceFocusTimerState(current,carry,
-              clampFocusMinutes(latestSnapshotRef.current.preferences.pomodoroFocusMin || 25) * 60) : current;
+            const measured = current.running && current.phaseStartedAtMs != null
+              ? reconcileFocusTimer(current, at, focusSec)
+              : carry ? advanceFocusTimerState(current, carry, focusSec) : current;
             adoptedPlan = planCompanionFocusSwitch({
-              request, current:measured, candidates:latestPlannerFocusSessions.current,
-              activeSubjectIds:new Set(latestSnapshotRef.current.subjects.filter(subject => !subject.archived).map(subject => subject.id)),
-              now:at, localCompletedDay:localDay(new Date(at)),
+              request, current: measured, candidates: latestPlannerFocusSessions.current,
+              activeSubjectIds: new Set(latestSnapshotRef.current.subjects.filter(subject => !subject.archived).map(subject => subject.id)),
+              now: at, localCompletedDay: localDay(new Date(at)),
+              zone: latestSnapshotRef.current.preferences.calendarZone || getDeviceTimeZone(),
             });
             return adoptedPlan ? {plan:adoptedPlan,at} : undefined;
           },
@@ -2738,6 +2512,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         elapsedSeconds: 0,
       };
       const endedAt = Date.now();
+      const zone = preferences.calendarZone || getDeviceTimeZone();
       const entry: FocusHistoryItem = {
         id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
         startedAtMs: focusTimer.startedAtMs ?? endedAt - elapsed * 1000,
@@ -2748,7 +2523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         calendarSessionId: focusTimer.calendarSessionId ?? null,
         mode: focusTimer.mode,
         taskId: tasks.find(task => task.id === focusTimer.taskId && task.subjectId === focusTimer.subjectId)?.id,
-        interval: recordedInterval(focusTimer,elapsed),
+        interval: buildFocusInterval(focusTimer, elapsed, { zone, now: endedAt }),
         durationMinutes: elapsed / 60,
         completedAt: localDay(new Date(endedAt)),
         qualityRating: rating,
@@ -2785,7 +2560,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (logged) void saveLatestOrdinaryWorkspace().then(
         () => pushToast('Focus session logged'), () => pushToast('Focus save failed. Retry saving before closing.'));
     },
-    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, pushToast, tasks, saveLatestOrdinaryWorkspace]
+    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
@@ -3265,7 +3040,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const removed = new Set(binding.rows.map(row=>row.id));
       const hasCleanup = (data: WorkspaceSnapshot | undefined) => Boolean(data &&
         !data.tasks.some(row=>removed.has(row.id)) &&
-        !data.goals.some(goal=>goal.milestones.some(step=>step.taskId && removed.has(step.taskId))) &&
+        !hasGoalMilestoneForAnyTask(removed, data.goals) &&
         !data.sessions.some(row=>row.linkedTaskId && removed.has(row.linkedTaskId)));
       const applied = await new Promise<boolean>(resolve => {
         const request:CompletedTaskAttempt = {binding,workspace,resolve};
@@ -3469,7 +3244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         date: fields.date, dayIndex, startHour: fields.startHour, durationHours: fields.durationHours,
         status: 'upcoming', blockType: 'study', countsTowardStudy: true,
         ...(fields.alarms ? { alarms: fields.alarms } : {}),
-        location: fields.location || 'Study Workspace', notes: task.description,
+        location: fields.location || 'Study Workspace', notes: fields.notes ?? task.description,
       });
     });
     return id;
@@ -3871,8 +3646,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
     queueExclusiveWorkspaceWrite(async () => {
-      if (!exactWriter || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current)
-        throw new Error('Workspace is busy. Try again after saving.');
+      if (!exactWriter || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current || exactWriter.isFenced?.())
+        throw new Error('Workspace is busy or locked after a failed verification. Reload StudyFlow before retrying.');
       await saveLatestOrdinaryWorkspace();
       if (exactWriter.getRevision() !== revision || exactWriter.hasPending?.() || latestSnapshotRef.current !== savedSnapshot.current)
         throw new Error('Workspace changed during import. Review the current data before retrying.');
@@ -3882,8 +3657,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       try {
         return await exactWriter.saveExact(next);
       } catch (error) {
-        taskWorkspaceReplacingRef.current = false;
-        workspaceReplacementRef.current = false;
+        if (!exactWriter.isFenced?.()) {
+          taskWorkspaceReplacingRef.current = false;
+          workspaceReplacementRef.current = false;
+        }
         throw error;
       }
     });
@@ -4459,7 +4236,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const achievementReview = useMemo(() => ({acceptedPhone: approvedHistory?.ids}), [approvedHistory]);
   const cabinet = useCabinet(
     {demo: demo || !!sampleWorkspace, desktop, browserUserId, session: workspace?.desktopSession?.session},
-    !!workspace?.offlineAchievements && !reviewedFixture && (!inbox || !!approvedHistory) && !workspaceReplacementRef.current,
+    workspaceCaps.offlineAchievements && !reviewedFixture && (!inbox || !!approvedHistory) && !workspaceReplacementRef.current,
     preferences.calendarZone ?? getDeviceTimeZone(), achievementReview,
     {tasks, goals, sessions: savedSessions, history: visibleHistory, timer: focusTimer},
     achievements, committedAwards, setAchievements, !!saveError,
@@ -4478,9 +4255,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         commitImportedWorkspace,
-        saveStudyRecord: workspace?.offlineAchievements ? saveStudyRecord : undefined,
+        saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
+        recoveryPending: () => goalLinkWritesPendingNow() || latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current,
         hasPendingCalendarWrites: () => !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace ||
           workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || Boolean(reviewedAttempt.current) ||
           issuedCalendarWrites.current !== settledCalendarWrites,

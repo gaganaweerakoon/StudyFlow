@@ -1,5 +1,5 @@
 import { SyllabusImport } from '../../notes/SyllabusImport';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -42,32 +42,14 @@ import { markdownToPlainPreview } from '../../assistant/markdownNormalize';
 import type { ChapterItem, Subject, TopicItem } from '../../types/studyflow';
 import { calculateSubjectProgress } from '../../utils/studyLogic';
 import { chapterNumber, chapterUnit, formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, stripSyllabusNumberPrefix, syllabusUnits } from '../../utils/syllabusHierarchy';
-
-type DetailTab = 'chapters' | 'overview' | 'tasks' | 'notes' | 'flashcards' | 'performance';
-type RootSectionTab = 'subjects' | 'chapters';
-type ArchiveFilter = 'active' | 'archived';
-
-const SUBJECT_ICONS: Record<Subject['icon'], React.ComponentType<{ className?: string }>> = {
-  code: Code2,
-  sigma: Sigma,
-  flask: FlaskConical,
-  brain: Brain,
-  chart: LineChartIcon,
-};
-
-const SUBJECT_SWATCHES = ['#4F46E5', '#0D9488', '#D97706', '#E11D48', '#7C3AED', '#2563EB', '#059669'];
-
-function getChapterStats(chapter: ChapterItem) {
-  const total = chapter.topics.length;
-  const completed = chapter.topics.filter((t) => t.completed).length;
-  const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
-  const avgConfidence =
-    total === 0
-      ? 0
-      : Number((chapter.topics.reduce((acc, t) => acc + t.confidence, 0) / total).toFixed(1));
-  const remaining = total - completed;
-  return { total, completed, remaining, percent, avgConfidence };
-}
+import {
+  getChapterStats,
+  SUBJECT_ICONS,
+  SUBJECT_SWATCHES,
+  type ArchiveFilter,
+  type DetailTab,
+  type RootSectionTab,
+} from '../subjects/subjectHelpers';
 
 export const SubjectsView: React.FC = () => {
   const {
@@ -224,7 +206,7 @@ export const SubjectsView: React.FC = () => {
   function weeklyProgress(id: string) {
     const blocks = sessions.filter((s) => s.subjectId === id && s.countsTowardStudy !== false);
     const history = focusHistory.filter((h) => h.subjectId === id);
-    const weekly = studyChart('weekly', blocks, history);
+    const weekly = studyChart('weekly', blocks, history, { creditCompletedBlocks: false });
     const total = weekly.reduce((sum, day) => sum + day.planned, 0);
     const completed = weekly.reduce((sum, day) => sum + day.actual, 0);
     return {

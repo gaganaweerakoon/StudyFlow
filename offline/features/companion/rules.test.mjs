@@ -8,7 +8,7 @@ import {
   requestRecovery,
   snoozeTime,
   studyBlocks,
-} from './rules.ts';
+} from '../../../src/assistant/localCompanion/rules.ts';
 
 const day = '2032-03-12';
 const at = (clock, date = day) => new Date(date + 'T' + clock + ':00').getTime();

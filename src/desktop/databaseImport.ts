@@ -1,5 +1,9 @@
-import type { WorkspaceSnapshot } from '../context/AppContext';
+import { canonicalJson } from '../domain/canonicalJson';
+import type { WorkspaceSnapshot } from '../domain/workspaceTypes';
+import { validateWorkspaceStructure } from '../domain/workspaceValidation';
 import type { StudySession } from '../types/studyflow';
+
+export { validateWorkspaceStructure };
 
 export const MAX_DATABASE_IMPORT_BYTES = 128 * 1024 * 1024;
 const SQLITE_MAGIC = 'SQLite format 3\0';
@@ -44,6 +48,8 @@ export interface DatabaseImportHost {
   isBusy: () => boolean;
   saveExact: (data: WorkspaceSnapshot) => Promise<number>;
   inspect?: () => Promise<{ revision: number; data: WorkspaceSnapshot } | null>;
+  fence?: (reason: string) => void;
+  isFenced?: () => boolean;
 }
 
 export interface DatabaseImportExecutionResult {
@@ -52,6 +58,8 @@ export interface DatabaseImportExecutionResult {
   newRevision?: number;
   error?: string;
   rolledBack: boolean;
+  requiresReload?: boolean;
+  proof?: 'not_dispatched' | 'verified_unchanged' | 'unverified';
 }
 
 export function normalizeOvernightSleepSessions(rows: StudySession[]): {
@@ -116,59 +124,22 @@ export function hasSqliteMagicHeader(bytes: Uint8Array): boolean {
   return true;
 }
 
-export function validateWorkspaceStructure(raw: unknown): WorkspaceSnapshot {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('The database workspace document is malformed.');
+/** Applied only to a replacement snapshot, never to the live workspace. */
+export function stripCloudIntegrations(workspace: WorkspaceSnapshot): string[] {
+  const stripped: string[] = [];
+  const prefs = workspace.preferences;
+  if (prefs.googleAccount) stripped.push('Google account link');
+  if (prefs.googleCalendarSync || prefs.googleCalendarSyncByAccount) stripped.push('Google Calendar sync history');
+  if (workspace.nativeCalendarSync) stripped.push('Google Calendar sync queue');
+  delete prefs.googleAccount;
+  delete prefs.googleCalendarSync;
+  delete prefs.googleCalendarSyncByAccount;
+  delete workspace.nativeCalendarSync;
+  if (prefs.pipCheckIns?.phoneDelivery) {
+    prefs.pipCheckIns = { ...prefs.pipCheckIns, phoneDelivery: false };
+    stripped.push('Phone companion delivery');
   }
-  const w = raw as Record<string, unknown>;
-  for (const key of ['subjects', 'sessions', 'goals', 'tasks', 'notes'] as const) {
-    const items = w[key];
-    if (!Array.isArray(items)) {
-      throw new Error(`Missing required "${key}" collection in workspace.`);
-    }
-    const seen = new Set<string>();
-    for (const item of items) {
-      if (!item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string' || !(item as { id: string }).id) {
-        throw new Error(`Invalid entry without a valid string id in "${key}".`);
-      }
-      const id = (item as { id: string }).id;
-      if (seen.has(id)) {
-        throw new Error(`Duplicate id "${id}" detected in "${key}".`);
-      }
-      seen.add(id);
-    }
-  }
-
-  if (!w.preferences || typeof w.preferences !== 'object' || Array.isArray(w.preferences)) {
-    throw new Error('Workspace preferences are missing or corrupted.');
-  }
-
-  for (const key of ['focusHistory','flashcards','exams','quizzes','decks','folders','challenges','notifications']) {
-    if (key in w && !Array.isArray(w[key])) throw new Error('Invalid ' + key + ' collection.');
-  }
-  const ids = new Set<string>();
-  for (const item of (w.focusHistory ?? []) as WorkspaceSnapshot['focusHistory']) {
-    if (!item?.id || ids.has(item.id) || typeof item.completedAt !== 'string' ||
-        !Number.isFinite(item.durationMinutes) || item.durationMinutes < 0)
-      throw new Error('Invalid or duplicate study record.');
-    ids.add(item.id);
-  }
-  const sessions = w.sessions as Array<Record<string, unknown>>;
-  for (const r of sessions) {
-    if (
-      typeof r.date !== 'string' ||
-      !Number.isFinite(r.startHour) ||
-      !Number.isFinite(r.durationHours) ||
-      (r.durationHours as number) <= 0 ||
-      (r.durationHours as number) > 24 ||
-      (r.startHour as number) < 0 ||
-      (r.startHour as number) >= 24
-    ) {
-      throw new Error('Schedule session bounds are invalid in this database.');
-    }
-  }
-
-  return w as unknown as WorkspaceSnapshot;
+  return stripped;
 }
 
 export async function inspectSqliteDatabaseBytes(
@@ -344,24 +315,9 @@ export async function inspectSqliteDatabaseBytes(
 
     // Clone & normalize
     const cloned = structuredClone(parsedWorkspace);
-    const strippedCloudFields: string[] = [];
-    if (options?.stripCloudIntegrations !== false) {
-      if (cloned.preferences && 'googleAccount' in cloned.preferences && cloned.preferences.googleAccount) {
-        delete cloned.preferences.googleAccount;
-        strippedCloudFields.push('Google account link');
-      }
-      if ('nativeCalendarSync' in cloned && cloned.nativeCalendarSync) {
-        delete cloned.nativeCalendarSync;
-        strippedCloudFields.push('Google Calendar sync queue');
-      }
-      if (cloned.preferences?.pipCheckIns?.phoneDelivery) {
-        cloned.preferences.pipCheckIns = {
-          ...cloned.preferences.pipCheckIns,
-          phoneDelivery: false,
-        };
-        strippedCloudFields.push('Phone companion delivery');
-      }
-    }
+    const strippedCloudFields = options?.stripCloudIntegrations === false
+      ? []
+      : stripCloudIntegrations(cloned);
 
     const normalizedSleep = normalizeOvernightSleepSessions(cloned.sessions);
     cloned.sessions = normalizedSleep.sessions;
@@ -390,8 +346,18 @@ export async function executeSafeDatabaseImport(params: {
   const { inspected, host, createRollbackBackup, onStage } = params;
   let rollbackBackupPath: string | null = null;
   let baselineRevision: number | undefined;
+  let baselineCanonical: string | null = null;
+  let baselineKnown = false;
+  let commitDispatched = false;
 
   try {
+    // Re-validate before replacing so direct callers cannot bypass structural checks.
+    validateWorkspaceStructure(inspected.workspace);
+
+    if (host.isFenced?.()) {
+      throw new Error('This workspace is locked after an unverified write. Reload StudyFlow before retrying.');
+    }
+
     onStage?.('backing_up', 'Flushing pending writes and creating a restorable rollback backup…');
     await host.flush();
     baselineRevision = host.getRevision();
@@ -404,19 +370,41 @@ export async function executeSafeDatabaseImport(params: {
       throw new Error('Your workspace changed while preparing the import. No data was modified — please retry.');
     }
 
+    if (host.inspect) {
+      const before = await host.inspect();
+      if (before && before.revision === baselineRevision) {
+        baselineCanonical = canonicalJson(before.data);
+        baselineKnown = true;
+      } else if (before === null && baselineRevision === 0) {
+        baselineCanonical = null;
+        baselineKnown = true;
+      }
+    }
+
+    // Inspection awaits IPC. Recheck the live revision before dispatching the write.
+    if (host.getRevision() !== baselineRevision || host.hasPending() || host.isBusy() || host.isFenced?.()) {
+      throw new Error('Workspace changed during verification. Review the current data before retrying.');
+    }
     onStage?.('committing', 'Writing migrated workspace atomically…');
+    commitDispatched = true;
     const newRevision = await host.saveExact(inspected.workspace);
 
     onStage?.('verifying', 'Verifying committed database revision…');
     if (!Number.isFinite(newRevision) || newRevision <= baselineRevision) {
-      throw new Error('Database commit verification failed.');
+      host.fence?.('Database commit verification failed. Reload StudyFlow before making further edits.');
+      throw new Error('Database commit verification failed. Reload StudyFlow before continuing. Your safety copy is preserved.');
     }
 
     if (host.inspect) {
       const reopened = await host.inspect();
-      if (!reopened || reopened.revision !== newRevision ||
-          canonical(reopened.data) !== canonical(inspected.workspace))
+      if (
+        !reopened ||
+        reopened.revision !== newRevision ||
+        canonicalJson(reopened.data) !== canonicalJson(inspected.workspace)
+      ) {
+        host.fence?.('The replacement write finished but verification failed. Reload StudyFlow before continuing.');
         throw new Error('The write finished but verification failed. Reopen StudyFlow before continuing. Your safety copy is preserved.');
+      }
     }
     onStage?.('complete', 'Workspace imported and verified.');
     return {
@@ -424,16 +412,45 @@ export async function executeSafeDatabaseImport(params: {
       rollbackBackupPath,
       newRevision,
       rolledBack: false,
+      requiresReload: true,
     };
   } catch (error) {
-    // saveExact is an atomic compare-and-swap. Never overwrite a newer edit on conflict.
-    let rolledBack = baselineRevision === undefined;
-    if (baselineRevision !== undefined && host.inspect) {
+    // saveExact is an atomic compare-and-swap. Never claim unchanged data without proof,
+    // and always fence the writer after a dispatched commit whose disk state is not proven unchanged.
+    let rolledBack = false;
+    let proof: DatabaseImportExecutionResult['proof'] = 'unverified';
+    let requiresReload = true;
+
+    if (!commitDispatched) {
+      rolledBack = true;
+      proof = 'not_dispatched';
+      requiresReload = false;
+    } else if (baselineRevision !== undefined && baselineKnown && host.inspect) {
       try {
         const after = await host.inspect();
-        rolledBack = (after?.revision ?? 0) === baselineRevision;
-      } catch { rolledBack = false; }
+        const matchesBaseline =
+          baselineCanonical === null
+            ? after === null && baselineRevision === 0
+            : after !== null &&
+              after.revision === baselineRevision &&
+              canonicalJson(after.data) === baselineCanonical;
+        if (matchesBaseline) {
+          rolledBack = true;
+          proof = 'verified_unchanged';
+          requiresReload = false;
+        }
+      } catch {
+        rolledBack = false;
+        proof = 'unverified';
+      }
     }
+
+    if (host.isFenced?.()) requiresReload = true;
+    if (!rolledBack) {
+      host.fence?.('Database import could not verify disk state. Reload StudyFlow before making further edits.');
+      requiresReload = true;
+    }
+
     const message = error instanceof Error ? error.message : String(error);
     onStage?.('error', message);
     return {
@@ -441,12 +458,8 @@ export async function executeSafeDatabaseImport(params: {
       rollbackBackupPath,
       error: message,
       rolledBack,
+      requiresReload,
+      proof,
     };
   }
-}
-
-// SQLite/Rust serializes object keys in a different order from JavaScript.
-function canonical(value: unknown) {
-  return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }

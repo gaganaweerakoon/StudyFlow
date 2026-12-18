@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: 'Optional release tag (e.g. v2.0.0; defaults to v<version> from tauri.conf.json)'
+        description: 'Optional release tag (e.g. v2.0.0; defaults to v<version> from tauri.offline.conf.json)'
         type: string
         default: ''
 
@@ -46,17 +46,14 @@ jobs:
       - name: Type-check source TypeScript
         run: node node_modules/typescript/bin/tsc --noEmit
 
-      - name: Prepare offline desktop checkout
+      - name: Verify explicit offline entry points and native feature gates
         run: node offline/prepare.mjs
-
-      - name: Type-check prepared Offline app
-        run: bun run lint
 
       - name: Run offline boundary and migration checks
         run: node offline/pip-check.mjs
 
-      - name: Run automated release test suite on prepared checkout
-        run: node --import tsx --test tests/studyflow-release.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts
+      - name: Run automated release and offline feature test suites
+        run: node --import tsx --test tests/studyflow-release.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -66,7 +63,7 @@ jobs:
           IS_TAG: ${{ github.ref_type == 'tag' }}
           PUBLISH_RELEASE: ${{ inputs.publish_release == true }}
         run: |
-          $confPath = 'src-tauri/tauri.conf.json'
+          $confPath = 'src-tauri/tauri.offline.conf.json'
           $cfg = Get-Content $confPath -Raw | ConvertFrom-Json
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
               [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY) -or
@@ -79,13 +76,13 @@ jobs:
           "APP_VERSION=$($cfg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Build offline frontend for Tauri context
-        run: bun run build
+        run: bun run build:offline
 
       - name: Run Rust unit tests
         run: |
           cargo test --locked --manifest-path src-tauri/Cargo.toml --release -p studyflow-storage -p studyflow-assistant -p studyflow-local-companion
           if ($LASTEXITCODE -ne 0) { throw 'Storage or Pip tests failed' }
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --release
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --features offline
 
       - name: Configure Windows publisher signing when provisioned
         if: github.ref == 'refs/heads/main' && inputs.publish_release == true
@@ -106,7 +103,7 @@ jobs:
               $env:TOOL_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid or incomplete Windows signing configuration" }
           cargo install artifact-signing-cli --locked --version "=$env:TOOL_VERSION"
           if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned signer" }
-          $path = 'src-tauri/tauri.conf.json'
+          $path = 'src-tauri/tauri.offline.conf.json'
           $cfg = Get-Content $path -Raw | ConvertFrom-Json
           $windows = @{signCommand = "artifact-signing-cli -e $env:ENDPOINT -a $env:ACCOUNT -c $env:PROFILE -d StudyFlow %1"}
           $cfg.bundle | Add-Member -NotePropertyName windows -NotePropertyValue $windows
@@ -120,7 +117,7 @@ jobs:
           AZURE_TENANT_ID: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_TENANT_ID || '' }}
           AZURE_CLIENT_ID: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ env.VERIFY_PUBLISHER == 'true' && secrets.WINDOWS_AZURE_CLIENT_SECRET || '' }}
-        run: bun run tauri build --bundles nsis -- --locked
+        run: bun run tauri build --config src-tauri/tauri.offline.conf.json --bundles nsis -- --locked --no-default-features --features offline
 
       - name: Package installer, updater latest.json, and SHA-256 checksums
         shell: pwsh
@@ -297,7 +294,7 @@ jobs:
         run: |
           node offline/verify-release.mjs release-assets
           if ($LASTEXITCODE -ne 0) { throw 'Signature or checksum mismatch' }
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content src-tauri/tauri.offline.conf.json -Raw | ConvertFrom-Json).version
           $tag = "v$version"
           $repo = "repos/$env:GITHUB_REPOSITORY"
           $head = gh api "$repo/branches/main" --jq .commit.sha
@@ -336,7 +333,7 @@ jobs:
           persist-credentials: false
       - name: Confirm public tag, assets, checksums, signature and production feed
         run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content src-tauri/tauri.offline.conf.json -Raw | ConvertFrom-Json).version
           for ($i = 0; $i -lt 10; $i++) {
             node offline/verify-release.mjs public $version $env:GITHUB_SHA
             if ($LASTEXITCODE -eq 0) { exit 0 }

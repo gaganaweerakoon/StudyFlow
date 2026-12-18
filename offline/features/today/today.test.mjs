@@ -137,33 +137,15 @@ test('verified focus uses deduplicated history, zoned intervals and breaks, neve
   assert.equal(result.incomplete, 1);
 });
 
-test('installer rejects missing consent, unprepared trees and drift before any insertion', async t => {
-  const { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { spawnSync } = await import('node:child_process');
-  const root = mkdtempSync(join(tmpdir(), 'pip-today-'));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
-  cpSync('offline/features/today', join(root, 'offline/features/today'), { recursive: true });
-  const run = disposable => {
-    const result = spawnSync(process.execPath, ['offline/features/today/apply.mjs'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, STUDYFLOW_DISPOSABLE: disposable },
-    });
-    assert.notEqual(result.status, 0);
-    return result.stderr;
-  };
-  assert.match(run('0'), /STUDYFLOW_DISPOSABLE=1/);
-  assert.match(run('1'), /prepare.mjs first/);
-  mkdirSync(join(root, 'src/assistant'), { recursive: true });
-  mkdirSync(join(root, 'src-tauri'));
-  cpSync('src-tauri/tauri.conf.json', join(root, 'src-tauri/tauri.conf.json'));
-  writeFileSync(join(root, 'src/OfflineImport.tsx'), '');
-  const file = join(root, 'src/assistant/AssistantContext.tsx');
-  const anchor = "import { resolveCompanionFocus } from './companionFocus';";
-  for (const content of ['', anchor.repeat(2)]) {
-    writeFileSync(file, content);
-    assert.match(run('1'), /expected one anchor in src\/assistant\/AssistantContext.tsx/);
-    assert.equal(readFileSync(file, 'utf8'), content);
-    assert.equal(existsSync(join(root, 'src/assistant/today')), false);
-  }
+test('explicit capability-gated TodayPanel is wired without text-based rewriting', async () => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  assert.ok(existsSync('src/assistant/today/today.ts'));
+  assert.ok(existsSync('src/assistant/today/TodayPanel.tsx'));
+  assert.ok(existsSync('src/assistant/today/today.css'));
+  const chat = readFileSync('src/assistant/AssistantChat.tsx', 'utf8');
+  const ctx = readFileSync('src/assistant/AssistantContext.tsx', 'utf8');
+  const inbox = readFileSync('src/assistant/CompanionInbox.tsx', 'utf8');
+  assert.match(chat, /editionCaps\.pipTodayBrief[\s\S]*<TodayPanel/);
+  assert.match(ctx, /todayIntent\(typed\)/);
+  assert.match(inbox, /todayIntent\(assistant\.companionDraft\)/);
 });

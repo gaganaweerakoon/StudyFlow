@@ -1,4 +1,4 @@
-import type { FocusTimerState } from '../context/AppContext';
+import type { FocusTimerState } from '../domain/workspaceTypes';
 import { MAX_FOCUS_SECONDS } from './focusTimerLogic';
 import { formatTimerSeconds } from './studyLogic';
 

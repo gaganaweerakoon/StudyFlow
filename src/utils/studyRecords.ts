@@ -1,5 +1,5 @@
 import type {FocusHistoryItem,TaskItem} from '../types/studyflow';
-import type {FocusTimerState} from '../context/AppContext';
+import type {FocusTimerState} from '../domain/workspaceTypes';
 import {activeIntervals, localClock, type Interval, type Past} from '../study/intervals';
 
 const iso = (time:number) => new Date(time).toISOString();
@@ -17,11 +17,11 @@ export function measuredSpans(timer:FocusTimerState, elapsed:number, anchor:numb
   return last?.end === start ? [...spans.slice(0,-1),{start:last.start,end}] : [...spans,{start,end}];
 }
 
-export function recordedInterval(timer:FocusTimerState,seconds:number):Past|undefined {
+export function recordedInterval(timer:FocusTimerState,seconds:number,tz=zone()):Past|undefined {
   const spans = timer.activeSpans;
   if (!spans?.length || spans.reduce((n,s)=>n+s.end-s.start,0)!==seconds*1000) return;
   const past:Past = {
-    subjectId:timer.subjectId,source:'pc',zone:zone(),
+    subjectId:timer.subjectId,source:timer.mobileRunId ? 'phone' : 'pc',zone:tz,
     start:iso(spans[0].start),end:iso(spans.at(-1)!.end),
     breaks:spans.slice(1).map((span,i)=>({start:iso(spans[i].end),end:iso(span.start)})),
   };
@@ -40,20 +40,46 @@ export function historyRanges(row:FocusHistoryItem):Interval[] {
   return start && end && start < end ? [{start,end}] : [];
 }
 
-export type StudyInput = {date:string; time:string; seconds:number; subjectId:string; task?:TaskItem};
+function parseWallClockMs(date:string, normalizedTime:string, tz:string):number {
+  const clock = localClock(tz);
+  const target = date + ' ' + normalizedTime;
+  const utcGuess = Date.parse(date + 'T' + normalizedTime + 'Z');
+  if (!Number.isFinite(utcGuess)) return Number.NaN;
+  // Iteratively converge from UTC guess to the instant whose local clock in `tz` matches `target`.
+  let candidate = utcGuess;
+  for (let i = 0; i < 3; i++) {
+    const formatted = clock(candidate);
+    if (formatted === target) return candidate;
+    const observedUtc = Date.parse(formatted.replace(' ', 'T') + 'Z');
+    if (!Number.isFinite(observedUtc)) return Number.NaN;
+    candidate += utcGuess - observedUtc;
+  }
+  return clock(candidate) === target ? candidate : Number.NaN;
+}
+
+export type StudyInput = {date:string; time:string; seconds:number; subjectId:string; task?:TaskItem; zone?:string};
 export function studyRecord(id:string, fields:StudyInput, original?:FocusHistoryItem, now=Date.now()):FocusHistoryItem {
   const {date,time,seconds,subjectId,task}=fields;
-  const start=Date.parse(date+'T'+time);
-  const clock=localClock(zone());
-  if (!Number.isFinite(start) || !/^\d{2}:\d{2}(:\d{2})?$/.test(time) ||
-      clock(start)!==date+' '+time+(time.length===5?':00':'') ||
+  const tz = fields.zone || original?.interval?.zone || zone();
+  const normalizedTime = /^\d{2}:\d{2}$/.test(time) ? time + ':00' : time;
+  const expectedClock = date + ' ' + normalizedTime;
+  const clock = localClock(tz);
+  const parsedStart = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}:\d{2}$/.test(normalizedTime)
+    ? parseWallClockMs(date, normalizedTime, tz)
+    : Number.NaN;
+  if (!Number.isFinite(parsedStart) || !/^\d{2}:\d{2}(:\d{2})?$/.test(time) ||
+      clock(parsedStart)!==expectedClock ||
       !Number.isSafeInteger(seconds) || seconds<1 || seconds>86400 ||
       !subjectId || (task && task.subjectId!==subjectId)) throw Error('Check the date, time, duration and subject.');
-  const same = original && start===original.startedAtMs && seconds===Math.round(original.durationMinutes*60);
-  const end = same && original.endedAtMs ? original.endedAtMs : start+seconds*1000;
+  const sameStart = Boolean(
+    original && original.startedAtMs !== undefined && clock(original.startedAtMs) === expectedClock,
+  );
+  const same = Boolean(original && sameStart && seconds === Math.round(original.durationMinutes * 60));
+  const start = same && original!.startedAtMs !== undefined ? original!.startedAtMs : parsedStart;
+  const end = same && original!.endedAtMs !== undefined ? original!.endedAtMs : start + seconds * 1000;
   if (end>now) throw Error('The study session must end in the past.');
-  const interval:Past = same && original.interval ? {...original.interval,subjectId} :
-    {start:iso(start),end:iso(end),zone:zone(),subjectId,source:original?.source ?? 'pc',breaks:[]};
+  const interval:Past = same && original!.interval ? {...original!.interval,subjectId} :
+    {start:iso(start),end:iso(end),zone:tz,subjectId,source:original?.source ?? 'pc',breaks:[]};
   if (!activeIntervals(interval,now)) throw Error('Invalid study interval.');
   return {...original,id,subjectId,taskId:task?.id,taskTitle:task?.title || (!original?.taskId && original?.taskTitle) || 'Independent study',
     mode:original?.mode ?? 'Custom',source:original?.source ?? 'pc',qualityRating:original?.qualityRating ?? 0,

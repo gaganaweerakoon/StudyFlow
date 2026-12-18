@@ -1,38 +1,8 @@
-import { Celebration, AchievementGallery, useAchievementGallery } from './components/shell/AchievementGallery';
-import {CalendarZoneContext} from './study/calendarZone';
-import {validZone} from './study/intervals';
-import {getDeviceTimeZone} from './utils/timezones';
+import React from 'react';
 import { PublishCompanionCalendar } from './companion/DesktopPairing';
 import { NativeCalendarSyncHost, PublisherContext } from './integrations/googleCalendar/NativeCalendarSettingsCard';
-import {Onboarding} from './components/shell/Onboarding';
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { AppProvider, useApp, type WorkspacePersistence } from './context/AppContext';
-import { Sidebar } from './components/shell/Sidebar';
-import { CommandPalette } from './components/shell/CommandPalette';
-import { FloatingMiniTimer } from './components/shell/FloatingMiniTimer';
-import { QuickModals } from './components/shell/QuickModals';
-import { SessionStartBanner } from './components/shell/SessionStartBanner';
-import { DashboardView } from './components/views/DashboardView';
-import { PlannerView } from './components/views/PlannerView';
-import { FocusTimerView } from './components/views/FocusTimerView';
-import { TasksView } from './components/views/TasksView';
-import { GoalsView } from './components/views/GoalsView';
-import { SubjectsView } from './components/views/SubjectsView';
-import { NotesView } from './components/views/NotesView';
-import { FlashcardsView } from './components/views/FlashcardsView';
-import { PracticeTestsView } from './components/views/PracticeTestsView';
-import { ExamsView } from './components/views/ExamsView';
-import { AnalyticsView } from './components/views/AnalyticsView';
-import { AiAssistantView } from './components/views/AiAssistantView';
-import { SettingsView } from './components/views/SettingsView';
 import { AssistantProvider, type DesktopHistory, type DesktopUsage } from './assistant/AssistantContext';
-import { FloatingAssistant } from './assistant/FloatingAssistant';
 import { isTauri } from '@tauri-apps/api/core';
 import { AuthProvider, useAuth } from './firebase/AuthContext';
 import { AuthProfileBridge } from './firebase/AuthProfileBridge';
@@ -41,112 +11,8 @@ import { AuthLandingPage, AuthLoadingScreen } from './components/auth/AuthLandin
 import { isSitesBuild } from './siteMode';
 import { openBrowserWorkspace } from './browserWorkspace';
 import { ErrorBoundary } from './components/shell/ErrorBoundary';
-import { UpdateProvider, useUpdate } from './updater/UpdateContext';
-import { WhatsNewModal } from './updater/WhatsNewModal';
-
-const StudyFlowShell: React.FC = () => {
-  const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
-  const { availableUpdate } = useUpdate();
-  const hasGallery = !!useAchievementGallery();
-  React.useEffect(() => {
-    if (route === 'achievements' && !hasGallery) setRoute('dashboard');
-  }, [route, hasGallery, setRoute]);
-  const calendar = React.useMemo(() => ({
-    zone: preferences.calendarZone ?? getDeviceTimeZone(),
-    setZone: (zone:string) => { if (validZone(zone)) updatePreferences({calendarZone:zone}); },
-  }), [preferences.calendarZone,updatePreferences]);
-  React.useEffect(() => {
-    const open = () => {
-      if (/^#focus\/history\/[a-zA-Z0-9_-]{1,128}$/.test(window.location.hash)) setRoute('focus');
-    };
-    open();
-    window.addEventListener('hashchange',open);
-    return () => {
-      window.removeEventListener('hashchange',open);
-      if (window.location.hash.startsWith('#focus/history/'))
-        window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
-    };
-  },[setRoute,desktopSession]);
-
-  const renderView = () => {
-    switch (route) {
-      case 'dashboard':
-        return <DashboardView />;
-      case 'planner':
-        return <PlannerView />;
-      case 'focus':
-        return <FocusTimerView />;
-      case 'tasks':
-        return <TasksView />;
-      case 'goals':
-        return <GoalsView />;
-      case 'subjects':
-        return <SubjectsView />;
-      case 'notes':
-        return <NotesView />;
-      case 'flashcards':
-        return <FlashcardsView />;
-      case 'practice':
-        return <PracticeTestsView />;
-      case 'exams':
-        return <ExamsView />;
-      case 'achievements':
-        return hasGallery ? <AchievementGallery /> : <DashboardView />;
-      case 'analytics':
-        return <AnalyticsView />;
-      case 'assistant':
-        return <AiAssistantView />;
-      case 'settings':
-        return <SettingsView />;
-      default:
-        return <DashboardView />;
-    }
-  };
-
-  return (
-    <CalendarZoneContext.Provider value={calendar}>
-    <div
-      className="flex h-screen w-screen overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
-    >
-      <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />
-
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <main
-          className={route === 'planner'
-            ? 'flex-1 min-h-0 overflow-hidden pt-14 lg:pt-[var(--density-pad)]'
-            : 'flex-1 overflow-y-auto pt-14 lg:pt-[var(--density-pad)]'}
-          style={{ paddingInline: 'var(--density-pad)', paddingBottom: route === 'planner' ? 'clamp(16px, var(--density-pad), 20px)' : 'var(--density-pad)' }}
-        >
-          <div className={route === 'planner' ? 'h-full min-w-0' : route === 'assistant' ? 'max-w-[1680px] mx-auto w-full' : 'max-w-[1440px] mx-auto w-full'}>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={route}
-                className={route === 'planner' ? 'h-full' : undefined}
-                initial={preferences.reducedMotion ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={preferences.reducedMotion ? undefined : { opacity: 0, y: -3 }}
-                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {renderView()}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </main>
-      </div>
-
-      <CommandPalette />
-      <SessionStartBanner />
-      <FloatingMiniTimer />
-      <FloatingAssistant />
-      <Celebration />
-      <QuickModals />
-      <WhatsNewModal />
-      <Onboarding/>
-    </div>
-    </CalendarZoneContext.Provider>
-  );
-};
+import { StudyFlowShell } from './components/shell/StudyFlowShell';
+import { UpdateProvider } from './updater/UpdateContext';
 
 function AccountWorkspace({ uid }: { uid: string }) {
   const [workspace, setWorkspace] = React.useState<WorkspacePersistence>();

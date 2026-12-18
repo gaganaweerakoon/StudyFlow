@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from './context/AppContext';
+import type { WorkspaceSnapshot } from './domain/workspaceTypes';
 import { localRecoveryHasEngagedFocus, LOCAL_RECOVERY_FOCUS } from './localRecovery';
 
 const FORMAT = 'studyflow-portable-study-backup';

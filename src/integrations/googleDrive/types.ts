@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from '../../context/AppContext';
+import type { WorkspaceSnapshot } from '../../domain/workspaceTypes';
 
 export const GOOGLE_DRIVE_APPDATA_SCOPE =
   'https://www.googleapis.com/auth/drive.appdata' as const;

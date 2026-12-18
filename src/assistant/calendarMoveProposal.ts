@@ -1,7 +1,7 @@
 import type { StudySession, Subject } from '../types/studyflow';
 import { isAgendaDate } from '../utils/agendaDate';
-import { canonicalJsonSha256 } from './pdfNoteContinuation';
-import type { Workspace, WorkspaceEdit } from './workspaceEdit';
+import { canonicalJsonSha256 } from '../domain/canonicalJson';
+import type { Workspace, WorkspaceEdit } from './editTypes';
 
 export const CALENDAR_MOVE_GUIDANCE =
   'Name one calendar event and its subject, original date and time. Example: @Chemistry Move the calendar event "Revision" on 2028-06-05 at 11:00 to 14:00 on the same date.';

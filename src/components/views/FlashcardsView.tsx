@@ -37,7 +37,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../../assistant/AssistantContext';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import type { ReviewRating } from '../../utils/studyLogic';
 import { exportStudyFlowFlashcardsTsv, MAX_FLASHCARD_TEXT_BYTES, parseFlashcardText } from '../../utils/flashcardText';
 import {

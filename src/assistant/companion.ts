@@ -2,8 +2,10 @@ import { responseTones, type ResponseTone } from './responsePreferences';
 import type { FocusHistoryItem, GoalItem, NoteItem, StudySession, Subject, TaskItem } from '../types/studyflow';
 import type { TokenUsage } from './protocol';
 import type { StudyPreferences } from './studyPreferences';
-import { requestClock } from './workspaceContext';
+import { requestClock } from '../domain/dateTime';
+import type { CompanionFollowUp, CompanionOutreachLedger } from '../domain/workspaceTypes';
 
+export type { CompanionFollowUp, CompanionOutreachLedger };
 export type RequestClock = ReturnType<typeof requestClock>;
 
 export interface LanguageOption {
@@ -149,25 +151,7 @@ export interface CompanionFollowUpOffer {
   dismissed?: boolean;
 }
 
-export interface CompanionFollowUp {
-  id: string;
-  topic: string;
-  dueAt: number;
-  dueDate: string;
-  dueTime: string;
-  status: 'scheduled' | 'delivered' | 'cancelled' | 'skipped';
-  createdAt: number;
-  sourceMessageId?: string;
-}
 
-export interface CompanionOutreachLedger {
-  lastUnsolicitedDate?: string;
-  lastUnsolicitedBatchId?: string;
-  lastUnsolicitedAt?: number;
-  lastUnsolicitedAnswered?: boolean;
-  deliveredKeys: string[];
-  deliveredBatchIds: string[];
-}
 
 export interface CompanionMessage {
   id: string;

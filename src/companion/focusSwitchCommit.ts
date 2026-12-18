@@ -1,15 +1,9 @@
-import type { ExactDesktopWorkspaceWriter, WorkspaceSnapshot } from '../context/AppContext';
-import { canonicalJsonSha256 } from '../assistant/pdfNoteContinuation';
+import type { ExactDesktopWorkspaceWriter } from '../domain/persistenceTypes';
+import type { CompanionSwitchReceipt, WorkspaceSnapshot } from '../domain/workspaceTypes';
+import { canonicalJsonSha256 } from '../domain/canonicalJson';
 import type { CompanionSwitchPlan, CompanionSwitchRequest } from './focusSwitch';
 
-export interface CompanionSwitchReceipt {
-  id: string;
-  requestHash: string;
-  targetId: string;
-  targetStartAtMs: number;
-  newRunStartedAtMs: number;
-  loggedHistoryId: string | null;
-}
+export type { CompanionSwitchReceipt };
 
 export type CompanionSwitchCommitResult =
   | { status: 'saved'; data: WorkspaceSnapshot }

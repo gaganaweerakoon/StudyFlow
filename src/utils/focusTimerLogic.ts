@@ -1,8 +1,10 @@
 import { measuredSpans } from './studyRecords';
-import type { FocusTimerState } from '../context/AppContext';
+import type { FocusTimerState, PausedFocusSnapshot } from '../domain/workspaceTypes';
 import type { ScheduleBlock } from '../mobile/types';
 import type { StudySession } from '../types/studyflow';
 import { currentStudySession } from './calendarLayout';
+
+export type { PausedFocusSnapshot };
 
 export const MAX_FOCUS_HOURS = 10;
 export const MAX_FOCUS_MINUTES = MAX_FOCUS_HOURS * 60; // 600 minutes
@@ -13,13 +15,6 @@ export const MIN_FOCUS_SECONDS = 60;
 export const DEFAULT_BREAK_MINUTES = 5;
 export const MIN_BREAK_MINUTES = 1;
 export const MAX_BREAK_MINUTES = 60;
-
-export interface PausedFocusSnapshot {
-  mode: FocusTimerState['mode'];
-  secondsLeft: number;
-  totalSeconds: number;
-  elapsedSeconds: number;
-}
 
 export interface ClampedDuration {
   hours: number;

@@ -9,7 +9,7 @@ export function rewardLedgerPoints(ledger: RewardLedger) {
   return Object.values(ledger).reduce((total, entry) => total + points[entry.kind], 0);
 }
 
-export function collectRewards(ledger: RewardLedger, tasks: TaskItem[], history: FocusHistoryItem[], goals: GoalItem[], reviews: Record<string, number>, at: string) {
+export function collectRewards(ledger: RewardLedger, tasks: TaskItem[], _history: FocusHistoryItem[], goals: GoalItem[], reviews: Record<string, number>, at: string) {
   let next = ledger;
   const grant = (kind: RewardKind, id: string) => {
     const key = `${kind}:${id}`;
@@ -18,7 +18,7 @@ export function collectRewards(ledger: RewardLedger, tasks: TaskItem[], history:
     next[key] = { kind, at };
   };
   tasks.filter(task => task.status === 'done').forEach(task => grant('task', task.id));
-  history.forEach(item => grant('focus', item.id));
+  // Focus sessions award XP once at completion/switch time; do not double-grant via rewardLedger.
   goals.filter(goal => goal.target > 0 && goal.current >= goal.target).forEach(goal => grant('goal', goal.id));
   for (const [date, count] of Object.entries(reviews)) {
     for (let i = 0; i < count; i++) grant('review', `${date}:${i}`);

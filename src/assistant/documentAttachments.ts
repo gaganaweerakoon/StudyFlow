@@ -7,30 +7,14 @@ import {
   type ChatDocumentKind,
   type ChatImage,
 } from './protocol';
-import { sha256Bytes, type AttachmentFingerprint } from './pdfNoteContinuation';
+import { sha256Bytes } from '../domain/canonicalJson';
+import type {
+  AttachmentFingerprint,
+  ChatMessageAttachmentBadge,
+  PipAttachment,
+} from './attachmentTypes';
 
-export interface PipAttachment {
-  id: string;
-  name: string;
-  sizeBytes: number;
-  sizeLabel: string;
-  kind: 'image' | ChatDocumentKind;
-  mime: string;
-  pageCount?: number;
-  slideCount?: number;
-  charCount?: number;
-  nativePdf?: boolean;
-  fingerprint?: AttachmentFingerprint;
-  image?: ChatImage;
-  document?: ChatDocument;
-}
-
-export interface ChatMessageAttachmentBadge {
-  name: string;
-  kind: PipAttachment['kind'];
-  meta?: string;
-  fingerprint?: AttachmentFingerprint;
-}
+export type { AttachmentFingerprint, ChatMessageAttachmentBadge, PipAttachment };
 
 export const PIP_ACCEPTED_FILE_TYPES = [
   '.pdf',

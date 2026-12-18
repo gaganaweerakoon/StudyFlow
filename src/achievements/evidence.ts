@@ -1,26 +1,20 @@
 import { localClock, validDay } from '../study/intervals';
 import type { FocusHistoryItem, GoalItem, StudySession, TaskItem } from '../types/studyflow';
-import type { FocusTimerState } from '../context/AppContext';
+import type { FocusTimerState } from '../domain/workspaceTypes';
 import type { Block } from './deepFocus';
+import type { Journal, JournalAttempt, JournalGoal, JournalPlan, JournalTask } from './types';
+
+export type { Journal };
 
 const DAY = 86400000;
 export const dayNumber = (date: string) => Date.parse(date) / DAY;
 export const monday = (day: number) => day - ((day + 3) % 7);
 const month = (day: number) => new Date(day * DAY).toISOString().slice(0, 7);
 const total = (values: number[]) => values.reduce((a, b) => a + b, 0);
-type Task = { id: string; first: number; subject: string; due: string; done?: number; removed?: number };
-type Plan = { id: string; start: number; day: number; seconds: number; subject: string; cancelled?: boolean };
-type Goal = { id: string; first: number; links: Record<string, number>; done?: number };
-type Attempt = { start: number; target: number; eligible: boolean };
-export type Journal = {
-  since: number;
-  tasks: Task[];
-  goals: Goal[];
-  plans: Plan[];
-  attempts: Attempt[];
-  groups: { start: number; ids: string[] }[];
-  historyIds: string[];
-};
+type Task = JournalTask;
+type Plan = JournalPlan;
+type Goal = JournalGoal;
+type Attempt = JournalAttempt;
 export type Evidence = {
   tasks: TaskItem[];
   goals: GoalItem[];

@@ -111,17 +111,19 @@ test('redacted material and disabled memory stay out of preview and transport',(
   assert.equal(savedPreferences({...workspace,preferences:{...workspace.preferences,pipMemoryEnabled:false}}, {}, 'test'),'');
 });
 
-test('prepared controller has no hidden title, summary or follow-up transport',()=>{
-  const controller = readFileSync('src/assistant/AssistantContext.tsx','utf8');
-  const turn = controller.slice(controller.indexOf('  async function runSend('),controller.indexOf('  function dismissFailedAttempt('));
-  assert(turn.indexOf('await review(')>0 && turn.indexOf('await review(')<turn.indexOf('await interpretTurn('));
-  assert.equal(turn.match(/sendChat\(/g)?.length,3);
-  assert.doesNotMatch(turn,/generateAiChatTitle|buildStarterPrompt|requestContext|commandMemory/);
-  assert.match(turn,/await review\(extra/);
-  assert.match(turn,/allowWorkspaceActions\(/);
-  assert.match(turn,/validToolArguments\(/);
-  assert.match(turn,/normalizeReviewEdits\(/);
-  const native = readFileSync('src-tauri/assistant/src/lib.rs','utf8');
-  assert.doesNotMatch(native,/functionResponse/);
-  assert.match(native,/\.json\(&body\)/);
+test('controller enforces explicit offline context review, tool validation and native transport', () => {
+  const controller = readFileSync('src/assistant/AssistantContext.tsx', 'utf8');
+  const turn = controller.slice(
+    controller.indexOf('  async function runSend('),
+    controller.indexOf('  function dismissFailedAttempt('),
+  );
+  assert.match(turn, /if \(editionCaps\.pipContextReview\)/);
+  assert.match(turn, /await review\(/);
+  assert.match(turn, /outbound\(reviewedSnap,\s*accepted/);
+  assert.match(turn, /allowWorkspaceActions\(/);
+  assert.match(turn, /validToolArguments\(/);
+  assert.match(turn, /normalizeReviewEdits\(/);
+  const native = readFileSync('src-tauri/assistant/src/lib.rs', 'utf8');
+  assert.doesNotMatch(native, /functionResponse/);
+  assert.match(native, /\.json\(&body\)/);
 });

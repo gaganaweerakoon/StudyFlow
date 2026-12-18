@@ -1,4 +1,4 @@
-import { canonicalJsonSha256 } from '../../assistant/pdfNoteContinuation';
+import { canonicalJsonSha256 } from '../../domain/canonicalJson';
 import type { CalendarDateTime, CalendarSyncItemKind } from './types';
 
 // RFC 4648 base32hex lowercase alphabet allowed by Google Calendar event IDs ([0-9a-v]).

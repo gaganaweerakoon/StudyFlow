@@ -5,6 +5,11 @@ description = "StudyFlow desktop workspace"
 edition = "2021"
 publish = false
 
+[features]
+default = ["connected"]
+connected = []
+offline = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

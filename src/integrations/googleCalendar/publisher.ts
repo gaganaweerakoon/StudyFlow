@@ -1,5 +1,5 @@
 import { ownerKey, type Session, type Sessions, type Grant } from '../../account/session';
-import type { NativeCalendarWorkspaceState, NativePendingCalendarOp } from './nativeOutbox';
+import type { NativeCalendarWorkspaceState, NativePendingCalendarOp } from './nativeTypes';
 import { assertSafeSecondaryCalendarId } from './syncEngine';
 import { computeCalendarPayloadHash, computeStableCalendarEventId } from './eventId';
 

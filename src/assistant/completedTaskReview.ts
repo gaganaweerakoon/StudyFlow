@@ -1,5 +1,7 @@
 import type { Subject, TaskItem } from '../types/studyflow';
-import type { WorkspaceEdit } from './workspaceEdit';
+import type { CompletedTaskResult, WorkspaceEdit } from './editTypes';
+
+export type { CompletedTaskResult };
 
 const MAX_REVIEW_TASKS = 100;
 const instruction = String.raw`(?:please\s+)?(?:clear|delete|remove)\s+(?:all\s+)?(?:(?:the|my)\s+)?(?:completed|finished|done)\s+tasks`;
@@ -11,8 +13,6 @@ export const COMPLETED_TASK_UNAVAILABLE =
   'Nothing deleted. The reviewed tasks, subject, or workspace changed. Ask again to review the current list.';
 export const COMPLETED_TASK_UNVERIFIED =
   'Pip couldn’t verify the deletion in saved Tasks. Check Tasks before trying again.';
-
-export type CompletedTaskResult = 'saved' | 'stale' | 'unverified';
 
 type TaskWorkspace = { tasks: TaskItem[]; subjects: Subject[] };
 

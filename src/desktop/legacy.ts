@@ -1,10 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { WorkspaceSnapshot } from '../context/AppContext';
-import { localDay } from '../assistant/workspaceContext';
+import type { LegacyArchive, LegacyArchiveRow, WorkspaceSnapshot } from '../domain/workspaceTypes';
+import { localDay } from '../domain/dateTime';
 import type { StudySession } from '../types/studyflow';
 
-type Row = Record<string, unknown>;
-export type LegacyArchive = Record<string, Row[]>;
+export type { LegacyArchive };
+type Row = LegacyArchiveRow;
 
 const text = (row: Row, key: string) => typeof row[key] === 'string' ? row[key] as string : '';
 const number = (row: Row, key: string) => typeof row[key] === 'number' ? row[key] as number : 0;

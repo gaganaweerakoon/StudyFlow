@@ -1,7 +1,7 @@
 import { parseFlashcardText } from './flashcardText';
 import type { ExamItem, FlashcardDeck, FlashcardItem, StudySession, Subject } from '../types/studyflow';
-import { findOpenSlotsForDay } from '../assistant/workspaceDiagnostics';
-import { localDay } from '../assistant/workspaceContext';
+import { findOpenSlotsForDay } from './calendarLayout';
+import { localDay } from '../domain/dateTime';
 import { plannerBlockStart } from './taskPlannerLink';
 
 export type RetentionRiskLevel = 'safe' | 'watch' | 'at_risk';

@@ -1,22 +1,13 @@
-import type { FocusTimerState } from '../context/AppContext';
+import type {
+  FocusTimerState,
+  OfflineFocusRecord,
+  OfflineReceipt,
+  OfflineReceipts,
+} from '../domain/workspaceTypes';
 import type { FocusHistoryItem } from '../types/studyflow';
 import type { CompanionFocusState } from '../mobile/types';
 
-export type OfflineReceipt = 'imported' | 'adopted' | 'pc-wins';
-export type OfflineReceipts = Record<string, OfflineReceipt>;
-export interface OfflineFocusRecord {
-  id: string;
-  subjectId: string;
-  subjectName: string;
-  title: string;
-  calendarSessionId?: string;
-  startedAt: number;
-  endedAt: number;
-  elapsedSeconds: number;
-  totalSeconds: number;
-  remainingSeconds: number;
-  state: 'running' | 'paused' | 'completed';
-}
+export type { OfflineFocusRecord, OfflineReceipt, OfflineReceipts };
 
 export function validOfflineRecord(value: unknown): value is OfflineFocusRecord {
   if (!value || typeof value !== 'object') return false;

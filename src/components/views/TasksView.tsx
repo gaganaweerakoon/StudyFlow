@@ -1,6 +1,6 @@
 import { uniqueHistory } from '../../study/history';
 import {SharedStudy} from '../../sync/SharedStudy';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import React, { startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,

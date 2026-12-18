@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import { useApp } from '../../context/AppContext';
 import { recurringSeriesTemplate, recurringWeekdays } from '../../desktop/legacy';
 import { previewPlannerSeriesEdit, type PlannerSeriesPreview } from '../../study/plannerSeriesPreview';
@@ -40,87 +40,27 @@ import { formatHourLabel } from '../../utils/studyLogic';
 import { scheduledPlannerTaskIds, type TaskPlacement } from '../../utils/taskPlannerLink';
 import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays } from '../shell/CalendarBlockFields';
 import { readSessionTimeFields, SessionTimeFields } from '../shell/SessionTimeFields';
-
-type PlannerMode = 'day' | 'week' | 'month' | 'agenda';
-type AgendaStatusFilter = 'all' | 'upcoming' | 'completed' | 'missed';
-type DragPayload =
-  | { kind: 'session'; session: StudySession; epoch: number | undefined }
-  | { kind: 'task'; placement: TaskPlacement; durationHours: number };
-
-const WEEKDAY_SHORT = Array.from({ length: 7 }, (_, day) =>
-  new Date(2024, 0, day + 1).toLocaleDateString(undefined, { weekday: 'short' }),
-);
-const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
-const MIN_HOUR_HEIGHT = 34;
-const MAX_HOUR_HEIGHT = 96;
-const DEFAULT_HOUR_HEIGHT = 56;
-
-function parseIso(iso: string): Date {
-  return new Date(`${iso}T12:00:00`);
-}
-
-function addDays(iso: string, delta: number): string {
-  const d = parseIso(iso);
-  d.setDate(d.getDate() + delta);
-  return localDay(d);
-}
-
-function addMonths(iso: string, delta: number): string {
-  const d = parseIso(iso);
-  const targetDay = d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + delta);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(targetDay, maxDay));
-  return localDay(d);
-}
-
-function getWeekdayIndex(iso: string): number {
-  return (parseIso(iso).getDay() + 6) % 7;
-}
-
-function getWeekStart(iso: string): string {
-  return addDays(iso, -getWeekdayIndex(iso));
-}
-
-function formatShortDate(iso: string): string {
-  return parseIso(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatFullDate(iso: string): string {
-  return parseIso(iso).toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function formatMonthYear(iso: string): string {
-  return parseIso(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-}
-
-function formatWeekRange(startIso: string, endIso: string): string {
-  const s = parseIso(startIso);
-  const e = parseIso(endIso);
-  if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) {
-    return `${s.toLocaleDateString(undefined, { month: 'short' })} ${s.getDate()} – ${e.getDate()}, ${e.getFullYear()}`;
-  }
-  return `${s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${e.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-}
-
-function formatDurationCompact(hours: number): string {
-  const mins = Math.round(hours * 60);
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (h && m) return `${h}h ${m}m`;
-  if (h) return `${h}h`;
-  return `${m}m`;
-}
-
-function isStudyBlock(ses: StudySession): boolean {
-  return ses.countsTowardStudy !== false && ses.blockType !== 'sleep' && ses.blockType !== 'free';
-}
+import {
+  addDays,
+  addMonths,
+  DEFAULT_HOUR_HEIGHT,
+  formatDurationCompact,
+  formatFullDate,
+  formatMonthYear,
+  formatShortDate,
+  formatWeekRange,
+  getWeekdayIndex,
+  getWeekStart,
+  HOURS,
+  isStudyBlock,
+  MAX_HOUR_HEIGHT,
+  MIN_HOUR_HEIGHT,
+  parseIso,
+  WEEKDAY_SHORT,
+  type AgendaStatusFilter,
+  type DragPayload,
+  type PlannerMode,
+} from '../planner/plannerHelpers';
 
 export const PlannerView: React.FC = () => {
   const {
@@ -1593,8 +1533,8 @@ export const PlannerView: React.FC = () => {
                                 }}
                               >
                                 <button type="button" onClick={() => setSelectedSessionId(ses.id)} className="flex flex-1 items-center gap-3 min-w-0 text-left">
-                                  <span className="font-mono-num text-[11.5px] text-[var(--text-secondary)] w-[132px] shrink-0 tabular-nums">
-                                    {formatHourLabel(ses.startHour)} – {formatHourLabel(endHour)}
+                                  <span className="font-mono-num text-[11.5px] text-[var(--text-secondary)] w-[164px] shrink-0 tabular-nums">
+                                    {formatHourLabel(ses.startHour)} – {formatHourLabel(endHour)}{ses.startHour + ses.durationHours > 24 ? ' (+1)' : ''}
                                   </span>
                                   <span
                                     className="w-2.5 h-2.5 rounded-full shrink-0"

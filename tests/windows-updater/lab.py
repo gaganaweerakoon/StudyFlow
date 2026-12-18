@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 HERE = Path(__file__).resolve().parent
-CONFIG = HERE.parents[1] / 'src-tauri/tauri.conf.json'
+CONFIG = HERE.parents[1] / 'src-tauri/tauri.offline.conf.json'
 PINS = json.loads((HERE / 'releases.json').read_text())
 MAX = 16 << 20
 WINDOW = 8 << 20

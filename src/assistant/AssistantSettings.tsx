@@ -23,6 +23,8 @@ import { TimezonePicker } from '../components/ui/TimezonePicker';
 import { useAssistant } from './AssistantContext';
 import { ASSISTANT_LANGUAGE_OPTIONS } from './companion';
 import { PhoneDeliverySettings } from './PhoneDeliverySettings';
+import { LocalSettings } from './localCompanion/LocalPip';
+import { getEditionCapabilities } from '../domain/capabilities';
 import {
   CHAT_LIMITS,
   GEMINI_CHAT_MODELS,
@@ -127,7 +129,9 @@ function ProviderSettings() {
         value
           ? persistent
             ? 'Key saved on this device.'
-            : 'Key saved for this tab.'
+            : getEditionCapabilities().directGeminiKey
+              ? 'Key saved for this session.'
+              : 'Key saved for this tab.'
           : 'Key removed.',
       );
     } catch (error) {
@@ -188,7 +192,9 @@ function ProviderSettings() {
                 connected
                   ? persistent
                     ? 'Saved · paste a new key to replace'
-                    : 'Set for this tab · paste to replace'
+                    : getEditionCapabilities().directGeminiKey
+                      ? 'Set for this session · paste to replace'
+                      : 'Set for this tab · paste to replace'
                   : `Paste your ${PROVIDERS[provider].label} API key`
               }
               className="w-full pl-3 pr-9 py-2 rounded-lg text-[13px] outline-none focus:ring-1 focus:ring-[var(--accent)] disabled:opacity-55"
@@ -310,16 +316,34 @@ export function AssistantSettings() {
               AI Connection &amp; Model
             </h2>
           </div>
-          <p className="text-[12.5px] text-[var(--text-muted)] mt-1 leading-relaxed">
-            {desktop
-              ? assistant.keyStorage === 'windows'
-                ? 'Your Gemini API key is stored securely in Windows Credential Manager.'
-                : assistant.keyStorage === 'loading'
-                  ? 'Checking for saved API keys…'
-                  : 'API keys stay in memory for this session.'
-              : 'Pip connects through the StudyFlow server using your configured Gemini API key.'}{' '}
-            Messages, selected workspace context, and attached documents go to Gemini.
-          </p>
+          {getEditionCapabilities().directGeminiKey ? (
+            <>
+              <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                StudyFlow saves your workspace on this PC. Pip uses Gemini online for AI replies.
+                Messages, selected workspace context and attachments go to Gemini.
+              </p>
+              <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                {assistant.keyStorage === 'loading'
+                  ? 'Checking this PC for a saved key…'
+                  : !assistant.configured.includes(settings.provider)
+                    ? 'Create a Gemini API key in Google AI Studio, paste it below and select Save settings.'
+                    : assistant.keyStorage === 'windows'
+                      ? 'Your key is saved in Windows Credential Manager.'
+                      : 'Your key is held in memory for this session.'}
+              </p>
+            </>
+          ) : (
+            <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+              {desktop
+                ? assistant.keyStorage === 'windows'
+                  ? 'Your Gemini API key is stored securely in Windows Credential Manager.'
+                  : assistant.keyStorage === 'loading'
+                    ? 'Checking for saved API keys…'
+                    : 'API keys stay in memory for this session.'
+                : 'Pip connects through the StudyFlow server using your configured Gemini API key.'}{' '}
+              Messages, selected workspace context, and attached documents go to Gemini.
+            </p>
+          )}
           {assistant.keyStorageError && (
             <p role="status" className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
               {assistant.keyStorageError}
@@ -425,6 +449,9 @@ export function AssistantSettings() {
       </div>
 
       {/* 3. Companion & Local Check-ins */}
+      {getEditionCapabilities().localCompanionSync ? (
+        <LocalSettings />
+      ) : (
       <div
         className="pt-5 space-y-3"
         style={{ borderTop: '1px solid var(--border-subtle)' }}
@@ -583,6 +610,7 @@ export function AssistantSettings() {
           </div>
         )}
       </div>
+      )}
 
       <div className="pt-5 space-y-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
         <label htmlFor="pip-tone" className="block text-[14px] font-semibold text-[var(--text-primary)]">Reply tone</label>
@@ -686,7 +714,7 @@ export function AssistantSettings() {
       </div>
 
       {/* 5. Desktop Android Relay Delivery */}
-      {desktop && <PhoneDeliverySettings />}
+      {desktop && !getEditionCapabilities().localCompanionSync && <PhoneDeliverySettings />}
 
       {/* 6. API Usage & Rate Limits */}
       <div

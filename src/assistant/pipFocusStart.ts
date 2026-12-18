@@ -1,4 +1,4 @@
-import type { FocusTimerState } from '../context/AppContext';
+import type { FocusTimerState } from '../domain/workspaceTypes';
 import type { Subject } from '../types/studyflow';
 import { clampFocusMinutes } from '../utils/focusTimerLogic';
 import { validToolArguments } from './toolArguments';

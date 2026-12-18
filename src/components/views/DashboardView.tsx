@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DashboardAiOverviewCard } from '../dashboard/DashboardAiOverviewCard';
-import { localDay } from '../../assistant/workspaceContext';
+import { localDay } from '../../domain/dateTime';
 import { layoutCalendarDay } from '../../utils/calendarLayout';
 import {
   currentStudySessionRemaining,

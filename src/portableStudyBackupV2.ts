@@ -1,6 +1,6 @@
 import { ownerKey, type Owner, type Session } from './account/session';
-import { canonicalJsonSha256 } from './assistant/pdfNoteContinuation';
-import type { WorkspaceSnapshot } from './context/AppContext';
+import { canonicalJsonSha256 } from './domain/canonicalJson';
+import type { WorkspaceSnapshot } from './domain/workspaceTypes';
 import { LOCAL_RECOVERY_FOCUS, LOCAL_RECOVERY_STALE, localRecoveryHasEngagedFocus } from './localRecovery';
 import { portableRecordCounts, readPortableGraph } from './portableStudyBackup';
 

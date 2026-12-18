@@ -1,12 +1,43 @@
 import { practiceQuizWireMetadata, projectPracticeQuizzes } from './practiceDiagnostics';
 import { enabledMemory, relevantPreferences } from './studyPreferences';
 import { isChapterArchived, chapterNumber, groupedChapters, matchesSyllabusScope, stripSyllabusNumberPrefix } from '../utils/syllabusHierarchy';
-import type { useApp } from '../context/AppContext';
+import { localDay, requestClock, validTimeZone } from '../domain/dateTime';
+import type { FocusTimerState, UserPreferences } from '../domain/workspaceTypes';
+import type {
+  ExamItem,
+  FlashcardDeck,
+  FlashcardItem,
+  FocusHistoryItem,
+  GoalItem,
+  NavRoute,
+  NoteItem,
+  PracticeQuiz,
+  StudySession,
+  Subject,
+  TaskItem,
+} from '../types/studyflow';
 import { computeWorkspaceDiagnostics, findOpenSlotsForDay } from './workspaceDiagnostics';
 import { extractExplicitChannels, stripRecognizedChannels, type WorkspaceChannelId } from './mentions';
 
-type Workspace = ReturnType<typeof useApp>;
-export type WorkspacePage = Workspace['route'];
+export { localDay, requestClock, validTimeZone };
+
+export type WorkspacePage = NavRoute;
+
+export interface WorkspaceContextAppSlice {
+  subjects: Subject[];
+  tasks: TaskItem[];
+  sessions: StudySession[];
+  exams: ExamItem[];
+  goals: GoalItem[];
+  notes: NoteItem[];
+  selectedNoteId: string;
+  decks: FlashcardDeck[];
+  flashcards: FlashcardItem[];
+  quizzes: PracticeQuiz[];
+  focusHistory: FocusHistoryItem[];
+  focusTimer: FocusTimerState;
+  preferences: UserPreferences;
+}
 
 export interface WorkspaceContextOptions {
   includedChannels?: WorkspaceChannelId[];
@@ -23,44 +54,8 @@ export interface WorkspaceContextOptions {
   };
 }
 
-export function localDay(date = new Date()) {
-  const two = (part: number) => String(part).padStart(2, '0');
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-}
-
 function clip(text: string, length = 120) {
   return text.trim().replace(/\s+/g, ' ').slice(0, length);
-}
-
-export function validTimeZone(zone: unknown): zone is string {
-  if (typeof zone !== 'string' || !zone || zone.length > 80) return false;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function requestClock(timezone = '', now = new Date()) {
-  const timeZone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZoneName: 'longOffset',
-    })
-      .formatToParts(now)
-      .map(({ type, value }) => [type, value]),
-  );
-  const date = `${parts.year}-${parts.month}-${parts.day}`;
-  const time = `${parts.hour}:${parts.minute}`;
-  return { date, time, label: `${date} ${time} (${timeZone}, ${parts.timeZoneName})` };
 }
 
 const ignored = new Set(
@@ -83,22 +78,7 @@ export function explicitlyRequestsCalendarAvailability(prompt: string): boolean 
 }
 
 export function workspaceContext(
-  app: Pick<
-    Workspace,
-    | 'subjects'
-    | 'tasks'
-    | 'sessions'
-    | 'exams'
-    | 'goals'
-    | 'notes'
-    | 'selectedNoteId'
-    | 'decks'
-    | 'flashcards'
-    | 'quizzes'
-    | 'focusHistory'
-    | 'focusTimer'
-    | 'preferences'
-  >,
+  app: WorkspaceContextAppSlice,
   page: WorkspacePage,
   prompt: string,
   clock = requestClock(),

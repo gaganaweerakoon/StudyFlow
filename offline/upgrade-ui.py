@@ -20,7 +20,7 @@ local = Path(os.environ["LOCALAPPDATA"])
 dest = local / "StudyFlow Offline"
 exe = dest / "studyflow.exe"
 setup = Path(os.environ["RUNNER_TEMP"]) / "baseline-setup.exe"
-version = json.loads(Path("src-tauri/tauri.conf.json").read_text())["version"]
+version = json.loads(Path("src-tauri/tauri.offline.conf.json").read_text())["version"]
 baseline = os.environ['BASELINE']
 assert baseline in ('2.0.2', '2.1.0')
 candidate = os.environ.get('CANDIDATE')

@@ -1,5 +1,5 @@
 import type { FlashcardItem } from '../types/studyflow';
-import { localDay } from '../assistant/workspaceContext';
+import { localDay } from '../domain/dateTime';
 import { scheduleFlashcardReview, type ReviewRating } from './studyLogic';
 
 export interface FlashcardReviewData {
