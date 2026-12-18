@@ -53,9 +53,19 @@ try{
   for(const [page,url] of [[phone,android.origin],[pc,host.origin]]){
     page.setDefaultTimeout(9000)
     page.on('pageerror',e=>console.error(e.message.slice(0,150)))
-    await page.route('**/*',r=>new URL(r.request().url()).origin===url?r.continue():r.abort())
-    await page.goto(url)
+    const held=[]
+    await page.route('**/*',r=>{
+      const dest=new URL(r.request().url())
+      if(dest.origin===url)return r.continue()
+      if(['fonts.googleapis.com','fonts.gstatic.com'].includes(dest.hostname)){
+        held.push(r)
+        return
+      }
+      return r.abort()
+    })
+    await page.goto(url,{waitUntil:'commit'})
     await page.locator('.pilot-open').click()
+    assert.equal(held.length,0,'Pilot startup must not depend on external fonts')
   }
   await pc.getByLabel('Local console code').fill(host.token)
   await button(pc,'Open test profile')
