@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.1';
+export const APP_VERSION = '2.1.2';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,16 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.2',
+    date: '18 December 2026',
+    title: 'More accurate study time and safer restores',
+    highlights: [
+      'Overnight focus sessions now credit each day separately, even when you change the linked task or pause for a break.',
+      'The Dashboard, Analytics and Pip use recorded study time. Completing a plan alone adds no minutes.',
+      'StudyFlow checks backup contents and looks for recent edits before replacing your workspace.',
+    ],
+  },
   {
     version: '2.1.1',
     date: '18 December 2026',

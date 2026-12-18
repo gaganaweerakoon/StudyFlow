@@ -22,7 +22,7 @@ exe = dest / "studyflow.exe"
 setup = Path(os.environ["RUNNER_TEMP"]) / "baseline-setup.exe"
 version = json.loads(Path("src-tauri/tauri.offline.conf.json").read_text())["version"]
 baseline = os.environ['BASELINE']
-assert baseline in ('2.0.2', '2.1.0')
+assert baseline in ('2.0.2', '2.1.0', '2.1.1')
 candidate = os.environ.get('CANDIDATE')
 name = f"StudyFlow-Offline_{baseline}_x64-setup.exe"
 length, expected = json.loads(Path("tests/windows-updater/releases.json").read_text())[baseline][name]
@@ -116,7 +116,11 @@ try:
         click("Restart & Update")
         app.wait(timeout=90)
         # Only the old executable determines this path.
-        backup = wait_for(lambda: next(data.glob(f"StudyFlow-pre-update-{version}-*.studyflow.sqlite")))
+        if baseline == '2.1.1':
+            backup = fixed.parent / 'Safety' / 'StudyFlow-pre-update.studyflow.sqlite'
+            wait_for(backup.is_file)
+        else:
+            backup = wait_for(lambda: next(data.glob(f"StudyFlow-pre-update-{version}-*.studyflow.sqlite")))
         verify(backup, fixture)
     wait_for(lambda: exe.exists() and hashlib.sha256(exe.read_bytes()).hexdigest()!=old, 100)
     wait_for(lambda: check_version(version), 60)

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2 and 2.1.0, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0 and 2.1.1, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -178,7 +178,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Recover interrupted focus, correct study time in History and keep Pip tasks in the right subject. Settings → Data & Backup restores the latest or seven prior copies. Primary file at %LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite."
+              notes = "StudyFlow v$version — Overnight focus sessions keep the correct time for each day. Dashboard, Analytics and Pip count recorded time only. Backup restores check for invalid data and newer edits."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -249,7 +249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0']
+        baseline: ['2.0.2', '2.1.0', '2.1.1']
     permissions:
       contents: read
     steps:
@@ -302,18 +302,17 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.0') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.1') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Use Settings → Data & Backup to back up now, open the folder or restore a verified SQLite copy.
-          - Find the latest copy at %LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite with seven previous versions and separate safety copies.
-          - Resume an interrupted focus session, save elapsed work or confirm discard. Use History to log and correct time without completing a task.
-          - Split active study at midnight. Keep Pip tasks with identical titles separate by subject.
+          - Keep pauses and the correct minutes for each day when you edit an overnight focus session.
+          - See recorded study time in Dashboard, Analytics and Pip. Completing a planned block alone adds no minutes.
+          - Restore with checks for malformed backups and changes made while an import is in progress.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Local backups and study time recovery" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — More accurate study time and safer restores" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -326,7 +325,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0']
+        baseline: ['2.0.2', '2.1.0', '2.1.1']
     steps:
       - uses: actions/checkout@v4
         with:

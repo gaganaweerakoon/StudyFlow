@@ -444,7 +444,9 @@ test('Overnight sleep normalizer is idempotent', () => {
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
 test('Updater semver comparison handles prereleases and versions accurately', () => {
-  assert.equal(APP_VERSION, '2.1.1');
+  assert.equal(APP_VERSION, '2.1.2');
+  assert.equal(isNewerVersion(APP_VERSION, '2.1.1'), true);
+  assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
   assert.equal(isNewerVersion(APP_VERSION, '2.1.0'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.0.2'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.0.1'), true);
