@@ -42,7 +42,23 @@ fn fingerprint(db: &Connection) -> Result<Vec<u8>> {
         let data: String = row.get(1)?;
         sha.update(name.as_bytes());
         sha.update([0]);
-        sha.update(data.as_bytes());
+        if name == "workspace" {
+            // Reopening the app refreshes the capture time, even when the
+            // paused/idle clock and all study data remain identical. Only
+            // a running clock uses this timestamp as a recovery anchor.
+            let mut workspace: Value = serde_json::from_str(&data)?;
+            if workspace["focusClock"]["timer"]["running"] == false {
+                if let Some(clock) = workspace
+                    .get_mut("focusClock")
+                    .and_then(Value::as_object_mut)
+                {
+                    clock.remove("at");
+                }
+            }
+            sha.update(serde_json::to_vec(&workspace)?);
+        } else {
+            sha.update(data.as_bytes());
+        }
         sha.update([0]);
     }
     Ok(sha.finalize().to_vec())
@@ -270,6 +286,29 @@ mod tests {
     use serde_json::json;
     fn sample(n: i32) -> Value {
         json!({"subjects":[{"id":"chem","name":"Chemistry"}],"tasks":[{"id":"day1","subjectId":"chem","title":"Chemical Kinetics – Day 01","status":"todo"}],"preferences":{"name":"QA"},"notes":[{"id":"n","content":"රසායන විද්‍යාව"}],"sessions":[{"id":"event","date":"2026-11-30","startHour":9,"durationHours":1}],"goals":[{"id":"g"}],"focusHistory":[{"id":"record","taskId":"day1","completedAt":"2026-11-30","durationMinutes":150}],"xpPoints":n,"achievements":{"pinned":["desk"]}})
+    }
+    #[test]
+    fn reopening_an_idle_clock_does_not_evict_distinct_history() {
+        let temp = tempfile::tempdir().unwrap();
+        let live = temp.path().join("studyflow.sqlite");
+        let root = temp.path().join("Backups");
+        let mut db = Storage::open(&live).unwrap();
+        let mut state = sample(1);
+        let mut rev = 0;
+        for at in 1..=12 {
+            state["focusClock"] = json!({"at":at,"timer":{"running":false,"elapsedSeconds":0}});
+            rev = db.save(Document::Workspace, rev, &state).unwrap();
+            save(&live, &root, rev, "backup").unwrap();
+        }
+        assert!(!slot(&root, 1).unwrap().exists());
+        assert_eq!(preview(&root, 0).unwrap()["workspace"], state);
+        state["focusClock"]["timer"]["elapsedSeconds"] = json!(10);
+        rev = db.save(Document::Workspace, rev, &state).unwrap();
+        save(&live, &root, rev, "backup").unwrap();
+        assert_eq!(
+            preview(&root, 1).unwrap()["workspace"]["focusClock"]["at"],
+            12
+        );
     }
     #[test]
     fn wal_rotation_reopen_safety_and_repeated_restore() {
