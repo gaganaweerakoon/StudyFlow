@@ -157,12 +157,12 @@ function ProviderSettings() {
           <select
             value={model}
             onChange={(event) => setModel(event.target.value)}
-            className="w-full px-3 py-2 rounded-lg text-[13px] font-mono outline-none focus:ring-1 focus:ring-[var(--accent)]"
+            className="w-full px-3 py-2 rounded-lg text-[13px] outline-none focus:ring-1 focus:ring-[var(--accent)]"
             style={fieldStyle}
           >
             {GEMINI_CHAT_MODELS.map((choice) => (
               <option key={choice.id} value={choice.id}>
-                {choice.id}
+                {choice.label}
                 {choice.tier === 'paid' ? ' (Paid)' : ''}
               </option>
             ))}

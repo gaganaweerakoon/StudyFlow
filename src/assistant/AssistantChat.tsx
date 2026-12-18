@@ -2400,7 +2400,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       >
                         {GEMINI_CHAT_MODELS.map((item) => (
                           <option key={item.id} value={item.id}>
-                            {item.id}
+                            {item.label}
                             {item.tier === 'paid' ? ' (Paid)' : ''}
                           </option>
                         ))}

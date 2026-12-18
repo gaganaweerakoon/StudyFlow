@@ -8,9 +8,11 @@ describe('Gemini chat models & usageAnalytics rate limits', () => {
   it('includes gemini-3.5-flash-lite and only chat models in the catalog', () => {
     assert.ok(isModelId('gemini-4-hydrogen'));
     assert.ok(isModelId('gemini-3.5-flash-lite'));
-    assert.deepEqual(GEMINI_MODELS, ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-pro-preview', 'gemini-3.8-flash']);
+    assert.deepEqual(GEMINI_MODELS, ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
     assert.deepEqual(GEMINI_CHAT_MODELS.map(model => model.id), GEMINI_MODELS);
     assert.equal(isModelId('gemini-4-neon'), false);
+    assert.equal(isModelId('gemini-3.1-pro-preview'), false);
+    assert.equal(isModelId('gemini-4-argon'), false);
 
     // Non-chat and deprecated models remain excluded
     assert.equal(isModelId('gemini-3.5-transcribe'), false);

@@ -13,7 +13,6 @@ export interface GeminiChatModelInfo {
 export const GEMINI_CHAT_MODELS: readonly GeminiChatModelInfo[] = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', tier: 'free', summary: 'Lightweight chat' },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', tier: 'free', summary: 'General-purpose chat' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview', tier: 'paid', summary: 'Complex reasoning' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'free', summary: 'Responsive multimodal chat' },
 ];
 
