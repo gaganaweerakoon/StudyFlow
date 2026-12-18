@@ -11,13 +11,14 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 - **New installation** — Open the [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) and download the Windows file ending in `_x64-setup.exe`.
 - **Already installed** — Open **Settings → Updates & About → Check for updates**. Choose **Download Update**, then **Restart & Update**. StudyFlow verifies the updater signature and saves a safety copy before installation.
 
-The [v2.1.2 release](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.2) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
+The [v2.1.3 release](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.3) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
-### What changed in 2.1.2
+### What changed in 2.1.3
 
-A session from 11:30 pm to 12:30 am now credits 30 minutes to each day. If you took a break, only active minutes count. Editing the linked task preserves the break and the daily split.
-
-Completing a planned block alone adds zero minutes to Dashboard, Analytics and Pip. Backup imports also check for malformed records and newer edits before replacing the workspace.
+- Set text zoom from **90% to 130%** and choose separate fonts for the interface and numbers.
+- Let **Smart Accent** follow the subject you’re studying, or keep a fixed accent.
+- Open recordings from **Pip → Today** in your browser. Chart tooltips now show at most two decimal places.
+- Move your workspace to another PC with **Export SQLite Database** and preview the file before restoring.
 
 ## Feature tour
 
@@ -69,25 +70,33 @@ Review flashcards with **Again**, **Hard**, **Good** or **Easy**. **Retention In
 
 ### Study with Pip
 
-Open **AI Assistant → Today** for the current session, upcoming work and verified focus minutes. This summary uses local records. For online explanations, quiz generation or help with a document, configure a Gemini API key in **Settings → Pip**. Review the selected context before sharing it with Gemini and check proposed changes before applying them.
+Open **AI Assistant → Today** for the current session, upcoming work and verified focus minutes. Select **Open recording** next to a linked lesson to launch your default browser. This summary uses local records. For online explanations, quiz generation or help with a document, configure a Gemini API key in **Settings → Pip**. Review the selected context before sharing it with Gemini and check proposed changes before applying them.
 
 <details>
 <summary>See Pip’s local Today view</summary>
 
-![Pip showing the current maths session, remaining schedule and verified focus time without an API key](docs/screenshots/pip.jpg)
+![Pip Today showing a Physics session with an Open recording button and 80 minutes of verified focus](docs/screenshots/pip.jpg)
 
 </details>
+
+### Customize the workspace
+
+Under **Settings → Appearance**, try DM Sans, Plus Jakarta Sans or Lora. JetBrains Mono, Roboto Mono and Source Code Pro are available for the whole interface or just numbers and code. All six fonts work offline. Use the sample timer to check readability as you adjust the size.
+
+**Smart Accent** is on by default. A running or paused focus session takes priority, followed by the subject in view or the current study block. Your chosen accent appears when there’s no active subject. You can also change panel corners, increase text contrast and reduce motion.
+
+![Appearance in Midnight with Plus Jakarta Sans, Source Code Pro, 110% zoom and Smart Accent enabled](docs/screenshots/appearance.jpg)
 
 ### Back up and restore
 
 Open **Settings → Data & Backup** to back up now, open the backup folder or preview a restore. StudyFlow keeps the latest SQLite copy and up to seven earlier versions. It saves separate safety copies before an import, restore or update.
 
-The latest copy is at `%LOCALAPPDATA%\StudyFlow\Backups\StudyFlow-Backup.studyflow.sqlite`. Restoring replaces study records and rewards. Pip chat history and API keys stay unchanged. Use the SQLite backup for recovery. Raw JSON exports are for archiving.
+To move your work, select **Export SQLite Database**. Keep the resulting `.studyflow.sqlite` file private. On the other PC, choose **Import SQLite Database**, compare the incoming record counts and confirm the replacement. Restoring replaces study records and rewards. Pip chat history and API keys stay on each device. JSON is available under **Other export options** for archiving.
 
 <details>
 <summary>See the backup and recovery controls</summary>
 
-![Data and Backup settings with automatic backups, the latest verified copy and restore controls](docs/screenshots/backup.jpg)
+![Data and Backup settings with automatic backups, verification status and SQLite export and import controls](docs/screenshots/backup.jpg)
 
 </details>
 
