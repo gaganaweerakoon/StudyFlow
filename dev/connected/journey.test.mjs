@@ -95,6 +95,15 @@ test('two SQLite files, signed challenge, TCP pair, dropped completion, restart 
       assert.equal(changes.filter(o=>o.changedFields.completed===true).length,1)
       assert.equal(changes.filter(o=>o.entityType==='planner').length,1)
     }
+    if(process.env.STUDYFLOW_A_ROOT){
+      const {verifyBronze}=await import('./bronze-fixture.mjs')
+      const {recordDelivery}=await import('./handshake.mjs')
+      const event=await verifyBronze(phone,a)
+      assert.deepEqual(await verifyBronze(pc,w),event)
+      assert.equal(await recordDelivery(phone,event,'presented'),i===0)
+      assert.equal(await recordDelivery(phone,event,'dismissed'),i===0)
+      t.diagnostic('A evaluator and durable Bronze ledger verified on both stores')
+    }
     assert.equal(await phone.receipt('fixture-grant-key','presented'),i===0)
     assert.equal(await phone.receipt('fixture-grant-key','dismissed'),i===0)
   }
