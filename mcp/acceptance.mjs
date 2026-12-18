@@ -1,0 +1,229 @@
+// Run after build:mcp with Playwright Core and Chromium. Tauri IPC is
+// substituted with disposable SQLite, all browser and MCP traffic is real.
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chromium } from 'playwright-core';
+import express from 'express';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createRelay } from './server.mjs';
+
+const db = new DatabaseSync(':memory:');
+db.exec('CREATE TABLE docs(document TEXT PRIMARY KEY,revision INTEGER,data TEXT)');
+const ui = express().use(express.static('dist')).listen(0, '127.0.0.1');
+await once(ui, 'listening');
+const origin = 'http://127.0.0.1:' + ui.address().port;
+const issuer = 'https://studyflow.example';
+const relay = createRelay(issuer, origin);
+const local = relay.local.listen(43181, '127.0.0.1');
+const server = relay.app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const base = 'http://127.0.0.1:' + server.address().port;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium' });
+const client = new Client({ name: 'mcp-test', version: '1' });
+let failSave = false;
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', (e) => console.error(e));
+  await page.exposeFunction('native', async (cmd, { document, revision, data }) => {
+    if (cmd === 'load_snapshot') {
+      const r = db.prepare('SELECT * FROM docs WHERE document=?').get(document);
+      return r ? { revision: r.revision, data: JSON.parse(r.data) } : null;
+    }
+    if (cmd === 'save_snapshot') {
+      if (failSave) throw Error('disk full');
+      const r = db.prepare('SELECT revision FROM docs WHERE document=?').get(document);
+      assert.equal(revision, r?.revision ?? 0);
+      db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?)').run(
+        document,
+        revision + 1,
+        JSON.stringify(data),
+      );
+      return revision + 1;
+    }
+    if (cmd === 'assistant_saved_providers') return [];
+    if (cmd === 'check_for_app_update') return { available: false, current_version: '2.1.3' };
+    return null;
+  });
+  await page.addInitScript(() => {
+    window.isTauri = true;
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+    const callbacks = [];
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback: (fn) => callbacks.push(fn) - 1,
+      unregisterCallback: () => {},
+      invoke: async (cmd, args = {}) =>
+        cmd === 'plugin:event|listen' ? args.handler : window.native(cmd, args),
+    };
+  });
+  await page.goto(origin);
+  const button = (name) => page.getByRole('button', { name }).first();
+  await button(/Settings/).click();
+  await page.locator('summary').filter({ hasText: 'ChatGPT' }).click();
+  await page.locator('input[name=key]').fill(relay.key);
+  await button('Connect workspace').click();
+  const pin = await page.locator('details code').innerText();
+  const unsigned = await fetch('http://127.0.0.1:43181/poll', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(unsigned.status, 401);
+  const metadata = await (await fetch(base + '/.well-known/oauth-authorization-server')).json();
+  assert.ok(metadata.authorization_response_iss_parameter_supported);
+  const protectedResource = await (await fetch(base + '/.well-known/oauth-protected-resource/mcp')).json();
+  assert.equal(protectedResource.authorization_servers[0], metadata.issuer);
+  const unauthorized = await fetch(base + '/mcp', { method: 'POST' });
+  assert.equal(unauthorized.status, 401);
+  assert.match(unauthorized.headers.get('www-authenticate'), /oauth-protected-resource\/mcp/);
+  assert.equal((await fetch(base + '/pair', { method: 'POST' })).status, 404);
+  const json = (body) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal(
+    (await fetch(base + '/register', json({ redirect_uris: ['https://malicious.example'] }))).status,
+    400,
+  );
+  const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const { client_id } = await (
+    await fetch(
+      base + '/register',
+      json({ redirect_uris: [redirect_uri], token_endpoint_auth_method: 'none' }),
+    )
+  ).json();
+  assert.ok(client_id);
+  const verifier = randomBytes(32).toString('base64url');
+  const query = new URLSearchParams({
+    client_id,
+    redirect_uri,
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    state: 'testing',
+    resource: issuer + '/mcp',
+  });
+  const invalid = await fetch(base + '/authorize?' + query + '&scope=admin', { redirect: 'manual' });
+  const rejected = new URL(invalid.headers.get('location'));
+  assert.equal(rejected.searchParams.get('iss'), metadata.issuer);
+  assert.ok(rejected.searchParams.has('error'));
+  const auth = await fetch(base + '/authorize?' + query);
+  assert.equal(auth.status, 200);
+  const nonce = (await auth.text()).match(/name="nonce" value="([^"]+)"/)[1];
+  const allowed = await fetch(base + '/consent', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { origin: issuer, cookie: auth.headers.get('set-cookie').split(';')[0] },
+    body: new URLSearchParams({ nonce, pin }),
+  });
+  assert.equal(allowed.status, 303);
+  const params = new URL(allowed.headers.get('location')).searchParams;
+  assert.equal(params.get('iss'), metadata.issuer);
+  assert.equal(params.get('state'), 'testing');
+  const token = (body) =>
+    fetch(base + '/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id, redirect_uri, resource: issuer + '/mcp', ...body }),
+    });
+  const grant = { grant_type: 'authorization_code', code: params.get('code'), code_verifier: verifier };
+  assert.equal((await token({ ...grant, code_verifier: 'bad' })).status, 400);
+  const first = await (await token(grant)).json();
+  assert.ok(first.refresh_token);
+  assert.equal((await token(grant)).status, 400);
+  const refresh = { grant_type: 'refresh_token', refresh_token: first.refresh_token };
+  const { access_token } = await (await token(refresh)).json();
+  assert.ok(access_token);
+  assert.equal((await token(refresh)).status, 400);
+  const headers = { Authorization: 'Bearer ' + access_token };
+  assert.equal(
+    (await fetch(base + '/mcp', { headers: { Authorization: 'Bearer ' + first.access_token } })).status,
+    401,
+  );
+  assert.equal(
+    (await fetch(base + '/mcp', { headers: { ...headers, Origin: 'https://malicious.example' } })).status,
+    403,
+  );
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(base + '/mcp'), { requestInit: { headers } }),
+  );
+  assert.equal((await client.listTools()).tools.length, 5);
+  async function call(name, args, fail = false) {
+    const response = await client.callTool({ name: 'studyflow_' + name, arguments: args });
+    assert.equal(Boolean(response.isError), fail, response.content[0].text);
+    return JSON.parse(response.content[0].text);
+  }
+  await call('schema', { collection: 'notes' });
+  const initial = await call('list', { collection: 'subjects' });
+  const changes = [
+    { collection: 'subjects', alias: 's', values: { name: 'Physics' } },
+    { collection: 'units', alias: 'u', values: { subjectId: '$s', title: 'Mechanics' } },
+    { collection: 'chapters', alias: 'c', values: { subjectId: '$s', unitId: '$u', title: 'Dynamics' } },
+    { collection: 'topics', values: { subjectId: '$s', chapterId: '$c', title: 'Forces' } },
+    {
+      collection: 'notes',
+      values: {
+        title: 'Inertia',
+        content: '## First law',
+        subjectId: '$s',
+        syllabusLinks: { chapterIds: ['$c'] },
+      },
+    },
+  ];
+  const args = { version: initial.version, changes };
+  assert.ok((await call('apply', { ...args, preview: true })).preview);
+  const created = await call('apply', args);
+  assert.ok(created.saved);
+  await call('apply', args, true);
+  const id = created.results.at(-1).id;
+  await button(/^Notes/).click();
+  await page.locator('input[value="Inertia"]').waitFor();
+  const read = await call('read', { collection: 'notes', id });
+  assert.equal(read.record.content, '## First law');
+  const patch = {
+    version: read.version,
+    changes: [{ collection: 'notes', id, values: { title: 'Inertia revised', content: '# Updated' } }],
+  };
+  failSave = true;
+  await call('apply', patch, true);
+  await page.locator('input[value="Inertia"]').waitFor();
+  failSave = false;
+  assert.ok((await call('apply', patch)).saved);
+  await page.locator('input[value="Inertia revised"]').waitFor();
+  const after = await call('list', { collection: 'notes' });
+  const task = await call('apply', {
+    version: after.version,
+    changes: [{ collection: 'tasks', values: { title: 'Temporary' } }],
+  });
+  const removed = await call('delete', {
+    version: task.version,
+    collection: 'tasks',
+    id: task.results[0].id,
+  });
+  assert.ok(removed.saved);
+  assert.equal((await call('list', { collection: 'tasks' })).total, 0);
+  await button(/Settings/).click();
+  await button('Disconnect ChatGPT').click();
+  await page.waitForTimeout(300);
+  assert.equal((await fetch(base + '/mcp', { headers })).status, 401);
+  await page.reload();
+  await button(/^Notes/).click();
+  await page.locator('input[value="Inertia revised"]').waitFor();
+  const data = JSON.parse(db.prepare("SELECT data FROM docs WHERE document='workspace'").get().data);
+  assert.equal(data.subjects[0].chapters[0].topics[0].title, 'Forces');
+  assert.equal(data.notes.length, 1);
+  assert.equal(data.notes[0].content, '# Updated');
+  console.log('PASS OAuth, MCP SDK, live desktop, failed save, stale replay, disconnect and SQLite reopen');
+} finally {
+  await client.close();
+  await browser.close();
+  for (const http of [ui, server, local]) {
+    http.close();
+    http.closeAllConnections();
+  }
+  db.close();
+}

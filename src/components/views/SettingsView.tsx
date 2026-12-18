@@ -210,6 +210,7 @@ export const SettingsView: React.FC = () => {
         </p>
       </div>
 
+      {import.meta.env?.MODE === 'mcp' && <div id="mcp-settings" />}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Consolidated 6-Category Navigation */}
         <nav

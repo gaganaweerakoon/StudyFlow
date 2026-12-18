@@ -194,6 +194,7 @@ import {
 
 
 interface AppContextValue {
+  runMcp?: (input: unknown, authorized: () => boolean) => Promise<unknown>;
   cabinet?: Cabinet;
   pipWriteReceipts: Record<string, PipWriteReceipt>;
   recordPipWriteReceipt: (key: string, receipt: PipWriteReceipt) => void;
@@ -4040,6 +4041,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     },
   } : undefined;
 
+  // A remote request uses the same exclusive writer and live state as a local
+  // edit. Only the explicit MCP build can load this adapter. Never accept a
+  // replacement snapshot, arbitrary table name, or persistence command.
+  const runMcp: AppContextValue['runMcp'] = import.meta.env?.MODE === 'mcp' && exactWriter &&
+    !workspace?.desktopSession && !demo ? (input, authorized) => queueExclusiveWorkspaceWrite(async () => {
+      const {prepare, tables, StudyError} = await import('../mcp/workspace');
+      const ready = () => authorized() && mountedWorkspaceRef.current && exactWriterRef.current === exactWriter &&
+        !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !exactWriter.isFenced?.() &&
+        !goalLinkWritesPendingNow() && !localReplacementRequests.current && !studyResetRequests.current &&
+        issuedCalendarWrites.current === latestSettledCalendarWrites.current &&
+        issuedFlashcardUpdates.current === latestFlashcardReview.current.settled;
+      if (!ready()) throw new StudyError('Workspace busy or disconnected.');
+      await saveLatestOrdinaryWorkspace();
+      const base = latestSnapshotRef.current;
+      if (!ready() || base !== savedSnapshot.current || exactWriter.hasPending() || exactWriter.isBusy())
+        throw new StudyError('Changes are pending. Wait for the app to finish saving.');
+      const {next, result} = prepare(base, input);
+      if (!next) return result;
+      const changed = tables.filter(key => next[key] !== base[key]);
+      if (!ready()) throw new StudyError('Authorization expired.');
+      workspaceReplacementRef.current = true;
+      localReplacementWriting.current = true;
+      try {
+        const revision = await exactWriter.saveExact(next, () => {
+          savedSnapshot.current = next;
+          if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
+          // If a local editor raced this batch, keep all of its edits and let
+          // the ordinary writer persist that state. Do not adopt half a batch.
+          if (changed.some(key => latestSnapshotRef.current[key] !== base[key])) return;
+          flushSync(() => {
+            const adopt = <K extends typeof tables[number],>(key: K, set: React.Dispatch<React.SetStateAction<WorkspaceSnapshot[K]>>) => {
+              if (next[key] !== base[key]) set(current => current === base[key] ? next[key] : current);
+            };
+            adopt('subjects', setSubjects);
+            adopt('tasks', setTasks);
+            adopt('goals', setGoals);
+            adopt('sessions', setSessions);
+            adopt('folders', setFolders);
+            adopt('notes', setNotes);
+            adopt('decks', setDecks);
+            adopt('flashcards', setFlashcards);
+            adopt('exams', setExams);
+            adopt('quizzes', setQuizzes);
+            adopt('focusHistory', setFocusHistory);
+          });
+        });
+        const actual = await exactWriter.inspect();
+        const live = latestSnapshotRef.current;
+        if (actual?.revision !== revision ||
+            changed.some(key => canonicalJsonSha256(actual.data[key]) !== canonicalJsonSha256(next[key]))) {
+          const message = 'The stored workspace changed unexpectedly. Reopen StudyFlow before editing.';
+          exactWriter.fence?.(message);
+          setSaveError(message);
+          throw new StudyError(message);
+        }
+        if (!mountedWorkspaceRef.current || !authorized() || changed.some(key => live[key] !== next[key]))
+          throw new StudyError('Write could not be verified. Check the app before retrying.');
+        if (Object.keys(next).every(k => Reflect.get(live,k) === Reflect.get(next,k))) savedSnapshot.current = live;
+        pushToast('ChatGPT updated your StudyFlow workspace');
+        return {...result, saved: true, revision};
+      } finally {
+        localReplacementWriting.current = false;
+        workspaceReplacementRef.current = false;
+        if (mountedWorkspaceRef.current && exactWriterRef.current === exactWriter && !exactWriter.isFenced?.())
+          void saveLatestOrdinaryWorkspace().catch(() => {});
+      }
+    }) : undefined;
+
   const getBackupWorkspaceState = () => {
     if (workspace && !restoreBrowserWorkspace) {
       throw new DriveBackupError('transport_error', 'This workspace is unavailable for Google Drive backup.');
@@ -4254,6 +4323,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        runMcp,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,
