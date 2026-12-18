@@ -93,11 +93,43 @@ jobs:
           workspaces: src-tauri
       - name: Check Connected desktop
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+      - name: Run workspace tests including Connected desktop
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
       - name: Check Offline desktop
         shell: pwsh
         run: |
           $env:TAURI_CONFIG = Get-Content src-tauri/tauri.offline.conf.json -Raw
           cargo check --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features offline
+      - name: Test Offline desktop
+        shell: pwsh
+        run: |
+          $env:TAURI_CONFIG = Get-Content src-tauri/tauri.offline.conf.json -Raw
+          cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow --no-default-features --features offline
+
+  firebase-emulators:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bun install --frozen-lockfile
+      - name: Install isolated server test dependencies
+        run: npm install --prefix server --no-save --package-lock=false --no-audit --no-fund firebase-admin@14.6.0 firebase-tools@15.39.0
+      - name: Test Auth and named Firestore on loopback
+        run: |
+          server/node_modules/.bin/firebase emulators:exec --config firebase.sync.json --project demo-studyflow --only auth,firestore "node --import tsx --test server/sync/emulator.test.mjs"
 
   android-source:
     runs-on: ubuntu-latest
@@ -123,3 +155,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun x vite build --config vite.android.config.ts
       - run: gradle -p android :app:compileDebugKotlin
+      - name: Run Android unit tests and assemble debug app
+        if: github.event_name == 'workflow_dispatch'
+        run: gradle -p android :app:testDebugUnitTest :app:assembleDebug
