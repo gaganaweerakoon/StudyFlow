@@ -51,8 +51,8 @@ async function main() {
     const contextOffPrompt = 'What is oxidation?';
     let contextOffCalls = 0;
     let starterRequests = 0;
-    const starterTitle = 'Review my plan';
-    const starterPrompt = 'Schedule a calendar event at 7 PM tomorrow.';
+    const starterTitle = 'Analyze my week and priorities';
+    const starterPrompt = 'Analyze my workload, upcoming exams, and due tasks, and give me a focused study plan.';
     let starterPromptCalls = 0;
     let attempts = 0;
     let chatCalls = 0;
@@ -147,7 +147,30 @@ async function main() {
     await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
     await box.fill('Schedule a Chemistry event named Sample lesson on January 10 2027 at 09:00 for one hour.');
     await box.press('Enter');
+    const approve = page.getByRole('button',{name:'Approve Selected (1)',exact:true});
+    await approve.waitFor();
+    assert.equal((await read())?.sessions?.length ?? 0, 0);
+    if (!native) {
+      await page.getByRole('button',{name:'Cancel',exact:true}).click();
+      await approve.waitFor({state:'detached'});
+      assert.equal((await read())?.sessions?.length ?? 0, 0);
+      await box.fill('Schedule a Chemistry event named Sample lesson on January 10 2027 at 09:00 for one hour.');
+      await box.press('Enter');
+      await approve.waitFor();
+      await page.evaluate(() => sessionStorage.setItem('failSave','yes'));
+      await approve.click();
+      const retry = page.getByRole('button',{name:'Retry saving',exact:true});
+      await retry.waitFor();
+      assert.equal((await read())?.sessions?.length ?? 0, 0);
+      assert.equal(await page.getByRole('button',{name:'Open event'}).count(),0);
+      assert.equal(await page.getByText(/Scheduled “Sample lesson”/).count(),0);
+      await page.evaluate(() => sessionStorage.removeItem('failSave'));
+      await retry.click();
+    } else await approve.click();
+    await page.getByRole('button',{name:'Open event',exact:true}).waitFor();
     const scheduled = await until(read, s=>s?.sessions?.length === 1,'durable event');
+    assert.deepEqual(['title','date','startHour','durationHours','subjectId'].map(k=>scheduled.sessions[0][k]),
+      ['Sample lesson','2027-01-10',9,1,'chem']);
     await page.locator('input[type=file]').setInputFiles(path.join(__dirname,'redox.pdf'));
     await page.getByText('redox.pdf',{exact:true}).first().waitFor({state:'attached'});
     await box.fill(notePrompt);
@@ -251,8 +274,9 @@ async function main() {
     await page.reload();
     const reopened = await read();
     assert.deepEqual(reopened, beforeRegen);
+    assert.deepEqual(reopened.sessions, scheduled.sessions);
     if (!native) {
-      await page.getByRole('button',{name:/Redox review/}).first().click();
+      await page.getByRole('button',{name:/Schedule a Chemistry event/}).first().click();
       const savedNoteArticleReloaded = page.locator('article').filter({has: page.getByRole('button',{name:'Open note',exact:true})}).first();
       const callsBeforeReloadRegen = chatCalls;
       const intentBeforeReloadRegen = intentCalls;
@@ -288,6 +312,9 @@ async function main() {
       await page.evaluate(() => sessionStorage.setItem('failSave', 'yes'));
       await box.fill(chapterReply);
       await box.press('Enter');
+      await approve.waitFor();
+      assert.equal((await read()).notes.length, 1);
+      await approve.click();
       const retryChapterSave = page.getByRole('button',{name:'Retry saving',exact:true});
       await retryChapterSave.waitFor();
       assert.equal((await read()).notes.length, 1);
@@ -355,7 +382,8 @@ async function main() {
       await page.getByRole('button',{name:'Workspace',exact:true}).click();
       const starter = page.getByRole('button',{name:new RegExp(starterTitle)});
       await starter.waitFor();
-      assert.equal(starterRequests, previousStarterRequests + 1);
+      assert.equal(previousStarterRequests, 0);
+      assert.equal(starterRequests, 0, 'Starters must be local');
       const workspaceBeforeStarter = await read();
       await starter.click();
       assert.equal(await box.inputValue(), starterPrompt);

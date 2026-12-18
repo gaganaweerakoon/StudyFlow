@@ -1,3 +1,4 @@
+import { matchInlineSubjectAliasPrefix, resolveSubjectReference } from './subjectAliases';
 import { hasUnboundOneOffTiming } from './calendarMoveProposal';
 import type { CompletedTaskResult } from './completedTaskReview';
 import type { SeriesSubjectCommit } from './seriesSubjectProposal';
@@ -258,6 +259,27 @@ function addTaskLinks(goal: GoalItem, tasks: TaskItem[]): GoalItem {
     next = applyMilestoneAdd(next, taskMilestone(task));
   }
   return next;
+}
+
+// Bind a single task to the user's subject before presenting a model proposal.
+export function taskDestination(prompt: string, scope: string | undefined, raw: unknown, app: Workspace) {
+  const ids = new Set(scope ? [scope] : []);
+  for (const marker of prompt.matchAll(/(?:^|\s)(?:@|(?:in|under|for|add|create)\s+(?:a\s+)?@?)/giu)) {
+    const tail = prompt.slice(marker.index + marker[0].length);
+    const explicit = app.subjects.filter(s => s.name &&
+      tail.toLowerCase().startsWith(s.name.toLowerCase()) && /^[\s.,:!?]|^$/u.test(tail.slice(s.name.length)));
+    const candidate = explicit.sort((a,b) => b.name.length - a.name.length)[0];
+    if (candidate?.archived) return;
+    const match = candidate ? resolveSubjectReference(candidate.name,app.subjects)
+      : matchInlineSubjectAliasPrefix(tail,app.subjects)?.match;
+    if (match?.kind === 'ambiguous') return;
+    if (match?.kind === 'matched') ids.add(match.subject.id);
+  }
+  if (ids.size > 1) return;
+  const requested = [...ids][0];
+  const proposed = resolveSubjectId(raw,app);
+  if (raw && (!proposed || (requested && requested !== proposed))) return;
+  return {subjectId: requested || proposed};
 }
 
 export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDestination = false, checkPlanAvailability = false, pipFocus?: PipFocusBinding): WorkspaceEdit | undefined {
@@ -1539,21 +1561,30 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           : 30;
       const description = typeof edit.description === 'string' ? edit.description.trim().slice(0, 600) : '';
 
+      const subject = app.subjects.find(row => row.id === subjectId);
+      if (subject?.archived || (edit.subjectId && !subject)) return;
+      const epoch = app.getTaskWorkspaceEpoch();
+      const where = subject ? ' in ' + subject.name : '';
+      let created: string | undefined;
       return {
         action,
-        title: `Add task “${title}”${date ? ` due ${date}` : ''}`,
-        success: `Added task “${title}”${date ? ` (due ${date})` : ''} in Tasks.`,
+        title: `Add task “${title}”${where}${date ? ` due ${date}` : ''}`,
+        success: `Added task “${title}”${where}${date ? ` (due ${date})` : ''}.`,
         route: 'tasks',
-        routeLabel: 'Open Tasks',
+        routeLabel: subject ? 'Open task' : 'Open Tasks',
+        itemId: () => created,
+        linkSubjectId: subjectId,
+        failureMessage: 'Nothing added. Check for an existing task or a changed subject.',
+        verifyApplied: current => !!created && current.getTaskWorkspaceEpoch() === epoch &&
+          current.tasks.some(t => t.id === created && t.subjectId === subjectId && t.title === title && t.dueDate === date),
+        verifyPersisted: async current => !!created && epoch !== undefined &&
+          current.verifySavedTaskDate({epoch, taskId:created, subjectId, title, dueDate:date, creation:true}),
         apply: (current) => {
-          if (
-            current.tasks.some(
-              (task) => task.title === title && (task.dueDate ?? '') === date && task.status !== 'done',
-            )
-          ) {
-            return true;
-          }
-          current.addTask({
+          if (epoch === undefined || current.getTaskWorkspaceEpoch() !== epoch ||
+              (subject && !current.subjects.some(s => s.id === subject.id && s.name === subject.name && !s.archived)) ||
+              current.tasks.some(task => task.title === title && (task.dueDate ?? '') === date &&
+                (task.subjectId ?? '') === subjectId && task.status !== 'done')) return false;
+          created = current.addTask({
             title,
             dueDate: date,
             dueLabel: date || 'No due date',
@@ -1563,8 +1594,8 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
             estimatedMinutes,
             description,
             subtasks: [],
-          });
-          return true;
+          }, true);
+          return Boolean(created);
         },
       };
     }
@@ -1759,7 +1790,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
                 minute(item.durationHours) === minute(event.durationHours) &&
                 (item.blockType ?? 'study') === event.blockType,
             );
-          eventId = matching ? matching.id : current.addSession(event, weekdays);
+          eventId = matching ? matching.id : current.addSession(event, weekdays, true);
         }
         return true;
       },

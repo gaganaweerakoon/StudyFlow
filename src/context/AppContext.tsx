@@ -336,7 +336,7 @@ interface AppContextValue {
   verifySavedGoalTaskLink: (plan: GoalTaskLinkPlan) => Promise<boolean>;
   verifySavedCalendarRemoval: (epoch: number, ids: string[]) => Promise<boolean>;
   verifySavedTaskDate: (expected: {
-    epoch: number; taskId: string; subjectId: string; title: string; dueDate: string;
+    epoch: number; taskId: string; subjectId: string; title: string; dueDate: string; creation?: boolean;
   }) => Promise<boolean>;
   commitRecurringSubject: (binding: SeriesSubjectApproved) => Promise<SeriesSubjectCommit>;
   commitExplicitPipMemory: (input: ExplicitMemoryCommit) => Promise<ExplicitMemoryOutcome>;
@@ -440,7 +440,7 @@ interface AppContextValue {
   updateTopicConfidence: (subjectId: string, chapterId: string, topicId: string, confidence: number) => void;
 
   tasks: TaskItem[];
-  addTask: (t: Omit<TaskItem, 'id'>) => string;
+  addTask: (t: Omit<TaskItem, 'id'>, quiet?: boolean) => string;
   updateLinkedMilestoneTask: (anchor:LinkedMilestoneTaskAnchor,draft:{title:string;date:string}) => Promise<LinkedMilestoneApply>;
   updateTask: (id: string, patch: Partial<TaskItem>) => void;
   deleteTasks: (ids: string[]) => void;
@@ -449,7 +449,7 @@ interface AppContextValue {
   toggleSubtask: (taskId: string, subtaskId: string) => void;
 
   sessions: StudySession[];
-  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[]) => string | undefined;
+  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[], quiet?: boolean) => string | undefined;
   beginPlannerTaskPlacement: (task: TaskItem) => TaskPlacement | undefined;
   approveFlashcardMicroReviews: (selected: readonly ReviewedMicroReview[], epoch: number) => Promise<boolean>;
   addPlannerTaskSession: (placement: TaskPlacement, fields: Pick<StudySession, 'date' | 'startHour' | 'durationHours'>
@@ -1313,8 +1313,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const matches = snapshot?.tasks.filter(task => task.id === expected.taskId) ?? [];
       return matches.length === 1 && matches[0].subjectId === expected.subjectId &&
         matches[0].title === expected.title && matches[0].dueDate === expected.dueDate &&
-        matches[0].dueLabel === expected.dueDate &&
-        Boolean(snapshot?.subjects.some(subject => subject.id === expected.subjectId && !subject.archived));
+        matches[0].dueLabel === (expected.creation && !expected.dueDate ? 'No due date' : expected.dueDate) &&
+        ((expected.creation && !expected.subjectId) || Boolean(snapshot?.subjects.some(subject => subject.id === expected.subjectId && !subject.archived)));
     };
     // A fulfilled ordinary save can also mean deferred. Check its acknowledged snapshot,
     // not the optimistic AppProvider state; use the existing fresh SQLite read when available.
@@ -3125,10 +3125,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   // Task mutations
   const addTask = useCallback(
-    (t: Omit<TaskItem, 'id'>) => {
+    (t: Omit<TaskItem, 'id'>, quiet = false) => {
       const id = `tsk-${crypto.randomUUID()}`;
       setTasks((prev) => [{ ...t, id }, ...prev]);
-      pushToast(`Task created: ${t.title}`);
+      if (!quiet) pushToast(`Task created: ${t.title}`);
       return id;
     },
     [pushToast]
@@ -3308,7 +3308,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   // Study Session mutations
   const addSession = useCallback(
-    (session: Omit<StudySession, 'id'>, weekdays: number[] = []) => {
+    (session: Omit<StudySession, 'id'>, weekdays: number[] = [], quiet = false) => {
       const createdId = `ses-${crypto.randomUUID()}`;
       const previewEntry: StudySession = { ...session, id: createdId };
       const appliesToDate = weekdays.length === 0 || weekdays.includes(session.dayIndex);
@@ -3350,7 +3350,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
       const durationText = formatSessionDurationCompact(session.durationHours);
       const loadText = formatSessionDurationCompact(dailyLoadHours);
-      pushToast(
+      if (!quiet) pushToast(
         `Scheduled "${session.title}" · ${durationText} · ${loadText} daily load`,
         'session-activity',
       );

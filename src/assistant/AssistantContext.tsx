@@ -69,7 +69,7 @@ import {
 import { normalizeReviewEdits, selectedReviewAction } from './reviewPolicy';
 import { flushSync } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
+import { taskDestination, parseWorkspaceEdit, splitWorkspaceResponse, type WorkspaceEdit } from './workspaceEdit';
 import { startTransition, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   buildActivityDigest,
@@ -3526,6 +3526,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             // The Notes button binds this request to the exact source and creates a new resource.
             const { deckId: _deckId, syllabusLinks: _links, subjectId: _subjectId, ...generated } = args;
             args = { ...generated, noteId: currentNote.id };
+          }
+          if (event.action === 'create_task') {
+            const target = taskDestination(typed, selection?.scope.subjectId, args.subjectId, currentApp.current);
+            if (!target) { invalidAction = true; continue; }
+            args = { ...args, ...target };
           }
           const scoped = command && selection?.scope.subjectId;
           const sourceForResource = command && ['quiz', 'flashcards'].includes(command.name) && selectedSources?.used.length === 1
