@@ -639,31 +639,12 @@ export const SettingsView: React.FC = () => {
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Import a local StudyFlow SQLite database with validation and automatic rollback backup, or export portable backups.
+                  {editionCaps.localBackupImport ? 'Keep a recovery copy on this PC or move your workspace to another device.' : 'Manage local copies and export your study data.'}
                 </p>
               </div>
 
               {editionCaps.localBackupImport ? (
-                <section
-                  aria-labelledby="offline-sqlite-import-heading"
-                  className="rounded-xl p-4 space-y-3"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-subtle)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div className="space-y-1">
-                    <h3 id="offline-sqlite-import-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                      Local SQLite backups
-                    </h3>
-                    <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                      Keep the latest backup and seven earlier versions on this PC. Restore replaces the study workspace, including progress and rewards. Pip chat history and API keys stay unchanged.
-                    </p>
-                  </div>
-                  <div className="pt-1">
-                    <OfflineImport />
-                  </div>
-                </section>
+                <OfflineImport />
               ) : (
                 <>
                   {desktopSession?.backups && (
@@ -677,6 +658,7 @@ export const SettingsView: React.FC = () => {
                 </>
               )}
 
+              {!editionCaps.localBackupImport && (
               <section aria-labelledby="local-files-heading" className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
                 <div>
                   <h3 id="local-files-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
@@ -717,6 +699,7 @@ export const SettingsView: React.FC = () => {
                   </section>
                 </div>
               </section>
+              )}
 
               {wipeData && (
                 <section aria-label="Reset Workspace Data" className="border-t border-[var(--border-subtle)] pt-5">

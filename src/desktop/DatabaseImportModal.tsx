@@ -154,8 +154,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
       <button
         type="button"
         onClick={() => readManaged ? void handleFileChosen() : fileInputRef.current?.click()}
-        className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-[12.5px] font-semibold transition-opacity hover:opacity-95 cursor-pointer"
-        style={{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }}
+        className="inline-flex items-center justify-center gap-2 min-h-9 px-3 py-2 rounded-lg text-[12.5px] font-semibold border border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
       >
         <FileUp className="w-3.5 h-3.5" />
         <span>{buttonLabel}</span>
@@ -379,15 +378,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                     </div>
                   </div>
                   {result.rollbackBackupPath && (
-                    <div
-                      className="rounded-xl p-3 text-[11.5px] space-y-1"
-                      style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}
-                    >
-                      <div className="font-semibold text-[var(--text-primary)]">Rollback backup saved at:</div>
-                      <div className="font-mono text-[11px] text-[var(--text-secondary)] break-all">
-                        {result.rollbackBackupPath}
-                      </div>
-                    </div>
+                    <p className="text-[12px] text-[var(--text-secondary)]">A safety copy is in your backup folder.</p>
                   )}
                 </div>
               )}
@@ -409,13 +400,14 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                           ? 'Verification failed — reload required'
                           : 'Database import could not complete'}
                       </div>
-                      <p className="text-[12px] text-[var(--text-secondary)]">{errorMessage}</p>
+                      <p className="text-[12px] text-[var(--text-secondary)]">{/[A-Za-z]:[\\/]|\\\\|\/(?:home|Users)\//.test(errorMessage)
+                        ? 'Check available space and folder permissions, then try again.' : errorMessage}</p>
                     </div>
                   </div>
                   {!result || result.rolledBack ? (
                     <p className="text-[12px] text-[var(--text-muted)]">
                       Your existing StudyFlow workspace was verified safe and unchanged.
-                      {result?.rollbackBackupPath ? ` Safety backup preserved at: ${result.rollbackBackupPath}` : ''}
+                      {result?.rollbackBackupPath ? ' A safety copy is in your backup folder.' : ''}
                     </p>
                   ) : (
                     <div
@@ -427,8 +419,7 @@ export const DatabaseImportModal: React.FC<DatabaseImportModalProps> = ({
                       </p>
                       {result.rollbackBackupPath && (
                         <div className="text-[11.5px] text-[var(--text-secondary)]">
-                          <span className="font-semibold text-[var(--text-primary)]">Safety backup preserved at: </span>
-                          <span className="font-mono break-all">{result.rollbackBackupPath}</span>
+                          A safety copy is in your backup folder.
                         </div>
                       )}
                     </div>
