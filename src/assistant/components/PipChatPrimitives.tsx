@@ -1,3 +1,5 @@
+import { Portrait } from '../portrait/Portrait';
+import { readProfile, type PipProfile } from '../portrait/profile';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
@@ -19,11 +21,14 @@ import type { WorkspaceEdit } from '../workspaceEdit';
 export function PetFace({
   mood = 'ready',
   preview,
+  profile,
 }: {
   mood?: 'ready' | 'working' | 'focus' | 'break';
   preview?: string[];
+  profile?: PipProfile;
 }) {
   const { preferences, cabinet } = useApp();
+  const face = profile ?? readProfile(preferences.pipProfile);
   return (
     <span
       className="pip-pet"
@@ -31,14 +36,15 @@ export function PetFace({
       data-motion={preferences.reducedMotion ? 'off' : undefined}
       aria-hidden="true"
     >
-      <span className="pip-ear pip-ear-left" />
-      <span className="pip-ear pip-ear-right" />
-      <span className="pip-face">
-        <span className="pip-eyes">
-          <i />
-          <i />
-        </span>
-        <span className="pip-beak" />
+      {face.icon === 'pip' && <>
+        <span className="pip-ear pip-ear-left" />
+        <span className="pip-ear pip-ear-right" />
+      </>}
+      <span className={face.icon === 'pip' ? 'pip-face' : 'pip-face pip-portrait'}>
+        {face.icon === 'pip' ? <>
+          <span className="pip-eyes"><i /><i /></span>
+          <span className="pip-beak" />
+        </> : <Portrait profile={face} />}
         <PipGear items={preview ?? cabinet?.display.equipped ?? []} />
       </span>
     </span>

@@ -185,7 +185,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
         {/* Navigation groups */}
         <nav
           aria-label="Primary navigation"
-          className="flex-1 overflow-y-auto py-2.5 px-2 space-y-3.5"
+          className="sf-primary-nav flex-1 overflow-y-auto py-2.5 px-2 space-y-3.5"
         >
           {groups.map((group) => (
             <div key={group.title}>

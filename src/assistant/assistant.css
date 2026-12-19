@@ -2282,3 +2282,12 @@
 .pip-memory-review p { margin: 0 0 5px; overflow-wrap: anywhere; font-size: 13px; }
 .pip-memory-review button { margin-inline-end: 14px; color: var(--text-secondary); text-decoration: underline; }
 .pip-memory-review button:disabled { opacity: 0.55; }
+
+.pip-face.pip-portrait {
+  display: block;
+  height: 34px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.pip-portrait > svg { display: block; }

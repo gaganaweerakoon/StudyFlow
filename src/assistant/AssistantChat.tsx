@@ -1,3 +1,4 @@
+import { readProfile } from './portrait/profile';
 import { memoryFields } from './studyPreferences';
 import { ProgressCard } from './ProgressCard';
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
@@ -918,10 +919,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     }
   }
 
+  const petName = readProfile(app.preferences.pipProfile).name;
   const headerTitle =
     assistant.active.messages.length > 0 && assistant.active.title
       ? assistant.active.title
-      : 'Pip';
+      : petName;
 
   const isCompanionTab = assistant.pipTab === 'companion';
 
@@ -943,7 +945,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           <div className="pip-dropzone-inner">
             <Upload className="w-6 h-6" style={{ color: 'var(--accent)' }} />
             <div className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
-              Drop files to study with Pip
+              Drop files to study with {petName}
             </div>
             <p className="text-[12px] text-[var(--text-muted)]">
               PDF, Word (.docx/.doc), PowerPoint (.pptx), Markdown, CSV, TXT, code, or images
@@ -970,8 +972,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           <div className="min-w-0 flex items-center gap-2.5">
             <PetFace mood={assistant.busy || assistant.companionBusy ? 'working' : 'ready'} />
             <div className="min-w-0">
-              <h2 className="truncate" title={isCompanionTab ? 'Pip Companion' : headerTitle}>
-                {isCompanionTab ? 'Pip Companion' : headerTitle}
+              <h2 className="truncate" title={isCompanionTab ? `${petName} Companion` : headerTitle}>
+                {isCompanionTab ? `${petName} Companion` : headerTitle}
               </h2>
               {!floating && (isCompanionTab || assistant.active.messages.length === 0) && (
                 <p>
@@ -1550,10 +1552,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <PipChatAvatar working={message.state === 'streaming'} />
 
                     <div className="pip-assistant-batch">
-                    <article className="pip-message pip-assistant" aria-label="Pip">
+                    <article className="pip-message pip-assistant" aria-label={petName}>
                       <div className="pip-message-header">
                         <span className="pip-message-name">
-                          Pip
+                          {petName}
                           {message.pipRoute === 'local'
                             ? ' · Local only'
                             : message.pipRoute === 'gemini'
@@ -1614,7 +1616,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                 <span />
                                 <span />
                               </span>
-                              <span className="pip-muted">Pip is thinking…</span>
+                              <span className="pip-muted">{petName} is thinking…</span>
                             </>
                           ) : (
                             <p className="pip-muted">Reply stopped.</p>
@@ -2124,7 +2126,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
                 <textarea
                   ref={input}
-                  aria-label="Message Pip"
+                  aria-label={`Message ${petName}`}
                   aria-autocomplete="list"
                   aria-haspopup="listbox"
                   aria-controls={showPopover ? pickerListId : undefined}
@@ -2134,7 +2136,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : 'Ask Pip anything, type / for commands, @ for subjects, # for #tasks / #goals…'
+                      : `Ask ${petName} anything, type / for commands, @ for subjects, # for #tasks / #goals…`
                   }
                   rows={1}
                   value={assistant.draft}

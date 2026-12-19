@@ -1,3 +1,6 @@
+import { CustomizePip } from './portrait/ProfileEditor';
+import { PetFace } from './components/PipChatPrimitives';
+import { readProfile } from './portrait/profile';
 import { SettingsSwitch } from '../components/ui/SettingsSwitch';
 import { useMemo, useState, type FormEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
@@ -269,6 +272,11 @@ export function AssistantSettings() {
 
   return (
     <section className="space-y-6 text-[var(--text-primary)]">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl p-4 bg-[var(--bg-surface-subtle)]">
+        <PetFace />
+        <strong className="flex-1 min-w-0 truncate">{readProfile(preferences.pipProfile).name}</strong>
+        <CustomizePip />
+      </div>
       {/* 1. AI Connection & Model */}
       <div className="space-y-4">
         <div>

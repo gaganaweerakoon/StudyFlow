@@ -6,7 +6,7 @@ import { accentInk, fonts, type FontChoice, fontStack, scheduledSubject, subject
 
 export function useWorkspaceAppearance() {
   const { preferences: prefs, route, selectedSubjectId, selectedNoteId, notes, focusTimer,
-    sessions, subjects } = useApp();
+    sessions, subjects, accentColor } = useApp();
   const smart = prefs.smartAccent === true;
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60000));
   useEffect(() => {
@@ -37,7 +37,7 @@ export function useWorkspaceAppearance() {
   const color = smart ? subjectAccent(subjects, subject) : undefined;
   const font = fontStack(prefs.uiFont);
   const mono = fontStack(prefs.numberFont);
-  const ink = color && accentInk(color);
+  const ink = accentInk(color ?? accentColor);
   return {
     className: 'sf-workspace flex h-screen w-screen overflow-hidden',
     'data-corners': prefs.uiCorners,
@@ -50,8 +50,9 @@ export function useWorkspaceAppearance() {
       fontSize: 'calc(14px * var(--ui-text-scale))',
       ...(font && { '--font-body': font, '--font-display': font, fontFamily: font }),
       ...(mono && { '--font-mono': mono }),
+      '--accent-fg': ink,
       ...(color && {
-        '--accent': color, '--accent-fg': ink,
+        '--accent': color,
         '--accent-hover': 'color-mix(in srgb, var(--accent) 88%, var(--text-primary))',
         '--accent-soft': 'color-mix(in srgb, var(--accent) 14%, transparent)',
         '--accent-border': 'color-mix(in srgb, var(--accent) 38%, transparent)',

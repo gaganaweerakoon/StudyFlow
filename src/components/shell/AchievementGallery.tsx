@@ -1,5 +1,8 @@
+import { CustomizePip } from '../../assistant/portrait/ProfileEditor';
+import { readProfile } from '../../assistant/portrait/profile';
+import { Award as MedalIcon, Trophy, Sparkles } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, LockKeyhole, Pin, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, ChevronRight, Pin, Volume2, VolumeX, X } from 'lucide-react';
 import { hasOverlaySession } from '../../utils/focusOverlay';
 import { useApp } from '../../context/AppContext';
 import { PetFace } from '../../assistant/AssistantChat';
@@ -87,64 +90,65 @@ function Detail({ c, a }: { c: Cabinet; a: Award }) {
 }
 function Gear({ c }: { c: Cabinet }) {
   const [preview, setPreview] = useState('');
+  const { preferences } = useApp();
   const { equipped } = c.display;
   const outfit = (id: string) => [...equipped.filter((item) => slot(item) !== slot(id)), id];
+  const wearing = preview ? outfit(preview) : equipped;
+  const rewards = awards.flatMap(award => award.gifts.map(id => ({ award, id })));
   return (
     <div className="ac-gear">
       <section className="ac-box ac-pip">
-        <span style={{ transform: 'scale(3)' }}>
-          <PetFace preview={preview ? outfit(preview) : equipped} />
-        </span>
-        <h2>{preview ? label(preview) : 'Pip'}</h2>
-        <p>
-          {preview
-            ? 'Preview only'
-            : (equipped.find((id) => slot(id) === 'title') ?? 'Choose a title or accessory')}
-        </p>
+        <div className="ac-portrait"><PetFace preview={wearing} /></div>
+        <h2>{readProfile(preferences.pipProfile).name}</h2>
+        <p>{wearing.find(id => slot(id) === 'title') ?? 'Choose a title or accessory'}</p>
         {preview && (
           <button className="ac-control" onClick={() => setPreview('')}>
-            End preview
+            <X size={14} /> End preview
           </button>
         )}
+        <CustomizePip />
       </section>
-      <div className="ac-grid">
-        {awards.flatMap((a) =>
-          a.gifts.map((id) => {
-            const earned = c.gifts.has(id),
-              active = equipped.includes(id),
-              title = slot(id) === 'title';
-            return (
-              <section className="ac-box" key={id}>
-                <div className="ac-line">
-                  {!title && <Artwork id={id} size={48} />}
-                  <h3>{label(id)}</h3>
-                </div>
-                <p>{earned ? 'Unlocked' : a.discovery ? 'Hidden discovery' : a.name + ' · ' + a.tierName}</p>
-                <div className="ac-line">
-                  {!title && (
-                    <button
-                      className="ac-control"
-                      aria-pressed={preview === id}
-                      onClick={() => setPreview(preview === id ? '' : id)}
-                    >
-                      Preview
-                    </button>
-                  )}
-                  <button
-                    className="ac-control"
-                    disabled={!earned}
-                    onClick={() => {
-                      c.customize({ equipped: active ? equipped.filter((x) => x !== id) : outfit(id) });
-                      setPreview('');
-                    }}
-                  >
-                    {active ? 'Unequip' : earned ? 'Equip' : 'Locked'}
-                  </button>
-                </div>
-              </section>
-            );
-          }),
-        )}
+      <div className="ac-rewards">
+        {['Accessories', 'Titles'].map(group => (
+          <section key={group}>
+            <h2>{group}</h2>
+            <div className="ac-grid">
+              {rewards.filter(({ id }) => (slot(id) === 'title') === (group === 'Titles')).map(({ award, id }) => {
+                const earned = c.gifts.has(id);
+                const active = equipped.includes(id);
+                const title = slot(id) === 'title';
+                return (
+                  <section className="ac-box ac-reward" key={id}>
+                    <Artwork id={title ? award.reward : id} size={50} locked={!earned} />
+                    <div>
+                      <h3>{label(id)}</h3>
+                      <p>{!earned && award.discovery ? 'Hidden discovery' : award.name + ' · ' + award.tierName}</p>
+                      <div className="ac-line">
+                        <button className="ac-control" aria-pressed={preview === id}
+                          aria-label={'Preview ' + label(id)}
+                          onClick={() => setPreview(preview === id ? '' : id)}>
+                          {preview === id ? 'Previewing' : 'Preview'}
+                        </button>
+                        {earned ? (
+                          <button className="ac-control" aria-pressed={active} onClick={() => {
+                            c.customize({ equipped: active ? equipped.filter(x => x !== id) : outfit(id) });
+                            setPreview('');
+                          }}>
+                            {active ? 'Unequip' : 'Equip'}
+                          </button>
+                        ) : award.discovery ? <small>Locked</small> : (
+                          <button className="ac-requirement" onClick={() => c.select(award)}>
+                            How to unlock <ChevronRight size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   );
@@ -183,7 +187,17 @@ export function AchievementGallery() {
       {c.failed && (
         <p role="alert">StudyFlow couldn’t save your progress. Awards will appear after the workspace saves.</p>
       )}
-      <section className="ac-box ac-line ac-hero">
+      <nav className="ac-line ac-tabs" aria-label="Collection views">
+        {(['Collection', 'Earned', 'Pip & titles'] as const).map(t => {
+          const Icon = { Collection: MedalIcon, Earned: Trophy, 'Pip & titles': Sparkles }[t];
+          return (
+          <button key={t} className="ac-control" onClick={() => setTab(t)} aria-pressed={tab === t}>
+            <Icon size={16} /> {t}
+          </button>
+          );
+        })}
+      </nav>
+      {tab === 'Collection' && <section className="ac-box ac-line ac-hero">
         <div style={{ flex: '1 1 200px' }}>
           <small>
             {pinned.length ? 'Personal showcase' : showcase.length ? 'Recent unlocks' : 'Your showcase'}
@@ -209,14 +223,7 @@ export function AchievementGallery() {
           </button>
         ))}
         <Artwork id="illustration.craft_tray" size={165} />
-      </section>
-      <nav className="ac-line" aria-label="Collection views">
-        {['Collection', 'Earned', 'Pip & titles'].map((t) => (
-          <button key={t} className="ac-control" onClick={() => setTab(t)} aria-pressed={tab === t}>
-            {t}
-          </button>
-        ))}
-      </nav>
+      </section>}
       {tab === 'Collection' ? (
         <>
           <div className="ac-grid">
@@ -230,14 +237,7 @@ export function AchievementGallery() {
                 <section className="ac-box" key={family}>
                   <div className="ac-line">
                     <h3 style={{ flex: 1 }}>{hidden ? 'Hidden discovery' : name}</h3>
-                    {current ? (
-                      <small>
-                        <Check size={13} />
-                        {current.tierName}
-                      </small>
-                    ) : (
-                      <LockKeyhole size={14} />
-                    )}
+                    {current && <small><Check size={13} /> {current.tierName}</small>}
                   </div>
                   <div className="ac-shelf">
                     {rows.map((a) => {
@@ -307,7 +307,20 @@ export function AchievementGallery() {
               </button>
             ))
           ) : (
-            <p>Earned medals and trophies will appear here, newest first.</p>
+            <div className="ac-empty">
+              <section className="ac-box">
+                <div className="ac-sample" aria-hidden="true">
+                  <Artwork id="medal.sustainable_rhythm.t1" size={66} />
+                  <Artwork id="medal.deep_focus_craft.t1" size={96} />
+                  <Artwork id="medal.planning_accuracy.t1" size={66} />
+                </div>
+                <h2>Your first medal awaits</h2>
+                <p>Try Deep Focus Craft. Earn bronze with eight qualifying focus blocks of 25–90 minutes each.</p>
+                <button className="ac-control" onClick={() => setTab('Collection')}>
+                  Explore collection <ChevronRight size={16} />
+                </button>
+              </section>
+            </div>
           )}
         </div>
       ) : (

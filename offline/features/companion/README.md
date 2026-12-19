@@ -30,7 +30,7 @@ Other modules may also edit AssistantContext or Settings. Keep the anchors outsi
 1. Open Settings → AI & Usage → Local Pip check-ins. Enable any of the three checkboxes. Leave desktop notifications enabled in StudyFlow. No key or OS notification permission is needed.
 2. Schedule a study block starting in nine minutes, preferably from a task. Return to Dashboard and close Pip chat. The card shows local times and the task when linked. Tab to a button or Shift+Tab from the launcher. Enter or Space activates a button. Escape from the card dismisses it and restores launcher focus.
 3. Snooze for five minutes, reopen the app and wait until due. Dismiss and reopen again. The same card should stay dismissed. Snooze is disabled if it would reach or exceed the end of the window.
-4. Open Pip → Companion → Today on this PC for the day's blocks, saved Focus time, Planner links, missed classes and settings. Mute affects all local alerts. Unmute here or in Settings.
+4. Open Pip → Companion → Today → Today on this PC for the day's blocks, saved Focus time, Planner links, missed classes and settings. Mute affects all local alerts. Unmute here or in Settings.
 5. For a short session, leave it uncompleted and observe the end check-in. A missed status exposes Review missed class. Elapsed time never changes status. Check the recap at 20:30 on a day with study blocks.
 
 ## Timing and persistence

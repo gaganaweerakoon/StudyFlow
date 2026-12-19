@@ -1,4 +1,6 @@
-import { Bell, Moon } from 'lucide-react';
+import { readProfile } from '../portrait/profile';
+import { TodaySummary } from '../today/TodaySummary';
+import { Bell, Monitor, Moon } from 'lucide-react';
 import { SettingsSwitch } from '../../components/ui/SettingsSwitch';
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -142,14 +144,9 @@ export function LocalAgenda({ settings, close }: { settings: () => void; close: 
     app.companionFollowUps.some((row) => row.status === 'scheduled');
   return (
     <details className="sf-local sf-local-agenda" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        Today on this PC ·{' '}
-        {prefs.muted
-          ? 'Muted'
-          : enabled && app.preferences.desktopNotifications !== false
-            ? 'Check-ins on'
-            : 'Check-ins off'}
-      </summary>
+      <TodaySummary icon={Monitor} label="Today on this PC"
+        badge={prefs.muted ? 'Muted' : enabled && app.preferences.desktopNotifications !== false
+          ? 'Check-ins on' : 'Check-ins off'} />
       {open && (
         <>
           <Summary schedule={schedule} />
@@ -280,7 +277,7 @@ export function LocalPrompt({ anchor, restore }: { anchor: CSSProperties; restor
       }}
     >
       <div role="status" aria-atomic="true">
-        <strong>Pip · {heading}</strong>
+        <strong>{readProfile(app.preferences.pipProfile).name} · {heading}</strong>
         {prompt.followUp ? (
           <p>{prompt.followUp.topic}</p>
         ) : prompt.block ? (

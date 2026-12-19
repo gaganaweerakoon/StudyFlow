@@ -296,11 +296,12 @@ export const TasksView: React.FC = () => {
             <button
               key={s}
               type="button"
+              aria-pressed={scope === s}
               onClick={() => setScope(s)}
               className="px-2.5 py-1 rounded-lg text-[12px] font-medium capitalize transition-colors"
               style={{
                 backgroundColor: scope === s ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                color: scope === s ? 'var(--accent)' : 'var(--text-secondary)',
+                color: scope === s ? 'var(--accent-text)' : 'var(--text-secondary)',
                 border: scope === s ? '1px solid var(--accent-border)' : '1px solid var(--border-subtle)',
               }}
             >

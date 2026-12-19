@@ -1,3 +1,4 @@
+import { readProfile } from './portrait/profile';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
@@ -62,6 +63,7 @@ export function CompanionInbox({
   onCancelFollowUp,
 }: CompanionInboxProps) {
   const app = useApp();
+  const petName = readProfile(app.preferences.pipProfile).name;
   const assistant = useAssistant();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -148,19 +150,19 @@ export function CompanionInbox({
         ref={scrollerRef}
         className={`flex-1 overflow-y-auto px-4 ${floating ? 'py-3' : 'py-5'} space-y-3`}
         role="log"
-        aria-label="Pip Companion messages"
+        aria-label={`${petName} Companion messages`}
         aria-live="polite"
       >
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 max-w-md mx-auto space-y-3">
             <h3 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
-              Pip Companion
+              {petName} Companion
             </h3>
             <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
               A separate, casual space to say hello, unpack a long day, or check in on what you’re working on—without turning every chat into study coaching.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {['Long day today', 'Hey Pip, quick break', 'How’s my evening looking?'].map((starter) => (
+              {['Long day today', `Hey ${petName}, quick break`, 'How’s my evening looking?'].map((starter) => (
                 <button
                   key={starter}
                   type="button"
@@ -180,7 +182,7 @@ export function CompanionInbox({
               <p className="text-[11.5px] text-[var(--text-muted)] pt-2">
                 {editionCaps.localCompanionSync
                   ? 'Want a local reminder while StudyFlow is open? '
-                  : 'Want Pip to text first occasionally while StudyFlow is open? '}
+                  : `Want ${petName} to text first occasionally while StudyFlow is open? `}
                 <button
                   type="button"
                   onClick={assistant.openSettings}
@@ -247,7 +249,7 @@ export function CompanionInbox({
                             <span />
                             <span />
                           </span>
-                          <span>Pip is thinking…</span>
+                          <span>{petName} is thinking…</span>
                         </span>
                       ) : isUser ? (
                         <div className="whitespace-pre-wrap break-words">{msg.text}</div>
@@ -511,8 +513,8 @@ export function CompanionInbox({
                 if (!assistant.companionBusy) handleSubmit();
               }
             }}
-            placeholder="Say hi to Pip, or reply to a check-in…"
-            aria-label="Message Pip Companion"
+            placeholder={`Say hi to ${petName}, or reply to a check-in…`}
+            aria-label={`Message ${petName} Companion`}
             className="flex-1 resize-none bg-transparent text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none max-h-32"
           />
           {assistant.companionBusy ? (

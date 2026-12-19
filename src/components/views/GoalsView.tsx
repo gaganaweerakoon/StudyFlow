@@ -754,7 +754,7 @@ export const GoalsView: React.FC = () => {
       <div
         key={ms.id}
         className={`group flex items-center justify-between gap-2 ${
-          inListView ? 'py-1.5 px-2' : 'py-1 px-1.5 -mx-1.5'
+          inListView ? 'py-1.5 px-2' : 'py-1 px-1'
         } rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors text-[12px]`}
       >
         <button
@@ -870,7 +870,7 @@ export const GoalsView: React.FC = () => {
               className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap"
               style={{
                 backgroundColor: viewMode === 'cards' ? 'var(--accent-soft)' : 'transparent',
-                color: viewMode === 'cards' ? 'var(--accent)' : 'var(--text-muted)',
+                color: viewMode === 'cards' ? 'var(--accent-text)' : 'var(--text-muted)',
               }}
             >
               <LayoutGrid className="w-3.5 h-3.5" /> Cards
@@ -882,7 +882,7 @@ export const GoalsView: React.FC = () => {
               className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap"
               style={{
                 backgroundColor: viewMode === 'list' ? 'var(--accent-soft)' : 'transparent',
-                color: viewMode === 'list' ? 'var(--accent)' : 'var(--text-muted)',
+                color: viewMode === 'list' ? 'var(--accent-text)' : 'var(--text-muted)',
               }}
             >
               <List className="w-3.5 h-3.5" /> List
@@ -921,7 +921,7 @@ export const GoalsView: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap"
                   style={{
                     backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                    color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
                     border: active
                       ? '1px solid var(--accent-border)'
                       : '1px solid var(--border-subtle)',
@@ -1087,12 +1087,12 @@ export const GoalsView: React.FC = () => {
             return (
               <div
                 key={goal.id}
-                className="rounded-xl p-4 h-[296px] flex flex-col gap-3"
+                className="rounded-xl p-4 min-h-[296px] min-w-0 flex flex-col gap-3"
                 style={surfaceStyle}
               >
                 {/* Fixed Card Header */}
-                <div className="flex items-start justify-between gap-2.5 shrink-0">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2.5 shrink-0">
+                  <div className="min-w-0 flex-[1_1_180px]">
                     <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] truncate">
                       {sub && (
                         <span
@@ -1122,7 +1122,7 @@ export const GoalsView: React.FC = () => {
                       }
                       disabled={goal.current >= goal.target}
                       className="px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors disabled:opacity-40 hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-                      style={{ border: '1px solid var(--border-subtle)', color: 'var(--accent)' }}
+                      style={{ border: '1px solid var(--border-subtle)', color: 'var(--accent-text)' }}
                     >
                       + Log
                     </button>
@@ -1173,7 +1173,7 @@ export const GoalsView: React.FC = () => {
                   className="pt-2.5 flex flex-col flex-1 min-h-0"
                   style={{ borderTop: '1px solid var(--border-subtle)' }}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 shrink-0">
                     <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
                       <span className="font-medium text-[var(--text-secondary)]">Milestones</span>
                       {resolvedMilestones.length > 0 && (
@@ -1183,7 +1183,7 @@ export const GoalsView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {resolvedMilestones.length > 0 && (
                         <div className="flex items-center gap-1">
                           <label
@@ -1218,14 +1218,14 @@ export const GoalsView: React.FC = () => {
                         type="button"
                         onClick={() => openComposer(goal, 'milestone')}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-                        style={{ color: 'var(--accent)' }}
+                        style={{ color: 'var(--accent-text)' }}
                       >
                         <Plus className="w-3 h-3" /> Add milestone
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-0.5">
+                  <div className="max-h-[144px] overflow-y-auto pr-0.5">
                     {resolvedMilestones.length === 0 ? (
                       <p className="text-[12px] text-[var(--text-muted)] py-2">
                         No milestones yet. Click Add milestone to add a checkpoint or link a task.
@@ -1570,7 +1570,7 @@ export const GoalsView: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {resolvedMilestones.length > 0 && (
                             <div className="flex items-center gap-1.5">
                               <label
@@ -1606,7 +1606,7 @@ export const GoalsView: React.FC = () => {
                             type="button"
                             onClick={() => openComposer(goal, 'milestone')}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-                            style={{ color: 'var(--accent)' }}
+                            style={{ color: 'var(--accent-text)' }}
                           >
                             <Plus className="w-3 h-3" /> Add milestone
                           </button>

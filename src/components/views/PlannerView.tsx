@@ -1052,13 +1052,13 @@ export const PlannerView: React.FC = () => {
                   ref={headerRef} className="sticky top-0 z-20 grid"
                   style={{
                     gridTemplateColumns:
-                      viewMode === 'week' ? '60px repeat(7, minmax(0, 1fr))' : '60px 1fr',
+                      viewMode === 'week' ? '72px repeat(7, minmax(0, 1fr))' : '72px 1fr',
                     borderBottom: '1px solid var(--border-subtle)',
                     backgroundColor: 'var(--bg-surface-subtle)',
                   }}
                 >
                   <div className="sticky left-0 bg-[var(--bg-surface-subtle)] z-10 px-1 text-[11px] font-mono-num text-[var(--text-secondary)] text-center self-center" title={zone}>
-                    <span className="inline-block max-w-full [overflow-wrap:anywhere]">UTC<wbr />{timezoneLabel.slice(3)}</span>
+                    UTC<span className="block whitespace-nowrap">{timezoneLabel.slice(3)}</span>
                   </div>
                   {displayedDays.map((d) => {
                     const loadHrs = getWorkloadForDate(d.date);
@@ -1144,7 +1144,7 @@ export const PlannerView: React.FC = () => {
                   className="grid relative"
                   style={{
                     gridTemplateColumns:
-                      viewMode === 'week' ? '60px repeat(7, minmax(0, 1fr))' : '60px 1fr',
+                      viewMode === 'week' ? '72px repeat(7, minmax(0, 1fr))' : '72px 1fr',
                     height: HOURS.length * hourHeight,
                   }}
                 >

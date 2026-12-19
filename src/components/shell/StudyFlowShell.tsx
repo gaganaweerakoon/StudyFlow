@@ -71,6 +71,11 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
     };
   }, [setRoute, desktopSession]);
 
+  const main = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    main.current?.scrollTo(0, 0);
+  }, [route]);
+
   const renderView = () => {
     switch (route) {
       case 'dashboard':
@@ -112,7 +117,7 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
         <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />
 
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-          <main
+          <main ref={main}
             className={
               route === 'planner'
                 ? 'flex-1 min-h-0 overflow-hidden pt-14 lg:pt-[var(--density-pad)]'

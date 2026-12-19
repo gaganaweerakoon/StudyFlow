@@ -1,3 +1,4 @@
+import { accentInk } from '../../utils/appearance';
 import { SettingsSwitch } from '../ui/SettingsSwitch';
 import { TypeSettings } from '../shell/WorkspaceAppearance';
 import { updateLabel } from '../shell/statusLabels';
@@ -427,6 +428,7 @@ export const SettingsView: React.FC = () => {
                       <button
                         key={preset.hex}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setAccentColor(preset.hex)}
                         aria-label={`Use ${preset.name} accent`}
                         title={preset.name}
@@ -436,7 +438,7 @@ export const SettingsView: React.FC = () => {
                           boxShadow: active ? '0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary)' : 'none',
                         }}
                       >
-                        {active && <Check className="w-4 h-4 text-white" />}
+                        {active && <Check className="w-4 h-4" color={accentInk(preset.hex)} />}
                       </button>
                     );
                   })}

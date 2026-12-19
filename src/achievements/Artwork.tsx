@@ -24,7 +24,6 @@ export function Artwork({
     height: id.startsWith('illustration.') ? size / 2 : size,
     objectFit: 'contain',
     flexShrink: 0,
-    filter: locked ? 'grayscale(.85) opacity(.52)' : undefined,
     pointerEvents: 'none',
   };
   if (!variants?.length || failure === id || hidden) {
@@ -45,7 +44,7 @@ export function Artwork({
       </span>
     );
   }
-  return (
+  const artwork = (
     <img
       alt=""
       style={style}
@@ -56,6 +55,13 @@ export function Artwork({
       sizes={size + 'px'}
       onError={() => fail(id)}
     />
+  );
+  if (!locked) return artwork;
+  return (
+    <span className="ac-locked" aria-hidden="true">
+      {artwork}
+      <span><LockKeyhole size={size > 80 ? 17 : 11} strokeWidth={2.4} /></span>
+    </span>
   );
 }
 

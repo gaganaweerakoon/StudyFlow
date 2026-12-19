@@ -3,6 +3,7 @@ import type { useApp } from '../../context/AppContext';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CalendarDays, Clock3, ExternalLink, Headphones, ListChecks, Timer, X } from 'lucide-react';
 import { readToday, type TodayIntent } from './today';
+import { TodaySummary } from './TodaySummary';
 import './today.css';
 
 type Plan = ReturnType<typeof readToday>;
@@ -61,14 +62,14 @@ function Schedule({ plan, intent }: { plan: Plan; intent: TodayIntent }) {
         : !next && (!current || intent === 'next') && <div>No more sessions start today.</div>}
       {more.length > 0 && (
         <details open={intent === 'left'}>
-          <summary>{more.length} more on the schedule</summary>
+          <TodaySummary icon={CalendarDays} label="More on the schedule" badge={more.length} />
           {more.map(row => <Session key={row.id} row={row} label={
             overlaps.includes(row) ? 'Also scheduled now' : 'Later'} />)}
         </details>
       )}
       {plan.unscheduled.length > 0 && (
         <details open={intent === 'left'}>
-          <summary>Unfinished recordings from other slots</summary>
+          <TodaySummary icon={Headphones} label="Unfinished recordings from other slots" badge={plan.unscheduled.length} />
           {plan.unscheduled.map(row => <Session key={row.id} row={row} label="Planned slot" />)}
         </details>
       )}

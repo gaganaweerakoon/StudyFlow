@@ -531,7 +531,7 @@ select option {
 .sf-workspace[data-corners="straight"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 3px; }
 .sf-workspace[data-corners="round"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 18px; }
 .sf-workspace :is(.font-mono, .font-mono-num, code, pre) { font-family: var(--font-mono); }
-.sf-workspace[data-smart] :is(button, a)[style*="background-color: var(--accent)"] {
+.sf-workspace :is(button, a)[style*="background-color: var(--accent)"] {
   color: var(--accent-fg) !important;
 }
 .sf-workspace[data-smart] .text-\[var\(--accent\)\] {
@@ -557,3 +557,10 @@ select option {
 }
 .sf-workspace .recharts-tooltip-item-name { color: var(--text-secondary); }
 .sf-workspace .recharts-tooltip-item-value { font-weight: 600; }
+
+/* Keep Settings in view on shorter laptops with large interface text. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .sf-primary-nav { padding-block: 6px; }
+  .sf-primary-nav > div:not(:last-child) { margin-block-end: 6px; }
+  .sf-primary-nav button { padding-block: 4px; min-height: 30px; }
+}

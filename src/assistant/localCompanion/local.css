@@ -12,12 +12,10 @@
   box-shadow: 0 8px 32px rgb(0 0 0 / 18%);
   overflow: auto;
 }
-.sf-local-agenda {
-  border-radius: 12px;
-  background: var(--bg-surface-subtle);
-  margin-top: 6px;
+.sf-local-agenda .sf-local-session button:first-child {
+  background: var(--bg-surface);
+  color: var(--accent-text);
 }
-.sf-local-agenda summary { font-weight: 600; cursor: pointer; }
 .sf-local-session {
   margin-top: 12px;
   padding-top: 6px;

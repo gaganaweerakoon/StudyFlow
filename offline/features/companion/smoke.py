@@ -78,10 +78,14 @@ def check(page):
     expect(card).to_have_count(0)
     launcher.press('Enter')
     page.get_by_role('tab', name='Companion').click()
-    page.get_by_text('Today on this PC · Muted').press('Enter')
+    page.locator('.pip-today-toggle').click()
+    agenda = page.locator('.sf-local-agenda summary')
+    expect(agenda).to_contain_text('Muted')
+    agenda.press('Enter')
     page.get_by_role('button', name='Check-in settings').click()
-    expect(page.get_by_label('Mute all local check-ins')).to_be_checked()
-    page.get_by_label('Mute all local check-ins').uncheck()
+    mute = page.get_by_role('switch', name='Mute all local check-ins')
+    expect(mute).to_be_checked()
+    mute.click()
     page.wait_for_function('JSON.parse(sessionStorage.workspace).data.preferences.localPip.muted === false')
     assert page.evaluate('JSON.parse(sessionStorage.workspace).data.sessions[0].status') == 'upcoming'
 
@@ -103,6 +107,8 @@ def check(page):
       w.data.preferences.desktopNotifications = true;
       w.data.focusClock.at = Date.now();
       w.data.focusClock.timer.running = true;
+      w.data.focusClock.timer.elapsedSeconds = 30;
+      w.data.focusClock.timer.secondsLeft = w.data.focusClock.timer.totalSeconds - 30;
       sessionStorage.workspace = JSON.stringify(w);
     }""")
     page.reload()
@@ -111,6 +117,8 @@ def check(page):
     page.evaluate("""() => {
       const w = JSON.parse(sessionStorage.workspace);
       w.data.focusClock.timer.running = false;
+      w.data.focusClock.timer.elapsedSeconds = 0;
+      w.data.focusClock.timer.secondsLeft = w.data.focusClock.timer.totalSeconds;
       sessionStorage.workspace = JSON.stringify(w);
     }""")
     page.reload()
@@ -122,7 +130,7 @@ def check(page):
     card.get_by_role('button', name='Review missed class').click()
     assert page.evaluate('window.recovered') == {'sessionId':'example'}
     expect(card).to_have_count(0)
-    # A new fixture with no listener must open the selected Planner block.
+    # The built-in recovery dialog receives the selected class after reload.
     page.evaluate("""() => {
       const w = JSON.parse(sessionStorage.workspace);
       w.data.preferences.localPip = {after:true};
@@ -130,9 +138,50 @@ def check(page):
     }""")
     page.reload()
     card.get_by_role('button', name='Review missed class').click()
-    expect(page.get_by_role('heading', name='Study Planner')).to_be_visible()
-    expect(page.get_by_role('heading', name='Practice class')).to_be_visible()
+    recovery = page.get_by_role('dialog', name='Recover a missed lesson')
+    expect(recovery).to_be_visible()
+    expect(recovery.locator('option:checked').first).to_contain_text('Practice class')
+    assert not page.evaluate('sessionStorage.unexpected'), page.evaluate('sessionStorage.unexpected')
+
+def check_gallery(page):
+    # All portrait features must work offline without a configured provider.
+    page.evaluate("sessionStorage.clear(); jump('07:00')")
+    page.reload()
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True)
+    button('Achievements').click()
+    expect(page.locator('.ac-shelf .ac-locked').first).to_be_visible()
+    button('Earned').click()
+    button('Explore collection').click()
+    button('Pip & titles').click()
+    expect(page.locator('.ac-reward img')).to_have_count(10)
+    button('Preview Steady Pace').click()
+    expect(page.locator('.ac-pip')).to_contain_text('Steady Pace')
+    button('End preview').click()
+    button('Customize Pip').click()
+    button('Cloud').click()
+    page.get_by_label('Companion name').fill('Dot')
+    page.keyboard.press('Escape')
+    expect(button('Open Pip chat')).to_be_visible()
+    button('Customize Pip').click()
+    button('Shuffle').click()
+    expect(button('Classic Pip')).to_have_attribute('aria-pressed', 'false')
+    page.get_by_label('Companion name').fill('Dot')
+    page.set_viewport_size({'width': 390, 'height': 720})
+    assert page.locator('.pf-dialog').evaluate('el => el.scrollWidth <= el.clientWidth')
+    button('Generate random avatar').click()
+    expect(button('Custom avatar 1')).to_be_visible()
+    button('Try another').click()
+    button('Keep').click()
+    expect(button('Custom avatar 2')).to_have_count(0)
     assert not page.evaluate('sessionStorage.unexpected')
+    button('Save').click()
+    page.wait_for_function('JSON.parse(sessionStorage.workspace).data.preferences.pipProfile?.name === "Dot"')
+    page.reload()
+    choice = page.evaluate('JSON.parse(sessionStorage.workspace).data.preferences.pipProfile.icon')
+    assert choice.startswith('mix-')
+    expect(button('Open Dot chat').locator('.pip-portrait svg')).to_be_visible()
 
 if __name__ == '__main__':
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='dist')
@@ -149,6 +198,7 @@ if __name__ == '__main__':
         page.goto(origin)
         try:
             check(page)
+            check_gallery(page)
             assert not errors, errors
             print('Prepared Pip browser smoke passed')
         except Exception:

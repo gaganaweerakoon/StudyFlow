@@ -1,3 +1,4 @@
+import { readProfile } from './portrait/profile';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useFloatingPosition } from '../hooks/useFloatingPosition';
@@ -12,7 +13,8 @@ const PANEL_GAP = 10;
 const VIEWPORT_MARGIN = 12;
 
 export function FloatingAssistant() {
-  const { route, focusTimer, activeModal, commandPaletteOpen } = useApp();
+  const { route, focusTimer, activeModal, commandPaletteOpen, preferences } = useApp();
+  const petName = readProfile(preferences.pipProfile).name;
   const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = useAssistant();
   const panel = useRef<HTMLDivElement>(null);
 
@@ -144,13 +146,13 @@ export function FloatingAssistant() {
         }
         aria-label={
           petOpen
-            ? 'Close Pip chat'
+            ? `Close ${petName} chat`
             : companionUnreadCount > 0
-              ? `Open Pip chat (${companionUnreadCount} unread Companion messages)`
-              : 'Open Pip chat'
+              ? `Open ${petName} chat (${companionUnreadCount} unread Companion messages)`
+              : `Open ${petName} chat`
         }
         aria-expanded={petOpen}
-        title={`Pip · ${stateLabel} · Drag to move`}
+        title={`${petName} · ${stateLabel} · Drag to move`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

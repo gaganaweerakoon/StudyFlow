@@ -1195,9 +1195,9 @@ export const FocusTimerView: React.FC = () => {
 
           {/* Tabbed Schedule & Recent Sessions Rail */}
           <div className="rounded-2xl p-5 flex-1 flex flex-col min-h-[260px]" style={surfaceStyle}>
-            <div className="flex items-center justify-between gap-2 mb-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
               <div
-                className="inline-flex items-center p-0.5 rounded-lg text-[12px]"
+                className="inline-flex flex-wrap max-w-full items-center p-0.5 rounded-lg text-[12px]"
                 style={{
                   backgroundColor: 'var(--bg-surface-subtle)',
                   border: '1px solid var(--border-subtle)',
@@ -1245,13 +1245,13 @@ export const FocusTimerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRoute('planner')}
-                  className="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                  className="text-[11.5px] text-[var(--accent-text)] hover:underline whitespace-nowrap"
                 >
                   Planner
                 </button>
               ) : (
-                <span className="text-[11.5px] font-mono-num text-[var(--text-muted)] whitespace-nowrap">
-                  {saveStudyRecord && <button type="button" className="text-[var(--accent)] mr-2" onClick={()=>setEditing({})}>Log study time</button>}
+                <span className="text-[11.5px] font-mono-num text-[var(--text-secondary)]">
+                  {saveStudyRecord && <button type="button" className="text-[var(--accent-text)] mr-2" onClick={()=>setEditing({})}>Log study time</button>}
                   {formatFocusElapsedSeconds(totalLoggedMinutes * 60)} total
                 </span>
               )}

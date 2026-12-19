@@ -527,7 +527,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const outreachRetryAfter = useRef(0);
   const relayWork = useRef(Promise.resolve());
   useEffect(() => {
-    if (isTauri() && app.preferences.pipCheckIns?.phoneDelivery) {
+    if (!getEditionCapabilities().localCompanionSync && isTauri() && app.preferences.pipCheckIns?.phoneDelivery) {
       // Any new timer, task, session or preference state invalidates prior eligibility.
       relayWork.current = relayWork.current.then(async () => {
         await invoke('pip_relay', { action: 'cancel' });
