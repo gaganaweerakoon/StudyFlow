@@ -43,7 +43,7 @@ async function consent(req, env) {
       <h1>Connect StudyFlow to ChatGPT</h1>
       <p>ChatGPT can request subjects, exam dates, progress, study sessions, open tasks and focus totals${request.scope.includes('notes.create') ? ' and save new notes if enabled on this PC' : ''}. Existing notes and attachments stay private.</p>
       <p>Access can renew automatically. Disconnect in StudyFlow at any time. Only continue if you started this in your own ChatGPT account. You’ll return to chatgpt.com.</p>
-      <p><a href="https://github.com/gaganaweerakoon/StudyFlow/blob/feature/chatgpt-connect/relay/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy and retention</a></p>
+      <p><a href="https://github.com/gaganaweerakoon/StudyFlow/blob/564a8b566e7e43980efef597207776b1b22c2e40/relay/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy and retention</a></p>
       <form method="post" action="/authorize"><input type=hidden name=handle value="${escape(handle)}">
       <label>Paste your code from StudyFlow → Settings → Pip<input name=code autocomplete=off maxlength=32 required></label>
       <button name=decision value=approve>Connect once</button> <button name=decision value=deny formnovalidate>Cancel</button></form>

@@ -15,8 +15,8 @@
     "capabilities": ["Check syllabus progress", "Read open tasks", "Show daily study plans", "Total focus minutes", "Create new notes when enabled"],
     "websiteURL": "https://github.com/gaganaweerakoon/StudyFlow",
     "supportURL": "https://github.com/gaganaweerakoon/StudyFlow/issues",
-    "privacyPolicyURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/feature/chatgpt-connect/relay/PRIVACY.md",
-    "termsOfServiceURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/feature/chatgpt-connect/relay/TERMS.md",
+    "privacyPolicyURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/564a8b566e7e43980efef597207776b1b22c2e40/relay/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/564a8b566e7e43980efef597207776b1b22c2e40/relay/TERMS.md",
     "defaultPrompt": ["Which study tasks are due soon?", "What study sessions do I have today?", "Compare my focus time by subject this week."],
     "composerIcon": "./assets/icon.png",
     "logo": "./assets/icon.png"
@@ -38,6 +38,7 @@
             {"description":"The subject is missing. Ask which subject to use before writing.","prompt":"Save the text “Review on Friday” as a note called Revision. I have not picked a subject yet."}
           ]
         },
+        "demo_recording_url": "https://raw.githubusercontent.com/gaganaweerakoon/StudyFlow/564a8b566e7e43980efef597207776b1b22c2e40/relay/submission/walkthrough.mp4",
         "commerce": false,
         "commerce_description": "The connection has no purchases, billing or checkout."
       },
