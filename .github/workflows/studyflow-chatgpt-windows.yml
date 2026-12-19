@@ -21,6 +21,21 @@ jobs:
         with:
           node-version: '24.24.0'
       - uses: oven-sh/setup-bun@v2
+      - name: Verify Microsoft WebView2 on the disposable runner
+        shell: pwsh
+        run: |
+          $runtime = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+          if (!(Test-Path $runtime)) {
+            $setup = Join-Path $env:RUNNER_TEMP 'webview2-setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            $signature = Get-AuthenticodeSignature $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+              throw 'Unexpected WebView2 installer signature'
+            }
+            Start-Process $setup -ArgumentList '/silent /install' -Wait
+          }
+          if (!(Test-Path $runtime)) { throw 'Missing WebView2 runtime' }
+          (Get-Item $runtime).VersionInfo.ProductVersion
       - name: Install locked dependencies
         run: |
           bun install --frozen-lockfile

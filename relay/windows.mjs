@@ -120,17 +120,30 @@ async function launch(port) {
   step('Open the offline Tauri executable in WebView2');
   child = spawn(executable, [], {
     stdio: 'ignore',
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port },
+    env: {
+      ...process.env,
+      WEBVIEW2_USER_DATA_FOLDER: join(process.env.RUNNER_TEMP, 'studyflow-test-webview'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port,
+    },
   });
-  for (let i = 0; i < 100 && !browser; i++) {
+  // Wait for the runtime before attaching. Keep the same WebView profile on relaunch.
+  let endpoint;
+  for (let i = 0; i < 90 && !endpoint; i++) {
     check(child.exitCode === null);
     try {
-      browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { timeout: 2000 });
+      const discovery = await fetch('http://127.0.0.1:' + port + '/json/version', {
+        signal: AbortSignal.timeout(1500),
+      });
+      endpoint = (await discovery.json()).webSocketDebuggerUrl;
     } catch {
-      await delay(300);
+      await delay(500);
     }
   }
-  check(browser);
+  check(endpoint && new URL(endpoint).port === String(port));
+  step('Attach to the disposable WebView2 process');
+  browser = await chromium.connectOverCDP(endpoint, { timeout: 15000 });
+  step('Locate the packaged Tauri page');
   for (let i = 0; i < 80; i++) {
     page = browser
       .contexts()
@@ -244,8 +257,14 @@ async function test() {
 }
 try {
   await test();
-} catch {
+} catch (error) {
   console.error('FAIL', stage);
+  console.log('Failure type', error.name, 'app exit', child?.exitCode);
+  if (stage === 'Open the offline Tauri executable in WebView2') {
+    console.log('WebView2 process count', execFileSync('powershell.exe', [
+      '-NoProfile', '-Command', '@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count',
+    ], {encoding:'utf8'}).trim());
+  }
   const status = await card
     ?.getByRole('status')
     .textContent({ timeout: 1000 })
