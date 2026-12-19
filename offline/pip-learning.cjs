@@ -1,0 +1,216 @@
+// Run against a prepared production build. Tauri IPC is a disposable CAS fixture.
+// Real SQLite rotation is tested in studyflow-storage and the Windows updater job.
+const { chromium } = require(process.env.PIP_DRIVER || 'playwright');
+const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve('dist');
+const server = createServer((req, res) => {
+  const file = path.resolve(root, '.' + (req.url === '/' ? '/index.html' : req.url.split('?')[0]));
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.setHeader(
+    'Content-Type',
+    {
+      '.html': 'text/html',
+      '.js': 'application/javascript',
+      '.css': 'text/css',
+      '.wasm': 'application/wasm',
+    }[path.extname(file)] || 'application/octet-stream',
+  );
+  fs.createReadStream(file).pipe(res);
+});
+async function main() {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch({ executablePath: process.env.PIP_CHROMIUM, args: ['--no-sandbox'] });
+  const page = await browser.newPage({ timezoneId: 'Asia/Colombo', viewport: { width: 1440, height: 920 } });
+  page.setDefaultTimeout(45000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const task = 'Chemical Kinetics – Day 01';
+  try {
+    await page.route('**/*', (r) =>
+      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+    );
+    await page.addInitScript((title) => {
+      const seed = {
+        subjects: [
+          {
+            id: 'chem',
+            name: 'Chemistry',
+            code: 'CHEM',
+            color: '#4060ac',
+            units: [],
+            chapters: [],
+            weeklyGoalHours: 4,
+          },
+        ],
+        tasks: [
+          {
+            id: 'day1',
+            subjectId: 'chem',
+            title,
+            status: 'todo',
+            priority: 'medium',
+            dueDate: '2026-12-01',
+            description: '',
+            dueLabel: '2026-12-01',
+            estimatedMinutes: 150,
+            subtasks: [],
+          },
+        ],
+        goals: [],
+        notes: [],
+        sessions: [],
+        focusHistory: [],
+        preferences: {
+          name: 'QA',
+          email: '',
+          major: '',
+          reducedMotion: true,
+          pomodoroFocusMin: 25,
+          localBackupAuto: true,
+        },
+      };
+      if (!localStorage.workspace) localStorage.workspace = JSON.stringify({ revision: 1, data: seed });
+      window.isTauri = true;
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        transformCallback: () => 1,
+        unregisterCallback: () => {},
+        invoke: async (cmd, args = {}) => {
+          const key = args.document;
+          if (cmd === 'load_snapshot') return JSON.parse(localStorage[key] || 'null');
+          if (cmd === 'save_snapshot') {
+            if (sessionStorage.fail && key === 'workspace') throw Error('Disk full');
+            if ((JSON.parse(localStorage[key] || 'null')?.revision ?? 0) !== args.revision)
+              throw Error('CAS conflict');
+            const revision = args.revision + 1;
+            localStorage[key] = JSON.stringify({ revision, data: args.data });
+            return revision;
+          }
+          if (cmd === 'offline_copy') {
+            if (args.revision !== JSON.parse(localStorage.workspace).revision) throw Error('Stale backup');
+            localStorage[args.action] = localStorage.workspace;
+            return 'synthetic.sqlite';
+          }
+          if (cmd === 'backup_info')
+            return args.index != null
+              ? {
+                  name: 'synthetic.sqlite',
+                  modified: Date.now(),
+                  workspace: JSON.parse(localStorage.backup).data,
+                }
+              : { path: 'synthetic.sqlite', times: [Date.now()] };
+          if (cmd === 'assistant_saved_providers') return ['gemini'];
+          if (cmd === 'assistant_chat') {
+            (window.calls ??= []).push(args.request);
+            const steps = ['Ion', 'Atom'].map((term) => ({
+              term,
+              definition: 'Description of ' + term,
+              question: 'Name the ' + term,
+              hint: 'a clue',
+              example: 'Sample',
+              quote: 'A charged particle',
+              parent: '',
+            }));
+            args.events.onmessage({ type: 'text', text: JSON.stringify({ steps }) });
+            args.events.onmessage({ type: 'usage', usage: { input: 90, output: 50, total: 140, cached: 0 } });
+            args.events.onmessage({ type: 'done' });
+            return;
+          }
+          if (cmd === 'check_for_app_update') return { available: false };
+          if (cmd === 'plugin:event|listen') return 1;
+          return null;
+        },
+      };
+    }, task);
+    await page.goto(origin);
+    const click = async (text) => page.getByText(text, { exact: true }).first().click();
+    const read = () => page.evaluate(() => JSON.parse(localStorage.workspace).data);
+    page.on('dialog', (d) => d.accept());
+    await click('AI Assistant');
+    await click('Study Tools');
+    const dlg = page.locator('dialog.pip-study');
+    const mat = dlg.getByLabel('Study material', { exact: true });
+    const field = dlg.getByLabel('Topic', { exact: true });
+    const save = async (name, file) => {
+      const [d] = await Promise.all([page.waitForEvent('download'), click(name)]);
+      assert.equal(d.suggestedFilename(), file);
+      assert.ok(fs.statSync(await d.path()).size > 20);
+    };
+    await mat.fill('Ion: A charged particle\nAtom: Smallest unit of an element\nProton: A positive particle');
+    await field.fill('Chemistry');
+    await click('Build offline lesson');
+    await save('Diagram SVG', 'lesson.svg');
+    await save('Notes Markdown', 'lesson.md');
+    await save('Cards TSV', 'cards.tsv');
+    await save('Exam CSV', 'exam.csv');
+    await click('Start exam');
+    await dlg.locator('fieldset').first().getByText('Ion', { exact: true }).click();
+    await click('Grade exam');
+    await dlg.getByText(/Score 33%/).waitFor();
+    await click('Save study pack');
+    await click('Review & plan');
+    await click('Flip card');
+    await click('good');
+    await click('Preview schedule');
+    await click('Add selected blocks');
+    await click('Graph & code');
+    await save('Export SVG', 'graph.svg');
+    await click('Animate trace');
+    await click('Pause');
+    await click('Fit & plot');
+    await save('Data CSV', 'data.csv');
+    await click('Run locally');
+    await page.waitForFunction(() => JSON.parse(localStorage.workspace).data.sessions.length >= 4);
+    const data = await read();
+    console.log(
+      'stored',
+      data.notes.length,
+      data.decks?.length,
+      data.flashcards?.length,
+      data.quizzes?.[0]?.lastScore,
+      data.sessions.length,
+    );
+    assert.equal(data.notes.length, 1);
+    assert.equal(data.decks.filter((d) => d.title === 'Chemistry').length, 1);
+    assert.equal(data.flashcards.length, 3);
+    assert.ok(data.flashcards.some((c) => c.intervalDays === 3));
+    assert.equal(data.quizzes[0].lastScore, 33);
+    assert.ok(data.sessions.length >= 4);
+    assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
+    await page.reload();
+    await click('AI Assistant');
+    await click('Study Tools');
+    await click('Review & plan');
+    await dlg.getByText(/2 due for review/).waitFor();
+    await click('Learn');
+    await field.fill('Atoms');
+    await mat.fill('A charged particle. Email demo@example.org');
+    await click('Preview Gemini request');
+    assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
+    await click('Send to Gemini');
+    await dlg.getByText(/Quote matched/).waitFor();
+    const calls = await page.evaluate(() => window.calls);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].thinkingLevel, 'MEDIUM');
+    assert.equal(calls[0].studyGeneration, 'lesson');
+    assert.deepEqual(calls[0].history, []);
+    assert.doesNotMatch(JSON.stringify(calls), /demo@example|Kinetics|Smallest unit/);
+    assert.deepEqual(errors, []);
+    console.log('PASS browser');
+  } catch (e) {
+    console.error(errors, (await page.locator('body').innerText()).slice(-1400));
+    throw e;
+  } finally {
+    await browser.close();
+  }
+}
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => server.close());

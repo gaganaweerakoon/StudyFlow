@@ -111,7 +111,7 @@ export interface ChatDocument {
   pdfBase64?: string;
 }
 
-export type StudyGenerationKind = 'flashcards' | 'practice' | 'syllabus' | 'syllabus_bundle' | 'syllabus_page_markdown' | 'grading' | 'overview' | 'turn_intent';
+export type StudyGenerationKind = 'flashcards' | 'practice' | 'syllabus' | 'syllabus_bundle' | 'syllabus_page_markdown' | 'grading' | 'lesson' | 'overview' | 'turn_intent';
 
 export interface ChatRequest {
   provider: Provider;
@@ -120,6 +120,7 @@ export interface ChatRequest {
   context: string;
   clientContext?: string;
   studyGeneration?: StudyGenerationKind;
+  thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   workspaceActions?: boolean;
   allowedTools?: string[];
   history: ChatTurn[];

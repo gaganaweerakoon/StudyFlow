@@ -5581,7 +5581,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }
 
-  async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string, image?: ChatRequest["image"]): Promise<T> {
+  async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string, image?: ChatRequest["image"],
+    lesson?: { model: string; level: NonNullable<ChatRequest["thinkingLevel"]>; progress: (body: string) => void }): Promise<T> {
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
@@ -5611,6 +5612,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       throw new Error('Pip is already working on a request. Try again when it finishes.');
     }
     if (!source.trim()) throw new Error('Provide text or upload a file first.');
+    if (lesson && (provider !== 'gemini' || !online || !stillMounted())) throw new Error('Gemini is unavailable.');
     const trimmedSource = source;
     let body = '';
     let complete = false;
@@ -5622,11 +5624,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       for await (const event of sendChat(
         {
           provider,
-          model,
+          model: lesson?.model ?? model,
+          thinkingLevel: lesson?.level,
           prompt,
           context: trimmedSource,
           history: [],
-          maxOutput: 0,
+          maxOutput: lesson ? (lesson.level === 'HIGH' ? 32768 : 16384) : 0,
           ...(image ? { image } : {}),
           studyGeneration: kind,
           clientContext: kind === 'syllabus_bundle' || kind === 'syllabus_page_markdown'
@@ -5635,8 +5638,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         },
         key,
         control.signal,
+        lesson ? { retry: false, beforeDispatch: () => {
+          if (!stillMounted() || policyStamp.current !== policyVersion || activeId !== activeIdRef.current)
+            throw new Error('Review the lesson again after changing chat or privacy settings.');
+        } } : undefined,
       )) {
-        if (event.type === 'text') body += event.text;
+        if (event.type === 'text') {
+          body += event.text;
+          lesson?.progress(body);
+        }
         if (event.type === 'error') throw providerFailure(provider, event);
         if (event.type === 'done') complete = !event.truncated;
       }
@@ -6363,6 +6373,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
     generate,
     generateStructured,
+    learningScope: browserScope,
+    learningPolicy: permittedSources(pipPrivacy, includeContext, dismissedChannels),
+    generateLesson: (prompt: string, source: string, model: string, level: NonNullable<ChatRequest['thinkingLevel']>, progress: (body: string) => void) =>
+      generateStructured<unknown>('lesson', prompt, source, undefined, { model, level, progress }),
     reviewProgress,
     respondToMemoryProposal,
     generateText,

@@ -105,6 +105,13 @@ test('the localhost assistant streams images, context, and normalized usage thro
   assert.match(generation.systemInstruction.parts[0].text, /Do not greet/);
   assert.doesNotMatch(generation.systemInstruction.parts[0].text, /pip-edit/);
   assert.match(generation.contents[0].parts[0].text, /Selected source text/);
+  const lesson = await call("gemini", { studyGeneration: "lesson", thinkingLevel: "HIGH", workspaceActions: true, allowedTools: ["create_event"] });
+  await lesson.text();
+  const teaching = calls.at(-1)!.body;
+  assert.equal(teaching.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
+  assert.equal(teaching.generationConfig.responseJsonSchema.properties.steps.type, "array");
+  assert.equal(teaching.tools, undefined);
+  assert.equal((await call("gemini", { thinkingLevel: "invalid" })).status, 400);
   const action = await call('gemini', { workspaceActions: true, allowedTools: ['create_event'], image: undefined });
   const events = (await action.text()).trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(events, [

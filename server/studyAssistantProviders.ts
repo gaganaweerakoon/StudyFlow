@@ -178,6 +178,7 @@ async function* streamGeminiWithSdk(
     ...(maxOutput > 0 ? { maxOutputTokens: maxOutput } : {}),
     abortSignal: signal,
   };
+  if (request.thinkingLevel) config.thinkingConfig = { thinkingLevel: request.thinkingLevel };
   if (schema) {
     config.responseMimeType = 'application/json';
     config.responseJsonSchema = schema;

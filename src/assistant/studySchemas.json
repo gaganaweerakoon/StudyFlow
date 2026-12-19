@@ -1,4 +1,26 @@
 {
+  "lesson": {
+    "type": "object",
+    "required": ["steps"],
+    "properties": {
+      "steps": {
+        "type": "array", "minItems": 2, "maxItems": 12,
+        "items": {
+          "type": "object",
+          "required": ["term", "definition", "question", "hint", "example", "quote", "parent"],
+          "properties": {
+            "term": { "type": "string" },
+            "definition": { "type": "string" },
+            "question": { "type": "string" },
+            "hint": { "type": "string" },
+            "example": { "type": "string" },
+            "quote": { "type": "string" },
+            "parent": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
   "turn_intent": {
     "type": "object",
     "required": ["routingText", "explicitWrite", "detailed", "reminder"],

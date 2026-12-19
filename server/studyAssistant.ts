@@ -76,13 +76,14 @@ function isRequest(value: unknown): value is ChatRequest {
   if (value.workspaceActions !== undefined && typeof value.workspaceActions !== 'boolean') return false;
   if (
     value.studyGeneration !== undefined &&
-    !['flashcards', 'practice', 'syllabus', 'syllabus_bundle', 'syllabus_page_markdown', 'grading', 'overview', 'turn_intent'].some((kind) => kind === value.studyGeneration)
+    !['flashcards', 'practice', 'syllabus', 'syllabus_bundle', 'syllabus_page_markdown', 'grading', 'lesson', 'overview', 'turn_intent'].some((kind) => kind === value.studyGeneration)
   ) {
     return false;
   }
   if (value.clientContext !== undefined && (typeof value.clientContext !== 'string')) {
     return false;
   }
+  if (value.thinkingLevel !== undefined && !['LOW', 'MEDIUM', 'HIGH'].some(level => level === value.thinkingLevel)) return false;
   if (value.generateImage !== undefined && value.generateImage !== false) return false;
 
   if (value.documents !== undefined) {

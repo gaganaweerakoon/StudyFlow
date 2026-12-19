@@ -118,8 +118,11 @@ export { PetFace, pipState };
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
+const StudyTools = lazy(() => import('./learning/StudyTools'));
+
 export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const floating = !!onClose;
+  const [studyOpen, setStudyOpen] = useState(false);
   const app = useApp();
   const { user, cloudProfile } = useAuth();
   const assistant = useAssistant();
@@ -939,6 +942,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       onDragLeave={isCompanionTab ? undefined : handleDragLeave}
       onDrop={isCompanionTab ? undefined : handleDrop}
     >
+      {studyOpen && <Suspense fallback={null}><StudyTools
+        key={assistant.activeId + JSON.stringify([assistant.learningPolicy, app.preferences.pipMemoryEnabled])}
+        close={() => setStudyOpen(false)} /></Suspense>}
       {/* Drag-and-Drop Overlay */}
       {!isCompanionTab && dragging && (
         <div className="pip-dropzone" aria-live="polite">
@@ -2244,6 +2250,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 )}
                 <div className="pip-input-bar">
                   <div className="pip-actions">
+                    <button type="button" className="pip-attach-btn" aria-haspopup="dialog"
+                      aria-label="Study Tools" title="Study Tools" onClick={() => setStudyOpen(true)}>
+                      <BookOpen size={15} />{!floating && <span>Study Tools</span>}
+                    </button>
                     <input
                       ref={picker}
                       type="file"

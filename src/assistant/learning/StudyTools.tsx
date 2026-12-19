@@ -1,0 +1,457 @@
+import { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { useAssistant } from '../AssistantContext';
+import { useApp } from '../../context/AppContext';
+import { GEMINI_CHAT_MODELS } from '../protocol';
+import { recent } from '../outbound';
+import { useUsageClock } from '../GeminiActivity';
+import { Search } from './External';
+import Lab from './Lab';
+import LessonView from './LessonView';
+import Review from './Review';
+import {
+  styles,
+  levels,
+  preferences,
+  defaults,
+  rank,
+  requestFor,
+  partialSteps,
+  offlineLesson,
+  readSteps,
+  chooseModel,
+  type Lesson,
+  type Source,
+} from './lesson';
+import './tools.css';
+
+const tabs = ['Learn', 'Graph & code', 'Review & plan'];
+export default function StudyTools({ close }: { close: () => void }) {
+  const pip = useAssistant();
+  const app = useApp();
+  const policy = pip.learningPolicy;
+  const key = 'studyflow.pip.learning.v1.' + pip.learningScope;
+  const remember =
+    app.preferences.pipMemoryEnabled !== false &&
+    policy.memory &&
+    !pip.active.temporary &&
+    !pip.learningScope.startsWith('temporary.');
+  const [prefs, setPrefs] = useState(() => (remember ? preferences(key) : defaults));
+  const [tab, setTab] = useState(0);
+  const [topic, setTopic] = useState('');
+  const [text, setText] = useState('');
+  const [label, setLabel] = useState('');
+  const [history, setHistory] = useState(false);
+  const [docs, setDocs] = useState<Source[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [lesson, setLesson] = useState<Lesson>();
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const now = useUsageClock();
+  const model = chooseModel(prefs, pip.usage, pip.settings.geminiLimits, now);
+  const pages = useMemo(() => rank(docs, topic), [docs, topic]);
+  const prior = useMemo(
+    () =>
+      history && policy.history
+        ? rank(
+            recent(pip.active.messages)
+              .reverse()
+              .map((m) => ({ label: m.role, text: m.text })),
+            topic,
+          )
+            .slice(0, 4)
+            .reverse()
+        : [],
+    [history, policy.history, pip.active.messages, topic],
+  );
+  const sources = [
+    ...(text.trim() ? [{ label: label || 'Pasted material', text }] : []),
+    ...pages.filter((s) => selected.includes(s.i)),
+  ];
+  const draft = requestFor(topic, prefs, sources, prior);
+  const ready = pip.configured.includes('gemini') && pip.online && !pip.cooldown && model && !pip.busy;
+  const title = topic.trim() || 'Study session';
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  function dismiss() {
+    if (running || loading) {
+      setNotice('Wait for the current operation or stop generation first.');
+      return;
+    }
+    if (
+      (lesson || text || docs.length) &&
+      !window.confirm('Close Study Tools? Unsaved material and exam progress will be discarded.')
+    )
+      return;
+    close();
+  }
+  function addPages(name: string, content: string[]) {
+    const list = content.flatMap((text, i) =>
+      text.trim()
+        ? [{ label: name + ' · ' + (content.length === 1 ? 'excerpt' : 'page ' + (i + 1)), text }]
+        : [],
+    );
+    if (!list.length) throw Error('No readable text found. Paste a transcription for scanned pages.');
+    setPreview(false);
+    setDocs(list);
+    setSelected(
+      rank(list, topic)
+        .slice(0, 3)
+        .map((s) => s.i),
+    );
+    setNotice('');
+  }
+  async function loadFile(file: File) {
+    setLoading(true);
+    try {
+      if (file.size > 20000000) throw Error('Use a file under 20 MB.');
+      const { convertUploadedFileToMarkdown } = await import('../../notes/fileToMarkdown');
+      const doc = await convertUploadedFileToMarkdown(file, setNotice);
+      addPages(file.name, doc.pdfSource?.pages?.map((p) => p.text) ?? [doc.markdown]);
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  function show(steps: Lesson['steps']) {
+    if (steps.length < 2) throw Error('Pip returned too few valid steps. Try a more specific topic.');
+    setLesson({ title, steps });
+    setPreview(false);
+    top.current?.scrollTo(0, 0);
+  }
+  async function generate() {
+    if (!model || !ready || running) return;
+    setRunning(true);
+    setProgress(0);
+    setNotice('');
+    let body = '';
+    try {
+      const result = await pip.generateLesson(
+        draft.prompt,
+        draft.context,
+        model.id,
+        levels[prefs.depth],
+        (chunk) => {
+          body = chunk;
+          setProgress(body.length);
+        },
+      );
+      show(readSteps(result, draft.excerpts));
+    } catch (e) {
+      const steps = partialSteps(body, draft.excerpts);
+      if (steps.length >= 2) show(steps);
+      setNotice(
+        (steps.length >= 2 ? 'Recovered ' + steps.length + ' complete steps. ' : '') +
+          (e instanceof Error ? e.message : 'Generation interrupted.'),
+      );
+    } finally {
+      setRunning(false);
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="pip-study"
+      aria-label="Study Tools"
+      onCancel={(e) => {
+        e.preventDefault();
+        dismiss();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <header className="st-line">
+        <h2>Study Tools</h2>
+        <button onClick={dismiss} aria-label="Close Study Tools">
+          Close
+        </button>
+      </header>
+      <nav className="st-line">
+        {tabs.map((t, i) => (
+          <button
+            key={t}
+            aria-pressed={tab === i}
+            disabled={i === 2 && !policy.study}
+            onClick={() => {
+              setTab(i);
+              top.current?.scrollTo(0, 0);
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </nav>
+      <div ref={top} className="st-content">
+        <div hidden={tab !== 0}>
+          {notice && <p role="status">{notice}</p>}
+          {lesson ? (
+            <div className="st-stack">
+              <div>
+                <button
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Return to the editor? Unsaved lesson and exam progress will be discarded.',
+                      )
+                    )
+                      setLesson(undefined);
+                  }}
+                >
+                  Edit material
+                </button>
+              </div>
+              <LessonView lesson={lesson} style={prefs.style} />
+            </div>
+          ) : (
+            <fieldset className="st-stack" disabled={running || loading} onChange={() => setPreview(false)}>
+              <label>
+                Topic
+                <input
+                  value={topic}
+                  placeholder="What would you like to learn?"
+                  maxLength={180}
+                  onChange={(e) => setTopic(e.target.value)}
+                />
+              </label>
+              <div className="st-grid">
+                <label>
+                  Teaching style
+                  <select
+                    value={prefs.style}
+                    onChange={(e) => setPrefs({ ...prefs, style: e.target.value as typeof prefs.style })}
+                  >
+                    {Object.keys(styles).map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Reasoning
+                  <select
+                    value={prefs.depth}
+                    onChange={(e) => setPrefs({ ...prefs, depth: e.target.value as typeof prefs.depth })}
+                  >
+                    {Object.keys(levels).map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Gemini model
+                  <select value={prefs.model} onChange={(e) => setPrefs({ ...prefs, model: e.target.value })}>
+                    <option value="auto">Auto · free tier</option>
+                    {GEMINI_CHAT_MODELS.filter((m) => m.tier === 'free').map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <details>
+                <summary>Personalize lessons</summary>
+                <label>
+                  Learning goal
+                  <input
+                    value={prefs.goal}
+                    maxLength={240}
+                    placeholder="For example, prepare me for A-level physics"
+                    onChange={(e) => setPrefs({ ...prefs, goal: e.target.value })}
+                  />
+                </label>
+                {remember ? (
+                  <div className="st-line">
+                    <button
+                      onClick={() => {
+                        try {
+                          localStorage.setItem(key, JSON.stringify(prefs));
+                          setNotice('Teaching preferences saved on this device.');
+                        } catch {
+                          setNotice('Could not save preferences.');
+                        }
+                      }}
+                    >
+                      Remember preferences
+                    </button>
+                    <button
+                      onClick={() => {
+                        localStorage.removeItem(key);
+                        setPrefs(defaults);
+                        setNotice('Teaching preferences cleared.');
+                      }}
+                    >
+                      Forget preferences
+                    </button>
+                  </div>
+                ) : (
+                  <small>Preferences apply to this session only.</small>
+                )}
+              </details>
+              <label>
+                Study material
+                <textarea
+                  rows={5}
+                  value={text}
+                  maxLength={12000}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder={
+                    'For offline lessons use one pair per line.\nSpeed: distance divided by time\nAcceleration: change in velocity divided by time'
+                  }
+                />
+              </label>
+              <details>
+                <summary>Research and sources</summary>
+                <p>
+                  Search opens your browser. Paste an excerpt above and identify its source below. Pip checks
+                  quotes against your text, without fetching the page.
+                </p>
+                <Search query={topic} />
+                <label>
+                  Source title or URL
+                  <input value={label} maxLength={300} onChange={(e) => setLabel(e.target.value)} />
+                </label>
+              </details>
+              {policy.files && (
+                <label>
+                  Read a file locally
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.doc,.md,.txt"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void loadFile(file);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+              {policy.notes && app.notes.length > 0 && (
+                <label>
+                  From Notes
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const n = app.notes.find((n) => n.id === e.target.value);
+                      if (n)
+                        try {
+                          addPages(n.title, n.pdf?.pages?.map((p) => p.text) ?? [n.content]);
+                        } catch (err) {
+                          setNotice(String(err));
+                        }
+                    }}
+                  >
+                    <option value="">Choose a note</option>
+                    {app.notes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!!pages.length && (
+                <section>
+                  <strong>Ranked excerpts · choose up to 5</strong>
+                  <small>Up to 3,000 characters per page</small>
+                  <div className="st-excerpts">
+                    {pages.map((p) => (
+                      <label key={p.i}>
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(p.i)}
+                          disabled={!selected.includes(p.i) && selected.length >= 5}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked ? [...selected, p.i] : selected.filter((i) => i !== p.i),
+                            )
+                          }
+                        />
+                        {p.label} · {p.text.slice(0, 100)}…
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setDocs([]);
+                      setSelected([]);
+                      setPreview(false);
+                    }}
+                  >
+                    Remove document
+                  </button>
+                </section>
+              )}
+              {policy.history && (
+                <label>
+                  <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
+                  Include relevant recent messages in Gemini lesson
+                </label>
+              )}
+              <div className="st-line">
+                <button
+                  className="st-primary"
+                  onClick={() => {
+                    try {
+                      setNotice('');
+                      show(offlineLesson(title, sources).steps);
+                    } catch (e) {
+                      setNotice(String(e));
+                    }
+                  }}
+                >
+                  Build offline lesson
+                </button>
+                <button disabled={!topic.trim() && !sources.length} onClick={() => setPreview(!preview)}>
+                  Preview Gemini request
+                </button>
+              </div>
+              {preview && (
+                <section>
+                  <h3>
+                    {model?.label ?? 'Configured limits reached'} · {prefs.depth}
+                  </h3>
+                  <p>
+                    One online request. Google may use free-tier inputs and outputs to improve its products.
+                    Billing depends on your project. Only the material below goes with lesson instructions and
+                    language and tone settings.
+                  </p>
+                  <pre>{draft.prompt + '\n' + draft.context}</pre>
+                  {ready ? (
+                    <button className="st-primary" onClick={generate}>
+                      Send to Gemini
+                    </button>
+                  ) : (
+                    <small>
+                      Check connectivity, Gemini setup, cooldown and configured limits in Settings.
+                    </small>
+                  )}
+                </section>
+              )}
+            </fieldset>
+          )}
+          {running && (
+            <div className="st-line">
+              <span role="status">Generating · {progress} characters received</span>
+              <button onClick={pip.stop}>Stop generation</button>
+            </div>
+          )}
+        </div>
+        <div hidden={tab !== 1}>
+          <Lab active={tab === 1} />
+        </div>
+        {policy.study && (
+          <div hidden={tab !== 2}>
+            <Review />
+          </div>
+        )}
+      </div>
+    </dialog>
+  );
+}

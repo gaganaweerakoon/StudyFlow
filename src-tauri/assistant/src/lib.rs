@@ -49,6 +49,7 @@ pub struct ChatRequest {
     context: String,
     client_context: Option<String>,
     study_generation: Option<String>,
+    thinking_level: Option<String>,
     #[serde(default)]
     workspace_actions: bool,
     #[serde(default)]
@@ -78,9 +79,10 @@ fn validate(request: &ChatRequest, key: &str) -> Result<(), String> {
         || request.generate_image
         || !models.contains(&request.model.as_str())
         || request.max_output > 65536
+        || request.thinking_level.as_deref().is_some_and(|level| !matches!(level, "LOW" | "MEDIUM" | "HIGH"))
         || request.prompt.trim().is_empty()
 
-        || request.study_generation.as_deref().is_some_and(|kind| !matches!(kind, "flashcards" | "practice" | "syllabus" | "syllabus_bundle" | "syllabus_page_markdown" | "grading" | "overview" | "turn_intent"))
+        || request.study_generation.as_deref().is_some_and(|kind| !matches!(kind, "flashcards" | "practice" | "syllabus" | "syllabus_bundle" | "syllabus_page_markdown" | "grading" | "lesson" | "overview" | "turn_intent"))
 
         || request.history.iter().any(|turn| {
             !matches!(turn.role.as_str(), "user" | "assistant")
@@ -184,6 +186,9 @@ fn make_request(client: &Client, request: &ChatRequest, key: &str) -> RequestBui
     contents.push(json!({"role":"user","parts":parts}));
     let mut config = json!({});
     if limit > 0 { config["maxOutputTokens"] = json!(limit); }
+    if let Some(level) = &request.thinking_level {
+        config["thinkingConfig"] = json!({"thinkingLevel":level});
+    }
     if let Some(schema) = schema {
         config["responseMimeType"] = json!("application/json");
         config["responseJsonSchema"] = schema;
@@ -468,6 +473,25 @@ pub async fn stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lesson_uses_structured_thinking_without_workspace_tools() {
+        let mut request: ChatRequest = serde_json::from_value(json!({
+            "provider":"gemini", "model":"gemini-3.5-flash-lite", "prompt":"teach",
+            "context":"", "history":[], "maxOutput":16384, "studyGeneration":"lesson",
+            "thinkingLevel":"MEDIUM", "workspaceActions":true, "allowedTools":["create_goal"]
+        })).unwrap();
+        let dummy = "test";
+        validate(&request, dummy).unwrap();
+        let req = make_request(&Client::new(), &request, dummy).build().unwrap();
+        let body: Value = serde_json::from_slice(req.body().unwrap().as_bytes().unwrap()).unwrap();
+        let config = &body["generationConfig"];
+        assert_eq!(config["thinkingConfig"]["thinkingLevel"], "MEDIUM");
+        assert_eq!(config["responseJsonSchema"]["properties"]["steps"]["type"], "array");
+        assert!(body.get("tools").is_none());
+        request.thinking_level = Some("unknown".into());
+        assert!(validate(&request, dummy).is_err());
+    }
 
     #[test]
     fn gemini_error_details_are_redacted_and_scoped() {

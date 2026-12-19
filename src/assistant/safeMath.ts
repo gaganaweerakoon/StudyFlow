@@ -216,10 +216,11 @@ function isTruthy(v: EvalPrimitive): boolean {
 export function evaluateSafeExpression(
   expr: string,
   scope: EvalScope,
+  strictMath = false,
 ): EvalPrimitive | null {
   if (typeof expr !== 'string' || !expr.trim()) return null;
   const tokens = tokenize(expr.trim());
-  if (!tokens) return null;
+  if (!tokens || (strictMath && tokens.some(t => t.type === 'str' || t.type === 'dot'))) return null;
 
   let pos = 0;
   let ops = 0;
@@ -338,6 +339,13 @@ export function evaluateSafeExpression(
   }
 
   function parsePower(depth: number): EvalPrimitive {
+    // Study Tools follows conventional precedence: -x^2 is -(x^2).
+    if (strictMath && peek().type === 'op' && ['-', '+'].includes(peek().value)) {
+      if (depth > MAX_DEPTH) throw new Error('Max depth exceeded');
+      const sign = consume().value;
+      const n = toNum(parsePower(depth + 1));
+      return sign === '-' ? -n : n;
+    }
     const base = parseUnary(depth);
     if (peek().type === 'op' && peek().value === '^') {
       consume();
@@ -426,7 +434,7 @@ export function evaluateSafeExpression(
         return 0;
       }
 
-      if (BLOCKED_KEYS.has(name)) return 0;
+      if (BLOCKED_KEYS.has(name)) { if (strictMath) throw new Error('Reserved name'); return 0; }
       if (Object.prototype.hasOwnProperty.call(scope, name)) {
         const val = scope[name];
         if (typeof val === 'object' && val !== null) {
@@ -437,6 +445,7 @@ export function evaluateSafeExpression(
       if (Object.prototype.hasOwnProperty.call(CONSTANTS, name)) {
         return CONSTANTS[name];
       }
+      if (strictMath) throw new Error('Unknown variable');
       return 0;
     }
 
