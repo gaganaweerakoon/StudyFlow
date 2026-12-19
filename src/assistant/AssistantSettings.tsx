@@ -778,6 +778,8 @@ export function AssistantSettings() {
               <option value={650}>650 tokens (Balanced)</option>
               <option value={1200}>1,200 tokens (Standard)</option>
               <option value={16384}>16,384 tokens (Long)</option>
+              <option value={32768}>32,768 tokens (Extended)</option>
+              <option value={65536}>65,536 tokens (Maximum, including thinking)</option>
             </select>
           </label>
 

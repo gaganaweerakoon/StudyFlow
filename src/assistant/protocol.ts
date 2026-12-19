@@ -47,7 +47,7 @@ export const CHAT_LIMITS = {
   pdfBytes: 6_000_000,
   maxDocuments: 4,
   documentTextTotal: 12_000_000,
-  response: [0, 300, 650, 1200, 16384],
+  response: [0, 300, 650, 1200, 16384, 32768, 65536],
 } as const;
 export type ReplyLimit = (typeof CHAT_LIMITS.response)[number];
 

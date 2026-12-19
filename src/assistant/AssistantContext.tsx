@@ -1,3 +1,4 @@
+import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
 import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF, confirmOnline } from './pipBoundary';
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
@@ -274,6 +275,7 @@ export interface ChatMessage extends ChatTurn {
   generatedImage?: { mime: string; base64: string };
   tokens?: TokenUsage;
   errorMessage?: string;
+  partialReply?: 'interrupted' | 'limit' | 'stopped';
   state?: 'streaming' | 'complete' | 'stopped' | 'error';
 }
 
@@ -741,6 +743,37 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
     [desktopHistory, serializeConversations],
   );
+
+  // Bound disk writes during long text streams. The normal save below still
+  // owns the final result. Never checkpoint an optimistic write or temporary chat.
+  useEffect(() => {
+    if (!busy || companionBusy) return;
+    let lastText = '';
+    let saving = false;
+    const checkpoint = async () => {
+      if (saving || !activeRequest.current || activeRequest.current.signal.aborted) return;
+      const items = conversationsRef.current;
+      const chat = items.find(item => item.id === activeIdRef.current);
+      const tail = chat?.messages.at(-1);
+      if (!chat || chat.temporary || !tail?.partialReply || tail.state !== 'streaming') return;
+      const text = partialProse(tail.text);
+      if (!text || text === lastText) return;
+      const saved = serializeConversations(items.map(item => item !== chat ? item : {
+        ...item, messages: [...item.messages.slice(0, -1), { ...tail, text, state: 'stopped' as const }],
+      }));
+      saving = true;
+      try {
+        if (desktopHistory) await desktopHistory.save(saved, normalizeCompanionThread(companionThreadRef.current),
+          mountedDesktopCompanionEpoch.current);
+        else localStorage.setItem(scopedHistoryKey, JSON.stringify(saved));
+        lastText = text;
+      } catch {
+        setNotice('Pip could not save a copy of the unfinished answer on this device.');
+      } finally { saving = false; }
+    };
+    const timer = window.setInterval(() => void checkpoint(), 5000);
+    return () => window.clearInterval(timer);
+  }, [busy, companionBusy, desktopHistory, scopedHistoryKey, serializeConversations]);
 
   useEffect(() => {
     if (busy || companionBusy) return;
@@ -1314,6 +1347,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     generateImage = false,
     overridePrompt?: string,
     options?: {
+      continueFrom?: string;
       overrideAttachments?: PipAttachment[];
       turnContext?: TurnContextSelection;
       retryClarification?: boolean;
@@ -1324,6 +1358,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       pdfNoteRegenerateProvenance?: PdfNoteTurnProvenance;
     },
   ) {
+    if (generateImage) {
+      setNotice('Pip supports SVG diagrams and interactive plots. Ask for a diagram in chat.');
+      return;
+    }
     if (sendEntryLockRef.current) return;
     sendEntryLockRef.current = true;
     try {
@@ -1385,6 +1423,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     generateImage = false,
     overridePrompt?: string,
     options?: {
+      continueFrom?: string;
       overrideAttachments?: PipAttachment[];
       turnContext?: TurnContextSelection;
       retryClarification?: boolean;
@@ -1431,6 +1470,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
     const baseMsgs = resolvedBaseMsgs;
+    const continuation = options?.continueFrom && options.readOnly && editionCaps.pipContextReview &&
+      activePrivacy.history && !activeExcluded.length && !options.regenerating && !options.baseMessages
+      ? continuationSnapshot(baseMsgs, options.continueFrom) : undefined;
+    if (options?.continueFrom && !continuation) {
+      setNotice('Continue needs the most recent unfinished answer and permission to share recent chat. You can also copy the part you want to discuss.');
+      return;
+    }
     const regenerateProvenance = options?.pdfNoteRegenerateProvenance;
     if (regenerateProvenance) {
       if (!exactA04DesktopReady ||
@@ -3357,7 +3403,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const isolated = Boolean(
         seriesSubject || taskDate || resolvedBoundTask || durablePdfContinuation || regenerateProvenance,
       );
-      const reviewedSnap = snapshot({
+      const reviewedSnap = continuation ?? snapshot({
         prompt: split.prompt,
         study: [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n'),
         notes: [split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n'),
@@ -3373,19 +3419,22 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         memory: activePrivacy.memory,
         history: activePrivacy.history,
       };
-      const requested = activePrivacy.confirmBeforeSend
+      const requested = (continuation || activePrivacy.confirmBeforeSend)
         ? await review(
             reviewedSnap,
             control.signal,
             options?.turnContext?.disclosure ?? persistentChoice,
             'chat',
-            Boolean(isolated || focusIntent),
+            Boolean(isolated || focusIntent || continuation),
           )
         : (options?.turnContext?.disclosure ?? persistentChoice);
       const accepted =
         requested &&
         (Object.fromEntries(groups.map((key) => [key, requested[key] && persistentChoice[key]])) as Choice);
-      if (!accepted || control.signal.aborted || activeRequest.current !== control) {
+      if (!accepted || control.signal.aborted || activeRequest.current !== control ||
+          (continuation && (!stillMounted() || !groups.every(group => accepted[group]) ||
+            policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
+            activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
@@ -3399,7 +3448,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         generateImage,
         allowedTools,
         workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
-        clientContext: generateImage ? undefined : clientContextParts.join(' '),
+        clientContext: continuation ? 'Continue the quoted explanation. Do not perform workspace actions.' : clientContextParts.join(' '),
       });
     }
     const regenerate = options?.regenerating;
@@ -3501,6 +3550,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ],
     }));
 
+    // Only ordinary prose is recoverable. Keep edits, regeneration and scoped workflows atomic.
+    const recoverable = editionCaps.pipContextReview && !allowedTools.length && !command && !regenerate && !generateImage &&
+      !boundTaskPayload && !isolatedA04Destination && !sendsPracticeContext && !replyNote;
+    let lastPaint = -Infinity;
+    let partialReply: ChatMessage['partialReply'];
     let responseText = '';
     let finalAssistantText = '';
     const actionCalls: string[] = [];
@@ -3535,11 +3589,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         },
       };
       const events = replyNote && destination?.subjectId ? noteFromReply() :
-        sendChat(request, key, control.signal, seriesDispatch || practiceDispatch);
+        sendChat(request, key, control.signal, continuation ? {
+          retry: false,
+          beforeDispatch() {
+            if (activeRequest.current !== control || !stillMounted() || policyStamp.current !== policyVersion ||
+                scopeEpochRef.current !== outboundScopeIdentity.epoch || activeIdRef.current !== targetChatId ||
+                accountScopeRef.current !== outboundScopeIdentity.account || workspaceScopeRef.current !== outboundScopeIdentity.workspace ||
+                request.workspaceActions || request.allowedTools?.length || request.history.length !== 2) {
+              throw new Error('The selected answer changed. Review it again.');
+            }
+          },
+        } : seriesDispatch || practiceDispatch);
       for await (const event of events) {
         if (event.type === 'text') {
           responseText += event.text;
-          if (!allowedTools.length) updateMessage((message) => ({ ...message, text: splitWorkspaceResponse(responseText).text }));
+          // Avoid reparsing a long Markdown answer for every incoming fragment.
+          // Completion and recovery always use the full accumulated response.
+          if (!allowedTools.length && (!recoverable || performance.now() - lastPaint >= 100)) {
+            lastPaint = performance.now();
+            const visible = recoverable ? partialProse(responseText) : splitWorkspaceResponse(responseText).text;
+            updateMessage(message => ({ ...message, text: visible,
+              partialReply: recoverable ? 'interrupted' : undefined }));
+          }
         }
         if (event.type === 'action' && focusBinding) {
           strictFocusActionCount++;
@@ -3641,6 +3712,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           setNotice('');
           let { text } = splitWorkspaceResponse(responseText, true);
           const allRawCommands = actionCalls;
+          if (recoverable && event.truncated && !invalidAction && !actionCalls.length && partialProse(responseText)) {
+            partialReply = 'limit';
+            status = 'stopped';
+            setGeminiHealth('responded');
+            setNotice('Pip reached the reply limit. The unfinished answer is still in this chat.');
+            break;
+          }
           if (!allowedTools.length && !generateImage && inspectInteractiveReply(text).invalid) {
             const bounded = event.truncated ? undefined : isolateMalformedInteractiveFence(text);
             const replaceDiagram = (replacement: string) => {
@@ -3649,7 +3727,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               return bounded.before + replacement + bounded.after;
             };
             text = replaceDiagram(interactiveFallback);
-            if (!event.truncated && !sendsPracticeContext) {
+            if (!event.truncated && !sendsPracticeContext && !continuation) {
               setNotice('Rebuilding interactive diagram…');
               const repaired = await repairInteractiveReply(request, repair => sendChat(repair, key, control.signal));
               if (control.signal.aborted) {
@@ -4068,6 +4146,16 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       if (status === 'complete' && !allowedTools.length && !generateImage) lastStudyReply.current = Date.now();
       if (status === 'complete' || status === 'error') setGeminiHealth(status === 'complete' ? 'responded' : 'failed');
+      if (status !== 'complete' && recoverable && !actionCalls.length && !invalidAction) {
+        const prose = partialProse(responseText);
+        if (prose) {
+          partialReply ??= status === 'error' ? 'interrupted' : 'stopped';
+          if (status === 'error') setNotice('The connection ended. Your unfinished answer is still in this chat.');
+          status = 'stopped';
+          errorMessage = undefined;
+          updateMessage(message => ({ ...message, text: prose }));
+        }
+      }
       if (status === 'error') {
         // Remove BOTH the failed user prompt and failed assistant bubble from the chat thread
         // and surface them in the dismissible recovery tray above the composer.
@@ -4086,7 +4174,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           };
         });
         if (clarification && replyToClarification) pendingNote.current = clarification;
-        recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.', replyToClarification);
+        if (continuation) setNotice('Pip could not continue. The earlier answer is still available.');
+        else recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.', replyToClarification);
       } else {
         const finalReceipt = finalizeRegeneratedReceipt({
           readOnly: options?.readOnly,
@@ -4099,6 +4188,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           tokens,
           errorMessage,
           state: status,
+          partialReply,
           edit: options?.readOnly ? undefined : proposedEdits?.[0],
           pendingEdits: options?.readOnly ? undefined : proposedEdits,
           commandReview: options?.readOnly ? undefined : commandReview,
@@ -6377,6 +6467,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     editFailedAttempt,
     editAndResendMessage,
     regenerateMessage,
+    continueReply: (id: string) => send(false, continuePrompt, { readOnly: true, continueFrom: id, overrideAttachments: [] }),
     send,
     stop: () => {
       scopeEpochRef.current += 1;

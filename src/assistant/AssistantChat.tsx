@@ -1744,6 +1744,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         />
                       )}
 
+                      {message.partialReply && message.state === 'stopped' && (
+                        <div className="pip-message-meta">
+                          <span>{message.partialReply === 'limit' ? 'Reply limit reached' :
+                            message.partialReply === 'stopped' ? 'Stopped' : 'Interrupted'} · Partial answer</span>
+                          {editionCaps.pipContextReview && messageIndex === assistant.active.messages.length - 1 &&
+                            !assistant.active.messages[messageIndex - 1]?.attachments?.length && (
+                              <button type="button" className="pip-copy-btn"
+                                disabled={assistant.busy || assistant.cooldown > 0}
+                                title="Review the last question and answer excerpt before sending another request"
+                                onClick={() => void assistant.continueReply(message.id)}>Continue reply</button>
+                            )}
+                        </div>
+                      )}
                       {message.state !== 'streaming' && (
                         <div className="pip-message-meta">
                           {message.text && (

@@ -295,6 +295,10 @@ export async function* sendChat(
   options?: { beforeDispatch: () => void; retry?: false },
   record?: RecordAttempt,
 ): AsyncGenerator<ChatEvent> {
+  if (request.generateImage) {
+    yield { type: 'error', message: 'Use an SVG diagram or an interactive plot in Pip.' };
+    return;
+  }
   const attempt = () => record
     ? meterAttempt(request, signal, mark => sendOnce(request, key, signal, () => {
         options?.beforeDispatch();
