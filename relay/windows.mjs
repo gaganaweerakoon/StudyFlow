@@ -5,13 +5,12 @@ import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import config from '../src/chatgpt/config.json' with { type: 'json' };
 
 const { origin } = config;
 const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const resource = origin + '/mcp';
-const executable = resolve('src-tauri/target/debug/studyflow.exe');
+const executable = resolve('src-tauri/target/release/studyflow.exe');
 let client_id, tokens, stage;
 function step(label) {
   console.log(label);
@@ -36,7 +35,7 @@ function token(params) {
   return request('/token', { method: 'POST', body: new URLSearchParams({ client_id, resource, ...params }) });
 }
 async function pair(code) {
-  step('Authorize the new empty workspace for read access');
+  step('Authorize only the disposable workspace');
   check(/^[a-f0-9]{24}$/.test(code));
   const registration = await request(
     '/register',
@@ -61,7 +60,7 @@ async function pair(code) {
     redirect_uri,
     resource,
     state,
-    scope: 'study.read offline_access',
+    scope: 'study.read notes.create offline_access',
     response_type: 'code',
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(code_verifier).digest('base64url'),
@@ -94,7 +93,7 @@ async function pair(code) {
   ).json();
   check(tokens.access_token && tokens.refresh_token);
 }
-async function overview(revoked = false) {
+async function tool(name, args = {}) {
   const r = await request('/mcp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokens.access_token },
@@ -102,12 +101,30 @@ async function overview(revoked = false) {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'study_overview', arguments: {} },
+      params: { name, arguments: args },
     }),
   });
   const { result } = await r.json();
-  check(result.isError === revoked);
-  if (!revoked) check(Array.isArray(JSON.parse(result.content[0].text).rows));
+  return { failed: result.isError, data: JSON.parse(result.content[0].text) };
+}
+async function verifyReads() {
+  const date = '2026-01-02';
+  for (const [name, args, field, expected] of [
+    ['study_overview', {}, 'subject', 'Chemistry'],
+    ['study_tasks', {}, 'title', 'Ionic bonds'],
+    ['study_agenda', { date }, 'title', 'Bond revision'],
+    ['study_focus', { from: date, to: date }, 'minutes', 20],
+  ]) {
+    step('Verify ' + name);
+    const { failed, data } = await tool(name, args);
+    check(failed === false && data.rows.length === 1 && data.rows[0][field] === expected);
+  }
+}
+async function revoke() {
+  if (!tokens?.refresh_token) return;
+  await token({ token: tokens.refresh_token, token_type_hint: 'refresh_token' });
+  tokens = undefined;
+  console.log('PASS OAuth grant revoked');
 }
 step('Require a disposable Windows machine with no prior workspace');
 check(
@@ -128,35 +145,39 @@ const driver = spawn('python', ['-u', 'relay/windows-ui.py', executable], {
 const finished = new Promise(resolve => driver.on('exit', resolve));
 driver.stdin.on('error', () => {});
 try {
+  const steps = ['pair', 'readonly', 'removed', 'pair', 'save', 'replay', 'removed'];
+  const note = {subject: 'Chemistry', title: 'Ions', content: 'Atoms with a charge'};
   let phase = 0;
-  for await (const message of createInterface({input: driver.stdout})) {
-    if (phase === 0) await pair(message);
-    else if (phase === 1 || phase === 2) {
-      check(message === 'linked');
-      step(phase === 1 ? 'Check live overview' : 'Check original grant after process restart');
-      await overview();
-    } else if (phase === 3) {
-      check(message === 'removed');
-      step('Check access after removal');
-      await overview(true);
-    } else throw Error('unexpected driver state');
-    phase++;
+  for await (const message of createInterface({ input: driver.stdout })) {
+    const action = steps[phase++];
+    if (action === 'pair') {
+      check(!tokens);
+      await pair(message);
+    } else {
+      check(message === action);
+      if (action === 'removed') {
+        step('Verify access denied after removal');
+        check((await tool('study_overview')).failed === true);
+        await revoke();
+      } else {
+        await verifyReads();
+        step('Verify create_note ' + action);
+        const {failed, data} = await tool('create_note', note);
+        if (action === 'readonly') check(failed && data.error.includes('not enabled'));
+        else check(!failed && data.saved && data.duplicate === (action === 'replay'));
+      }
+    }
     driver.stdin.write('ok\n');
   }
-  check((await finished) === 0 && phase === 4);
-  console.log('PASS live Windows pairing, read, restart, read with original token and removal');
+  check((await finished) === 0 && phase === steps.length);
+  console.log('PASS release build: four reads, local denial, save, restart, replay and revocation');
 } catch {
   console.error('FAIL', stage);
   process.exitCode = 1;
 } finally {
   driver.stdin.end();
-  if (tokens?.refresh_token) {
-    try {
-      await token({ token: tokens.refresh_token, token_type_hint: 'refresh_token' });
-      console.log('PASS OAuth grant revoked');
-    } catch {
-      console.error('FAIL revoking synthetic grant');
-      process.exitCode = 1;
-    }
-  }
+  await revoke().catch(() => {
+    console.error('FAIL revoking synthetic grant');
+    process.exitCode = 1;
+  });
 }

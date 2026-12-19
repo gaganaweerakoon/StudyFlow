@@ -1,4 +1,6 @@
 """Only run via windows.mjs on a new Windows runner. Stdout is a private pipe."""
+import json
+import sqlite3
 import os
 import re
 import subprocess
@@ -10,7 +12,7 @@ if (os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or os.name != 'nt'
         or os.environ.get('GITHUB_REPOSITORY') != 'gaganaweerakoon/StudyFlow'
         or os.environ.get('GITHUB_REF') != 'refs/heads/feature/chatgpt-connect'
         or sys.stdout.isatty() or len(sys.argv) != 2
-        or Path(sys.argv[1]) != Path('src-tauri/target/debug/studyflow.exe').resolve()
+        or Path(sys.argv[1]) != Path('src-tauri/target/release/studyflow.exe').resolve()
         or (Path(os.environ['LOCALAPPDATA']) / 'io.github.gaganaweerakoon.studyflowoffline').exists()):
     raise SystemExit('Expected an empty disposable runner')
 
@@ -103,28 +105,92 @@ def challenge():
             return value
 
 
+root = Path(os.environ['LOCALAPPDATA']) / 'io.github.gaganaweerakoon.studyflowoffline'
+database = root / 'studyflow.sqlite'
+
+
+def seed():
+    # Exclusive creation also prevents an accidental write over an existing profile.
+    root.mkdir(exist_ok=False)
+    data = dict(
+        subjects=[dict(id='chem', name='Chemistry', code='CHEM', icon='flask', color='#4060ac',
+                       units=[], chapters=[])],
+        tasks=[dict(id='t', subjectId='chem', title='Ionic bonds', status='todo', priority='medium',
+                    dueDate='2026-01-02', dueLabel='Friday', description='', estimatedMinutes=30, subtasks=[])],
+        goals=[], notes=[],
+        sessions=[dict(id='s', subjectId='chem', title='Bond revision', status='upcoming',
+                       date='2026-01-02', dayIndex=4, startHour=14, durationHours=1, blockType='study')],
+        focusHistory=[dict(id='f', subjectId='chem', taskTitle='Ions', durationMinutes=20,
+                           completedAt='2026-01-02', mode='Custom', qualityRating=0)],
+        preferences=dict(localBackupAuto=False, calendarZone='Asia/Colombo'))
+    with sqlite3.connect(database) as db:
+        db.execute('CREATE TABLE documents (name TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK (revision > 0), data TEXT NOT NULL CHECK (json_valid(data))) STRICT')
+        db.execute('PRAGMA user_version=1')
+        db.execute("INSERT INTO documents VALUES('workspace',1,?)", (json.dumps(data),))
+
+
+def verify_disk(expected):
+    with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
+        data = json.loads(db.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
+    notes = data.get('notes', [])
+    receipts = list(data.get('pipWriteReceipts', {}).values())
+    if len(notes) != expected or len(receipts) != expected:
+        raise RuntimeError('Wrong number of durable records')
+    if expected:
+        note = notes[0]
+        if (note['subjectId'] != 'chem' or note['title'] != 'Ions'
+                or note['content'] != 'Atoms with a charge' or 'ChatGPT' not in note['tags']
+                or receipts[0]['link']['itemId'] != note['id'] or not receipts[0]['noteHash']):
+            raise RuntimeError('Note and receipt do not match')
+    log('PASS SQLite notes and matching receipts: ' + str(expected))
+
+
+def remove():
+    click('Disconnect & remove')
+    find('Optional download')
+    time.sleep(2)
+    exchange('removed')
+
+
+def pair():
+    click('Download & connect')
+    find('Ready to pair')
+    exchange(wait_for(challenge))
+    find('Connected on this PC')
+
+
 try:
+    seed()
     launch()
     find('Optional download')
     click('Study Planner')
     click('Tasks')
     settings()
-    click('Download & connect')
-    find('Ready to pair')
-    exchange(wait_for(challenge))
-    find('Connected on this PC')
-    exchange('linked')
+    pair()
+    exchange('readonly')
+    verify_disk(0)
+    remove()
+    log('Enable note creation on this test machine')
+    toggle = wait_for(lambda: next((x for x in window.descendants(control_type='CheckBox')
+                                   if 'Also allow ChatGPT' in x.window_text()), None))
+    if toggle.get_toggle_state() != 0:
+        raise RuntimeError('Write permission must default to off')
+    toggle.toggle()
+    wait_for(lambda: toggle.get_toggle_state() == 1)
+    pair()
+    exchange('save')
+    verify_disk(1)
     stop()
+    verify_disk(1)
     launch()
     find('Connected on this PC')
-    exchange('linked')
-    click('Disconnect & remove')
-    find('Optional download')
-    time.sleep(2)
-    exchange('removed')
+    exchange('replay')
+    verify_disk(1)
+    remove()
     stop()
     launch()
     find('Optional download')
+    verify_disk(1)
     click('Focus Timer')
     log('PASS removed credential stays absent on reopen')
 except Exception as error:
