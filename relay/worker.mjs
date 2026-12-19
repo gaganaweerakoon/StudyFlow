@@ -25,7 +25,8 @@ async function consent(req, env) {
     const { handle, headers } = await oauth.beginConsent(request);
     headers.set('Content-Type', 'text/html;charset=UTF-8');
     headers.set('Cache-Control', 'no-store');
-    headers.set('Referrer-Policy', 'no-referrer');
+    // Keep Origin on the same-origin HTML form POST, but send no referrer to ChatGPT.
+    headers.set('Referrer-Policy', 'same-origin');
     headers.set(
       'Content-Security-Policy',
       "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://chatgpt.com",

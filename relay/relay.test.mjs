@@ -97,15 +97,21 @@ test(
       const r = await fetch('/authorize?' + query);
       const html = await r.text();
       assert.equal(r.status, 200, html);
+      assert.equal(r.headers.get('Referrer-Policy'), 'same-origin');
       const handle = /name=handle value="([^"]+)"/.exec(html)[1];
       const cookie = r.headers
         .getSetCookie()
         .map((s) => s.split(';')[0])
         .join('; ');
+      const body = new URLSearchParams({ decision: 'approve', handle, code });
+      assert.equal(
+        (await fetch('/authorize', { method: 'POST', headers: { origin: 'null', cookie }, body })).status,
+        400,
+      );
       return fetch('/authorize', {
         method: 'POST',
         headers: { origin, cookie },
-        body: new URLSearchParams({ decision: 'approve', handle, code }),
+        body,
       });
     };
     const approved = await consent(hello.code);
