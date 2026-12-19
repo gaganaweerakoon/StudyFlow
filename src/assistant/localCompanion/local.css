@@ -12,30 +12,16 @@
   box-shadow: 0 8px 32px rgb(0 0 0 / 18%);
   overflow: auto;
 }
-.sf-local-settings {
-  border-radius: 12px;
-}
-.sf-local-settings legend,
-.sf-local summary {
-  font-weight: 600;
-}
-.sf-local summary,
-.sf-local label {
-  cursor: pointer;
-}
-.sf-local label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 5px 0;
-}
-.sf-local input {
-  accent-color: var(--accent);
-}
 .sf-local-agenda {
-  max-height: 42%;
-  overflow: auto;
-  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--bg-surface-subtle);
+  margin-top: 6px;
+}
+.sf-local-agenda summary { font-weight: 600; cursor: pointer; }
+.sf-local-session {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-strong);
 }
 .sf-local p,
 .sf-local-block {

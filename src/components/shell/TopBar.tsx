@@ -245,7 +245,7 @@ export const TopBar: React.FC = () => {
 
           {openMenu === 'theme' && (
             <div
-              className="absolute right-0 mt-2 w-72 rounded-xl p-3 z-50 space-y-3"
+              className="absolute right-0 mt-2 w-72 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl p-3 z-50 space-y-3"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 border: '1px solid var(--border-subtle)',

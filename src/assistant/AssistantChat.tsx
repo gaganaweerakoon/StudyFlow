@@ -17,6 +17,7 @@ import {
 import { localDay } from '../domain/dateTime';
 import { getEditionCapabilities } from '../domain/capabilities';
 import { todayIntent } from './today/today';
+import { LocalAgenda } from './localCompanion/LocalPip';
 import { TodayPanel } from './today/TodayPanel';
 import { RecoveryButton } from './recovery/Recovery';
 import { replyBubbles } from './replyBubbles';
@@ -1239,10 +1240,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               <button
                 type="button"
                 className="pip-mode-tab pip-today-toggle"
+                aria-haspopup="dialog"
                 aria-expanded={!!assistant.todayView}
                 onClick={() => assistant.setTodayView(assistant.todayView ? null : 'now')}
               >
-                <CalendarClock size={14} aria-hidden="true" /> Today
+                <CalendarClock size={17} aria-hidden="true" /> Today
               </button>
             )}
             <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs">
@@ -1290,7 +1292,20 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 )
               }
               close={() => assistant.setTodayView(null)}
-            />
+            >
+              {editionCaps.localCompanionSync && (
+                <LocalAgenda
+                  settings={() => {
+                    assistant.setTodayView(null);
+                    assistant.openSettings();
+                  }}
+                  close={() => {
+                    assistant.setTodayView(null);
+                    assistant.setPetOpen(false);
+                  }}
+                />
+              )}
+            </TodayPanel>
           )}
 
           {isCompanionTab ? (

@@ -1,3 +1,4 @@
+import { SettingsSwitch } from '../components/ui/SettingsSwitch';
 import { useMemo, useState, type FormEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import {
@@ -41,45 +42,6 @@ import {
 } from './usageAnalytics';
 import { UsageDetailsModal, type UsageModalTab } from './UsageDetailsModal';
 import './assistant.css';
-
-function SettingsSwitch({
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <div className="py-2.5 flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[13px] font-medium text-[var(--text-primary)]">{label}</div>
-        {description && (
-          <div className="text-[12px] text-[var(--text-muted)] mt-0.5 leading-snug">
-            {description}
-          </div>
-        )}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative"
-        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)' }}
-      >
-        <span
-          className="block w-4.5 h-4.5 rounded-full bg-white transition-transform"
-          style={{ transform: checked ? 'translateX(18px)' : 'translateX(0px)' }}
-        />
-      </button>
-    </div>
-  );
-}
 
 function ProviderSettings() {
   const assistant = useAssistant();
@@ -612,13 +574,19 @@ export function AssistantSettings() {
       </div>
       )}
 
-      <div className="pt-5 space-y-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-        <label htmlFor="pip-tone" className="block text-[14px] font-semibold text-[var(--text-primary)]">Reply tone</label>
-        <select id="pip-tone" value={settings.tone ?? 'balanced'} className="pip-preference-select"
-          onChange={event => assistant.updateSettings({ ...settings, tone: event.target.value as ResponseTone })}>
-          {Object.entries(responseTones).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </div>
+      <fieldset className="min-w-0 space-y-3 border-t border-[var(--border-subtle)]">
+        <legend className="float-left w-full pt-5 font-display text-[14px] font-semibold">Reply tone</legend>
+        <div className="clear-both grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+          {Object.entries(responseTones).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 px-3 py-2.5 text-[13px] rounded-lg border border-[var(--border-subtle)] cursor-pointer hover:bg-[var(--bg-surface-hover)] has-checked:border-[var(--accent-text)] has-checked:bg-[var(--accent-soft)]">
+              <input type="radio" name="pip-tone" value={key} className="accent-[var(--accent)] size-4 shrink-0"
+                checked={(settings.tone ?? 'balanced') === key}
+                onChange={() => assistant.updateSettings({ ...settings, tone: key as ResponseTone })} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       {/* 4. What Pip Remembers */}
       <div

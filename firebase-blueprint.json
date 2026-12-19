@@ -38,7 +38,7 @@
         },
         "theme": {
           "type": "string",
-          "enum": ["light", "dark", "midnight", "ocean", "forest", "warm"],
+          "enum": ["light", "dark", "midnight", "ocean", "forest", "warm", "mist", "plum", "espresso"],
           "description": "Selected StudyFlow visual theme."
         },
         "accentColor": {

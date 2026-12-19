@@ -14,12 +14,12 @@ test('explicit Local Pip Companion modules are capability-gated across UI and co
   }
 
   const floating = readFileSync('src/assistant/FloatingAssistant.tsx', 'utf8');
-  const inbox = readFileSync('src/assistant/CompanionInbox.tsx', 'utf8');
+  const chat = readFileSync('src/assistant/AssistantChat.tsx', 'utf8');
   const settings = readFileSync('src/assistant/AssistantSettings.tsx', 'utf8');
   const context = readFileSync('src/assistant/AssistantContext.tsx', 'utf8');
 
   assert.match(floating, /getEditionCapabilities\(\)\.localCompanionSync[\s\S]*<LocalPrompt /);
-  assert.match(inbox, /editionCaps\.localCompanionSync[\s\S]*<LocalAgenda /);
+  assert.match(chat, /editionCaps\.pipTodayBrief[\s\S]*<TodayPanel[\s\S]*editionCaps\.localCompanionSync[\s\S]*<LocalAgenda\s/);
   assert.match(settings, /getEditionCapabilities\(\)\.localCompanionSync[\s\S]*<LocalSettings \/>/);
   assert.match(context, /if \(getEditionCapabilities\(\)\.localCompanionSync\) return;/);
 

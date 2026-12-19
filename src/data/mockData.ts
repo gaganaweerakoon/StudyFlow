@@ -85,6 +85,9 @@ export const THEME_OPTIONS: {
   { id: 'ocean', name: 'Ocean Blue', subtitle: 'Nordic fjord slate', swatches: ['#07131B', '#0D1E2A', '#EBF6FC'], isDark: true },
   { id: 'forest', name: 'Forest Green', subtitle: 'Pine conservatory', swatches: ['#09120E', '#0F1D17', '#ECF7F1'], isDark: true },
   { id: 'warm', name: 'Warm Neutral', subtitle: 'Archival linen', swatches: ['#F6F4EF', '#FDFCF9', '#1F1C18'], isDark: false },
+  { id: 'mist', name: 'Mist', subtitle: 'Cool sea glass', swatches: ['#EDF5F5', '#F9FDFD', '#142E33'], isDark: false },
+  { id: 'plum', name: 'Plum', subtitle: 'Soft violet dusk', swatches: ['#17121E', '#211B2B', '#F7F0FF'], isDark: true },
+  { id: 'espresso', name: 'Espresso', subtitle: 'Roasted cocoa', swatches: ['#191412', '#241D1A', '#FFF4E9'], isDark: true },
 ];
 
 export const ACCENT_PRESETS: { name: string; hex: string }[] = [

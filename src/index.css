@@ -160,6 +160,61 @@
   --shadow-floating: 0 12px 32px -8px rgba(31, 28, 24, 0.14);
 }
 
+[data-theme="mist"] {
+  color-scheme: light;
+  --bg-canvas: #EDF5F5;
+  --bg-surface: #F9FDFD;
+  --bg-surface-subtle: #E4F0F0;
+  --bg-surface-hover: #D8E9EA;
+  --bg-sidebar: #E6F1F2;
+  --bg-elevated: #FFFFFF;
+  --border-subtle: #CDDEDF;
+  --border-strong: #AFC9CB;
+  --text-primary: #142E33;
+  --text-secondary: #395B62;
+  --text-muted: #506E75;
+  --chart-planned: #74979D;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+[data-theme="plum"] {
+  color-scheme: dark;
+  --bg-canvas: #17121E;
+  --bg-surface: #211B2B;
+  --bg-surface-subtle: #2B2337;
+  --bg-surface-hover: #382D47;
+  --bg-sidebar: #1B1624;
+  --bg-elevated: #2D253A;
+  --border-subtle: #392E48;
+  --border-strong: #554366;
+  --text-primary: #F7F0FF;
+  --text-secondary: #C8BAD8;
+  --text-muted: #A797BA;
+  --chart-planned: #A28DBA;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-floating: 0 16px 40px -8px rgb(0 0 0 / 55%);
+}
+
+[data-theme="espresso"] {
+  color-scheme: dark;
+  --bg-canvas: #191412;
+  --bg-surface: #241D1A;
+  --bg-surface-subtle: #302723;
+  --bg-surface-hover: #40332C;
+  --bg-sidebar: #1E1816;
+  --bg-elevated: #332925;
+  --border-subtle: #41342E;
+  --border-strong: #5C483F;
+  --text-primary: #FFF4E9;
+  --text-secondary: #D7C1AF;
+  --text-muted: #B39A88;
+  --chart-planned: #AC8E7B;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-floating: 0 16px 40px -8px rgb(0 0 0 / 55%);
+}
+
 [data-density="compact"] {
   --density-pad: 12px;
   --density-gap: 10px;
@@ -482,3 +537,23 @@ select option {
 .sf-workspace[data-smart] .text-\[var\(--accent\)\] {
   color: color-mix(in srgb, var(--accent) 58%, var(--text-primary));
 }
+
+/* Keep small active labels legible even with dark or saturated subject colors. */
+.sf-workspace {
+  --accent-text: color-mix(in srgb, var(--accent) 32%, var(--text-primary));
+}
+
+/* Recharts otherwise uses series fills as inline text colors, including muted bars. */
+.sf-workspace .recharts-default-tooltip {
+  color: var(--text-primary);
+  box-shadow: var(--shadow-floating);
+  max-width: min(260px, 70vw);
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.sf-workspace .recharts-tooltip-item {
+  color: var(--text-primary) !important;
+  font-variant-numeric: tabular-nums;
+}
+.sf-workspace .recharts-tooltip-item-name { color: var(--text-secondary); }
+.sf-workspace .recharts-tooltip-item-value { font-weight: 600; }

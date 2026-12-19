@@ -209,11 +209,11 @@ export const PracticeTestsView: React.FC = () => {
           </h2>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={result.topicBreakdown} margin={{ top: 4, right: 12, left: -16, bottom: 0 }}>
+              <BarChart maxBarSize={44} data={result.topicBreakdown} margin={{ top: 4, right: 12, left: -16, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="topic" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="%" />
-                <Tooltip
+                <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }}
                   formatter={formatChartValue}
                   contentStyle={{
                     backgroundColor: 'var(--bg-elevated)',

@@ -1,3 +1,4 @@
+import { Minus, Plus, RotateCcw } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { hasOverlaySession } from '../../utils/focusOverlay';
@@ -6,7 +7,7 @@ import { accentInk, fonts, type FontChoice, fontStack, scheduledSubject, subject
 export function useWorkspaceAppearance() {
   const { preferences: prefs, route, selectedSubjectId, selectedNoteId, notes, focusTimer,
     sessions, subjects } = useApp();
-  const smart = prefs.smartAccent !== false;
+  const smart = prefs.smartAccent === true;
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60000));
   useEffect(() => {
     if (!smart) return;
@@ -67,9 +68,9 @@ export function TypeSettings() {
     <section aria-label="Text and layout" className="space-y-3 text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display text-[14px] font-semibold">Text and layout</h3>
-        <button type="button" className="text-[12px] underline underline-offset-4" onClick={() =>
+        <button type="button" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]" onClick={() =>
           updatePreferences({ uiFont: 'default', numberFont: 'jetbrains', textZoom: 100, uiCorners: 'standard' })}>
-          Reset text and corners
+          <RotateCcw size={14} /> Reset text and corners
         </button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -85,24 +86,32 @@ export function TypeSettings() {
             {(['jetbrains', 'roboto', 'source'] as const).map(id => <option key={id} value={id}>{fonts[id]}</option>)}
           </select>
         </label>
-      </div>
-      <div className="flex items-center gap-3 flex-wrap">
-        <label htmlFor="sf-zoom" className="font-medium">Text zoom</label>
-        <input type="range" min={90} max={130} step={5} value={zoom} id="sf-zoom"
-          aria-valuetext={zoom + '%'} className="flex-1 min-w-24 accent-[var(--accent)]"
-          onChange={e => updatePreferences({ textZoom: Number(e.target.value) })} />
-        <output htmlFor="sf-zoom" className="font-mono-num">{zoom}%</output>
+        <div>
+          <label htmlFor="sf-zoom">Text zoom</label>
+          <div className="mt-1.5 flex items-stretch rounded-lg border border-[var(--border-subtle)] overflow-hidden">
+            <button type="button" aria-label="Decrease text size" disabled={zoom <= 90}
+              className="px-3 bg-[var(--bg-surface-subtle)] enabled:hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+              onClick={() => updatePreferences({ textZoom: textZoom(zoom - 5) })}><Minus size={17} /></button>
+            <select id="sf-zoom" value={zoom} className="min-w-0 flex-1 py-2 px-2 text-center font-mono-num bg-[var(--bg-surface)]"
+              onChange={e => updatePreferences({ textZoom: Number(e.target.value) })}>
+              {Array.from({ length: 41 }, (_, i) => 90 + i).filter(n => n % 5 === 0 || n === zoom)
+                .map(n => <option key={n} value={n}>{n}%</option>)}
+            </select>
+            <button type="button" aria-label="Increase text size" disabled={zoom >= 130}
+              className="px-3 bg-[var(--bg-surface-subtle)] enabled:hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+              onClick={() => updatePreferences({ textZoom: textZoom(zoom + 5) })}><Plus size={17} /></button>
+          </div>
+        </div>
+        <label className="min-w-0">Panel corners
+          <select id="sf-corners" className={select} value={preferences.uiCorners ?? 'standard'}
+            onChange={e => updatePreferences({ uiCorners: e.target.value as typeof preferences.uiCorners })}>
+            <option value="straight">Straight</option><option value="standard">Standard</option><option value="round">Rounded</option>
+          </select>
+        </label>
       </div>
       <div className="rounded-xl p-3 bg-[var(--bg-surface-subtle)] flex flex-wrap gap-3 items-center justify-between">
         <div><strong className="font-display">Study session</strong><p className="text-[12px] text-[var(--text-secondary)]">All fonts work offline.</p></div>
         <span className="font-mono-num text-[20px]">01:25:00</span>
-      </div>
-      <div className="flex flex-wrap gap-2 items-center justify-between">
-        <label htmlFor="sf-corners">Panel corners</label>
-        <select id="sf-corners" className={select + ' sm:w-auto'} value={preferences.uiCorners ?? 'standard'}
-          onChange={e => updatePreferences({ uiCorners: e.target.value as typeof preferences.uiCorners })}>
-          <option value="straight">Straight</option><option value="standard">Standard</option><option value="round">Rounded</option>
-        </select>
       </div>
     </section>
   );

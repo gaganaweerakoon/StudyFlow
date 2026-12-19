@@ -16,7 +16,7 @@ import {
   type StudyFlowBackupEnvelopeV1,
 } from './types';
 
-const VALID_THEMES = new Set(['light', 'dark', 'midnight', 'ocean', 'forest', 'warm']);
+const VALID_THEMES = new Set(['light', 'dark', 'midnight', 'ocean', 'forest', 'warm', 'mist', 'plum', 'espresso']);
 const VALID_DENSITIES = new Set(['compact', 'comfortable']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

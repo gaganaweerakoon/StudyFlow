@@ -248,7 +248,7 @@ test('sanitizeUserProfile clamps values and strips unsafe URLs; formatGoogleAuth
   assert.equal(clean.dailyGoalHours, 24);
   assert.equal(clean.weeklyGoalHours, 1);
 
-  for (const theme of ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm'] as const) {
+  for (const theme of ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm', 'mist', 'plum', 'espresso'] as const) {
     assert.equal(
       evaluateUserProfileRule({
         operation: 'create',

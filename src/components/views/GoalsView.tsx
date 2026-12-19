@@ -1643,7 +1643,7 @@ export const GoalsView: React.FC = () => {
       {/* Bottom Row: Target vs Actual Comparison + Achievement History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 rounded-xl p-4" style={surfaceStyle}>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap gap-2 items-center justify-between mb-3">
             <div>
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                 Weekly Target vs Actual by Subject
@@ -1656,7 +1656,7 @@ export const GoalsView: React.FC = () => {
               <span className="flex items-center gap-1.5">
                 <span
                   className="w-2.5 h-2.5 rounded-sm"
-                  style={{ backgroundColor: 'var(--border-strong)' }}
+                  style={{ backgroundColor: 'var(--chart-planned)' }}
                 />
                 Target
               </span>
@@ -1676,7 +1676,7 @@ export const GoalsView: React.FC = () => {
           ) : (
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                <BarChart maxBarSize={44} data={chartData} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                   <XAxis
                     dataKey="subject"
@@ -1690,7 +1690,7 @@ export const GoalsView: React.FC = () => {
                     tickLine={false}
                     unit="h"
                   />
-                  <Tooltip
+                  <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }}
                     formatter={formatChartValue}
                     contentStyle={{
                       backgroundColor: 'var(--bg-elevated)',
@@ -1702,7 +1702,7 @@ export const GoalsView: React.FC = () => {
                   <Bar
                     dataKey="target"
                     name="Target (h)"
-                    fill="var(--border-strong)"
+                    fill="var(--chart-planned)"
                     radius={[4, 4, 0, 0]}
                     isAnimationActive={false}
                   />

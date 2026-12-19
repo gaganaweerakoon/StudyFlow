@@ -70,7 +70,7 @@ Review flashcards with **Again**, **Hard**, **Good** or **Easy**. **Retention In
 
 ### Study with Pip
 
-Open **AI Assistant → Today** for the current session, upcoming work and verified focus minutes. Select **Open recording** next to a linked lesson to launch your default browser. This summary uses local records. For online explanations, quiz generation or help with a document, configure a Gemini API key in **Settings → Pip**. Review the selected context before sharing it with Gemini and check proposed changes before applying them.
+Open **AI Assistant → Today** for the current session, upcoming work and verified focus minutes. Expand **Today on this PC** for local check-ins and Planner shortcuts. Press Escape to return to the conversation. Select **Open recording** next to a linked lesson to launch your default browser. This summary uses local records. For online explanations, quiz generation or help with a document, configure a Gemini API key in **Settings → Pip**. Review the selected context before sharing it with Gemini and check proposed changes before applying them.
 
 <details>
 <summary>See Pip’s local Today view</summary>
@@ -83,7 +83,7 @@ Open **AI Assistant → Today** for the current session, upcoming work and verif
 
 Under **Settings → Appearance**, try DM Sans, Plus Jakarta Sans or Lora. JetBrains Mono, Roboto Mono and Source Code Pro are available for the whole interface or just numbers and code. All six fonts work offline. Use the sample timer to check readability as you adjust the size.
 
-**Smart Accent** is on by default. A running or paused focus session takes priority, followed by the subject in view or the current study block. Your chosen accent appears when there’s no active subject. You can also change panel corners, increase text contrast and reduce motion.
+**Smart Accent** is off by default. Turn it on in Appearance to follow your current subject. A running or paused focus session takes priority, followed by the subject in view or the current study block. Your chosen accent appears when there’s no active subject. You can also change panel corners, increase text contrast and reduce motion.
 
 ![Appearance in Midnight with Plus Jakarta Sans, Source Code Pro, 110% zoom and Smart Accent enabled](docs/screenshots/appearance.jpg)
 

@@ -225,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
                       }`}
                       style={{
                         backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                        color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
                       }}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">

@@ -727,7 +727,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {/* PANEL 1: Folders + Notes List (hidden in Distraction-Free mode) */}
       {!distractionFree && (
         <div
-          className="w-full lg:w-64 xl:w-72 shrink-0 flex flex-col max-h-64 lg:max-h-none"
+          className="w-full lg:w-64 xl:w-72 shrink-0 flex flex-col max-h-64 overflow-y-auto lg:max-h-none"
           style={{
             backgroundColor: 'var(--bg-sidebar)',
             borderRight: '1px solid var(--border-subtle)',
@@ -790,7 +790,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
         }} />
 
         {/* Notes List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+        <div className="flex-none lg:flex-1 lg:overflow-y-auto divide-y divide-[var(--border-subtle)]">
           {filteredNotes.length === 0 ? (
             <div className="p-5 text-center space-y-2">
               <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">
@@ -855,10 +855,10 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
 
       {/* PANEL 2: Note Workspace with Collapsible Office/Paint Ribbon */}
       {activeNote ? (
-        <div className="flex-1 flex flex-col min-w-0 min-h-[480px] lg:min-h-0 relative">
+        <div className="note-document flex-1 flex flex-col min-w-0 min-h-[480px] lg:min-h-0 relative">
           {/* Compact Document Header Bar */}
           <div
-            className="px-4 h-11 shrink-0 flex items-center justify-between gap-2 min-w-0"
+            className="note-document-header px-3 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0"
             style={{ borderBottom: '1px solid var(--border-subtle)' }}
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">

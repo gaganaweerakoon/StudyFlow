@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isValidTheme(val) {
-      return val is string && val in ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm'];
+      return val is string && val in ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm', 'mist', 'plum', 'espresso'];
     }
 
     function isValidDensity(val) {

@@ -1173,11 +1173,11 @@ export const FlashcardsView: React.FC = () => {
               </div>
               <div className="h-48 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={reviewHistory} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
+                  <BarChart maxBarSize={44} data={reviewHistory} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
                     <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="day" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                    <Tooltip
+                    <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }}
                       contentStyle={{
                         backgroundColor: 'var(--bg-elevated)',
                         border: '1px solid var(--border-subtle)',

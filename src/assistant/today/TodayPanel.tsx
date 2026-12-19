@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { useApp } from '../../context/AppContext';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CalendarDays, Clock3, ExternalLink, Headphones, ListChecks, Timer, X } from 'lucide-react';
@@ -88,9 +88,17 @@ type Props = {
   intent: TodayIntent;
   paused: boolean;
   close: () => void;
+  children?: ReactNode;
 };
 
-export function TodayPanel({ app, timezone, intent, paused, close }: Props) {
+export function TodayPanel({ app, timezone, intent, paused, close, children }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    panel.showModal();
+    return () => panel.close();
+  }, []);
+
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: number;
@@ -112,14 +120,20 @@ export function TodayPanel({ app, timezone, intent, paused, close }: Props) {
     [tasks, subjects, focusHistory, readAgendaDateSessions, app.sessions, timezone, now, paused]);
 
   return (
-    <section className="pip-today" aria-label="Today in Pip" aria-live="polite">
-      <div className="pip-today-header">
-        <strong>Today</strong>
-        {plan && <span><Clock3 size={13} aria-hidden="true" />{plan.time} · {plan.zone}</span>}
-        <button type="button" className="pip-icon" aria-label="Close Today" onClick={close}><X size={16} /></button>
+    <dialog ref={dialog} className="pip-today" aria-label="Today in Pip"
+      onCancel={event => { event.preventDefault(); close(); }}
+      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div className="pip-today-content">
+        <div className="pip-today-header">
+          <strong>Today</strong>
+          {plan && <span><Clock3 size={13} aria-hidden="true" />{plan.time} · {plan.zone}</span>}
+          <button type="button" className="pip-icon" aria-label="Close Today" onClick={close}><X size={16} /></button>
+        </div>
+        {plan ? <Schedule key={intent} plan={plan} intent={intent} /> :
+          <p>To see Today, enable Workspace and its calendar, tasks, syllabus and focus channels in Study Chats.</p>}
+        {children}
       </div>
-      {plan ? <Schedule key={intent} plan={plan} intent={intent} /> :
-        <p>To see Today, enable Workspace and its calendar, tasks, syllabus and focus channels in Study Chats.</p>}
-    </section>
+    </dialog>
   );
 }

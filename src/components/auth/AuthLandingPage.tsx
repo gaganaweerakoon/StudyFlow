@@ -1,3 +1,4 @@
+import { THEME_OPTIONS } from '../../data/mockData';
 import { guardLegacyLogin } from '../../account/session';
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -57,7 +58,7 @@ export const AuthLandingPage: React.FC<{ onEnterDemo?: () => void }> = ({ onEnte
   const desktopMode = isTauri();
   const busy = desktopMode ? desktopBusy : signingIn;
   const errorMessage = desktopMode ? desktopError : authError;
-  const isDark = theme !== 'light' && theme !== 'warm';
+  const isDark = THEME_OPTIONS.find(option => option.id === theme)?.isDark;
 
   useEffect(() => {
     if (prefersReduced || paused) return;

@@ -16,7 +16,6 @@ import {
 import { useApp } from '../context/AppContext';
 import { useAssistant } from './AssistantContext';
 import { todayIntent } from './today/today';
-import { LocalAgenda } from './localCompanion/LocalPip';
 import { getEditionCapabilities } from '../domain/capabilities';
 import {
   formatTimeLabel,
@@ -116,9 +115,6 @@ export function CompanionInbox({
 
   return (
     <div className="flex flex-1 flex-col min-h-0 bg-[var(--bg-surface)]">
-      {editionCaps.localCompanionSync && (
-        <LocalAgenda settings={assistant.openSettings} close={() => assistant.setPetOpen(false)} />
-      )}
       {/* Upcoming Agreed Follow-ups Strip (only when scheduled follow-ups exist) */}
       {activeFollowUps.length > 0 && (
         <div

@@ -1,3 +1,5 @@
+import { Bell, Moon } from 'lucide-react';
+import { SettingsSwitch } from '../../components/ui/SettingsSwitch';
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../../context/AppContext';
 import { localDay } from '../../domain/dateTime';
@@ -67,7 +69,7 @@ function BlockInfo({ block, schedule }: { block: Block; schedule: Schedule }) {
         {session.date} · {time(start)}–{time(end)}
         {localDay(new Date(end)) !== session.date && ' (+1)'}
       </div>
-      {task && (
+      {task && (task.title !== session.title || task.status === 'done') && (
         <div>
           Task · {task.title}
           {task.status === 'done' && ' (done)'}
@@ -95,33 +97,36 @@ function Summary({ schedule }: { schedule: Schedule }) {
 export function LocalSettings() {
   const { app, prefs, save } = useLocal();
   return (
-    <fieldset className="sf-local sf-local-settings">
-      <legend>Local Pip check-ins</legend>
-      <p>
-        Only in this workspace while StudyFlow is open. Quiet during Focus and 21:30–05:00 local time. No Gemini
-        or phone delivery. Mute also pauses one-time reminders you request in Companion.
-      </p>
-      {app.preferences.desktopNotifications === false && (
-        <p role="status">Paused while desktop notifications are off.</p>
-      )}
-      {(
-        [
+    <section aria-label="Local Pip check-ins" className="pt-5 space-y-3 border-t border-[var(--border-subtle)]">
+      <div>
+        <h3 className="flex items-center gap-2 font-display text-[14px] font-semibold">
+          <Bell size={17} className="text-[var(--accent-text)]" /> Local Pip check-ins
+        </h3>
+        <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+          Only in this workspace while StudyFlow is open. No Gemini or phone delivery.
+        </p>
+      </div>
+      <div className="rounded-xl border border-[var(--border-subtle)] px-4 divide-y divide-[var(--border-subtle)]">
+        {([
           ['before', '10 minutes before class'],
           ['after', 'After a study session'],
           ['recap', 'Daily recap at 20:30'],
           ['muted', 'Mute all local check-ins'],
-        ] as const
-      ).map(([key, label]) => (
-        <label key={key}>
-          <input
-            type="checkbox"
-            checked={prefs[key] === true}
-            onChange={(e) => save({ [key]: e.target.checked, snooze: undefined })}
-          />
-          {label}
-        </label>
-      ))}
-    </fieldset>
+        ] as const).map(([key, label]) => (
+          <SettingsSwitch key={key} label={label} checked={prefs[key] === true}
+            description={key === 'muted' ? 'Also pauses one-time reminders requested in Companion.' : undefined}
+            onChange={checked => save({ [key]: checked, snooze: undefined })} />
+        ))}
+      </div>
+      <p className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+        <Moon size={15} className="shrink-0" /> Quiet during Focus and from 21:30 to 05:00 local time.
+      </p>
+      {(app.preferences.desktopNotifications === false || prefs.muted) && (
+        <p role="status" className="text-[13px] font-medium text-[var(--accent-text)]">
+          {app.preferences.desktopNotifications === false ? 'Paused while desktop notifications are off.' : 'Check-ins and reminders are muted.'}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -162,7 +167,7 @@ export function LocalAgenda({ settings, close }: { settings: () => void; close: 
             const session = block.session;
             const planner = () => app.openCalendarEvent(session.id, session.date);
             return (
-              <div key={session.id}>
+              <div className="sf-local-session" key={session.id}>
                 <BlockInfo block={block} schedule={schedule} />
                 <div className="sf-local-actions">
                   <button

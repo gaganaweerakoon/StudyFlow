@@ -438,7 +438,7 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode; live?: Liv
         deepFocus: saved.deepFocus === true,
         breaksEnabled: saved.breaksEnabled !== false,
         defaultBreakMinutes: clampBreakMinutes(Number(saved.defaultBreakMinutes ?? 5)),
-        theme: ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm'].includes(saved.theme) ? saved.theme : defaults.theme,
+        theme: ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm', 'mist', 'plum', 'espresso'].includes(saved.theme) ? saved.theme : defaults.theme,
         accentColor: /^#[0-9A-Fa-f]{6}$/.test(saved.accentColor) ? saved.accentColor : defaults.accentColor,
       };
     } catch { /* Keep defaults. */ }

@@ -1,0 +1,54 @@
+.note-document { container: document / inline-size; }
+.note-document-header > div:first-child { min-width: min(160px, 100%); }
+.note-document-header > div:last-child { max-width: 100%; flex-wrap: wrap; }
+.note-document-header > div:last-child > button,
+.note-document-header > div:last-child > div > button {
+  min-height: 32px;
+  min-width: 32px;
+  font-size: 12px;
+}
+.note-document-header > div:last-child button > svg { width: 18px; height: 18px; }
+.note-commands button > svg { flex: none; width: 20px; height: 20px; }
+.note-commands button:has(> svg) { min-width: 36px; min-height: 36px; }
+.note-ribbon :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+
+.note-home, .note-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.note-home { gap: 5px 12px; }
+.note-group + .note-group {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border-strong);
+}
+.note-commands[data-tab="insert"] button {
+  flex-direction: column;
+  min-width: 68px;
+  height: auto;
+  padding: 6px 10px;
+}
+.note-commands[data-tab="insert"] svg { width: 24px; height: 24px; color: var(--accent-text); }
+
+/* Keep each command family together as the note list and editor change width. */
+@container document (max-width: 1140px) {
+  .note-home {
+    display: grid;
+    grid-template-columns: auto minmax(0, auto) auto;
+  }
+  .note-history { grid-row: span 2; flex-direction: column; }
+  .note-group:nth-child(3) { grid-row: 2; grid-column: 2; }
+  .note-group:nth-child(4) { grid-row: 1; grid-column: 3; }
+  .note-group select { min-width: 0; flex: 1 1 auto; }
+}
+@container document (max-width: 640px) {
+  .note-home { display: flex; gap: 5px 10px; }
+  .note-history { flex-direction: row; }
+  .note-group + .note-group { padding: 0; border: 0; }
+  .note-commands, .note-ribbon > div:first-of-type { padding-inline: 6px; }
+  .note-commands > span[aria-hidden] { display: none; }
+  .note-commands button { min-width: 32px; }
+  .note-document-header > div:last-child button > span { display: none; }
+  .note-document-header > div:first-child > span { display: none; }
+}

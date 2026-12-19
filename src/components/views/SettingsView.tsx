@@ -1,3 +1,4 @@
+import { SettingsSwitch } from '../ui/SettingsSwitch';
 import { TypeSettings } from '../shell/WorkspaceAppearance';
 import { updateLabel } from '../shell/statusLabels';
 import { hasOverlaySession } from '../../utils/focusOverlay';
@@ -171,34 +172,6 @@ export const SettingsView: React.FC = () => {
     color: 'var(--text-primary)',
   };
 
-  const ToggleRow: React.FC<{
-    label: string;
-    description: string;
-    checked: boolean;
-    onChange: (next: boolean) => void;
-  }> = ({ label, description, checked, onChange }) => (
-    <div className="py-3 flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[13px] font-medium text-[var(--text-primary)]">{label}</div>
-        <div className="text-[12px] text-[var(--text-muted)] mt-0.5">{description}</div>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative cursor-pointer"
-        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)' }}
-      >
-        <span
-          className="block w-4.5 h-4.5 rounded-full bg-white transition-transform"
-          style={{ transform: checked ? 'translateX(18px)' : 'translateX(0px)' }}
-        />
-      </button>
-    </div>
-  );
-
   return (
     <div className="space-y-4 pb-8 max-w-6xl mx-auto">
       <div>
@@ -229,7 +202,7 @@ export const SettingsView: React.FC = () => {
                 className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer"
                 style={{
                   backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                  color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
                 }}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -343,25 +316,25 @@ export const SettingsView: React.FC = () => {
 
               {/* Startup & Accessibility */}
               <section className="divide-y divide-[var(--border-subtle)] pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <ToggleRow
+                <SettingsSwitch
                   label="Reopen last active view on launch"
                   description="Restore the workspace page you were working on when StudyFlow reopens."
                   checked={preferences.reopenLastView !== false}
                   onChange={(v) => updatePreferences({ reopenLastView: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Start StudyFlow with Windows"
                   description="Keep your daily schedule and focus timer ready when you sign into Windows."
                   checked={Boolean(preferences.launchOnStartup)}
                   onChange={(v) => updatePreferences({ launchOnStartup: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Reduce interface motion"
                   description="Minimize transitions, pulsing indicators, and card-flip animations."
                   checked={preferences.reducedMotion}
                   onChange={(v) => updatePreferences({ reducedMotion: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Enhanced keyboard focus rings"
                   description="Display high-contrast focus outlines across buttons, inputs, and dialogs."
                   checked={preferences.highContrastText}
@@ -416,21 +389,22 @@ export const SettingsView: React.FC = () => {
                       <button
                         key={t.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setTheme(t.id)}
-                        className="p-3 rounded-xl text-left transition-all cursor-pointer"
+                        className="p-2.5 rounded-xl text-left transition-colors cursor-pointer hover:brightness-105"
                         style={{
                           backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                          border: active ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
+                          border: active ? '1px solid var(--accent-text)' : '1px solid var(--border-subtle)',
                         }}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[13px] font-semibold text-[var(--text-primary)]">{t.name}</span>
-                          {active && <Check className="w-4 h-4 text-[var(--accent)]" />}
+                          {active && <Check className="w-4 h-4 text-[var(--accent-text)]" />}
                         </div>
-                        <div className="flex items-center gap-1.5 mt-2">
-                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[0] }} />
-                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[1] }} />
-                          <span className="w-5 h-5 rounded-md border border-white/15" style={{ backgroundColor: t.swatches[2] }} />
+                        <div aria-hidden="true" className="flex mt-2 h-4 overflow-hidden rounded-md border border-[var(--border-strong)]">
+                          {t.swatches.map((color, index) => (
+                            <span key={color} style={{ backgroundColor: color, flex: index === 2 ? 1 : 3 }} />
+                          ))}
                         </div>
                       </button>
                     );
@@ -442,7 +416,7 @@ export const SettingsView: React.FC = () => {
                 <TypeSettings />
               </section>
               <section className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
-                <ToggleRow label="Smart Accent" checked={preferences.smartAccent !== false}
+                <SettingsSwitch label="Smart Accent" checked={preferences.smartAccent === true}
                   description="Follow the focus timer, open subject or note, then the current study block. Your color below is the fallback."
                   onChange={smartAccent => updatePreferences({ smartAccent })} />
                 <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Accent Color</h3>
@@ -489,7 +463,7 @@ export const SettingsView: React.FC = () => {
                       className="py-2 rounded-lg text-[12.5px] font-medium capitalize transition-colors cursor-pointer"
                       style={{
                         backgroundColor: density === d ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                        color: density === d ? 'var(--accent)' : 'var(--text-secondary)',
+                        color: density === d ? 'var(--accent-text)' : 'var(--text-secondary)',
                         border: density === d ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
                       }}
                     >
@@ -500,16 +474,16 @@ export const SettingsView: React.FC = () => {
               </section>
 
               <div className="pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <ToggleRow
+                <SettingsSwitch
                   label="Stronger text contrast"
                   description="Make secondary labels and supporting text easier to read."
                   checked={!!preferences.highContrastText}
                   onChange={highContrastText => updatePreferences({ highContrastText })} />
-                <ToggleRow label="Reduce motion"
+                <SettingsSwitch label="Reduce motion"
                   description="Minimize transitions when switching views and controls."
                   checked={!!preferences.reducedMotion}
                   onChange={reducedMotion => updatePreferences({ reducedMotion })} />
-                <ToggleRow
+                <SettingsSwitch
                   label="Show focus streak on Dashboard"
                   description="Display your consecutive daily study streak in the dashboard summary."
                   checked={preferences.showFocusStreak}
@@ -531,25 +505,25 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
               <div className="divide-y divide-[var(--border-subtle)]">
-                <ToggleRow
+                <SettingsSwitch
                   label="Session start reminders"
                   description="Notify before a scheduled study block begins or when focus overtime starts."
                   checked={preferences.desktopNotifications}
                   onChange={(v) => updatePreferences({ desktopNotifications: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Exam readiness alerts"
                   description="Highlight syllabus gaps 7 days prior to upcoming midterms and finals."
                   checked={preferences.examReminders}
                   onChange={(v) => updatePreferences({ examReminders: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Weekly analytics summary"
                   description="Compile planned vs actual study adherence every Sunday evening."
                   checked={preferences.weeklyDigest}
                   onChange={(v) => updatePreferences({ weeklyDigest: v })}
                 />
-                <ToggleRow
+                <SettingsSwitch
                   label="Sound alerts & focus chimes"
                   description="Play gentle audio chimes when focus sessions start, pause, or reach overtime."
                   checked={preferences.soundAlerts !== false}
@@ -949,7 +923,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               <div className="divide-y divide-[var(--border-subtle)]">
-                <ToggleRow
+                <SettingsSwitch
                   label="Automatic update checks"
                   description="Silently check GitHub Releases in the background when online. Never blocks offline use."
                   checked={preferences.autoCheckUpdates !== false}

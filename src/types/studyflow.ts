@@ -1,4 +1,4 @@
-export type ThemeId = 'light' | 'dark' | 'midnight' | 'ocean' | 'forest' | 'warm';
+export type ThemeId = 'light' | 'dark' | 'midnight' | 'ocean' | 'forest' | 'warm' | 'mist' | 'plum' | 'espresso';
 export type DensityMode = 'compact' | 'comfortable';
 
 export type NavRoute =

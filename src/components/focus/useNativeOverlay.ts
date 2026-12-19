@@ -41,7 +41,7 @@ export function useNativeOverlay() {
     completionModalOpen: focusTimer.completionModalOpen, cycles: focusTimer.cycleCount,
     subjectName: overlaySubject?.name, subjectColor: overlaySubject?.color ?? accentColor,
     taskTitle: focusTimer.taskTitle, theme,
-    accentColor: preferences.smartAccent === false ? accentColor : subjectAccent(subjects, focusTimer.subjectId) ?? accentColor,
+    accentColor: preferences.smartAccent !== true ? accentColor : subjectAccent(subjects, focusTimer.subjectId) ?? accentColor,
     reducedMotion: preferences.reducedMotion,
     dark: THEME_OPTIONS.find(t => t.id === theme)?.isDark,
   });

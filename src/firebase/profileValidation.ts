@@ -17,7 +17,7 @@ export const PROFILE_LIMITS = {
   dailyGoalMax: 24,
   weeklyGoalMin: 1,
   weeklyGoalMax: 168,
-  themes: ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm'] as const,
+  themes: ['light', 'dark', 'midnight', 'ocean', 'forest', 'warm', 'mist', 'plum', 'espresso'] as const,
   densities: ['compact', 'comfortable'] as const,
 } as const;
 

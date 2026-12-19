@@ -394,11 +394,11 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Completed study blocks by session length</p>
           <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={durationBuckets} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
+              <BarChart maxBarSize={44} data={durationBuckets} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="bucket" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
+                <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }} contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Bar dataKey="sessions" name="Sessions" fill="var(--accent)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
@@ -478,12 +478,12 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Calendar plan compared with saved Focus sessions</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={goalComparison} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <BarChart maxBarSize={44} data={goalComparison} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="subject" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} unit="h" />
-                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
-                <Bar dataKey="target" name="Planned (h)" fill="var(--border-strong)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }} contentStyle={tooltipStyle} formatter={formatChartValue} />
+                <Bar dataKey="target" name="Planned (h)" fill="var(--chart-planned)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 <Bar dataKey="actual" name="Logged (h)" fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
@@ -497,11 +497,11 @@ export const AnalyticsView: React.FC = () => {
           <p className="text-[12px] text-[var(--text-muted)] mb-3">Current status of assignments grouped by due week</p>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={taskTrends} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+              <BarChart maxBarSize={44} data={taskTrends} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="week" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={tooltipStyle} formatter={formatChartValue} />
+                <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }} contentStyle={tooltipStyle} formatter={formatChartValue} />
                 <Bar dataKey="completed" name="Completed" fill="#059669" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 <Bar dataKey="pending" name="Pending" fill="#D97706" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
