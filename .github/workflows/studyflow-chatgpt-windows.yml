@@ -1,0 +1,33 @@
+name: StudyFlow ChatGPT disposable Windows check
+on:
+  push:
+    branches: [feature/chatgpt-connect]
+    paths: ['.github/workflows/studyflow-chatgpt-windows.yml', 'relay/windows.mjs']
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'gaganaweerakoon/StudyFlow' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install locked dependencies
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm ci --prefix relay --no-audit --no-fund
+      - name: Build offline executable without bundling or signing
+        run: bun run tauri build --debug --no-bundle --config src-tauri/tauri.offline.conf.json -- --locked --no-default-features --features offline
+      - name: Check WebView2, Windows Credential Manager and the deployed relay
+        timeout-minutes: 5
+        run: node relay/windows.mjs
