@@ -36,11 +36,13 @@ No student performs these steps. Hosting and organization permissions belong to 
 
 The personal ChatGPT plugin requested all three scopes at pairing. The desktop separately starts with writing disabled. A temporary chat against an isolated in-memory workspace exercised all four read tools, denied a note with local writing off, then saved exactly one fixture note after reconnect and explicit write opt-in. The test device was revoked and the temporary account connection removed. Separate live protocol tests verified read-only scope enforcement, refresh and rejection after revocation. These protocol checks do not measure when ChatGPT itself renews its token.
 
-The [Windows check](../.github/workflows/studyflow-chatgpt-windows.yml) runs on a disposable GitHub-hosted machine in this public repository when that workflow, `relay/windows.mjs` or `relay/windows-ui.py` changes on the feature branch. It uses the packaged frontend, an empty workspace and a synthetic OAuth client. It builds a debug executable without bundling, signing or uploading anything. Do not run the test against a personal workspace.
+The [Windows check](../.github/workflows/studyflow-chatgpt-windows.yml) uses a disposable, standard GitHub-hosted Windows runner in this public repository. It runs on changes to that workflow, `relay/windows.mjs` or `relay/windows-ui.py` on the feature branch. The driver requires an empty profile, seeds a synthetic SQLite workspace, opens the release executable in WebView2 and acts as an OAuth client. It does not produce an installer, sign or upload a build, or use a personal workspace.
 
-The [Windows run](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/50479258622) used the native accessibility tree to open Settings → Pip, download the production add-on and pair through the live Worker. The same grant returned an overview before and after restarting the executable. Removing the connection denied access and a third launch showed the unpaired state. The test revoked its OAuth grant. The Windows run used read-only access. Write permission and Worker outage tests ran separately with disposable fixtures.
+The [release-mode Windows run](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/50484827777) navigated Settings → Pip, downloaded the production add-on and paired via the live relay. It verified the four reads, rejected writing with the desktop permission off and saved a sample note after explicit opt-in. The app reconnected after restart. An identical replay left one SQLite note and one matching receipt. Removal denied further access, revoked the test grant and remained effective on reopening.
 
-Before [OpenAI directory review](https://developers.openai.com/plugins/deploy/app-review), prepare publisher verification, company and privacy information, tool annotations, test prompts and expected results. Provide reviewers with a dedicated, isolated demo that can authenticate without a personal PC, one-time code from the developer, or MFA. It should serve only synthetic records, support both permission states and reset test writes. Keep that demo separate from real devices and enforce the free quota limits.
+The [final Windows run](https://github.com/gaganaweerakoon/StudyFlow/actions/runs/50486889679) repeated the read and write checks and confirmed the relay was unreachable on the disposable runner during an offline restart. Planner, Tasks and Focus Timer were accessible and the note and receipt persisted. The test restored the original host resolution. On reopening, the stored pairing worked without a new code, the client renewed its grant and the four reads and duplicate check passed. Both grants were revoked. This coverage is for the unbundled release executable against the existing production Worker.
+
+The [review guide](submission/README.md) covers the [privacy policy](PRIVACY.md), [proposed terms](TERMS.md), ZIP, tool annotations, synthetic test cases, recording and free limits. The staged reviewer login uses an isolated sample workspace without a desktop. The local tests include permission changes, session isolation, renewal, deactivation and scheduled cleanup. The new Worker code, reviewer login and domain proof are pending production activation. The personal ChatGPT test above used a separate synthetic desktop. Confirm publisher identity, domain ownership, hosted demo behavior and portal findings before public review.
 
 ## Local tests
 
@@ -48,7 +50,8 @@ The relay uses Node 24, esbuild and Miniflare. The browser smoke test needs Chro
 
 ```sh
 npm ci --prefix relay
-(cd relay && node --test relay.test.mjs)
+(cd relay && node --test relay.test.mjs review.test.mjs)
+python3 relay/submission/package.py
 node --import tsx --test relay/desktop/project.test.ts
 node relay/build.mjs https://studyflow-connect.example.workers.dev
 node offline/prepare.mjs
