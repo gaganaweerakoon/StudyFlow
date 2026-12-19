@@ -152,6 +152,34 @@ test(
     }
     answer(ws);
     assert.match((await overview()).result.content[0].text, /study_overview/);
+    const write = { name: 'create_note', arguments: { subject: 'Chemistry', title: 'Test', content: 'Fixture' } };
+    const saved = await call('tools/call', write);
+    assert.equal(JSON.parse(saved.result.content[0].text).answered, 'create_note');
+
+    // A separate OAuth grant must not have write access, even if the PC would permit a note.
+    query.set('scope', 'study.read offline_access');
+    const [reader, challenge] = await socket(randomBytes(32).toString('hex'));
+    const readConsent = await consent(challenge.code);
+    assert.equal(readConsent.status, 302);
+    const readGrant = await exchange({
+      grant_type: 'authorization_code',
+      code: new URL(readConsent.headers.get('Location')).searchParams.get('code'),
+      redirect_uri, code_verifier,
+    });
+    const read = async (method, params) => (await rpc(method, params, readGrant.access_token)).json();
+    assert.equal((await read('tools/list')).result.tools.length, 4);
+    assert.equal((await read('tools/call', write)).error.code, -32602);
+    answer(reader);
+    for (const [name, args] of [
+      ['study_overview', {}], ['study_tasks', {}],
+      ['study_agenda', {date:'2026-01-02'}], ['study_focus', {from:'2026-01-02', to:'2026-01-02'}],
+    ]) {
+      const response = await read('tools/call', {name, arguments:args});
+      assert.equal(JSON.parse(response.result.content[0].text).answered, name);
+    }
+    reader.send('disconnect');
+    await new Promise((resolve) => reader.addEventListener('close', resolve));
+    assert.ok((await read('tools/call', {name:'study_overview'})).result.isError);
     ws.close();
     const [again, status] = await socket(key);
     assert.equal(status.status, 'linked');

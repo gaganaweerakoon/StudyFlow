@@ -10,7 +10,8 @@ const https = require('node:https'),
   path = require('node:path');
 const { once } = require('node:events');
 const config = require('../src/chatgpt/config.json');
-const host = 'studyflow-connect.example.workers.dev';
+const host = new URL(config.origin).hostname;
+assert.match(host, /^studyflow-connect\.[a-z0-9-]+\.workers\.dev$/);
 assert.equal(config.origin, 'https://' + host);
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-test-'));
@@ -48,7 +49,8 @@ async function run() {
         .end(bytes);
     },
   );
-  const wss = new WebSocketServer({ server });
+  let outage = false;
+  const wss = new WebSocketServer({ server, verifyClient: () => !outage });
   const sockets = [];
   wss.on('connection', (ws) => {
     sockets.push(ws);
@@ -68,7 +70,7 @@ async function run() {
     executablePath: process.env.CHROMIUM,
     args: ['--no-sandbox', '--ignore-certificate-errors'],
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 920 } });
+  const page = await browser.newPage({ timezoneId:'Asia/Colombo', viewport: { width: 1440, height: 920 } });
   // Only replace the deployment origin in the disposable test page. Keep the actual release digest.
   await page.route('**/assets/main-*.js', async (route) => {
     const response = await route.fetch();
@@ -99,12 +101,18 @@ async function run() {
                 chapters: [],
               },
             ],
-            tasks: [],
+            tasks: [{
+              id: 't', subjectId:'chem', title:'Ionic bonds', status:'todo', priority:'medium',
+              dueDate:'2026-01-02', dueLabel:'Friday', description:'', estimatedMinutes:30, subtasks:[],
+            }],
             goals: [],
             notes: [],
-            sessions: [],
+            sessions: [{
+              id:'s', subjectId:'chem', title:'Bond revision', status:'upcoming', date:'2026-01-02',
+              dayIndex:4, startHour:14, durationHours:1, blockType:'study',
+            }],
             focusHistory: [],
-            preferences: { localBackupAuto: false },
+            preferences: { localBackupAuto: false, calendarZone:'Asia/Colombo' },
           },
         });
       window.isTauri = true;
@@ -148,9 +156,30 @@ async function run() {
       ws.send(JSON.stringify({ name, id: crypto.randomUUID(), expires: Date.now() + 10000, args }));
       return JSON.parse((await reply)[0]).result;
     };
+    const checkOfflineStudy = async () => {
+      await page.getByText('Study Planner', { exact: true }).first().click();
+      await page.getByText('Tasks', { exact: true }).first().click();
+      await page.getByText('Focus Timer', { exact: true }).first().click();
+      await page.getByRole('tab', { name: /History/ }).click();
+      await page.getByText('Log study time', { exact: true }).click();
+      const form = page.getByRole('dialog');
+      await form.locator('[name=date]').fill('2026-01-02');
+      await form.locator('[name=time]').fill('09:00:00');
+      await form.locator('[name=hours]').fill('0');
+      await form.locator('[name=minutes]').fill('20');
+      await form.locator('select').first().selectOption('chem');
+      await page.getByText('Save study time', { exact: true }).click();
+      await form.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => JSON.parse(localStorage.workspace).data.focusHistory.length === 1);
+    };
+    await settings();
+    await card.getByText('Optional download').waitFor();
+    await checkOfflineStudy();
     await settings();
     await card.getByText('Optional download').waitFor();
     assert.equal(requests, 0);
+    assert.equal(sockets.length, 0);
+    console.log('PASS offline study log with add-on disabled and no relay requests');
     await install();
     await card.getByText(/Could not load/).waitFor();
     assert.equal(sockets.length, 0);
@@ -161,6 +190,10 @@ async function run() {
     sockets[0].send(JSON.stringify({ status: 'linked' }));
     await card.getByText('Connected on this PC').waitFor();
     assert.equal((await request('study_overview')).rows[0].subject, 'Chemistry');
+    assert.equal((await request('study_tasks')).rows[0].title, 'Ionic bonds');
+    assert.equal((await request('study_agenda', {date:'2026-01-02'})).rows[0].title, 'Bond revision');
+    assert.equal((await request('study_focus', {from:'2026-01-02', to:'2026-01-02'})).rows[0].minutes, 20);
+    console.log('PASS all four reads on synthetic workspace');
     const note = { subject: 'Chemistry', title: 'Ions', content: 'Atoms with a charge' };
     assert.match((await request('create_note', note)).error, /not enabled/);
     await remove();
@@ -169,8 +202,18 @@ async function run() {
     await card.getByText('Connected on this PC').waitFor();
     assert.deepEqual(await request('create_note', note), { saved: true, duplicate: false });
     const count = requests;
+    outage = true;
     sockets.at(-1).terminate();
     await card.getByText(/Retrying automatically/).waitFor();
+    await page.getByText('Focus Timer', { exact: true }).first().click();
+    await page.getByRole('tab', { name: /History/ }).click();
+    await page.getByText('Log study time', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.workspace).data.focusHistory.length), 1);
+    await page.getByText('Settings', { exact: true }).first().click();
+    await page.getByText('Pip', { exact: true }).first().click();
+    await card.getByText(/Retrying automatically/).waitFor();
+    console.log('PASS persisted focus history available through Worker outage');
+    outage = false;
     await card.getByText('Connected on this PC').waitFor();
     assert.equal((await request('study_overview')).rows[0].subject, 'Chemistry');
     await settings();
