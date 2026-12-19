@@ -139,7 +139,7 @@ import {
   fetchDashboardOverview,
   isAssistantAvailable,
   retrySeconds,
-  sendChat,
+  sendChat as streamChat,
   streamNotesRestructureClient,
   type ClientRestructureFigure,
 } from './chatClient';
@@ -368,8 +368,24 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [cooldownTick, setCooldownTick] = useState(() => Date.now());
   const [settings, setSettings] = useState(() => readSettings(browserScope));
   const readUsage = () => readScopedUsage(browserScope);
-  const writeUsage = (records: UsageEntry[]) => writeScopedUsage(records, browserScope);
   const [usage, setUsage] = useState(() => mergeUsage(desktopUsage?.records ?? readUsage()));
+  const usageRef = useRef(usage);
+  const recordAttempt = useCallback((row: UsageEntry) => {
+    const records = desktopUsage ? mergeUsage(usageRef.current, [row]) : writeScopedUsage([...usageRef.current, row], browserScope);
+    usageRef.current = records;
+    setUsage(records);
+    if (desktopUsage) {
+      // Enqueue the latest snapshot immediately so desktop flush sees it.
+      void desktopUsage.save(records)
+        .catch(() => setNotice('Could not save AI usage on this device.'));
+    }
+  }, [desktopUsage, browserScope]);
+
+  function sendChat(request: ChatRequest, key: string | undefined, signal: AbortSignal,
+    options?: Parameters<typeof streamChat>[3]) {
+    return streamChat(request, key, signal, options, recordAttempt);
+  }
+
   const [geminiHealth, setGeminiHealth] = useState<'responded' | 'failed'>();
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -3386,7 +3402,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         clientContext: generateImage ? undefined : clientContextParts.join(' '),
       });
     }
-    const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
     const regenerate = options?.regenerating;
     const userTurnId = optimisticUserTurnId;
     if (currentAttachments.length) turnFiles.current.set(userTurnId, currentAttachments);
@@ -3446,7 +3461,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       attachment: currentAttachments[0]?.name,
       attachments: messageAttachments,
     };
-    const started = new Date();
     const previousTitle = preTitle;
     const previousTitleSource = preTitleSource;
 
@@ -3505,7 +3519,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let a04JournalCommittedOpId: string | undefined;
     let tokens: TokenUsage | undefined;
     let errorMessage: string | undefined;
-    let errorStatus: number | undefined;
     let status: UsageEntryStatus = 'error';
     async function* noteFromReply(): AsyncIterable<ChatEvent> {
       yield { type: 'action', action: 'create_note', arguments: replyNote! };
@@ -3621,7 +3634,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (event.type === 'usage') tokens = event.usage;
         if (event.type === 'retry') setNotice(`Provider unavailable. Retrying in ${event.seconds}s…`);
         if (event.type === 'error') {
-          errorStatus = event.status;
           throw providerFailure(provider, event);
         }
         if (event.type === 'done') {
@@ -4097,25 +4109,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         }));
       }
 
-      const updated = mergeUsage([
-        ...records,
-        {
-          id: assistantId,
-          at: started.getTime(),
-          day: localDay(started),
-          provider,
-          model,
-          tokens,
-          status,
-          ...(errorStatus !== undefined ? { errorStatus } : {}),
-        },
-      ]);
-      if (desktopUsage) {
-        setUsage(updated);
-        void desktopUsage.save(updated).catch((error) => setNotice(`Could not save AI usage. ${String(error)}`));
-      } else {
-        setUsage(writeUsage(updated));
-      }
       activeRequest.current = null;
       setBusy(false);
     }
@@ -4609,12 +4602,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    const records = mergeUsage(usage, desktopUsage ? [] : readUsage());
-    const started = new Date(now);
     let responseText = '';
     let tokens: TokenUsage | undefined;
     let errorMessage: string | undefined;
-    let errorStatus: number | undefined;
     let status: UsageEntryStatus = 'error';
 
     try {
@@ -4632,7 +4622,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (event.type === 'usage') tokens = event.usage;
         if (event.type === 'retry') setCompanionNotice(`Provider unavailable. Retrying in ${event.seconds}s…`);
         if (event.type === 'error') {
-          errorStatus = event.status;
           throw providerFailure(provider, event);
         }
         if (event.type === 'done') {
@@ -4699,26 +4688,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           lastReadAt: Math.max(prev.lastReadAt, doneClock.now),
           messages: [...prev.messages.filter((m) => m.id !== streamingId), ...finalBubbles],
         }));
-      }
-
-      const updated = mergeUsage([
-        ...records,
-        {
-          id: streamingId,
-          at: started.getTime(),
-          day: localDay(started),
-          provider,
-          model,
-          tokens,
-          status,
-          ...(errorStatus !== undefined ? { errorStatus } : {}),
-        },
-      ]);
-      if (desktopUsage) {
-        setUsage(updated);
-        void desktopUsage.save(updated).catch((error) => setNotice(`Could not save AI usage. ${String(error)}`));
-      } else {
-        setUsage(writeUsage(updated));
       }
 
       companionRequest.current = null;
@@ -5290,28 +5259,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const geminiModel = settings.models.gemini || PROVIDERS.gemini.model;
       const result = await fetchDashboardOverview(
         { diagnosticsJson, clockLabel: clock.label, model: geminiModel },
-        keys.current.gemini,
+        keys.current.gemini, undefined, recordAttempt,
       );
       if (!stillMounted() || epoch !== scopeEpochRef.current) return;
       setDashboardOverview(result.overview);
-      if (result.usage) {
-        const entry: UsageEntry = {
-          id: createId(),
-          at: Date.now(),
-          day: localDay(),
-          provider: 'gemini',
-          model: geminiModel,
-          tokens: result.usage,
-          status: 'complete',
-        };
-        const records = mergeUsage(usage, [entry]);
-        if (desktopUsage) {
-          await desktopUsage.save(records);
-          setUsage(records);
-        } else {
-          setUsage(writeUsage(records));
-        }
-      }
+      if (!isTauri()) recordAttempt({
+        id: createId(), at: Date.now(), day: localDay(), provider: 'gemini',
+        model: geminiModel, tokens: result.usage, status: 'complete',
+      });
     } catch (err) {
       setDashboardOverviewError(
         err instanceof Error ? err.message : 'Could not analyze your workspace right now.',
@@ -5319,7 +5274,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       setDashboardOverviewLoading(false);
     }
-  }, [includeContext, pipPrivacy, dashboardOverviewLoading, desktopUsage, settings.models.gemini, settings.timezone, usage]);
+  }, [includeContext, pipPrivacy, dashboardOverviewLoading, recordAttempt, settings.models.gemini, settings.timezone]);
 
   async function generate(kind: StudyGenerationKind, prompt: string, source: string): Promise<unknown> {
     const provider = settings.provider;
@@ -5354,8 +5309,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (source.length > CHAT_LIMITS.context) throw new Error('Choose a shorter section for this request.');
     let body = '';
     let complete = false;
-    let valid = false;
-    let tokens: TokenUsage | undefined;
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
@@ -5377,7 +5330,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       )) {
         if (event.type === 'text') body += event.text;
         if (event.type === 'error') throw providerFailure(provider, event);
-        if (event.type === 'usage') tokens = event.usage;
         if (event.type === 'done') complete = !event.truncated;
       }
       if (!complete) throw new Error('Incomplete provider response. Try a shorter selection.');
@@ -5391,27 +5343,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (!Array.isArray(items) || !items.length) {
         throw new Error('Pip did not receive usable study items. Retry with a shorter section or choose a different model.');
       }
-      valid = true;
       return items;
     } finally {
       activeRequest.current = null;
       setBusy(false);
-      const entry: UsageEntry = {
-        id: createId(),
-        at: Date.now(),
-        day: localDay(),
-        provider,
-        model,
-        tokens,
-        status: valid ? 'complete' : 'error',
-      };
-      const records = mergeUsage(usage, [entry]);
-      if (desktopUsage) {
-        await desktopUsage.save(records);
-        setUsage(records);
-      } else {
-        setUsage(writeUsage(records));
-      }
     }
   }
 
@@ -5501,8 +5436,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (activeRequest.current) throw new Error('Wait for the current Pip request to finish.');
     activeRequest.current = control;
     setBusy(true);
-    const at = Date.now();
-    let tokens: TokenUsage | undefined;
     let status: UsageEntry['status'] = 'error';
     let body = '';
     const editionCaps = getEditionCapabilities();
@@ -5547,7 +5480,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     try {
       for await (const event of sendChat(progressRequest, keys.current.gemini, control.signal)) {
         if (event.type === 'text') body += event.text;
-        if (event.type === 'usage') tokens = event.usage;
         if (event.type === 'error') throw providerFailure('gemini', event);
         if (event.type === 'done' && !event.truncated && body.trim()) status = 'complete';
       }
@@ -5556,15 +5488,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       activeRequest.current = null;
       setBusy(false);
-      const entry: UsageEntry = { id: createId(), at, day: localDay(new Date(at)), provider: 'gemini', model, tokens,
-        status: control.signal.aborted ? 'stopped' : status };
-      if (desktopUsage) {
-        const records = mergeUsage(usage, [entry]);
-        setUsage(records);
-        void desktopUsage.save(records).catch(() => setNotice('Could not save AI usage.'));
-      } else {
-        setUsage(writeUsage([entry]));
-      }
     }
   }
 
@@ -5601,8 +5524,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const trimmedSource = source;
     let body = '';
     let complete = false;
-    let valid = false;
-    let tokens: TokenUsage | undefined;
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
@@ -5627,7 +5548,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       )) {
         if (event.type === 'text') body += event.text;
         if (event.type === 'error') throw providerFailure(provider, event);
-        if (event.type === 'usage') tokens = event.usage;
         if (event.type === 'done') complete = !event.truncated;
       }
       if (!complete) throw new Error('Incomplete provider response. Try a shorter document.');
@@ -5640,27 +5560,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (!parsed || typeof parsed !== 'object') {
         throw new Error('Pip did not return structured study data.');
       }
-      valid = true;
       return parsed as T;
     } finally {
       activeRequest.current = null;
       setBusy(false);
-      const entry: UsageEntry = {
-        id: createId(),
-        at: Date.now(),
-        day: localDay(),
-        provider,
-        model,
-        tokens,
-        status: valid ? 'complete' : 'error',
-      };
-      const records = mergeUsage(usage, [entry]);
-      if (desktopUsage) {
-        await desktopUsage.save(records);
-        setUsage(records);
-      } else {
-        setUsage(writeUsage(records));
-      }
     }
   }
 
@@ -5688,8 +5591,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       throw new Error('Pip is already working on a request. Wait for it to finish.');
     }
     let body = '';
-    let valid = false;
-    let tokens: TokenUsage | undefined;
     const control = new AbortController();
     activeRequest.current = control;
     setBusy(true);
@@ -5711,30 +5612,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       )) {
         if (event.type === 'text') body += event.text;
         if (event.type === 'error') throw providerFailure(provider, event);
-        if (event.type === 'usage') tokens = event.usage;
       }
       if (!body.trim()) throw new Error('Pip returned an empty response.');
-      valid = true;
       return body.trim();
     } finally {
       activeRequest.current = null;
       setBusy(false);
-      const entry: UsageEntry = {
-        id: createId(),
-        at: Date.now(),
-        day: localDay(),
-        provider,
-        model,
-        tokens,
-        status: valid ? 'complete' : 'error',
-      };
-      const records = mergeUsage(usage, [entry]);
-      if (desktopUsage) {
-        await desktopUsage.save(records);
-        setUsage(records);
-      } else {
-        setUsage(writeUsage(records));
-      }
     }
   }
 
@@ -5920,23 +5803,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       activeRequest.current = null;
       setBusy(false);
-      const entry: UsageEntry = {
-        id: createId(),
-        at: Date.now(),
-        day: localDay(),
-        provider,
-        model: geminiModel,
-        tokens,
-        status: valid ? 'complete' : 'error',
-        ...(errorStatus !== undefined ? { errorStatus } : {}),
-      };
-      const records = mergeUsage(usage, [entry]);
-      if (desktopUsage) {
-        await desktopUsage.save(records);
-        setUsage(records);
-      } else {
-        setUsage(writeUsage(records));
-      }
+      if (!isTauri()) recordAttempt({
+        id: createId(), at: Date.now(), day: localDay(), provider, model: geminiModel,
+        tokens, status: valid ? 'complete' : 'error', errorStatus,
+      });
     }
   }
 

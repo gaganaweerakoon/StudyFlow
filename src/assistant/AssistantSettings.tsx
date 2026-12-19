@@ -1,3 +1,4 @@
+import { GeminiActivity, useUsageClock } from './GeminiActivity';
 import { CustomizePip } from './portrait/ProfileEditor';
 import { PetFace } from './components/PipChatPrimitives';
 import { readProfile } from './portrait/profile';
@@ -236,15 +237,16 @@ export function AssistantSettings() {
     [usage],
   );
 
+  const usageNow = useUsageClock();
   const rateSnapshot = useMemo(
     () =>
       computeRateLimitSnapshot(
         usage,
         assistant.model,
         settings.dailyLimit,
-        assistant.cooldown,
+        assistant.cooldown, usageNow,
       ),
-    [usage, assistant.model, settings.dailyLimit, assistant.cooldown],
+    [usage, assistant.model, settings.dailyLimit, assistant.cooldown, usageNow],
   );
 
   const mixLanguageOptions = useMemo(
@@ -745,6 +747,11 @@ export function AssistantSettings() {
           </div>
         </div>
 
+        <GeminiActivity usage={usage} model={assistant.model} now={usageNow}
+          limits={settings.geminiLimits?.[assistant.model]}
+          onChange={limits => assistant.updateSettings({ ...settings,
+            geminiLimits: { ...settings.geminiLimits, [assistant.model]: limits } })} />
+
         {/* Limit Controls */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <label className="block space-y-1.5">
@@ -776,7 +783,7 @@ export function AssistantSettings() {
 
           <label className="block space-y-1.5">
             <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
-              Daily token limit (0 = no cap)
+              Local daily token target (0 = off)
             </span>
             <input
               type="number"
@@ -811,7 +818,7 @@ export function AssistantSettings() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span className="font-medium text-[var(--text-primary)]">
-              Live Rate &amp; Daily Quota ({assistant.model})
+              Local day · All models
             </span>
             <span className="font-mono-num tabular-nums text-[var(--text-secondary)]">
               60s: {rateSnapshot.requestsLastMinute} req ·{' '}

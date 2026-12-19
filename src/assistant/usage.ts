@@ -1,3 +1,4 @@
+import { validLimits, type GeminiLimits } from './geminiMeter';
 import { responseTones, type ResponseTone } from './responsePreferences';
 import { CHAT_LIMITS, isModelId, type Provider, type ReplyLimit, type TokenUsage } from './protocol';
 import { isValidAssistantLanguage } from './companion';
@@ -8,6 +9,7 @@ export interface AssistantSettings {
   models: Partial<Record<Provider, string>>;
   maxOutput: ReplyLimit;
   dailyLimit: number;
+  geminiLimits?: Record<string, GeminiLimits>;
   showUsageInChat: boolean;
   showRateLimits: boolean;
   language?: string;
@@ -61,6 +63,8 @@ export function readSettings(scope?: string): AssistantSettings {
     showUsageInChat: typeof saved.showUsageInChat === 'boolean' ? saved.showUsageInChat : defaults.showUsageInChat,
     showRateLimits: typeof saved.showRateLimits === 'boolean' ? saved.showRateLimits : defaults.showRateLimits,
     models,
+    geminiLimits: Object.fromEntries(Object.entries(saved.geminiLimits ?? {})
+      .filter(([model]) => isModelId(model)).map(([model, limits]) => [model, validLimits(limits)])),
     tone: typeof saved.tone === 'string' && Object.hasOwn(responseTones, saved.tone) ? saved.tone : undefined,
     language: isValidAssistantLanguage(saved.language) ? saved.language : undefined,
     casualMixLanguage: isValidAssistantLanguage(saved.casualMixLanguage) ? saved.casualMixLanguage : undefined,

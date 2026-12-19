@@ -1,3 +1,5 @@
+import { meterAttempt, type RecordAttempt } from './geminiMeter';
+import { localDay } from '../domain/dateTime';
 import { isSitesBuild } from '../siteMode';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import {
@@ -48,6 +50,7 @@ export async function fetchDashboardOverview(
   payload: { diagnosticsJson: string; clockLabel?: string; model?: string },
   key: string | undefined,
   signal?: AbortSignal,
+  record?: RecordAttempt,
 ): Promise<{ overview: DashboardAiOverview; usage?: TokenUsage }> {
   if (isTauri()) {
     let text = '';
@@ -61,7 +64,7 @@ export async function fetchDashboardOverview(
       history: [],
       studyGeneration: 'overview',
       maxOutput: 16384,
-    }, key, signal ?? new AbortController().signal)) {
+    }, key, signal ?? new AbortController().signal, undefined, record)) {
       if (event.type === 'text') text += event.text;
       if (event.type === 'usage') usage = event.usage;
       if (event.type === 'error') throw new Error(event.message);
@@ -290,10 +293,17 @@ function pause(seconds: number, signal: AbortSignal) {
 export async function* sendChat(
   request: ChatRequest, key: string | undefined, signal: AbortSignal,
   options?: { beforeDispatch: () => void; retry?: false },
+  record?: RecordAttempt,
 ): AsyncGenerator<ChatEvent> {
+  const attempt = () => record
+    ? meterAttempt(request, signal, mark => sendOnce(request, key, signal, () => {
+        options?.beforeDispatch();
+        mark();
+      }), record, localDay)
+    : sendOnce(request, key, signal, options?.beforeDispatch);
   let retry: number | undefined;
   let received = false;
-  for await (const event of sendOnce(request, key, signal, options?.beforeDispatch)) {
+  for await (const event of attempt()) {
     if (options?.retry !== false && event.type === 'error' && event.status === 503 && !received && !request.generateImage) {
       const seconds = retrySeconds(503, event.retryAfter);
       if (seconds <= 10) {
@@ -307,7 +317,7 @@ export async function* sendChat(
   if (retry !== undefined) {
     yield { type: 'retry', seconds: retry };
     await pause(retry, signal);
-    yield* sendOnce(request, key, signal, options?.beforeDispatch);
+    yield* attempt();
   }
 }
 

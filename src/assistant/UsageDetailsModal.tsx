@@ -1,3 +1,5 @@
+import { useUsageClock } from './GeminiActivity';
+import { geminiActivity } from './geminiMeter';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'motion/react';
@@ -94,11 +96,13 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
   );
   const totals = useMemo(() => summarizeUsageEntries(filtered), [filtered]);
   const dailyRows = useMemo(() => aggregateDailyUsage(filtered), [filtered]);
+  const now = useUsageClock(open && tab === 'limits');
+  const current = useMemo(() => geminiActivity(usage, activeModel, now), [usage, activeModel, now]);
   const rateSnapshot = useMemo(
-    () => computeRateLimitSnapshot(usage, activeModel, dailyTokenLimit, cooldownSeconds),
-    [usage, activeModel, dailyTokenLimit, cooldownSeconds],
+    () => computeRateLimitSnapshot(usage, activeModel, dailyTokenLimit, cooldownSeconds, now),
+    [usage, activeModel, dailyTokenLimit, cooldownSeconds, now],
   );
-  const modelUsage = useMemo(() => aggregateModelUsage(usage), [usage]);
+  const modelUsage = useMemo(() => aggregateModelUsage(usage, now), [usage, now]);
   const modelUsageById = useMemo(
     () => new Map(modelUsage.map((row) => [row.model, row])),
     [modelUsage],
@@ -140,7 +144,7 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
   };
 
   const healthMeta = {
-    healthy: { label: 'Within limits', color: '#16A34A' },
+    healthy: { label: 'No active cooldown', color: '#16A34A' },
     near_limit: { label: 'Near daily budget', color: '#D97706' },
     limit_reached: { label: 'Daily budget reached', color: '#E11D48' },
     cooling_down: { label: `Cooling down (${rateSnapshot.cooldownSeconds}s)`, color: '#D97706' },
@@ -376,14 +380,14 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
                   }}
                 >
                   <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
-                    <span>Rolling 60s Rate</span>
+                    <span>Active model · Last 60s</span>
                     <Activity className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                   </div>
                   <div className="font-mono tabular-nums text-[18px] font-semibold text-[var(--text-primary)] mt-1">
-                    {rateSnapshot.requestsLastMinute} <span className="text-[12px] font-normal text-[var(--text-muted)]">RPM</span>
+                    {current.rpm} <span className="text-[12px] font-normal text-[var(--text-muted)]">RPM</span>
                   </div>
                   <div className="font-mono tabular-nums text-[11.5px] text-[var(--text-secondary)] mt-0.5">
-                    {rateSnapshot.tokensLastMinute.toLocaleString()} TPM
+                    {current.missingMinute ? 'Input TPM incomplete' : current.tpm.toLocaleString() + ' input TPM'}
                   </div>
                 </div>
 
@@ -395,14 +399,14 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
                   }}
                 >
                   <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
-                    <span>Today&apos;s Requests</span>
+                    <span>Active model · Pacific day</span>
                     <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   </div>
                   <div className="font-mono tabular-nums text-[18px] font-semibold text-[var(--text-primary)] mt-1">
-                    {rateSnapshot.requestsToday.toLocaleString()} <span className="text-[12px] font-normal text-[var(--text-muted)]">RPD</span>
+                    {current.rpd.toLocaleString()} <span className="text-[12px] font-normal text-[var(--text-muted)]">RPD</span>
                   </div>
                   <div className="font-mono tabular-nums text-[11.5px] text-[var(--text-secondary)] mt-0.5">
-                    {rateSnapshot.modelRequestsToday.toLocaleString()} on {activeModel}
+                    {current.throttled} rate limited today
                   </div>
                 </div>
 
@@ -414,9 +418,9 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
                   }}
                 >
                   <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
-                    <span>Daily Token Budget</span>
+                    <span>Local token target</span>
                     <span className="font-mono tabular-nums font-medium" style={{ color: healthMeta.color }}>
-                      {rateSnapshot.dailyTokenLimit > 0 ? `${rateSnapshot.dailyTokenPct}%` : 'No cap'}
+                      {rateSnapshot.dailyTokenLimit > 0 ? `${rateSnapshot.dailyTokenPct}%` : 'No target'}
                     </span>
                   </div>
                   <div className="font-mono tabular-nums text-[18px] font-semibold text-[var(--text-primary)] mt-1">
@@ -560,8 +564,8 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
                 </div>
 
                 <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
-                  Exact RPM, TPM, and daily quotas are enforced by Google Gemini based on your API key&apos;s billing tier.
-                  StudyFlow tracks your live client-observed request/token pace, HTTP 429 cooldowns, and local daily token budget.
+                  Google sets project limits. The table uses local days.
+                  StudyFlow tracks your live client-observed request/token pace, HTTP 429 cooldowns, and local daily token target.
                 </p>
               </div>
             </div>
@@ -721,7 +725,7 @@ export const UsageDetailsModal: React.FC<UsageDetailsModalProps> = ({
         >
           <div>
             {tab === 'limits' ? (
-              <span>Adjust your daily token limit and visibility toggles in AI Settings.</span>
+              <span>Adjust your local daily target and project limits in AI Settings.</span>
             ) : totals.unreported > 0 ? (
               <span>
                 {totals.unreported} {totals.unreported === 1 ? 'request had' : 'requests had'} no provider-reported
