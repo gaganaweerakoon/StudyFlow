@@ -68,13 +68,18 @@ export function rank(sources: Source[], query: string) {
     .filter((s) => s.text.trim())
     .sort((a, b) => b.score - a.score);
 }
+// Keep proprietary widget data and SVG markup out of prose study material.
+export function replyMaterial(text: string) {
+  return text.replace(/`{3}(?:pip-interactive|interactive|pip-prompt|svg)\b[\s\S]*?(?:`{3}|$)/gi, '').trim();
+}
+
 // Apply the same privacy exclusions as normal chat before ranking older messages.
 // Return selected excerpts in conversation order, with newer turns winning ties.
 export function related(messages: OutboundChatMessage[], topic: string) {
   const candidates = messages
     .slice(-200)
     .flatMap((m) => recent([m]))
-    .map((m) => ({ label: m.role, text: m.text }))
+    .map((m) => ({ label: m.role, text: replyMaterial(m.text) }))
     .reverse();
   return rank(candidates, topic)
     .slice(0, 4)
@@ -206,6 +211,7 @@ function clozeRows(sources: Source[]) {
 export function offlineLesson(title: string, sources: Source[]): Lesson {
   const rows = sources.flatMap((s) =>
     s.text
+      .replace(/`{3}[\s\S]*?(?:`{3}|$)/g, '')
       .split(/\r?\n/)
       .map((line) => {
         const match = line

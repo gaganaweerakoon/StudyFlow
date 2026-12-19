@@ -19,13 +19,13 @@ import {
   buildDefaultControlValues,
   evaluateInteractiveState,
   formatInteractiveFollowUp,
-  samplePlotCurve,
   type ControlValues,
   type InteractiveControl,
   type InteractiveSpec,
   type InteractiveVisual,
 } from './interactiveSchema';
 import { evaluateNumericExpression, evaluateSafeExpression, type EvalScope } from './safeMath';
+import { plotSegments, zoomAt } from './learning/plot';
 import { SafeSvgRenderer } from './SafeSvgRenderer';
 
 export interface InteractiveWidgetProps {
@@ -68,7 +68,22 @@ function formatAxisTick(value: number): string {
 const PlotVisual: React.FC<{
   visual: Extract<InteractiveVisual, { type: 'plot' }>;
   scope: EvalScope;
-}> = ({ visual, scope }) => {
+}> = ({ visual: original, scope }) => {
+  const [trace, setTrace] = useState<number>();
+  const [zoom, setZoom] = useState(1);
+  const [center, setCenter] = useState(0.5);
+  const [hidden, setHidden] = useState<number[]>([]);
+  const visual = useMemo(() => zoomAt(original, center, 1 / zoom), [original, center, zoom]);
+  const sampleX = visual.xMin + (trace ?? 0.5) * (visual.xMax - visual.xMin);
+  const values = trace === undefined ? [] : visual.curves.map(curve =>
+    evaluateNumericExpression(curve.expr, { ...scope, x: sampleX }));
+  function magnify(next: number) {
+    const fraction = trace ?? 0.5;
+    const anchor = center * (1 - 1 / zoom) + fraction / zoom;
+    const shift = Math.max(0, Math.min(1 - 1 / next, anchor - fraction / next));
+    setCenter(next === 1 ? 0.5 : shift / (1 - 1 / next));
+    setZoom(next);
+  }
   const clipId = `pip-plot-clip-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const width = 560;
   const height = 270;
@@ -88,7 +103,7 @@ const PlotVisual: React.FC<{
 
   const curvePaths = useMemo(() => {
     return visual.curves.map((curve, idx) => {
-      const pts = samplePlotCurve(curve.expr, visual.xMin, visual.xMax, scope, 120);
+      const pts = plotSegments(curve.expr, visual, scope);
       const segments: string[] = [];
       let penDown = false;
       for (const pt of pts) {
@@ -99,7 +114,7 @@ const PlotVisual: React.FC<{
           penDown = false;
           continue;
         }
-        segments.push(`${penDown ? 'L' : 'M'} ${sx.toFixed(1)} ${sy.toFixed(1)}`);
+        segments.push(`${penDown && !pt.start ? 'L' : 'M'} ${sx.toFixed(1)} ${sy.toFixed(1)}`);
         penDown = true;
       }
       return {
@@ -144,6 +159,12 @@ const PlotVisual: React.FC<{
         className="block w-full h-auto select-none"
         role="img"
         aria-label={`${visual.yLabel} vs ${visual.xLabel} interactive graph`}
+        onPointerDown={event => {
+          const matrix = event.currentTarget.getScreenCTM();
+          if (!matrix) return;
+          const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+          setTrace(Math.min(1, Math.max(0, (point.x - padL) / plotW)));
+        }}
       >
         <defs>
           <clipPath id={clipId}>
@@ -158,7 +179,7 @@ const PlotVisual: React.FC<{
           const py = mapY(tick);
           return (
             <g key={`y-${idx}`}>
-              <line x1={padL} y1={py} x2={padL + plotW} y2={py} stroke="#e2e8f0" strokeWidth="1" />
+              <line x1={padL} y1={py} x2={padL + plotW} y2={py} stroke={Math.abs(tick) < 1e-12 ? '#8194ad' : '#e2e8f0'} strokeWidth="1" />
               <text
                 x={padL - 8}
                 y={py + 3.5}
@@ -178,7 +199,7 @@ const PlotVisual: React.FC<{
           const px = mapX(tick);
           return (
             <g key={`x-${idx}`}>
-              <line x1={px} y1={padT} x2={px} y2={padT + plotH} stroke="#e2e8f0" strokeWidth="1" />
+              <line x1={px} y1={padT} x2={px} y2={padT + plotH} stroke={Math.abs(tick) < 1e-12 ? '#8194ad' : '#e2e8f0'} strokeWidth="1" />
               <text
                 x={px}
                 y={padT + plotH + 15}
@@ -239,10 +260,17 @@ const PlotVisual: React.FC<{
             );
           })}
 
+          {visual.xMin < 0 && visual.xMax > 0 && (
+            <line x1={mapX(0)} x2={mapX(0)} y1={padT} y2={padT+plotH} stroke="#8194ad" />
+          )}
+          {visual.yMin < 0 && visual.yMax > 0 && (
+            <line x1={padL} x2={padL+plotW} y1={mapY(0)} y2={mapY(0)} stroke="#8194ad" />
+          )}
           {/* Curves */}
           {curvePaths.map((curve, idx) => (
             <path
               key={`curve-${idx}`}
+              display={hidden.includes(idx) ? 'none' : undefined}
               d={curve.d}
               fill="none"
               stroke={curve.color}
@@ -252,6 +280,17 @@ const PlotVisual: React.FC<{
             />
           ))}
 
+          {trace !== undefined && (
+            <g>
+              <line x1={mapX(sampleX)} x2={mapX(sampleX)} y1={padT} y2={padT+plotH}
+                stroke="#475569" strokeDasharray="4 3" />
+              {values.map((value, i) => value !== null && !hidden.includes(i) &&
+                value >= visual.yMin && value <= visual.yMax && (
+                <circle key={i} cx={mapX(sampleX)} cy={mapY(value)} r="4.5"
+                  fill={curvePaths[i].color} stroke="#fff" strokeWidth="1.5" />
+              ))}
+            </g>
+          )}
           {/* Live Marker */}
           {markerPoint && (
             <g>
@@ -325,19 +364,35 @@ const PlotVisual: React.FC<{
         </text>
       </svg>
 
-      {curvePaths.length > 1 && (
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-2 text-[11.5px] text-slate-600">
-          {curvePaths.map((curve, idx) => (
-            <span key={idx} className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block w-3 h-0.5 rounded-full"
-                style={{ backgroundColor: curve.color }}
-              />
-              <span>{curve.label}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs px-2">
+        <button type="button" className="pip-copy-btn" disabled={zoom === 1}
+          aria-label="Zoom out plot" onClick={() => magnify(zoom / 2)}><Minus size={14} /></button>
+        <span>{zoom}×</span>
+        <button type="button" className="pip-copy-btn" disabled={zoom === 16}
+          aria-label="Zoom in plot" onClick={() => magnify(zoom * 2)}><Plus size={14} /></button>
+        <input type="range" min={0} max={1000} value={(trace ?? 0.5) * 1000}
+          className="min-w-16 flex-1" aria-label="Trace graph"
+          onChange={event => setTrace(Number(event.target.value) / 1000)} />
+        <button type="button" className="pip-copy-btn" onClick={() => {
+          setZoom(1); setCenter(0.5); setTrace(undefined); setHidden([]);
+        }}>Reset plot</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs tabular-nums">
+        <span>{trace === undefined ? 'Select a point to inspect' :
+          visual.xLabel + ' = ' + formatAxisTick(sampleX) + (visual.xUnit ? ' ' + visual.xUnit : '')}</span>
+        {curvePaths.map((curve, idx) => (
+          <button type="button" key={idx} aria-pressed={!hidden.includes(idx)}
+            className="inline-flex items-center gap-1.5 aria-[pressed=false]:opacity-50"
+            disabled={!hidden.includes(idx) && hidden.length === curvePaths.length - 1}
+            onClick={() => setHidden(old => old.includes(idx) ? old.filter(i => i !== idx) : [...old, idx])}>
+            <span className="inline-block w-3 h-0.5 rounded-full" style={{ backgroundColor: curve.color }} />
+            {curve.label}
+            {trace !== undefined && !hidden.includes(idx) &&
+              (values[idx] === null ? ' · undefined' :
+                ' = ' + formatAxisTick(values[idx]!) + (visual.yUnit ? ' ' + visual.yUnit : ''))}
+          </button>
+        ))}
+      </div>
     </div>
   );
 };

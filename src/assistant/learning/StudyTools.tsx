@@ -9,6 +9,7 @@ import Lab from './Lab';
 import LessonView from './LessonView';
 import Review from './Review';
 import {
+  replyMaterial,
   related,
   styles,
   levels,
@@ -38,7 +39,9 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     !pip.learningScope.startsWith('temporary.');
   const [prefs, setPrefs] = useState(() => (remember ? preferences(key) : defaults));
   const reply = policy.history ? pip.active.messages.find((m) => m.id === replyId) : undefined;
-  const [initial] = useState(() => (reply && recent([reply]).length ? reply.text.slice(0, 12000) : ''));
+  const [initial] = useState(() =>
+    reply && recent([reply]).length ? replyMaterial(reply.text.slice(0, 12000)) : '',
+  );
   const snippet = initial.match(/`{3}(?:py|python)\s*\n([\s\S]*?)\n`{3}/i)?.[1];
   const formula = initial.match(/(?:^|\n)\s*(?:y|f\(x\))\s*=\s*([^\n]{1,300})(?:\n|$)/i)?.[1];
   const [tab, setTab] = useState(0);

@@ -4,7 +4,7 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 
 | # | Area | Status | Evidence and remaining limits |
 |---|---|---|---|
-| 01 | Graphs and simulations | Complete | Lab.tsx and math.ts plot two real functions, coefficients, zoom, pan, trace, quadratic, wave and ideal projectile presets. |
+| 01 | Graphs and simulations | Complete | Lab.tsx and math.ts plot two real functions, coefficients, zoom, pan, trace, quadratic, wave and ideal projectile presets. InteractiveWidget.tsx adds keyboard tracing, curve toggles and zoom in ordinary replies. plot.ts splits curves across detected poles. |
 | 02 | SVG explanations | Partial | LessonView.tsx and SafeSvgRenderer.tsx offer interactive term nodes and sanitized chat diagrams. A directed sequence shows step order. Scientific illustration quality still depends on model output. |
 | 03 | Search and citations | Partial | External.tsx opens a confirmed browser search. lesson.ts accepts quotes only if found in a supplied excerpt. Automatic Search grounding is missing on this tier. A match does not verify a claim. |
 | 04 | Tutoring | Partial | Three styles, hints and answer reveal work. Eligible chat answers open as editable source material via Study this reply. Live multi-turn coaching is unverified. |

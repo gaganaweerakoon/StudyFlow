@@ -1,6 +1,8 @@
+import { plotSegments, zoomAt } from './plot';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  replyMaterial,
   related,
   offlineLesson,
   rank,
@@ -134,4 +136,20 @@ test('older relevant turns remain in chronological order without local or unfini
 test('local tangent rejects a corner while following a smooth curve', () => {
   assert.equal(fmt(derivative((x) => x * x, 3, 20)), '6');
   assert.ok(Number.isNaN(derivative(Math.abs, 0, 20)));
+});
+
+test('inline graphs leave gaps at sampled and unsampled poles without breaking steep lines', () => {
+  const bounds = { xMin: -1, xMax: 1, yMin: -5, yMax: 5 };
+  for (const expr of ['1/x', '1/(x-0.005)']) {
+    assert.equal(plotSegments(expr, bounds, {}).filter((p) => p.start).length, 2);
+  }
+  assert.equal(plotSegments('1200*(x-0.005)', bounds, {}).filter((p) => p.start).length, 1);
+  assert.deepEqual(zoomAt(bounds, 0.25, 0.5), { xMin: -0.75, xMax: 0.25, yMin: -2.5, yMax: 2.5 });
+});
+
+test('study replies ignore widget JSON and code when extracting terms', () => {
+  const text =
+    'Parabolas represent quadratic functions. Symmetry divides the curve into two halves.\ny = x^2 - 2\n```pip-interactive\n{"title":"Compare curves"}\n```';
+  assert.doesNotMatch(replyMaterial(text), /Compare curves/);
+  assert.match(offlineLesson('Curves', [{ label: 'reply', text }]).steps[0].question, /Fill the gap/);
 });

@@ -127,7 +127,27 @@ async function main() {
                         detailed: false,
                         reminder: 'none',
                       })
-                    : 'Parabolas represent quadratic functions. Symmetry divides the curve into two halves.\ny = x^2 - 2',
+                    : 'Parabolas represent quadratic functions. Symmetry divides the curve into two halves.\ny = x^2 - 2\n\n```pip-interactive\n' +
+                      JSON.stringify({
+                        title: 'Compare curves',
+                        controls: [
+                          { id: 'a', type: 'slider', label: 'Factor', min: 1, max: 4, step: 1, default: 1 },
+                        ],
+                        visual: {
+                          type: 'plot',
+                          xLabel: 'x',
+                          yLabel: 'y',
+                          xMin: -2,
+                          xMax: 2,
+                          yMin: -4,
+                          yMax: 4,
+                          curves: [
+                            { label: 'Parabola', expr: 'a*x^2-2' },
+                            { label: 'Line', expr: 'x' },
+                          ],
+                        },
+                      }) +
+                      '\n```',
             });
             args.events.onmessage({ type: 'usage', usage: { input: 90, output: 50, total: 140, cached: 0 } });
             args.events.onmessage({ type: 'done' });
@@ -235,6 +255,15 @@ async function main() {
     const input = page.locator('.pip-input textarea').first();
     await input.fill('Explain quadratics');
     await input.press('Enter');
+    const trace = page.getByRole('slider', { name: 'Trace graph' }).first();
+    await trace.focus();
+    await trace.press('ArrowRight');
+    await page.getByRole('button', { name: 'Zoom in plot' }).first().click();
+    await page.getByText('2×', { exact: true }).first().waitFor();
+    const line = page.getByRole('button', { name: /^Line =/ }).first();
+    await line.click();
+    await page.getByRole('button', { name: 'Line', exact: true, pressed: false }).first().waitFor();
+    await click('Reset plot');
     await click('Study this reply');
     assert.match(await mat.inputValue(), /Parabolas/);
     await click('Explore this equation in Graph & code');
