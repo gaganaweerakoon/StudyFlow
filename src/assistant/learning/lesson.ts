@@ -130,7 +130,9 @@ export function readSteps(data: unknown, sources: Source[]): Step[] {
       definition = field(s?.definition);
     if (!term || !definition || steps.some((t) => t.term === term)) continue;
     const quote = field(s.quote, 400);
-    const source = quote.length >= 10 ? sources.find((r) => r.text.includes(quote))?.label : undefined;
+    const matches =
+      quote.length >= 10 && !quote.includes('[removed]') ? sources.filter((r) => r.text.includes(quote)) : [];
+    const source = [...new Set(matches.map((r) => r.label))].join(' · ') || undefined;
     steps.push({
       term,
       definition,

@@ -48,6 +48,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const [topic, setTopic] = useState('');
   const [text, setText] = useState(initial);
   const [label, setLabel] = useState(initial ? 'Pip reply' : '');
+  const [references, setReferences] = useState<Source[]>([]);
   const [history, setHistory] = useState(false);
   const [docs, setDocs] = useState<Source[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
@@ -96,6 +97,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   );
   const sources = [
     ...(text.trim() ? [{ label: label || 'Pasted material', text }] : []),
+    ...references,
     ...pages.filter((s) => selected.includes(s.i)),
   ];
   const draft = requestFor(topic, prefs, sources, prior);
@@ -112,7 +114,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       return;
     }
     if (
-      (lesson || text || docs.length) &&
+      (lesson || text || docs.length || references.length) &&
       !window.confirm('Close Study Tools? Unsaved material and exam progress will be discarded.')
     )
       return;
@@ -138,6 +140,28 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     setLoading(true);
     try {
       if (file.size > 20000000) throw Error('Use a file under 20 MB.');
+      setPreview(false);
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        const { openPdf, readFileData, preparePages } = await import('../../notes/pdf');
+        setNotice('Opening PDF…');
+        const doc = await openPdf(await readFileData(file));
+        try {
+          // Extract only the text layer. Skip rendering and retaining every page as an image.
+          const pages = await preparePages(doc, false, (n, count) =>
+            setNotice('Reading page ' + n + ' of ' + count),
+          );
+          addPages(
+            file.name,
+            pages.map((page) => page.text),
+          );
+          const empty = pages.filter((p) => !p.text.trim()).length;
+          if (empty)
+            setNotice(empty + ' pages without readable text skipped. Paste a transcript to include them.');
+        } finally {
+          await doc.destroy();
+        }
+        return;
+      }
       const { convertUploadedFileToMarkdown } = await import('../../notes/fileToMarkdown');
       const doc = await convertUploadedFileToMarkdown(file, setNotice);
       addPages(file.name, doc.pdfSource?.pages?.map((p) => p.text) ?? [doc.markdown]);
@@ -391,7 +415,40 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   Source title or URL
                   <input value={label} maxLength={300} onChange={(e) => setLabel(e.target.value)} />
                 </label>
+                <button
+                  disabled={!text.trim() || !label.trim() || references.length >= 4 || text.length > 3000}
+                  onClick={() => {
+                    setReferences([...references, { text, label: label.trim() }]);
+                    setText('');
+                    setLabel('');
+                    setPreview(false);
+                  }}
+                >
+                  Keep excerpt and add another
+                </button>
+                <small>
+                  Keep up to four named excerpts of 3,000 characters each. The current material is included
+                  separately.
+                </small>
               </details>
+              {references.map((ref, i) => (
+                <section key={i}>
+                  <details>
+                    <summary>
+                      {ref.label} · {ref.text.length} characters
+                    </summary>
+                    <pre>{ref.text}</pre>
+                  </details>
+                  <button
+                    onClick={() => {
+                      setReferences(references.filter((_, index) => index !== i));
+                      setPreview(false);
+                    }}
+                  >
+                    Remove excerpt
+                  </button>
+                </section>
+              ))}
               {policy.files && (
                 <label>
                   Read a file locally
@@ -447,7 +504,8 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                             )
                           }
                         />
-                        {p.label} · {p.text.slice(0, 100)}…
+                        {p.label} · {p.text.slice(0, 100)}
+                        {p.text.length > 100 ? '…' : ''}
                       </label>
                     ))}
                   </div>

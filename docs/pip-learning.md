@@ -6,11 +6,11 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 |---|---|---|---|
 | 01 | Graphs and simulations | Complete | Lab.tsx and math.ts plot two real functions, coefficients, zoom, pan, trace, quadratic, wave and ideal projectile presets. InteractiveWidget.tsx adds keyboard tracing, curve toggles and zoom in ordinary replies. plot.ts splits curves across detected poles. |
 | 02 | SVG explanations | Partial | LessonView.tsx and SafeSvgRenderer.tsx offer interactive term nodes and sanitized chat diagrams. A directed sequence shows step order. Scientific illustration quality still depends on model output. |
-| 03 | Search and citations | Partial | External.tsx opens a confirmed browser search. lesson.ts accepts quotes only if found in a supplied excerpt. Automatic Search grounding is missing on this tier. A match does not verify a claim. |
+| 03 | Search and citations | Partial | External.tsx opens a confirmed browser search. Students can keep four named research excerpts alongside a document. lesson.ts lists all supplied excerpts containing a quote and rejects redaction placeholders. Automatic Search grounding is missing on this tier. A match does not verify a claim. |
 | 04 | Tutoring | Partial | Three styles, hints and answer reveal work. Eligible chat answers open as editable source material via Study this reply. Live multi-turn coaching is unverified. |
 | 05 | Reasoning | Partial | Quick, Guided and Deep map to LOW, MEDIUM and HIGH in both transports. Mocked and native request tests pass. Live quality remains unverified. |
 | 06 | Memory | Complete | Explicit device preferences use the Pip workspace scope. Temporary chats skip storage. Existing studyPreferences.ts handles conversational memory. |
-| 07 | Documents | Partial | Uses the Notes converter and ranks text pages locally. Up to five 3,000-character excerpts. Image-only pages need transcription. |
+| 07 | Documents | Partial | Uses the local PDF text layer without generating page images. Ranks pages locally. The browser fixture verifies page selection and excludes PDF bytes. Up to five 3,000-character excerpts. Image-only pages need transcription. |
 | 08 | Notes and materials | Complete | LessonView.tsx creates a note with recall prompts, cards and an exam through existing workspace APIs. |
 | 09 | Quizzes | Complete | Timed exact-choice grading, answer feedback and missed-only retries. Each round uses its own denominator. |
 | 10 | Flashcards | Complete | Due review goes through AppContext.reviewFlashcard and the existing spaced repetition scheduler. |
@@ -24,6 +24,13 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 | 18 | Long context | Partial | Existing replyRecovery.ts checkpoints chat. Study Tools ranks up to 200 turns and selects up to four chronologically ordered excerpts. Opt-in session recovery keeps two or more completed steps across reloads in the same workspace tab. The current unfinished step and source labels are omitted. |
 | 19 | Offline learning | Complete | Term-definition lessons, extractive gap questions from prose and local practice work without Gemini. |
 | 20 | API optimization | Partial | Settings compares measured attempts and provider-reported usage with configurable caps. Lessons pick an eligible free model or respect a manual selection, with one reviewed call and no automatic retry. Other devices, unknown usage and future token costs cannot be enforced locally. |
+
+## Missing or unverified
+
+- Google Search grounding remains disabled for the current free models. Search opens externally after confirmation. Citations refer to text the student supplies.
+- No live key was configured for this verification. Mocked requests verify the outbound payload and response handling. Free-model availability, real responses and project quotas require live validation.
+- The browser fixture exercises the production Offline frontend against disposable IPC. Installed Windows WebView, key storage, downloads, and native persistence were not exercised.
+- Session recovery saves complete steps when enabled. It cannot recover incomplete JSON fields or a running exam after a reload.
 
 ## Provider review
 

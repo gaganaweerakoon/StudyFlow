@@ -153,3 +153,19 @@ test('study replies ignore widget JSON and code when extracting terms', () => {
   assert.doesNotMatch(replyMaterial(text), /Compare curves/);
   assert.match(offlineLesson('Curves', [{ label: 'reply', text }]).steps[0].question, /Fill the gap/);
 });
+
+test('evidence labels match only selected sources and never treat redaction as evidence', () => {
+  const row = { term: 'Ion', definition: 'A charged particle', quote: 'A charged particle' };
+  const refs = [
+    ...sources,
+    { label: 'Second text', text: 'A charged particle.' },
+    { label: 'Unrelated', text: 'Another subject' },
+  ];
+  assert.equal(readSteps({ steps: [row] }, refs)[0].source, 'Page 1 · Second text');
+  assert.equal(
+    readSteps({ steps: [{ ...row, quote: '[removed] material' }] }, [
+      { label: 'Passage', text: '[removed] material' },
+    ])[0].source,
+    undefined,
+  );
+});

@@ -14,12 +14,49 @@ const server = createServer((req, res) => {
     {
       '.html': 'text/html',
       '.js': 'application/javascript',
+      '.mjs': 'application/javascript',
       '.css': 'text/css',
       '.wasm': 'application/wasm',
     }[path.extname(file)] || 'application/octet-stream',
   );
   fs.createReadStream(file).pipe(res);
 });
+// Tiny, text-layer-only PDF fixture. All content is ASCII so string offsets are byte offsets.
+function pagesPdf(lines) {
+  const children = lines.map((_, i) => 4 + 2 * i + ' 0 R');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [' + children.join(' ') + '] /Count ' + lines.length + ' >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (const line of lines) {
+    const content = 'BT /F1 12 Tf 30 250 Td (' + line + ') Tj ET';
+    objects.push(
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
+        (objects.length + 2) +
+        ' 0 R >>',
+      '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream',
+    );
+  }
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((obj, i) => {
+    const start = pdf.length;
+    pdf += i + 1 + ' 0 obj\n' + obj + '\nendobj\n';
+    return String(start).padStart(10, '0') + ' 00000 n \n';
+  });
+  const xref = pdf.length;
+  pdf +=
+    'xref\n0 ' +
+    (objects.length + 1) +
+    '\n0000000000 65535 f \n' +
+    offsets.join('') +
+    'trailer\n<< /Size ' +
+    (objects.length + 1) +
+    ' /Root 1 0 R >>\nstartxref\n' +
+    xref +
+    '\n%%EOF\n';
+  return Buffer.from(pdf);
+}
 async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -233,7 +270,21 @@ async function main() {
     await dlg.getByText(/2 due for review/).waitFor();
     await click('Learn');
     await field.fill('Atoms');
-    await mat.fill('A charged particle. Email demo@example.org');
+    await click('Research and sources');
+    await mat.fill('Positive ions lose electrons.');
+    await dlg.getByLabel('Source title or URL').fill('Lab notebook');
+    await click('Keep excerpt and add another');
+    await mat.fill('Email demo@example.org');
+    await dlg.locator('input[type=file]').setInputFiles({
+      name: 'Particles.pdf',
+      mimeType: 'application/pdf',
+      buffer: pagesPdf(['Private unrelated material', 'Atoms and ions. A charged particle.']),
+    });
+    const pages = dlg.locator('.st-excerpts label');
+    await pages.first().waitFor();
+    assert.match(await pages.first().innerText(), /page 2/);
+    await pages.nth(1).locator('input').uncheck();
+
     await dlg.getByLabel(/Keep completed Gemini steps/).check();
     await click('Preview Gemini request');
     assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
@@ -241,6 +292,10 @@ async function main() {
     await dlg.getByText(/Quote matched/).waitFor();
     const calls = await page.evaluate(() => window.calls);
     assert.equal(calls.length, 1);
+    assert.match(calls[0].context, /Positive ions lose electrons/);
+    assert.match(calls[0].context, /Particles.pdf · page 2/);
+    assert.doesNotMatch(calls[0].context, /Private unrelated|page 1|pdfBase64/);
+    assert.equal(calls[0].documents, undefined);
     assert.equal(calls[0].thinkingLevel, 'MEDIUM');
     assert.equal(calls[0].studyGeneration, 'lesson');
     assert.deepEqual(calls[0].history, []);
