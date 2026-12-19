@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.6';
+export const APP_VERSION = '2.1.7';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.7',
+    date: '19 December 2026',
+    title: 'Study with Pip using lessons, graphs and practice tests',
+    highlights: [
+      'Select Study this reply or open Study Tools to turn an explanation or your own text into practice questions.',
+      'Explore equations and simulations, trace points and run short MicroPython programs offline.',
+      'Practice with flashcards, take a timed quiz and review the questions you missed.',
+      'For an optional Gemini lesson, choose a teaching style and review the excerpts before sending. Track usage and set limits in Settings.',
+    ],
+  },
   {
     version: '2.1.6',
     date: '19 December 2026',

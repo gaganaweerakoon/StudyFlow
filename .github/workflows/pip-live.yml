@@ -31,6 +31,10 @@ jobs:
           trap 'kill "$VITE_PID"' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/tests/pip/ -o /dev/null
           PIP_DRIVER="$DRIVER" node tests/pip/acceptance.cjs
+      - name: Exercise Study Tools in the production Offline frontend
+        run: |
+          bun run build:offline
+          PIP_DRIVER="$RUNNER_TEMP/pip-driver/node_modules/playwright-core" node offline/pip-learning.cjs
   multilingual:
     if: ${{ !inputs.browser_only }}
     runs-on: ubuntu-latest
@@ -44,7 +48,7 @@ jobs:
         with:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
-      - name: Measure multilingual routing, first reply time and tokens
+      - name: Verify multilingual routing, latency, tokens and a structured lesson
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node --import tsx tests/pip/multilingualLive.ts

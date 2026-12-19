@@ -11,14 +11,13 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 - **New installation** — Open the [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) and download the Windows file ending in `_x64-setup.exe`.
 - **Already installed** — Open **Settings → Updates & About → Check for updates**. Choose **Download Update**, then **Restart & Update**. StudyFlow verifies the updater signature and saves a safety copy before installation.
 
-The [v2.1.3 release](https://github.com/gaganaweerakoon/StudyFlow/releases/tag/v2.1.3) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
+The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
-### What changed in 2.1.3
+### What's new in the 2.1.7 release candidate
 
-- Set text zoom from **90% to 130%** and choose separate fonts for the interface and numbers.
-- Let **Smart Accent** follow the subject you’re studying, or keep a fixed accent.
-- Open recordings from **Pip → Today** in your browser. Chart tooltips now show at most two decimal places.
-- Move your workspace to another PC with **Export SQLite Database** and preview the file before restoring.
+- Open **Study Tools** in Pip or select **Study this reply** to make practice material from an explanation.
+- Trace functions, change simulation parameters and run short MicroPython programs offline.
+- Review selected text and PDF excerpts before sending an optional lesson request to Gemini. Check usage and set local limits in Settings.
 
 ## Feature tour
 

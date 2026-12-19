@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { streamProvider } from '../../server/studyAssistantProviders';
 import { PROVIDERS, type ChatRequest } from '../../src/assistant/protocol';
+import { defaults, levels, readSteps, requestFor } from '../../src/assistant/learning/lesson';
 import { interpretTurn } from '../../src/assistant/turnMeaning';
 
 const key = process.env.GEMINI_API_KEY;
@@ -53,3 +54,34 @@ for (const item of corpus) {
 }
 
 assert.equal(failures, 0, 'Live multilingual Pip cases failed');
+
+// One synthetic lesson exercises the same prompt, JSON schema, thinking level and
+// parser used in Study Tools. Never print provider errors, bodies or credentials.
+const prefs = { ...defaults, depth: 'Quick' as const };
+const draft = requestFor('The three common states of matter', prefs, [{
+  label: 'Class handout',
+  text: 'A solid keeps its shape. A liquid takes the shape of its container. A gas expands to fill its container.',
+}], []);
+let body = '';
+let complete = false;
+let tokens = 0;
+let validSteps = 0;
+let errorStatus: number | undefined;
+try {
+  for await (const event of streamProvider({
+    ...config, prompt: draft.prompt, context: draft.context, history: [], maxOutput: 16384,
+    studyGeneration: 'lesson', thinkingLevel: levels[prefs.depth], workspaceActions: false, allowedTools: [],
+  }, key, AbortSignal.timeout(60_000))) {
+    if (event.type === 'error') {
+      errorStatus = event.status;
+      break;
+    }
+    if (event.type === 'action' || event.type === 'image') break;
+    if (event.type === 'text') body += event.text;
+    if (event.type === 'usage') tokens += event.usage.total;
+    if (event.type === 'done') complete = !event.truncated;
+  }
+  if (complete) validSteps = readSteps(JSON.parse(body), draft.excerpts).length;
+} catch { /* A failed stream or invalid JSON leaves the lesson unusable. */ }
+console.log(JSON.stringify({ case: 'study-tools-lesson', validSteps, totalTokens: tokens, complete, errorStatus }));
+assert.ok(complete && tokens > 0 && validSteps >= 2, 'Live Study Tools lesson failed');

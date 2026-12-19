@@ -28,8 +28,8 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 ## Missing or unverified
 
 - Google Search grounding remains disabled for the current free models. Search opens externally after confirmation. Citations refer to text the student supplies.
-- No live key was configured for this verification. Mocked requests verify the outbound payload and response handling. Free-model availability, real responses and project quotas require live validation.
-- The browser fixture exercises the production Offline frontend against disposable IPC. Installed Windows WebView, key storage, downloads, and native persistence were not exercised.
+- A successful live run verifies the selected model and repository test project at that time. Other models, quotas and teaching quality across turns need separate evaluation.
+- The Windows acceptance fixture uses a disposable app identifier and test credentials. Installed upgrades, production key storage and signed update downloads are separate release checks.
 - Session recovery saves complete steps when enabled. It cannot recover incomplete JSON fields or a running exam after a reload.
 
 ## Provider review
@@ -41,6 +41,12 @@ Checked Google's [pricing](https://ai.google.dev/gemini-api/docs/pricing), [thin
 The existing Study Lab Pyodide worker depends on a CDN and a JavaScript bridge. Pip instead loads the pinned [MicroPython WebAssembly port](https://github.com/micropython/micropython/tree/v1.29.0/ports/webassembly) from the app bundle on first execution. Only the WASM asset is used. The custom host in python.ts exposes output, time, pseudorandom numbers and internal interpreter calls. Filesystem operations return errors. Browser and network bridges are absent. Each run gets a disposable worker, a 1 MiB Python heap, 32,000 bytes each for source and output, a 15 second startup deadline and a 2.5 second run deadline. Printed output is plain text. Review the WASM imports and ABI before changing the pinned version. Chromium checks worker termination and a fresh execution using graph data. This is a limited educational runtime, not an audited system sandbox.
 
 ## Verification
+
+Run [Pip live Gemini and Windows persistence](https://github.com/gaganaweerakoon/StudyFlow/actions/workflows/pip-live.yml) on the candidate branch with **browser_only** unchecked. Verify all three jobs on the same commit before release.
+
+- The browser job exercises chat and the production Offline frontend with simulated IPC and Gemini responses. It checks six downloads, saved practice, local Python timeouts, PDF excerpt privacy and lesson recovery.
+- The multilingual job uses the repository test key with synthetic prompts. It checks six language and routing cases, then streams one Quick lesson through the production JSON schema and parser. It reports counts and timings without logging lesson content.
+- The Windows job runs Rust and companion tests, then builds a temporary WebView app without an installer. It checks that a Sinhala clarification produces one PDF-based note with linked flashcards in SQLite and leaves the calendar unchanged.
 
 Use the pinned Bun version and frozen lockfile. Run the following from the checkout with Node and Rust available. The browser fixture uses disposable Tauri IPC, rejects external requests and accepts PIP_DRIVER and PIP_CHROMIUM paths if Playwright or Chromium is installed externally.
 

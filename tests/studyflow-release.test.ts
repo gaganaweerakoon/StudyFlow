@@ -1,5 +1,6 @@
 import { hasOverlaySession, overlayDisplay } from '../src/utils/focusOverlay';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
 
@@ -36,6 +37,7 @@ import {
 } from '../src/desktop/databaseImport';
 import {
   APP_VERSION,
+  RELEASE_CHANGELOG,
   buildUpdateNotificationId,
   compareSemver,
   formatBytes,
@@ -443,8 +445,21 @@ test('Overnight sleep normalizer is idempotent', () => {
 // ---------------------------------------------------------------------------
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
+test('Updater, desktop builds and changelog agree on the release version', () => {
+  assert.equal(APP_VERSION, '2.1.7');
+  assert.equal(RELEASE_CHANGELOG[0].version, APP_VERSION);
+  for (const file of ['package.json', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.offline.conf.json']) {
+    const manifest = JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'));
+    assert.equal(manifest.version, APP_VERSION, file);
+  }
+  for (const file of ['Cargo.toml', 'Cargo.lock']) {
+    const cargo = readFileSync(new URL('../src-tauri/' + file, import.meta.url), 'utf8');
+    assert.equal(cargo.match(/^name = "studyflow"\r?\nversion = "([^"]+)"/m)?.[1], APP_VERSION, file);
+  }
+});
+
 test('Updater semver comparison handles prereleases and versions accurately', () => {
-  assert.equal(APP_VERSION, '2.1.6');
+  assert.equal(isNewerVersion(APP_VERSION, '2.1.6'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.1.5'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.1.4'), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.1.3'), true);
