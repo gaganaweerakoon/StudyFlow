@@ -1,0 +1,49 @@
+name: StudyFlow relay one-time deployment
+on:
+  push:
+    branches: [feature/chatgpt-connect]
+    paths: ['.github/workflows/studyflow-relay-once.yml']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.before == '1e921d8e031bd2518165b86e5b8825a8a3bf61d2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: studyflow-relay-one-time
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Verify relay and pinned bundle
+        run: |
+          npm ci --prefix relay --no-audit --no-fund
+          (cd relay && node --test relay.test.mjs)
+          node relay/build.mjs https://studyflow-connect.gaganaweerakoon.workers.dev
+          git diff --exit-code -- src/chatgpt/config.json src-tauri/tauri.offline.conf.json relay/wrangler.jsonc
+          (cd relay && ./node_modules/.bin/wrangler deploy --dry-run)
+      - name: Deploy to Workers Free
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STUDYFLOW_RELAY_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b6bffbe362bc292e8e5888660b486cb1
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          ./node_modules/.bin/wrangler deploy
+      - name: Check deployment and hosted download
+        run: |
+          origin=https://studyflow-connect.gaganaweerakoon.workers.dev
+          curl --fail --silent --show-error --retry 4 --retry-delay 3 "$origin/.well-known/oauth-authorization-server" -o /tmp/studyflow-issuer.json
+          jq -e --arg origin "$origin" '.issuer == $origin and .authorization_endpoint == ($origin + "/authorize") and .token_endpoint == ($origin + "/token") and .registration_endpoint == ($origin + "/register") and (.scopes_supported | index("offline_access") != null)' /tmp/studyflow-issuer.json
+          curl --fail --silent --show-error "$origin/.well-known/oauth-protected-resource/mcp" -o /tmp/studyflow-resource.json
+          jq -e --arg origin "$origin" '.resource == ($origin + "/mcp") and (.authorization_servers | index($origin) != null)' /tmp/studyflow-resource.json
+          hash=$(jq -r .sha256 src/chatgpt/config.json)
+          curl --fail --silent --show-error -D /tmp/studyflow-headers.txt -H 'Origin: https://app.studyflow.test' "$origin/$hash.js" -o /tmp/studyflow-addon.js
+          printf '%s  /tmp/studyflow-addon.js\n' "$hash" | sha256sum -c -
+          test "$(wc -c < /tmp/studyflow-addon.js)" -eq "$(jq -r .size src/chatgpt/config.json)"
+          grep -i '^access-control-allow-origin: \*' /tmp/studyflow-headers.txt
+          test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$origin/mcp")" = 401
