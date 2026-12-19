@@ -4,14 +4,45 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { createHash, randomBytes } from 'node:crypto';
 
-test(
+// Local instrumentation only. Count operations without inspecting keys or values.
+const meter = `
+  import worker from './worker.mjs';
+  export { Room } from './worker.mjs';
+  export default {
+    async fetch(req, env, ctx) {
+      let writes = 0, blocked = false;
+      const kv = new Proxy(env.OAUTH_KV, {
+        get(target, name) {
+          if (typeof target[name] !== 'function') return target[name];
+          return (...args) => {
+            if (name === req.headers.get('Test-KV-Failure')) {
+              blocked = true;
+              throw new Error('Simulated free limit');
+            }
+            if (name === 'put') writes++;
+            return target[name](...args);
+          };
+        }
+      });
+      const res = await worker.fetch(req, { ...env, OAUTH_KV: kv }, ctx);
+      if (res.webSocket) return res;
+      const copy = new Response(res.body, res);
+      copy.headers.set('Test-KV-Writes', String(writes));
+      copy.headers.set('Test-KV-Blocked', String(blocked));
+      return copy;
+    }
+  };
+`;
+
+for (const metered of [false, true]) test(
+  metered ? 'Free KV write budget and recovery from simulated quota exhaustion' :
   'ChatGPT transport, browser consent, renewal, isolation and reconnect',
   { timeout: 30000 },
   async (t) => {
     const origin = 'https://example.workers.dev';
     const script = (
       await build({
-        entryPoints: ['worker.mjs'],
+        ...(metered ? { stdin: { contents: meter, resolveDir: process.cwd() } } : { entryPoints: ['worker.mjs'] }),
         external: ['cloudflare:*'],
         bundle: true,
         format: 'esm',
@@ -36,7 +67,12 @@ test(
       }),
     );
     t.after(() => mf.dispose());
-    const fetch = (path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+    let writes = 0;
+    const fetch = async (path, init = {}) => {
+      const res = await mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+      if (metered) writes += Number(res.headers.get('Test-KV-Writes'));
+      return res;
+    };
     const post = (path, body, headers = {}) =>
       fetch(path, {
         method: 'POST',
@@ -55,6 +91,16 @@ test(
     assert.ok(meta.authorization_response_iss_parameter_supported);
     const redirect_uri = 'https://chatgpt.com/connector_platform_oauth_redirect';
     assert.equal((await post('/register', { redirect_uris: ['https://evil.invalid/'] })).status, 400);
+    if (metered) {
+      const unavailable = await post('/register', {
+        client_name: 'Disposable test',
+        redirect_uris: [redirect_uri],
+        token_endpoint_auth_method: 'none',
+      }, { 'Test-KV-Failure': 'put' });
+      assert.equal(unavailable.headers.get('Test-KV-Blocked'), 'true');
+      assert.ok(unavailable.status >= 400);
+      assert.doesNotMatch(await unavailable.text(), /client_id|client_secret|Simulated free limit/);
+    }
     const client = await (
       await post('/register', {
         client_name: 'ChatGPT',
@@ -114,10 +160,13 @@ test(
         body,
       });
     };
+    if (metered) assert.equal(writes, 1);
     const approved = await consent(hello.code);
     assert.equal(approved.status, 302, await approved.text());
     const code = new URL(approved.headers.get('Location')).searchParams.get('code');
+    const registrationAndConsent = writes;
     assert.equal((await consent(hello.code)).status, 400);
+    const beforeExchange = writes;
     const exchange = async (args) => {
       const response = await fetch('/token', {
         method: 'POST',
@@ -131,12 +180,24 @@ test(
       ws.addEventListener('message', (e) => resolve(JSON.parse(e.data)), { once: true }),
     );
     const creds = await exchange({ grant_type: 'authorization_code', code, redirect_uri, code_verifier });
+    if (metered) assert.equal(registrationAndConsent + writes - beforeExchange, 5);
+    const beforeRenewal = writes;
     assert.ok(creds.refresh_token);
     assert.equal((await connected).status, 'linked');
     const { access_token, refresh_token } = await exchange({
       grant_type: 'refresh_token',
       refresh_token: creds.refresh_token,
     });
+    if (metered) {
+      assert.equal(writes - beforeRenewal, 2);
+      const unavailable = await post('/mcp', {
+        jsonrpc: '2.0', id: 1, method: 'tools/list',
+      }, { authorization: 'Bearer ' + access_token, 'Test-KV-Failure': 'get' });
+      assert.equal(unavailable.headers.get('Test-KV-Blocked'), 'true');
+      assert.ok(unavailable.status >= 400);
+      assert.doesNotMatch(await unavailable.text(), /study_overview|create_note|Simulated free limit/);
+    }
+    const beforeTools = writes;
     const call = async (method, params) => (await rpc(method, params, access_token)).json();
     assert.ok((await call('initialize')).result.capabilities.tools);
     assert.equal((await call('tools/list')).result.tools.length, 5);
@@ -155,6 +216,8 @@ test(
     const write = { name: 'create_note', arguments: { subject: 'Chemistry', title: 'Test', content: 'Fixture' } };
     const saved = await call('tools/call', write);
     assert.equal(JSON.parse(saved.result.content[0].text).answered, 'create_note');
+
+    if (metered) assert.equal(writes, beforeTools);
 
     // A separate OAuth grant must not have write access, even if the PC would permit a note.
     query.set('scope', 'study.read offline_access');
