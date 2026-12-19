@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
-// One object per random installation key. No durable messages or study records.
+// Desktop rooms never persist study records. Separate review-only objects
+// store disposable sample notes until the session alarm.
 // Only the keyed desktop can attach a socket. OAuth receives a separate random grant.
 export class Room extends DurableObject {
   pending = new Map();
@@ -37,7 +38,32 @@ export class Room extends DurableObject {
     });
   }
 
-  alarm() {
+  async saveReviewNote(expires, draft) {
+    const kv = this.ctx.storage.kv;
+    if (kv.get('state') || !Number.isSafeInteger(expires) || expires <= Date.now())
+      return { error: 'Inactive demo.' };
+    // Schedule cleanup before persisting anything. Never extend the original deadline.
+    await this.ctx.storage.setAlarm(expires);
+    const demo = kv.get('demo') ?? { expires, notes: [] };
+    if (demo.expires !== expires || Date.now() >= expires) return { error: 'Demo ended.' };
+    if (
+      demo.notes.some(
+        (n) => n.subjectId === draft.subjectId && n.title === draft.title && n.content === draft.content,
+      )
+    )
+      return { saved: true, duplicate: true };
+    if (demo.notes.length >= 12) return { error: 'Demo full. Reconnect to reset it.' };
+    demo.notes.push(draft);
+    if (JSON.stringify(demo.notes).length > 100000) return { error: 'Demo full. Reconnect to reset it.' };
+    kv.put('demo', demo);
+    return { saved: true, duplicate: false };
+  }
+
+  async alarm() {
+    if (!this.ctx.storage.kv.get('state')) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
     if (!this.ctx.storage.kv.get('state')?.linked) {
       for (const socket of this.ctx.getWebSockets()) socket.send(JSON.stringify({ status: 'expired' }));
       this.ctx.storage.kv.put('state', { expired: true });
