@@ -2,7 +2,7 @@ name: StudyFlow ChatGPT disposable Windows check
 on:
   push:
     branches: [feature/chatgpt-connect]
-    paths: ['.github/workflows/studyflow-chatgpt-windows.yml', 'relay/windows.mjs']
+    paths: ['.github/workflows/studyflow-chatgpt-windows.yml', 'relay/windows.mjs', 'relay/windows-ui.py']
 permissions:
   contents: read
 jobs:
@@ -40,7 +40,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm ci --prefix relay --no-audit --no-fund
+          python -m pip install pywinauto==0.6.9
       - name: Build offline executable without bundling or signing
         run: bun run tauri build --debug --no-bundle --config src-tauri/tauri.offline.conf.json -- --locked --no-default-features --features offline
       - name: Check WebView2, Windows Credential Manager and the deployed relay
