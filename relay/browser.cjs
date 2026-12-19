@@ -37,7 +37,8 @@ async function run() {
     { stdio: 'ignore' },
   );
   let requests = 0,
-    tamper = true;
+    tamper = true,
+    truncate = false;
   const server = https.createServer(
     { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
     (req, res) => {
@@ -46,7 +47,7 @@ async function run() {
       if (tamper) bytes[0] ^= 1;
       res
         .writeHead(200, { 'Content-Type': 'application/javascript', 'Access-Control-Allow-Origin': '*' })
-        .end(bytes);
+        .end(truncate ? bytes.subarray(1) : bytes);
     },
   );
   let outage = false;
@@ -221,6 +222,29 @@ async function run() {
     assert.equal(requests, count);
     assert.deepEqual(await request('create_note', note), { saved: true, duplicate: true });
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.workspace).data.notes.length), 1);
+    // Reopen after an on-disk mutation. Neither the corrupt cache hit nor a
+    // truncated replacement should reach a worker or replace the pairing.
+    const connections = sockets.length;
+    await page.evaluate(async () => {
+      const cache = await caches.open('studyflow-chatgpt');
+      const [entry] = await cache.keys();
+      const bytes = new Uint8Array(await (await cache.match(entry)).arrayBuffer());
+      bytes[0] ^= 1;
+      await cache.put(entry, new Response(bytes));
+    });
+    truncate = true;
+    await settings();
+    await card.getByText(/Could not load/).waitFor();
+    assert.equal(requests, count + 1);
+    assert.equal(sockets.length, connections);
+    assert.equal(await page.evaluate(async () =>
+      (await (await caches.open('studyflow-chatgpt')).keys()).length), 0);
+    truncate = false;
+    await card.getByText('Retry', { exact: true }).click();
+    await card.getByText('Connected on this PC').waitFor();
+    assert.equal(requests, count + 2);
+    assert.equal((await request('study_overview')).rows[0].subject, 'Chemistry');
+    console.log('PASS corrupt cache eviction, short download rejection and verified recovery');
     await remove();
     await card.getByText('Optional download').waitFor();
     assert.equal(await page.evaluate(() => localStorage.fixture), undefined);
