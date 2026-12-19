@@ -2,7 +2,7 @@ import { isExactObjectiveAnswer } from '../../utils/objectiveQuiz';
 import { gradePracticeTest } from '../../utils/studyLogic';
 import { geminiActivity } from '../geminiMeter';
 import { GEMINI_CHAT_MODELS } from '../protocol';
-import { snapshot } from '../outbound';
+import { recent, snapshot, type OutboundChatMessage } from '../outbound';
 import type { AssistantSettings, UsageEntry } from '../usage';
 import type { PracticeAttempt, QuizQuestion } from '../../types/studyflow';
 
@@ -68,6 +68,19 @@ export function rank(sources: Source[], query: string) {
     .filter((s) => s.text.trim())
     .sort((a, b) => b.score - a.score);
 }
+// Apply the same privacy exclusions as normal chat before ranking older messages.
+// Return selected excerpts in conversation order, with newer turns winning ties.
+export function related(messages: OutboundChatMessage[], topic: string) {
+  const candidates = messages
+    .slice(-200)
+    .flatMap((m) => recent([m]))
+    .map((m) => ({ label: m.role, text: m.text }))
+    .reverse();
+  return rank(candidates, topic)
+    .slice(0, 4)
+    .sort((a, b) => b.i - a.i);
+}
+
 export function requestFor(topic: string, p: Preferences, sources: Source[], history: Source[]) {
   const prompt = [
     styles[p.style],
@@ -154,6 +167,42 @@ export function partialSteps(body: string, sources: Source[]) {
   }
   return readSteps({ steps: rows }, sources);
 }
+// Extractive fallback. Do not generate facts or send prose to an API.
+function clozeRows(sources: Source[]) {
+  const rows = [];
+  const used = new Set<string>();
+  const filler =
+    /^(?:that|with|from|they|have|when|will|while|which|this|these|those|through|their|where|because|into|about|there|being|using|during|between|within|also|then|other|more|often|than|such|only|very|each|some|most)$/i;
+  for (const source of sources) {
+    const prose = source.text.replace(/`{3}[\s\S]*?`{3}/g, '');
+    for (const sentence of prose.split(/(?<=[.!?。！？])\s+|\n+/)) {
+      const text = sentence.trim();
+      if (text.length < 20 || text.length > 400 || /https?:\/\//i.test(text)) continue;
+      const words = [...text.matchAll(/[\p{L}][\p{L}\p{M}-]{3,49}/gu)];
+      const target = words
+        .filter(
+          ([w]) =>
+            !filler.test(w) &&
+            !used.has(w.toLowerCase()) &&
+            words.filter(([v]) => v.toLowerCase() === w.toLowerCase()).length === 1,
+        )
+        .sort((a, b) => b[0].length - a[0].length)[0];
+      if (!target) continue;
+      const term = target[0];
+      used.add(term.toLowerCase());
+      rows.push({
+        term,
+        definition: text,
+        question:
+          'Fill the gap — ' + text.slice(0, target.index) + '____' + text.slice(target.index! + term.length),
+        quote: text,
+        hint: 'The missing word has ' + [...term].length + ' letters.',
+      });
+      if (rows.length === 12) return rows;
+    }
+  }
+  return rows;
+}
 export function offlineLesson(title: string, sources: Source[]): Lesson {
   const rows = sources.flatMap((s) =>
     s.text
@@ -175,7 +224,8 @@ export function offlineLesson(title: string, sources: Source[]): Lesson {
       })
       .filter(Boolean),
   );
-  const steps = readSteps({ steps: rows }, sources);
+  let steps = readSteps({ steps: rows }, sources);
+  if (steps.length < 2) steps = readSteps({ steps: clozeRows(sources) }, sources);
   if (steps.length < 2)
     throw Error(
       'Enter at least two distinct terms, each on its own line, like “Osmosis: movement of water”.',

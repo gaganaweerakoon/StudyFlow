@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analyze, fmt, roots, run, value, type Fn } from './math';
+import { analyze, fmt, roots, run, value, derivative, type Fn } from './math';
 import { download, svgFile, table } from './download';
 
 const presets = {
@@ -58,9 +58,10 @@ function curve(f: Fn, min: number, span: number, Y: Fn) {
   }
   return path;
 }
-export default function Lab({ active }: { active: boolean }) {
+export default function Lab({ active, formula }: { active: boolean; formula?: string }) {
   const [preset, setPreset] = useState<Preset>('Quadratic');
-  const [view, setView] = useState(presets.Quadratic);
+  const [view, setView] = useState({ ...presets.Quadratic, f: formula || presets.Quadratic.f });
+  const [tangent, setTangent] = useState(false);
   const [g, setG] = useState('');
   const [trace, setTrace] = useState(0.5);
   const [play, setPlay] = useState(false);
@@ -92,6 +93,7 @@ export default function Lab({ active }: { active: boolean }) {
   }, [play, active]);
   const tx = min + trace * span,
     ty = plot.fn(tx);
+  const slope = tangent ? derivative(plot.fn, tx, span) : NaN;
   const change = (p: Partial<typeof view>) => setView((v) => ({ ...v, ...p }));
   function reset(k: Preset) {
     setPreset(k);
@@ -204,6 +206,14 @@ export default function Lab({ active }: { active: boolean }) {
         {Number.isFinite(ty) && Math.abs(Y(ty)) < H * 3 && (
           <g>
             <path d={'M' + X(tx) + ' 0v360'} stroke="#19665b" strokeDasharray="4 5" />
+            {Number.isFinite(slope) && (
+              <path
+                d={'M0 ' + Y(ty + slope * (min - tx)) + ' L720 ' + Y(ty + slope * (max - tx))}
+                stroke="#098471"
+                strokeDasharray="8 4"
+                strokeWidth="2"
+              />
+            )}
             <circle cx={X(tx)} cy={Y(ty)} r="7" fill="#098471" stroke="white" strokeWidth="2" />
           </g>
         )}
@@ -222,8 +232,13 @@ export default function Lab({ active }: { active: boolean }) {
             setTrace(+e.target.value);
           }}
         />
+        <label>
+          <input type="checkbox" checked={tangent} onChange={(e) => setTangent(e.target.checked)} />
+          Tangent
+        </label>
         <output>
-          x = {fmt(tx)} · f = {fmt(ty)} {g && ' · g = ' + fmt(plot.second(tx))}
+          {tangent && 'Slope ≈ ' + fmt(slope) + ' · '}x = {fmt(tx)} · f = {fmt(ty)}{' '}
+          {g && ' · g = ' + fmt(plot.second(tx))}
         </output>
       </div>
       <small>

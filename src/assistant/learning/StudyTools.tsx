@@ -9,6 +9,7 @@ import Lab from './Lab';
 import LessonView from './LessonView';
 import Review from './Review';
 import {
+  related,
   styles,
   levels,
   preferences,
@@ -25,7 +26,7 @@ import {
 import './tools.css';
 
 const tabs = ['Learn', 'Graph & code', 'Review & plan'];
-export default function StudyTools({ close }: { close: () => void }) {
+export default function StudyTools({ close, replyId }: { close: () => void; replyId?: string }) {
   const pip = useAssistant();
   const app = useApp();
   const policy = pip.learningPolicy;
@@ -36,10 +37,13 @@ export default function StudyTools({ close }: { close: () => void }) {
     !pip.active.temporary &&
     !pip.learningScope.startsWith('temporary.');
   const [prefs, setPrefs] = useState(() => (remember ? preferences(key) : defaults));
+  const reply = policy.history ? pip.active.messages.find((m) => m.id === replyId) : undefined;
+  const [initial] = useState(() => (reply && recent([reply]).length ? reply.text.slice(0, 12000) : ''));
+  const formula = initial.match(/(?:^|\n)\s*(?:y|f\(x\))\s*=\s*([^\n]{1,300})(?:\n|$)/i)?.[1];
   const [tab, setTab] = useState(0);
   const [topic, setTopic] = useState('');
-  const [text, setText] = useState('');
-  const [label, setLabel] = useState('');
+  const [text, setText] = useState(initial);
+  const [label, setLabel] = useState(initial ? 'Pip reply' : '');
   const [history, setHistory] = useState(false);
   const [docs, setDocs] = useState<Source[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
@@ -49,6 +53,28 @@ export default function StudyTools({ close }: { close: () => void }) {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [preview, setPreview] = useState(false);
+  const recoveryKey = key + '.session';
+  const [checkpoint, setCheckpoint] = useState(false);
+  const [cached, setCached] = useState<Lesson | undefined>(() => {
+    if (!remember || !policy.history) return;
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(recoveryKey) ?? 'null');
+      if (typeof parsed?.title !== 'string') return;
+      // Only plain step data is restored. Never restore provider instructions or grant write authority.
+      const steps = readSteps(parsed, []);
+      if (steps.length >= 2) return { title: parsed.title.slice(0, 180), steps };
+    } catch {
+      return undefined;
+    }
+  });
+  function discard() {
+    try {
+      sessionStorage.removeItem(recoveryKey);
+      setCached(undefined);
+    } catch {
+      setNotice('Unable to remove this session checkpoint.');
+    }
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const now = useUsageClock();
@@ -57,16 +83,12 @@ export default function StudyTools({ close }: { close: () => void }) {
   const prior = useMemo(
     () =>
       history && policy.history
-        ? rank(
-            recent(pip.active.messages)
-              .reverse()
-              .map((m) => ({ label: m.role, text: m.text })),
+        ? related(
+            pip.active.messages.filter((m) => m.id !== replyId),
             topic,
           )
-            .slice(0, 4)
-            .reverse()
         : [],
-    [history, policy.history, pip.active.messages, topic],
+    [history, policy.history, pip.active.messages, topic, replyId],
   );
   const sources = [
     ...(text.trim() ? [{ label: label || 'Pasted material', text }] : []),
@@ -130,9 +152,12 @@ export default function StudyTools({ close }: { close: () => void }) {
   async function generate() {
     if (!model || !ready || running) return;
     setRunning(true);
+    top.current?.scrollTo(0, 0);
     setProgress(0);
     setNotice('');
     let body = '';
+    let completed = 0;
+    let storageFailed = false;
     try {
       const result = await pip.generateLesson(
         draft.prompt,
@@ -142,6 +167,20 @@ export default function StudyTools({ close }: { close: () => void }) {
         (chunk) => {
           body = chunk;
           setProgress(body.length);
+          if (checkpoint && !storageFailed && chunk.includes('}')) {
+            const steps = partialSteps(chunk, draft.excerpts);
+            if (steps.length >= 2 && steps.length > completed) {
+              const save = { title, steps: steps.map(({ quote, source, ...step }) => step) };
+              try {
+                sessionStorage.setItem(recoveryKey, JSON.stringify(save));
+                setCached({ title, steps: readSteps(save, []) });
+                completed = steps.length;
+              } catch {
+                storageFailed = true;
+                setNotice('Session storage unavailable. Keep this dialog open.');
+              }
+            }
+          }
         },
       );
       show(readSteps(result, draft.excerpts));
@@ -190,6 +229,12 @@ export default function StudyTools({ close }: { close: () => void }) {
       </nav>
       <div ref={top} className="st-content">
         <div hidden={tab !== 0}>
+          {running && (
+            <div className="st-line">
+              <span role="status">Generating · {progress} characters received</span>
+              <button onClick={pip.stop}>Stop generation</button>
+            </div>
+          )}
           {notice && <p role="status">{notice}</p>}
           {lesson ? (
             <div className="st-stack">
@@ -207,10 +252,33 @@ export default function StudyTools({ close }: { close: () => void }) {
                   Edit material
                 </button>
               </div>
+              {cached && <button onClick={discard}>Discard checkpoint</button>}
               <LessonView lesson={lesson} style={prefs.style} />
             </div>
           ) : (
             <fieldset className="st-stack" disabled={running || loading} onChange={() => setPreview(false)}>
+              {cached && (
+                <section>
+                  <strong>Session checkpoint · {cached.title}</strong>
+                  <small>
+                    {cached.steps.length} steps available without source quotes. A new checkpoint will replace
+                    this one.
+                  </small>
+                  <div className="st-line">
+                    <button onClick={() => setLesson(cached)}>Restore steps</button>
+                    <button onClick={discard}>Discard checkpoint</button>
+                  </div>
+                </section>
+              )}
+              {formula && (
+                <button onClick={() => setTab(1)}>Explore this equation in Graph &amp; code</button>
+              )}
+              {initial && (
+                <small>
+                  From this Pip reply · up to 12,000 characters. Review or edit before sending. No request has
+                  been made.
+                </small>
+              )}
               <label>
                 Topic
                 <input
@@ -297,12 +365,13 @@ export default function StudyTools({ close }: { close: () => void }) {
               <label>
                 Study material
                 <textarea
+                  aria-label="Study material"
                   rows={5}
                   value={text}
                   maxLength={12000}
                   onChange={(e) => setText(e.target.value)}
                   placeholder={
-                    'For offline lessons use one pair per line.\nSpeed: distance divided by time\nAcceleration: change in velocity divided by time'
+                    'Use a passage for gap questions or one pair per line.\nSpeed: distance divided by time\nAcceleration: change in velocity divided by time'
                   }
                 />
               </label>
@@ -391,7 +460,7 @@ export default function StudyTools({ close }: { close: () => void }) {
               {policy.history && (
                 <label>
                   <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
-                  Include relevant recent messages in Gemini lesson
+                  Include up to four relevant messages from this chat
                 </label>
               )}
               <div className="st-line">
@@ -412,6 +481,17 @@ export default function StudyTools({ close }: { close: () => void }) {
                   Preview Gemini request
                 </button>
               </div>
+              {remember && policy.history && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={checkpoint}
+                    onChange={(e) => setCheckpoint(e.target.checked)}
+                  />
+                  Keep completed Gemini steps in this workspace tab across reloads. Starts after two steps.
+                  Answers may contain source text.
+                </label>
+              )}
               {preview && (
                 <section>
                   <h3>
@@ -436,15 +516,9 @@ export default function StudyTools({ close }: { close: () => void }) {
               )}
             </fieldset>
           )}
-          {running && (
-            <div className="st-line">
-              <span role="status">Generating · {progress} characters received</span>
-              <button onClick={pip.stop}>Stop generation</button>
-            </div>
-          )}
         </div>
         <div hidden={tab !== 1}>
-          <Lab active={tab === 1} />
+          <Lab active={tab === 1} formula={formula} />
         </div>
         {policy.study && (
           <div hidden={tab !== 2}>

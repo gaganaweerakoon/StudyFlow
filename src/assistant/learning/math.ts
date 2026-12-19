@@ -92,3 +92,13 @@ export function analyze(raw: string) {
     r2: (xy * xy) / (xx * yy),
   };
 }
+
+// Reject discontinuities and corners when the two one-sided slopes disagree.
+export function derivative(f: Fn, x: number, span: number) {
+  const h = Math.min(span * 1e-5, 0.001);
+  const left = (f(x) - f(x - h)) / h,
+    right = (f(x + h) - f(x)) / h;
+  return Math.abs(left - right) < 0.005 * Math.max(1, Math.abs(left), Math.abs(right))
+    ? (left + right) / 2
+    : NaN;
+}

@@ -122,7 +122,7 @@ const StudyTools = lazy(() => import('./learning/StudyTools'));
 
 export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const floating = !!onClose;
-  const [studyOpen, setStudyOpen] = useState(false);
+  const [studyOpen, setStudyOpen] = useState<{ chat: string; reply?: string }>();
   const app = useApp();
   const { user, cloudProfile } = useAuth();
   const assistant = useAssistant();
@@ -942,9 +942,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       onDragLeave={isCompanionTab ? undefined : handleDragLeave}
       onDrop={isCompanionTab ? undefined : handleDrop}
     >
-      {studyOpen && <Suspense fallback={null}><StudyTools
+      {studyOpen?.chat === assistant.activeId && <Suspense fallback={null}><StudyTools
         key={assistant.activeId + JSON.stringify([assistant.learningPolicy, app.preferences.pipMemoryEnabled])}
-        close={() => setStudyOpen(false)} /></Suspense>}
+        replyId={studyOpen.reply} close={() => setStudyOpen(undefined)} /></Suspense>}
       {/* Drag-and-Drop Overlay */}
       {!isCompanionTab && dragging && (
         <div className="pip-dropzone" aria-live="polite">
@@ -1767,6 +1767,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         <div className="pip-message-meta">
                           {message.text && (
                             <>
+                              {assistant.learningPolicy.history && message.state === 'complete' &&
+                                !message.localCommand && !message.recallLinks && !message.memoryProposal &&
+                                !message.appliedActions && !message.edit && !message.pendingEdits && !message.commandReview && (
+                                <button type="button" className="pip-copy-btn"
+                                  onClick={() => setStudyOpen({ chat: assistant.activeId, reply: message.id })}>
+                                  <BookOpen size={12} /> Study this reply
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="pip-copy-btn"
@@ -2251,7 +2259,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <div className="pip-input-bar">
                   <div className="pip-actions">
                     <button type="button" className="pip-attach-btn" aria-haspopup="dialog"
-                      aria-label="Study Tools" title="Study Tools" onClick={() => setStudyOpen(true)}>
+                      aria-label="Study Tools" title="Study Tools" onClick={() => setStudyOpen({ chat: assistant.activeId })}>
                       <BookOpen size={15} />{!floating && <span>Study Tools</span>}
                     </button>
                     <input

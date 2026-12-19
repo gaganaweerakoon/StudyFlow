@@ -10,7 +10,10 @@ function Diagram({ lesson, index, select }: { lesson: Lesson; index: number; sel
   const rows = lesson.steps;
   const label = (s: string) => (s.length > 23 ? s.slice(0, 22) + '…' : s);
   const height = 60 + Math.ceil(rows.length / 2) * 66;
-  const pos = (i: number) => ({ x: i % 2 ? 510 : 150, y: 86 + Math.floor(i / 2) * 66 });
+  const pos = (i: number) => ({
+    x: (map ? i % 2 : [0, 1, 1, 0][i % 4]) ? 510 : 150,
+    y: 86 + Math.floor(i / 2) * 66,
+  });
   return (
     <>
       <div className="st-line">
@@ -37,10 +40,18 @@ function Diagram({ lesson, index, select }: { lesson: Lesson; index: number; sel
           const parent = map ? rows.findIndex((t) => t.term === s.parent) : i - 1;
           const start = parent < 0 ? { x: 330, y: 40 } : pos(parent),
             end = pos(i);
+          const path =
+            map || i === 0
+              ? 'M' + start.x + ' ' + start.y + ' H330 V' + end.y + ' H' + end.x
+              : start.x === end.x
+                ? 'M' + start.x + ' ' + (start.y + 22) + 'v20m-5 -6l5 6 5 -6'
+                : start.x < end.x
+                  ? 'M282 ' + start.y + 'h94m-7 -5l7 5 -7 5'
+                  : 'M378 ' + start.y + 'h-94m7 -5l-7 5 7 5';
           return (
             <path
               key={i}
-              d={'M' + start.x + ' ' + start.y + ' H330 V' + end.y + ' H' + end.x}
+              d={path}
               stroke={index === i ? '#2b61ce' : '#a7bad4'}
               strokeWidth={index === i ? 3 : 1.5}
               fill="none"
@@ -79,6 +90,11 @@ function Diagram({ lesson, index, select }: { lesson: Lesson; index: number; sel
           </g>
         ))}
       </svg>
+      {map && rows[index].parent && (
+        <small>
+          Connection · {rows[index].parent} → {rows[index].term}
+        </small>
+      )}
     </>
   );
 }

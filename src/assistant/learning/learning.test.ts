@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  related,
   offlineLesson,
   rank,
   requestFor,
@@ -11,7 +12,7 @@ import {
   questions,
   grade,
 } from './lesson';
-import { fmt, roots, value, run, analyze } from './math';
+import { derivative, fmt, roots, value, run, analyze } from './math';
 import { table } from './download';
 import { plan, free, weaknesses } from './planning';
 import type { PracticeQuiz } from '../../types/studyflow';
@@ -104,4 +105,33 @@ test('five-day plan handles overnight occupancy and checks the approved time aga
     plan('s', ['Ion'], 8, 30, (date) => [{ date, startHour: 0, durationHours: 24 }], now).length,
     0,
   );
+});
+
+test('offline prose creates grounded gap questions without made-up definitions', () => {
+  const text = 'Mitochondria supply cellular energy. Ribosomes assemble proteins.';
+  const result = offlineLesson('Cell biology', [{ label: 'Pip', text }]);
+  assert.equal(result.steps.length, 2);
+  for (const s of result.steps) {
+    assert.ok(text.includes(s.definition));
+    assert.equal(s.question.replace('Fill the gap — ', '').replace('____', s.term), s.definition);
+  }
+});
+test('older relevant turns remain in chronological order without local or unfinished material', () => {
+  const selected = related(
+    [
+      { role: 'user', text: 'old chemistry' },
+      { role: 'assistant', text: 'private chemistry', localCommand: true, state: 'complete' },
+      { role: 'assistant', text: 'unfinished chemistry', state: 'streaming' },
+      ...Array.from({ length: 30 }, (_, i) => ({ role: 'user' as const, text: String(i) })),
+    ],
+    'chemistry',
+  );
+  assert.deepEqual(
+    selected.map((s) => s.text),
+    ['old chemistry', '27', '28', '29'],
+  );
+});
+test('local tangent rejects a corner while following a smooth curve', () => {
+  assert.equal(fmt(derivative((x) => x * x, 3, 20)), '6');
+  assert.ok(Number.isNaN(derivative(Math.abs, 0, 20)));
 });

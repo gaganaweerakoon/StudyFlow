@@ -115,7 +115,20 @@ async function main() {
               quote: 'A charged particle',
               parent: '',
             }));
-            args.events.onmessage({ type: 'text', text: JSON.stringify({ steps }) });
+            args.events.onmessage({
+              type: 'text',
+              text:
+                args.request.studyGeneration === 'lesson'
+                  ? JSON.stringify({ steps })
+                  : args.request.studyGeneration === 'turn_intent'
+                    ? JSON.stringify({
+                        routingText: 'Explain quadratics',
+                        explicitWrite: false,
+                        detailed: false,
+                        reminder: 'none',
+                      })
+                    : 'Parabolas represent quadratic functions. Symmetry divides the curve into two halves.\ny = x^2 - 2',
+            });
             args.events.onmessage({ type: 'usage', usage: { input: 90, output: 50, total: 140, cached: 0 } });
             args.events.onmessage({ type: 'done' });
             return;
@@ -133,7 +146,7 @@ async function main() {
     await click('AI Assistant');
     await click('Study Tools');
     const dlg = page.locator('dialog.pip-study');
-    const mat = dlg.getByLabel('Study material', { exact: true });
+    const mat = dlg.getByRole('textbox', { name: 'Study material', exact: true });
     const field = dlg.getByLabel('Topic', { exact: true });
     const save = async (name, file) => {
       const [d] = await Promise.all([page.waitForEvent('download'), click(name)]);
@@ -189,6 +202,7 @@ async function main() {
     await click('Learn');
     await field.fill('Atoms');
     await mat.fill('A charged particle. Email demo@example.org');
+    await dlg.getByLabel(/Keep completed Gemini steps/).check();
     await click('Preview Gemini request');
     assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
     await click('Send to Gemini');
@@ -199,6 +213,27 @@ async function main() {
     assert.equal(calls[0].studyGeneration, 'lesson');
     assert.deepEqual(calls[0].history, []);
     assert.doesNotMatch(JSON.stringify(calls), /demo@example|Kinetics|Smallest unit/);
+    await page.reload();
+    await click('AI Assistant');
+    await click('Study Tools');
+    await click('Restore steps');
+    await dlg.getByText('Description of Ion', { exact: true }).waitFor();
+    await click('Discard checkpoint');
+    await dlg.getByRole('button', { name: 'Close Study Tools' }).click();
+    const input = page.locator('.pip-input textarea').first();
+    await input.fill('Explain quadratics');
+    await input.press('Enter');
+    await click('Study this reply');
+    assert.match(await mat.inputValue(), /Parabolas/);
+    await click('Explore this equation in Graph & code');
+    assert.equal(await dlg.getByLabel('f(x)', { exact: true }).inputValue(), 'x^2 - 2');
+    await dlg.getByLabel('Tangent').check();
+    await click('Learn');
+    await click('Build offline lesson');
+    await dlg
+      .getByText(/Fill the gap/)
+      .first()
+      .waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS browser');
   } catch (e) {
