@@ -41,7 +41,7 @@ mod vault {
     const MAX_CALENDAR_CREDENTIAL_BYTES: usize = 2048;
 
     fn target(provider: &str) -> Result<Vec<u16>, String> {
-        if !matches!(provider, "openai" | "gemini" | "claude" | "pip-relay") {
+        if !matches!(provider, "openai" | "gemini" | "claude" | "pip-relay" | "chatgpt-device") {
             return Err("Unknown AI provider.".into());
         }
         #[cfg(feature = "offline")]

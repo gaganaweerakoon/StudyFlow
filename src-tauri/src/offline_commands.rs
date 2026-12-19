@@ -51,3 +51,40 @@ pub async fn backup_info(
     .await
     .map_err(|e| e.to_string())?
 }
+
+// Device capability for the optional add-on. Never stored in exported workspaces.
+#[tauri::command]
+pub fn chatgpt_device(
+    window: tauri::WebviewWindow,
+    action: String,
+    write: Option<bool>,
+) -> Result<Option<String>, String> {
+    if window.label() != "main" {
+        return Err("Open the main StudyFlow window.".into());
+    }
+    #[cfg(windows)]
+    {
+        use crate::credentials::{read, update};
+        const SLOT: &str = "chatgpt-device";
+        match action.as_str() {
+            "read" => read(SLOT),
+            "forget" => update(SLOT, None).map(|_| None),
+            "pair" => {
+                let key = format!(
+                    "{}{}{}",
+                    if write == Some(true) { "w" } else { "r" },
+                    uuid::Uuid::new_v4().simple(),
+                    uuid::Uuid::new_v4().simple()
+                );
+                update(SLOT, Some(key.clone()))?;
+                Ok(Some(key))
+            }
+            _ => Err("Unknown connection action.".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (action, write);
+        Err("ChatGPT pairing requires StudyFlow for Windows.".into())
+    }
+}

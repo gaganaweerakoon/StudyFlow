@@ -31,6 +31,7 @@ export interface ExactDesktopWorkspaceWriter {
 }
 
 export interface WorkspacePersistence {
+  beforeWorkspaceReplacement?: () => Promise<void>;
   /** Legacy flag preserved for compatibility; achievements only. */
   offlineAchievements?: boolean;
   /** Explicit independent workspace capability flags. */

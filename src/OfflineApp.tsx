@@ -1,3 +1,4 @@
+import { ChatGPTProvider } from './chatgpt/Connect';
 import React from 'react';
 import { AppProvider, type WorkspacePersistence } from './context/AppContext';
 import { AssistantProvider, type DesktopHistory, type DesktopUsage } from './assistant/AssistantContext';
@@ -24,13 +25,15 @@ export default function OfflineApp({
   return (
     <ErrorBoundary>
       <AppProvider workspace={workspace}>
-        <BackupSchedule />
-        <InterruptedFocus />
-        <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
-          <UpdateProvider>
-            <StudyFlowShell showOnboarding={false} />
-          </UpdateProvider>
-        </AssistantProvider>
+        <ChatGPTProvider>
+          <BackupSchedule />
+          <InterruptedFocus />
+          <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
+            <UpdateProvider>
+              <StudyFlowShell showOnboarding={false} />
+            </UpdateProvider>
+          </AssistantProvider>
+        </ChatGPTProvider>
       </AppProvider>
     </ErrorBoundary>
   );

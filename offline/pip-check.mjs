@@ -28,7 +28,14 @@ const connect = config.app.security.csp
   .split(';')
   .map((s) => s.trim())
   .find((s) => s.startsWith('connect-src '));
-assert.equal(connect, "connect-src 'self' ipc: http://ipc.localhost");
+const addOn = JSON.parse(read('src/chatgpt/config.json'));
+if (addOn.origin) {
+  assert.match(addOn.origin, /^https:\/\/studyflow-connect\.[a-z0-9-]+\.workers\.dev$/);
+  assert.match(addOn.sha256, /^[0-9a-f]{64}$/);
+  assert(addOn.size > 0 && addOn.size <= 256000);
+}
+assert.equal(connect, "connect-src 'self' ipc: http://ipc.localhost" +
+  (addOn.origin ? ' ' + addOn.origin + ' ' + addOn.origin.replace('https:', 'wss:') : ''));
 assert.doesNotMatch(offlineHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
 assert.match(offlineVite, /__STUDYFLOW_EDITION__:\s*JSON\.stringify\('offline'\)/);
 assert.match(offlineVite, /offlineAuth\.ts/);

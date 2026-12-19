@@ -1,3 +1,4 @@
+import { ChatGPTSettings } from '../../chatgpt/Connect';
 import { accentInk } from '../../utils/appearance';
 import { SettingsSwitch } from '../ui/SettingsSwitch';
 import { TypeSettings } from '../shell/WorkspaceAppearance';
@@ -552,6 +553,7 @@ export const SettingsView: React.FC = () => {
           {/* 4. PIP (Provider, Model, Keys, Context, Privacy, Memory) */}
           {section === 'assistant' && (
             <div className="space-y-6">
+              <ChatGPTSettings />
               {/* Persistent Privacy & Context Sharing Controls */}
               <section
                 aria-label="Pip context and privacy controls"

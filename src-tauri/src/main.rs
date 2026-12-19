@@ -213,6 +213,7 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         offline_commands::offline_copy,
         offline_commands::backup_info,
+        offline_commands::chatgpt_device,
         load_snapshot,
         save_snapshot,
         inspect_legacy_backup,

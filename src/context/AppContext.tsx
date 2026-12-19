@@ -3655,6 +3655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       taskWorkspaceReplacingRef.current = true;
       taskWorkspaceEpochRef.current += 1;
       try {
+        await workspace?.beforeWorkspaceReplacement?.();
         return await exactWriter.saveExact(next);
       } catch (error) {
         if (!exactWriter.isFenced?.()) {
@@ -3676,6 +3677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       taskWorkspaceReplacingRef.current = true;
       workspaceReplacementRef.current = true;
       try {
+        await workspace.beforeWorkspaceReplacement?.();
         if (exactWriter) await exactWriter.saveExact(replacement);
         else await workspace.writer.save(replacement);
       } catch (error) {
