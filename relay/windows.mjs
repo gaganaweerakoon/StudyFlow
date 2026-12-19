@@ -160,6 +160,15 @@ try {
         check((await tool('study_overview')).failed === true);
         await revoke();
       } else {
+        if (action === 'replay') {
+          step('Renew the grant after the offline restart');
+          const renewed = await (await token({
+            grant_type: 'refresh_token',
+            refresh_token: tokens.refresh_token,
+          })).json();
+          check(renewed.access_token && renewed.refresh_token);
+          tokens = renewed;
+        }
         await verifyReads();
         step('Verify create_note ' + action);
         const {failed, data} = await tool('create_note', note);

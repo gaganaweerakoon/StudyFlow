@@ -73,10 +73,15 @@ def settings():
     click('Pip')
 
 
-def launch():
+def launch(outage=False):
     global app, window
     log('Opening the offline executable')
-    app = subprocess.Popen([sys.argv[1]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    environment = os.environ.copy()
+    if outage:
+        # Simulate DNS failure in this WebView only. Keep the driver and the host online.
+        environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
+            '--host-resolver-rules="MAP studyflow-connect.gaganaweerakoon.workers.dev ~NOTFOUND"')
+    app = subprocess.Popen([sys.argv[1]], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
     window = wait_for(lambda: next((w for w in desktop.windows()
                                    if w.process_id() == app.pid and w.window_text()), None))
@@ -182,6 +187,14 @@ try:
     verify_disk(1)
     stop()
     verify_disk(1)
+    launch(outage=True)
+    find('Connection interrupted.')
+    click('Study Planner')
+    click('Tasks')
+    click('Focus Timer')
+    verify_disk(1)
+    log('PASS local navigation and durable data with relay unavailable')
+    stop()
     launch()
     find('Connected on this PC')
     exchange('replay')
