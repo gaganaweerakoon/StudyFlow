@@ -168,5 +168,17 @@ test(
     await mf.setOptions(options());
     assert.match((await rpc(fresh, 'create_note', note)).error, /ended/);
     assert.equal((await renew(fresh.refresh_token)).status, 400);
+
+    // Exercise the SQLite alarm on an isolated object with a shortened clock.
+    // A retained record would reject a different expiry or report a duplicate.
+    const rooms = await mf.getDurableObjectNamespace('ROOM');
+    const room = rooms.get(rooms.idFromName('review-' + crypto.randomUUID()));
+    const draft = { subjectId: 'chem', title: 'Sample', content: 'Sample text' };
+    const deadline = Date.now() + 1500;
+    assert.equal((await room.saveReviewNote(deadline, draft)).duplicate, false);
+    assert.equal((await room.saveReviewNote(deadline, draft)).duplicate, true);
+    await new Promise((resolve) => setTimeout(resolve, 3200));
+    assert.equal((await room.saveReviewNote(deadline, draft)).error, 'Inactive demo.');
+    assert.equal((await room.saveReviewNote(Date.now() + 30000, draft)).duplicate, false);
   },
 );
