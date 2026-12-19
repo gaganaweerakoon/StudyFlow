@@ -1,6 +1,8 @@
 """Only run via windows.mjs on a new Windows runner. Stdout is a private pipe."""
 import json
 import sqlite3
+import socket
+from contextlib import contextmanager
 import os
 import re
 import subprocess
@@ -73,15 +75,51 @@ def settings():
     click('Pip')
 
 
-def launch(outage=False):
+@contextmanager
+def relay_outage():
+    # Only inside the disposable runner guarded above. Block one hostname while
+    # the driver is idle. No proxy, interception, listener or change to TLS.
+    hostname = 'studyflow-connect.gaganaweerakoon.workers.dev'
+    hosts = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
+    marker = ('\r\n127.0.0.1 ' + hostname + '\r\n::1 ' + hostname + '\r\n').encode('ascii')
+    original = hosts.read_bytes()
+    if hostname.encode('ascii') in original:
+        raise RuntimeError('Unexpected relay override')
+
+    def flush():
+        subprocess.run(['ipconfig.exe', '/flushdns'], check=True, stdout=subprocess.DEVNULL)
+
+    def loopback_only():
+        return all(item[4][0] in ('127.0.0.1', '::1') for item in socket.getaddrinfo(hostname, 443))
+
+    try:
+        with hosts.open('ab') as out:
+            out.write(marker)
+        flush()
+        if not loopback_only():
+            raise RuntimeError('Outage simulation unavailable')
+        try:
+            socket.create_connection((hostname, 443), timeout=2).close()
+        except OSError:
+            pass
+        else:
+            raise RuntimeError('Expected no local HTTPS listener')
+        log('PASS relay unreachable from the disposable runner')
+        yield
+    finally:
+        current = hosts.read_bytes()
+        if marker in current:
+            hosts.write_bytes(current.replace(marker, b'', 1))
+        flush()
+        if hosts.read_bytes() != original or loopback_only():
+            raise RuntimeError('Runner resolution was not restored')
+        log('PASS original host resolution restored')
+
+
+def launch():
     global app, window
     log('Opening the offline executable')
-    environment = os.environ.copy()
-    if outage:
-        # Simulate DNS failure in this WebView only. Keep the driver and the host online.
-        environment['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
-            '--host-resolver-rules="MAP studyflow-connect.gaganaweerakoon.workers.dev ~NOTFOUND"')
-    app = subprocess.Popen([sys.argv[1]], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    app = subprocess.Popen([sys.argv[1]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
     window = wait_for(lambda: next((w for w in desktop.windows()
                                    if w.process_id() == app.pid and w.window_text()), None))
@@ -187,14 +225,17 @@ try:
     verify_disk(1)
     stop()
     verify_disk(1)
-    launch(outage=True)
-    find('Connection interrupted.')
-    click('Study Planner')
-    click('Tasks')
-    click('Focus Timer')
-    verify_disk(1)
-    log('PASS local navigation and durable data with relay unavailable')
-    stop()
+    with relay_outage():
+        try:
+            launch()
+            find('Connection interrupted.')
+            click('Study Planner')
+            click('Tasks')
+            click('Focus Timer')
+            verify_disk(1)
+            log('PASS local navigation and durable data with relay unavailable')
+        finally:
+            stop()
     launch()
     find('Connected on this PC')
     exchange('replay')
