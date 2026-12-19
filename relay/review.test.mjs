@@ -119,6 +119,10 @@ test(
     assert.equal((await request(challenge)).status, 404);
     assert.equal((await authorize(login, false)).status, 403);
     await mf.setOptions(options(password));
+    if (process.env.REVIEW_FRAMES) {
+      const { record } = await import('./submission/walkthrough.mjs');
+      await record({ origin, query, request, token, redirect_uri, code_verifier, password, rpc });
+    }
     const proof = await request(challenge);
     assert.equal(proof.status, 200);
     assert.equal(await proof.text(), 'example-proof.A_3');

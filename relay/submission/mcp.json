@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "studyflow": {
+      "url": "https://studyflow-connect.gaganaweerakoon.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://studyflow-connect.gaganaweerakoon.workers.dev/authorize",
+            "tokenUrl": "https://studyflow-connect.gaganaweerakoon.workers.dev/token",
+            "registrationUrl": "https://studyflow-connect.gaganaweerakoon.workers.dev/register",
+            "client": {"mode": "dcr"}
+          }
+        }
+      }
+    }
+  }
+}

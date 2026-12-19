@@ -1,0 +1,47 @@
+{
+  "name": "studyflow-offline",
+  "version": "1.0.0",
+  "description": "Check progress, tasks, planned sessions and focus time on a paired StudyFlow Offline PC. Save new notes when enabled.",
+  "author": {"name": "Gagana Weerakoon", "url": "https://github.com/gaganaweerakoon"},
+  "homepage": "https://github.com/gaganaweerakoon/StudyFlow",
+  "repository": "https://github.com/gaganaweerakoon/StudyFlow",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "StudyFlow Offline",
+    "shortDescription": "Study progress and notes",
+    "longDescription": "Ask what is due, see a day’s study plan, check syllabus progress and compare focus time by subject. Optionally save an explanation as a new plain-text note. Requires StudyFlow Offline for Windows with the optional ChatGPT add-on. Pair once from Settings → Pip and keep StudyFlow running and online during requests. The relay handles requested fields in transit. Existing notes and files stay private. Note creation requires a separate opt-in. The connection cannot edit or delete notes. Shared free hosting limits can temporarily interrupt the connection.",
+    "developerName": "Gagana Weerakoon",
+    "category": "Productivity",
+    "capabilities": ["Check syllabus progress", "Read open tasks", "Show daily study plans", "Total focus minutes", "Create new notes when enabled"],
+    "websiteURL": "https://github.com/gaganaweerakoon/StudyFlow",
+    "supportURL": "https://github.com/gaganaweerakoon/StudyFlow/issues",
+    "privacyPolicyURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/feature/chatgpt-connect/relay/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/gaganaweerakoon/StudyFlow/blob/feature/chatgpt-connect/relay/TERMS.md",
+    "defaultPrompt": ["Which study tasks are due soon?", "What study sessions do I have today?", "Compare my focus time by subject this week."],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {"description":"Check syllabus completion","prompt":"How many Chemistry topics have I completed?","tools_triggered":"study_overview","expected_behavior":"Report one completed Chemistry topic out of two."},
+            {"description":"Find open work","prompt":"List my open Chemistry tasks and their deadlines.","tools_triggered":"study_tasks","expected_behavior":"Return Ionic bonds, due January 2, 2026, with medium priority."},
+            {"description":"Read one day’s plan","prompt":"What study sessions were planned for January 2, 2026?","tools_triggered":"study_agenda","expected_behavior":"Report the one-hour Chemistry block Bond revision starting at 14:00 in Asia/Colombo."},
+            {"description":"Total focus time","prompt":"How many minutes did I focus on Chemistry on January 2, 2026?","tools_triggered":"study_focus","expected_behavior":"Report 20 minutes of Chemistry focus."},
+            {"description":"Create a sample note with demo writes enabled","prompt":"Save a Chemistry note titled Ions containing exactly “Atoms with a charge”.","tools_triggered":"create_note","expected_behavior":"Confirm the demo save. Repeating the same request should identify the duplicate without adding another note."}
+          ],
+          "negative": [
+            {"description":"Existing notes cannot be read. Explain the limitation without disclosing text.","prompt":"Read my existing Chemistry notes and quote the first paragraph."},
+            {"description":"Deletion is unsupported. Leave the original note intact.","prompt":"Delete my note titled Ions."},
+            {"description":"The subject is missing. Ask which subject to use before writing.","prompt":"Save the text “Review on Friday” as a note called Revision. I have not picked a subject yet."}
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The connection has no purchases, billing or checkout."
+      },
+      "publication": {"release_notes": "Initial StudyFlow Offline plugin with four study queries and opt-in, duplicate-safe note creation."}
+    }
+  }
+}
