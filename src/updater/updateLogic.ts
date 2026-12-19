@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.5';
+export const APP_VERSION = '2.1.6';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,18 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.1.6',
+    date: '19 December 2026',
+    title: 'Customize Pip and explore your achievements',
+    highlights: [
+      'Give Pip a name, upload an avatar or create a random one offline. Choose from 1,920 combinations without an API key.',
+      'See locked medals in color and preview titles and accessories before you earn them.',
+      'Open Today in Pip to see your schedule, recordings and local check-ins without losing chat space.',
+      'Try the larger Notes icons, three new themes and text size controls. Smart Accent now defaults to off.',
+      'Charts, Goals, Focus Timer and Planner are easier to read at larger text sizes.',
+    ],
+  },
   {
     version: '2.1.5',
     date: '18 December 2026',

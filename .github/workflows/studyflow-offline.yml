@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3 and 2.1.4, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4 and 2.1.5, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -53,7 +53,7 @@ jobs:
         run: node offline/pip-check.mjs
 
       - name: Run automated release and offline feature test suites
-        run: node --import tsx --test tests/studyflow-release.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
+        run: node --import tsx --test tests/studyflow-release.test.ts src/assistant/portrait/profile.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -178,7 +178,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Removes the ChatGPT connection and bundled relay. Keeps your existing local workspace. Stop any manual Cloudflare tunnel with Ctrl+C."
+              notes = "StudyFlow v$version — Customize Pip with free offline avatars, preview achievement rewards and open Today without leaving chat. Enjoy larger Notes icons, new themes and improved layouts at higher text zoom."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -249,7 +249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5']
     permissions:
       contents: read
     steps:
@@ -302,17 +302,21 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.4') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.5') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Restores the lightweight Offline app and removes the ChatGPT MCP relay.
+          - Name Pip, upload a picture or generate a random avatar offline from 1,920 combinations. No API key or fees are required for avatars.
+          - Browse full-color medals, see which rewards are locked and preview accessories and titles.
+          - Open Today in Pip for your schedule, recordings and check-ins without taking space away from your conversation.
+          - Try three new themes, larger Notes icons and precise text size controls. Smart Accent defaults to off.
+          - See clearer charts and improved layouts in Goals, Planner and Focus Timer at higher text zoom.
           - Keep your existing workspace and backups. No uninstall or database restore is needed.
-          - Stop any Cloudflare tunnel you started separately with Ctrl+C.
+          - If you still use v2.1.4, this update also removes the bundled ChatGPT relay. Stop any manually started Cloudflare tunnel with Ctrl+C.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Return to StudyFlow Offline" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Customize Pip and explore your achievements" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -325,7 +329,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5']
     steps:
       - uses: actions/checkout@v4
         with:
