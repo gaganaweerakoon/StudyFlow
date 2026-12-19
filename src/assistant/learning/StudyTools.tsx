@@ -39,6 +39,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const [prefs, setPrefs] = useState(() => (remember ? preferences(key) : defaults));
   const reply = policy.history ? pip.active.messages.find((m) => m.id === replyId) : undefined;
   const [initial] = useState(() => (reply && recent([reply]).length ? reply.text.slice(0, 12000) : ''));
+  const snippet = initial.match(/`{3}(?:py|python)\s*\n([\s\S]*?)\n`{3}/i)?.[1];
   const formula = initial.match(/(?:^|\n)\s*(?:y|f\(x\))\s*=\s*([^\n]{1,300})(?:\n|$)/i)?.[1];
   const [tab, setTab] = useState(0);
   const [topic, setTopic] = useState('');
@@ -270,6 +271,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   </div>
                 </section>
               )}
+              {snippet && <button onClick={() => setTab(1)}>Review Python in Graph &amp; code</button>}
               {formula && (
                 <button onClick={() => setTab(1)}>Explore this equation in Graph &amp; code</button>
               )}
@@ -518,7 +520,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           )}
         </div>
         <div hidden={tab !== 1}>
-          <Lab active={tab === 1} formula={formula} />
+          <Lab active={tab === 1} formula={formula} snippet={snippet} />
         </div>
         {policy.study && (
           <div hidden={tab !== 2}>

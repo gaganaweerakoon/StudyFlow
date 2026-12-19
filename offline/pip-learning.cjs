@@ -177,6 +177,18 @@ async function main() {
     await click('Fit & plot');
     await save('Data CSV', 'data.csv');
     await click('Run locally');
+    const python = dlg.getByLabel('Python code');
+    const stdout = dlg.getByLabel('Python output');
+    await python.fill('print(sum(x*x for x in range(5)))');
+    await click('Run Python');
+    await stdout.filter({ hasText: '30' }).waitFor();
+    await python.fill('while True: pass');
+    await click('Run Python');
+    await stdout.filter({ hasText: 'Execution timed out' }).waitFor();
+    await python.fill('print(len(points))');
+    await click('Insert plotted points');
+    await click('Run Python');
+    await stdout.filter({ hasText: /^4\s*$/ }).waitFor();
     await page.waitForFunction(() => JSON.parse(localStorage.workspace).data.sessions.length >= 4);
     const data = await read();
     console.log(

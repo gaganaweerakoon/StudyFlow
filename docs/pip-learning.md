@@ -19,7 +19,7 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 | 13 | Analytics | Complete | Practice attempts retain questions, marks and timestamps. Review ranks misses by rate then count. |
 | 14 | Concept maps | Partial | Parent terms are constrained to earlier steps. Richer relationship visualization is missing. |
 | 15 | Equations | Complete | Numerical real roots and intersections in the displayed interval. An optional tangent follows the trace. Simple y = x^2 lines can be opened from replies. Finite sampling may miss close or steep roots. No symbolic proof. |
-| 16 | Code and data | Partial | Strict local math, paired data, population SD and linear fit work. The existing Study Lab Pyodide worker uses a CDN and a JS bridge. It is unsuitable for automatic execution of model output or the Offline CSP. |
+| 16 | Code and data | Complete | Local math, paired data, population SD, linear fit and opt-in MicroPython run offline. A Python block in a selected reply can be reviewed and run manually. No CPython packages or filesystem. |
 | 17 | Export | Complete | Chromium checks six downloads covering notes, cards, exams, data and two SVGs. Results export is also available after grading. |
 | 18 | Long context | Partial | Existing replyRecovery.ts checkpoints chat. Study Tools ranks up to 200 turns and selects up to four chronologically ordered excerpts. Opt-in session recovery keeps two or more completed steps across reloads in the same workspace tab. The current unfinished step and source labels are omitted. |
 | 19 | Offline learning | Complete | Term-definition lessons, extractive gap questions from prose and local practice work without Gemini. |
@@ -28,6 +28,10 @@ The reconstruction baseline is 752c4f1 on pip/free-essentials. Complete means th
 ## Provider review
 
 Checked Google's [pricing](https://ai.google.dev/gemini-api/docs/pricing), [thinking](https://ai.google.dev/gemini-api/docs/thinking), [structured output](https://ai.google.dev/gemini-api/docs/structured-output), [Search](https://ai.google.dev/gemini-api/docs/google-search) and [code execution](https://ai.google.dev/gemini-api/docs/code-execution) documentation. All three catalog models list free input and output, support the three shared thinking levels and list Google Search grounding as unavailable in the free tier. A paid project's complimentary quota does not qualify. Google lists Python code execution at the model's token rates. A billed key can incur charges. Recheck project availability in AI Studio before live testing.
+
+## Python isolation
+
+The existing Study Lab Pyodide worker depends on a CDN and a JavaScript bridge. Pip instead loads the pinned [MicroPython WebAssembly port](https://github.com/micropython/micropython/tree/v1.29.0/ports/webassembly) from the app bundle on first execution. Only the WASM asset is used. The custom host in python.ts exposes output, time, pseudorandom numbers and internal interpreter calls. Filesystem operations return errors. Browser and network bridges are absent. Each run gets a disposable worker, a 1 MiB Python heap, 32,000 bytes each for source and output, a 15 second startup deadline and a 2.5 second run deadline. Printed output is plain text. Review the WASM imports and ABI before changing the pinned version. Chromium checks worker termination and a fresh execution using graph data. This is a limited educational runtime, not an audited system sandbox.
 
 ## Verification
 

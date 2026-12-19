@@ -1,3 +1,4 @@
+import Python from './PythonPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyze, fmt, roots, run, value, derivative, type Fn } from './math';
 import { download, svgFile, table } from './download';
@@ -58,7 +59,15 @@ function curve(f: Fn, min: number, span: number, Y: Fn) {
   }
   return path;
 }
-export default function Lab({ active, formula }: { active: boolean; formula?: string }) {
+export default function Lab({
+  active,
+  formula,
+  snippet,
+}: {
+  active: boolean;
+  formula?: string;
+  snippet?: string;
+}) {
   const [preset, setPreset] = useState<Preset>('Quadratic');
   const [view, setView] = useState({ ...presets.Quadratic, f: formula || presets.Quadratic.f });
   const [tangent, setTangent] = useState(false);
@@ -352,6 +361,7 @@ export default function Lab({ active, formula }: { active: boolean; formula?: st
           )}
         </section>
       </div>
+      <Python snippet={snippet} points={data?.points} />
     </div>
   );
 }
