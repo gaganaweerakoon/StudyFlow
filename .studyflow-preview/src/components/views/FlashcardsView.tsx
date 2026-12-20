@@ -8,7 +8,8 @@ import { Progress } from '../ui/progress';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { revealScroll } from '../ui/quietScroll';
-import { Modes, WorkDialog, tone } from '../work/Controls';
+import { Tabs } from "radix-ui";
+import { WorkDialog, tone } from '../work/Controls';
 import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
@@ -36,7 +37,7 @@ import {
   ArrowLeft,
   Lightbulb,
   Sparkles,
-  Brain,
+  ChartNoAxesCombined,
   CalendarPlus,
   Upload,
   Download,
@@ -121,6 +122,7 @@ export const FlashcardsView: React.FC = () => {
   } = useApp();
   const { askPip } = useAssistant();
 
+  const [drawer,setDrawer] = useState<'stats'|'generate'|null>(null);
   const [viewTab, setViewTab] = useState<'decks' | 'intelligence'>('decks');
   const [reviewSession, setReviewSession] = useState<{ deckId: string; ids?:string[]; epoch: number | undefined } | null>(null);
   const activeDeckId = reviewSession?.deckId;
@@ -393,7 +395,7 @@ export const FlashcardsView: React.FC = () => {
             }}
             className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Decks
+            <ArrowLeft className="w-4 h-4" /> Back to decks
           </button>
           <div className="text-[12.5px] font-mono-num text-[var(--text-muted)]">
             {sub?.code} · Card {Math.min(cardIndex + 1, deckCards.length)} / {deckCards.length}
@@ -604,12 +606,13 @@ export const FlashcardsView: React.FC = () => {
       <header className="work-header">
         <div>
           <h1>Flashcards</h1>
-          <p><b>{dueTotal}</b> cards due today across <b>{decks.length}</b> decks ·{' '}
+          <p><b>{dueTotal}</b> {dueTotal===1?'card':'cards'} due today across <b>{decks.length}</b> {decks.length===1?'deck':'decks'} ·{' '}
             <b>{srsAnalysis.overallRetentionToday}%</b> predicted recall today
             {srsAnalysis.atRisk7Day > 0 ? ` · ${srsAnalysis.atRisk7Day} at risk in 7 days` : ''}
           </p>
         </div>
         <div className="work-actions">
+          <Button variant="ghost" size="icon-sm" title="Study stats" aria-label="Study stats" aria-expanded={drawer==='stats'} onClick={()=>setDrawer('stats')}><ChartNoAxesCombined/></Button>
           <Button variant="outline" aria-label="Import flashcards"  onClick={handleOpenAnkiModal}><Upload />Import</Button>
           <Button variant="outline"
             type="button"
@@ -627,14 +630,102 @@ export const FlashcardsView: React.FC = () => {
         </div>
       </header>
 
-          <Modes label="Flashcard view" value={viewTab} onChange={v => setViewTab(v as typeof viewTab)}
-            choices={[['decks', 'Decks & Review'], ['intelligence', 'Retention Intelligence', Brain]]} />
+      <div className="fc-nav">
+        <Tabs.Root className="subject-tabs work-scope" value={viewTab} onValueChange={v=>setViewTab(v as typeof viewTab)}>
+          <Tabs.List aria-label="Flashcard view">
+            <Tabs.Trigger value="decks">Decks &amp; Review</Tabs.Trigger>
+            <Tabs.Trigger value="intelligence">Retention Intelligence</Tabs.Trigger>
+          </Tabs.List>
+        </Tabs.Root>
+        <Button size="sm" variant="outline" aria-label="Generate flashcards from notes" title="Generate flashcards from notes"
+          onClick={()=>setDrawer('generate')}><Sparkles/><span>Generate from notes</span></Button>
+      </div>
+      {drawer && <WorkDialog sheet label={drawer==='stats'?'Study stats':'Generate flashcards from notes'} onDismiss={()=>setDrawer(null)}>
+        <div className="fc-sheet">
+          <header><h2>{drawer==='stats'?'Study stats':'Generate flashcards from notes'}</h2>
+            <Button size="icon-sm" variant="ghost" aria-label="Close panel" onClick={()=>setDrawer(null)}><X/></Button>
+          </header>
+          <section className="quiet-scroll" onScroll={revealScroll}>
+          {drawer==='generate' ? <StudyGeneration defaultOpen onDeckSaved={id=>{setDrawer(null);openReviewDeck(id)}}/> : (
+          <div className="fc-stats">
+            <div className="rounded-xl p-4" style={surfaceStyle}>
+              <div className="mb-3">
+                <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
+                  Daily cards reviewed
+                </h2>
+                <p className="text-[12px] text-[var(--text-muted)]">{reviewedThisWeek} {reviewedThisWeek===1?'review':'reviews'} this week</p>
+              </div>
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart maxBarSize={44} data={reviewHistory} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="day" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }}
+                      contentStyle={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 10,
+                        fontSize: 12,
+                      }}
+                    />
+                    <Bar dataKey="reviewed" name="Cards Reviewed" fill="var(--accent)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-xl p-4 space-y-3" style={surfaceStyle}>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
+                  Upcoming reviews
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {setDrawer(null);setViewTab('intelligence')}}
+                  className="text-[11.5px] font-medium hover:underline"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  View retention
+                </button>
+              </div>
+              <div className="divide-y divide-[var(--border-subtle)] text-[12.5px]">
+                {Array.from({ length: 4 }, (_, index) => {
+                  const date = dateAt(index);
+                  const day = localDay(date);
+                  return {
+                    label: index === 0
+                      ? `Today (${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`
+                      : index === 1
+                        ? `Tomorrow (${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`
+                        : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+                    due: index === 0 ? dueTotal : flashcards.filter(card => card.nextReviewDate === day).length,
+                    status: index === 0 ? (dueTotal?'Ready now':'Nothing due') : 'Scheduled',
+                  };
+                }).map((row) => (
+                  <div key={row.label} className="py-2.5 flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-[var(--text-primary)]">{row.label}</div>
+                      <div className="text-[11.5px] text-[var(--text-muted)]">{row.status}</div>
+                    </div>
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {row.due} {row.due===1?'card':'cards'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          )}
+          </section>
+        </div>
+      </WorkDialog>}
       {viewTab === 'intelligence' ? (
-        <div className="space-y-4">
+        <div className="fc-analytics space-y-4">
           {/* KPI Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-xl p-4" style={surfaceStyle}>
-              <div className="text-[12px] text-[var(--text-muted)]">Predicted Recall Today</div>
+              <div className="text-[12px] text-[var(--text-muted)]">Predicted recall today</div>
               <div className="mt-1 font-mono-num text-[24px] font-semibold text-[var(--text-primary)]">
                 {srsAnalysis.overallRetentionToday}%
               </div>
@@ -644,8 +735,8 @@ export const FlashcardsView: React.FC = () => {
             </div>
 
             <div className="rounded-xl p-4" style={surfaceStyle}>
-              <div className="text-[12px] text-[var(--text-muted)]">Exam-Day Recall Forecast</div>
-              <div className="mt-1 font-mono-num text-[24px] font-semibold text-[var(--text-primary)]">
+              <div className="text-[12px] text-[var(--text-muted)]">Exam-day recall forecast</div>
+              <div className="mt-1 text-[24px] font-semibold text-[var(--text-primary)]" style={{fontFamily:srsAnalysis.overallRetentionAtExam===null?undefined:"var(--font-mono)"}}>
                 {srsAnalysis.overallRetentionAtExam === null ? 'No forecast' : `${srsAnalysis.overallRetentionAtExam}%`}
               </div>
               <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
@@ -655,7 +746,7 @@ export const FlashcardsView: React.FC = () => {
 
             <div className="rounded-xl p-4 flex items-center justify-between gap-3" style={surfaceStyle}>
               <div>
-                <div className="text-[12px] text-[var(--text-muted)]">7-Day Review Risk</div>
+                <div className="text-[12px] text-[var(--text-muted)]">7-day review risk</div>
                 <div className="mt-1 font-mono-num text-[24px] font-semibold text-rose-600 dark:text-rose-400">
                   {srsAnalysis.atRisk7Day}
                 </div>
@@ -670,7 +761,7 @@ export const FlashcardsView: React.FC = () => {
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
                 <CalendarPlus className="w-3.5 h-3.5" />
-                Schedule Micro-Reviews
+                Schedule micro-reviews
               </button>
             </div>
           </div>
@@ -687,7 +778,7 @@ export const FlashcardsView: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                    Review & Approve Micro-Review Blocks
+                    Review proposed sessions
                   </h2>
                   <p className="text-[12px] text-[var(--text-muted)]">
                     Check each deck, subject and time. If any selected block is no longer available, nothing will be added.
@@ -768,7 +859,7 @@ export const FlashcardsView: React.FC = () => {
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   <Check className="w-3.5 h-3.5" />
-                  Approve Selected ({microSelectedCount})
+                  Approve selected ({microSelectedCount})
                 </button>
               </div>
             </div>
@@ -779,7 +870,7 @@ export const FlashcardsView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  14-Day Forgetting Curve Forecast
+                  14-day recall forecast
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
                   Projected mean recall probability based on each card&apos;s SM-2 interval, ease factor, and review recency
@@ -797,7 +888,7 @@ export const FlashcardsView: React.FC = () => {
                 style={{ border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface-subtle)' }}
               >
                 <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                Ask Pip to Optimize Schedule
+                Ask Pip to optimize schedule
               </button>
             </div>
             <div className="h-56 w-full">
@@ -839,7 +930,7 @@ export const FlashcardsView: React.FC = () => {
             <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
               <div>
                 <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  Deck Readiness & Exam-Day Forecast
+                  Deck readiness and exam-day forecast
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
                   Ranked by 7-day review risk. Exam-day forecasts use only the deck’s own upcoming exam.
@@ -851,10 +942,10 @@ export const FlashcardsView: React.FC = () => {
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-surface-subtle)', borderBottom: '1px solid var(--border-subtle)' }}>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Deck</th>
-                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Next Exam</th>
+                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Next exam</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">Today</th>
-                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">At Exam</th>
-                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">7-Day Risk</th>
+                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">At exam</th>
+                    <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">7-day risk</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)]">Status</th>
                     <th className="py-2.5 px-4 font-medium text-[var(--text-muted)] text-right">Action</th>
                   </tr>
@@ -899,7 +990,7 @@ export const FlashcardsView: React.FC = () => {
                           className="px-2.5 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                         >
-                          Study Deck
+                          Study deck
                         </button>
                       </td>
                     </tr>
@@ -913,7 +1004,7 @@ export const FlashcardsView: React.FC = () => {
           {srsAnalysis.cards.filter((c) => c.risk7Day !== 'safe').length > 0 && (
             <div className="rounded-xl p-4 space-y-2.5" style={surfaceStyle}>
               <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                Concepts Most Likely to Be Forgotten Soon
+                Cards at risk
               </h2>
               <div className="divide-y divide-[var(--border-subtle)]">
                 {srsAnalysis.cards
@@ -944,12 +1035,6 @@ export const FlashcardsView: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="fc-tools">
-          <StudyGeneration
-            onDeckSaved={openReviewDeck}
-          />
-
-          </div>
           {/* Deck Library */}
           <SyllabusResourceBrowser
             subjects={subjects}
@@ -987,7 +1072,7 @@ export const FlashcardsView: React.FC = () => {
                       <span className="fc-name">
                         <strong dir="auto">{displayTitle}</strong>
                         <span><Badge className="work-subject" style={tone(sub?.color)}>{sub?.code||'Unassigned'}</Badge>
-                          <span>{matches.length!==cards.length?matches.length+' of ':''}{cards.length} cards · {due} due</span>
+                          <span>{matches.length!==cards.length?matches.length+' of ':''}{cards.length} {cards.length===1?'card':'cards'} · {due} due</span>
                         </span>
                       </span>
                       <span className="fc-recall"><b>{recall==null?'—':recall+'%'}</b> recall
@@ -1035,76 +1120,6 @@ export const FlashcardsView: React.FC = () => {
             }}
           />
 
-          {/* Review History & Spaced Repetition Schedule */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 rounded-xl p-4" style={surfaceStyle}>
-              <div className="mb-3">
-                <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  Daily Cards Reviewed
-                </h2>
-                <p className="text-[12px] text-[var(--text-muted)]">{reviewedThisWeek} active recall reviews completed this week</p>
-              </div>
-              <div className="h-48 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart maxBarSize={44} data={reviewHistory} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
-                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="day" tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }} axisLine={false} tickLine={false} />
-                    <Tooltip cursor={{ fill: 'var(--chart-grid)', stroke: 'none' }}
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-elevated)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 10,
-                        fontSize: 12,
-                      }}
-                    />
-                    <Bar dataKey="reviewed" name="Cards Reviewed" fill="var(--accent)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 rounded-xl p-4 space-y-3" style={surfaceStyle}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  Spaced Repetition Forecast
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setViewTab('intelligence')}
-                  className="text-[11.5px] font-medium hover:underline"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  Open Retention Lab
-                </button>
-              </div>
-              <div className="divide-y divide-[var(--border-subtle)] text-[12.5px]">
-                {Array.from({ length: 4 }, (_, index) => {
-                  const date = dateAt(index);
-                  const day = localDay(date);
-                  return {
-                    label: index === 0
-                      ? `Today (${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`
-                      : index === 1
-                        ? `Tomorrow (${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`
-                        : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
-                    due: index === 0 ? dueTotal : flashcards.filter(card => card.nextReviewDate === day).length,
-                    status: index === 0 ? 'Ready now' : 'Scheduled',
-                  };
-                }).map((row) => (
-                  <div key={row.label} className="py-2.5 flex items-center justify-between">
-                    <div>
-                      <div className="font-medium text-[var(--text-primary)]">{row.label}</div>
-                      <div className="text-[11.5px] text-[var(--text-muted)]">{row.status}</div>
-                    </div>
-                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                      {row.due} cards
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
         </>
       )}
 
@@ -1115,7 +1130,7 @@ export const FlashcardsView: React.FC = () => {
             <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
               <div>
                 <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)]">
-                  Import Flashcards (TSV / CSV)
+                  Import flashcards (TSV / CSV)
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
                   Upload StudyFlow TSV, Anki text, or CSV. Review the cards and choose a destination. Review history is not imported.

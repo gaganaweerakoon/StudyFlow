@@ -1,3 +1,4 @@
+import { Tabs as Scope } from 'radix-ui';
 import { Finder, ChoiceSelect, Modes } from '../work/Controls';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { revealScroll } from '../ui/quietScroll';
@@ -217,6 +218,15 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
       >
         {/* Row 1: Instant Subject Selector + Layout Switch */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {label==='decks' ? <Scope.Root className="subject-tabs work-scope fc-subjects" value={subjectId||'all'}
+            onValueChange={id=>handleSelectSubject(id==='all'?'':id)}>
+            <Scope.List aria-label="Filter by subject">
+              <Scope.Trigger value="all">All subjects<span>{resources.length}</span></Scope.Trigger>
+              {subjects.map(sub=><Scope.Trigger key={sub.id} value={sub.id} title={sub.name}>
+                {sub.code}<span>{subjectCounts.get(sub.id)??0}</span>
+              </Scope.Trigger>)}
+            </Scope.List>
+          </Scope.Root> : (
           <div className="learning-tabs quiet-scroll max-w-full" onScroll={revealScroll}>
             <Tabs value={subjectId || 'all'} onValueChange={id => handleSelectSubject(id === 'all' ? '' : id)}>
               <TabsList aria-label="Filter by subject">
@@ -230,6 +240,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
               </TabsList>
             </Tabs>
           </div>
+          )}
           <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
             choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
         </div>
