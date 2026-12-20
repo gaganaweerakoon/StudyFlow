@@ -1,6 +1,7 @@
 import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
-import { Finder, Modes, SubjectTag, WorkDialog } from '../work/Controls';
+import { NoteFilters, NoteGroups, useNoteLibrary } from '../notes/NoteLibrary';
+import { Modes, SubjectTag, WorkDialog } from '../work/Controls';
 import { revealScroll } from '../ui/quietScroll';
 import { buildExcerptPrompt, excerptFromSelection, excerptFromText, MAX_NOTE_EXCERPT, selectionActions, type NoteExcerpt, type SelectionAction } from '../../utils/noteSelection';
 import { NoteFolderTree } from './NoteFolderTree';
@@ -15,6 +16,7 @@ import {
   ExternalLink,
   FileCode2,
   FilePlus2,
+  FolderOpen, ChevronDown, PanelLeft,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
@@ -106,7 +108,10 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const { askPip, restructureMarkdown, busy: aiBusy } = useAssistant();
 
   const [activeFolderId, setActiveFolderId] = useState<string>('fld-all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [libraryHidden,setLibraryHidden] = useState(false);
+  const [mobileLibrary,setMobileLibrary] = useState(false);
+  const [foldersOpen,setFoldersOpen] = useState(false);
+  const titleInput = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<EditorViewMode>('edit');
   // Temporary files/PDF slide-over drawer (no permanent right sidebar!)
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
@@ -114,7 +119,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [propsPopoverOpen, setPropsPopoverOpen] = useState(false);
   const [pipPopoverOpen, setPipPopoverOpen] = useState(false);
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home');
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(()=>window.matchMedia('(max-width: 767px)').matches);
   const [distractionFree, setDistractionFree] = useState(false);
   const [drawActive, setDrawActive] = useState(false);
   const [inkVisible, setInkVisible] = useState(true);
@@ -147,28 +152,21 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
 
   const scopeSubject = subjects.find(subject => subject.id === notesSyllabusScope.subjectId);
   const groups = scopeSubject ? groupedChapters(scopeSubject) : [];
-  const filteredNotes = notes
-    .filter((n) => {
-      if (activeFolderId !== 'fld-all' && n.folderId !== activeFolderId) return false;
-      if (!matchesSyllabusScope(n, subjects.find(subject=>subject.id===n.subjectId), notesSyllabusScope)) return false;
-      if (
-        searchQuery.trim() &&
-        !n.title.toLowerCase().includes(searchQuery.toLowerCase()) &&
-        !n.content.toLowerCase().includes(searchQuery.toLowerCase())
-      ) {
-        return false;
-      }
-      return true;
-    })
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
-
-  const activeNote = filteredNotes.find((n) => n.id === selectedNoteId) ?? filteredNotes[0];
+  const scopedNotes = notes.filter(n=>(activeFolderId==='fld-all'||n.folderId===activeFolderId)
+    && matchesSyllabusScope(n,subjects.find(s=>s.id===n.subjectId),notesSyllabusScope));
+  const library = useNoteLibrary(scopedNotes,subjects);
+  const folderLabel = (activeFolderId!=='fld-all' && folders.find(f=>f.id===activeFolderId)?.name)
+    || groups.find(g=>g.unit.id===notesSyllabusScope.unitId)?.unit.title || scopeSubject?.name || 'All folders';
+  // A filter change should never redirect typing to another document.
+  const activeNote = notes.find(n=>n.id===selectedNoteId) ?? scopedNotes[0] ?? notes[0];
   const activeSubject = subjects.find((s) => s.id === activeNote?.subjectId);
   function createScopedNote() {
     const subjectId = notesSyllabusScope.subjectId || activeSubject?.id || subjects[0]?.id || '';
     const syllabusLinks = notesSyllabusScope.chapterId ? {chapterIds:[notesSyllabusScope.chapterId]} : notesSyllabusScope.unitId ? {unitIds:[notesSyllabusScope.unitId]} : undefined;
     createNote(subjectId, activeFolderId, {syllabusLinks});
-    setSearchQuery('');
+    library.reset();
+    setMobileLibrary(false);
+    requestAnimationFrame(()=>titleInput.current?.select());
     setViewMode('edit');
   }
 
@@ -183,7 +181,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
     setStrokeFuture([]);
     // Preserve Markdown source for editing, but open lesson links as readable titles.
     const hasLink = /(?:^|[^!])\[[^\]\n]+\]\(https?:\/\//i.test(activeNote?.content ?? '');
-    setViewMode(hasLink ? 'preview' : 'edit');
+    setViewMode(hasLink || (activeNote?.content.length ?? 0)>500 ? 'preview' : 'edit');
   }, [activeNote?.id]);
 
   // Dismiss modals / popovers / distraction-free mode on Escape
@@ -722,119 +720,77 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       className={
         distractionFree
           ? 'work note-workspace fixed inset-0 z-50 flex flex-col overflow-hidden'
-          : 'work note-workspace rounded-xl overflow-hidden flex flex-col lg:flex-row lg:h-[calc(100vh-36px)] min-h-[580px] relative'
+          : 'work note-workspace rounded-xl overflow-hidden flex relative'
       }
+      data-hide-library={!!activeNote && libraryHidden}
+      data-mobile-library={!distractionFree && (!activeNote || mobileLibrary)}
       style={{
         backgroundColor: 'var(--bg-surface)',
         border: distractionFree ? 'none' : '1px solid var(--border-subtle)',
       }}
     >
-      {/* PANEL 1: Folders + Notes List (hidden in Distraction-Free mode) */}
       {!distractionFree && (
-        <div
-          onScroll={revealScroll} className="note-library quiet-scroll w-full lg:w-64 xl:w-72 shrink-0 flex flex-col max-h-64 overflow-y-auto lg:max-h-none"
-          style={{
-            backgroundColor: 'var(--bg-sidebar)',
-            borderRight: '1px solid var(--border-subtle)',
-          }}
-        >
-        <div className="p-3 space-y-2.5" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
-              Notes
-            </h1>
-            <Button size="sm" onClick={createScopedNote} aria-label="Create new note"><Plus />New Note</Button>
-          </div>
-          {localPdfPreviewEnabled && <React.Suspense fallback={null}>
-            <NotesPdfLocalPreviewEntry testPorts={pdfPreviewTestPorts} />
-          </React.Suspense>}
-          <Finder value={searchQuery} onChange={setSearchQuery} label="Search notes" placeholder="Search notes…" />
-          <div className="space-y-1">
-            {scopeSubject && <select aria-label="Filter notes by chapter" value={notesSyllabusScope.chapterId ?? ''} onChange={e=>setNotesSyllabusScope({...notesSyllabusScope,chapterId:e.target.value || undefined})} className="w-full text-xs rounded px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)]"><option value="">All chapters</option>{groups.filter(({unit})=>!notesSyllabusScope.unitId || unit.id===notesSyllabusScope.unitId).flatMap(({chapters})=>chapters.map(ch=><option key={ch.id} value={ch.id}>{formatChapterTitle(scopeSubject, ch)}</option>))}</select>}
-          </div>
-        </div>
-
-        <NoteFolderTree folderId={activeFolderId} select={(scope, id) => {
-          setActiveFolderId(id);
-          setNotesSyllabusScope(scope);
-        }} />
-
-        {/* Notes List */}
-        <div onScroll={revealScroll} className="note-list quiet-scroll flex-none lg:flex-1 lg:overflow-y-auto">
-          {filteredNotes.length === 0 ? (
-            <div className="p-5 text-center space-y-2">
-              <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">
-                No matching notes
-              </div>
-              <p className="text-[11.5px] text-[var(--text-muted)]">
-                Try clearing the search or create a fresh note.
-              </p>
+        <aside aria-label="Note library" className="note-library">
+          <div className="note-library-head">
+            <div className="flex items-center justify-between gap-2">
+              <h1>Notes</h1>
+              <Button size="sm" onClick={createScopedNote} aria-label="Create new note"><Plus/>New note</Button>
+              {activeNote&&<Button className="mobile-library-close" size="icon-sm" variant="ghost"
+                aria-label="Return to editor" onClick={()=>setMobileLibrary(false)}><X/></Button>}
             </div>
-          ) : (
-            filteredNotes.map((n) => {
-              const active = activeNote?.id === n.id;
-              const sub = subjects.find((s) => s.id === n.subjectId);
-              const fileCount = n.attachments.length + (n.pdf && !n.attachments.some((a) => a.name === n.pdf?.name) ? 1 : 0);
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => setSelectedNoteId(n.id)}
-                  aria-current={active ? 'true' : undefined}
-                  className="w-full text-left"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <SubjectTag subject={sub} />
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {fileCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-[10.5px] text-[var(--text-muted)] tabular-nums">
-                          <Paperclip className="w-3 h-3" />
-                          {fileCount}
-                        </span>
-                      )}
-                      {n.pinned && <Pin className="w-3 h-3 text-[var(--accent)]" />}
-                    </span>
-                  </div>
-                  <div
-                    dir="auto"
-                    title={n.title} className="text-sm font-semibold text-[var(--text-primary)] line-clamp-2 mt-1 break-words"
-                  >
-                    {n.title || 'Untitled Note'}
-                  </div>
-                  <div title={syllabusLinkLabels(sub,n.syllabusLinks).join(' · ')} className="text-xs text-[var(--text-muted)] mt-0.5 truncate">{syllabusLinkLabels(sub,n.syllabusLinks).join(' · ') || n.updatedAt}</div>
-                </button>
-              );
-            })
-          )}
-        </div>
-        </div>
+            {localPdfPreviewEnabled && <React.Suspense fallback={null}>
+              <NotesPdfLocalPreviewEntry testPorts={pdfPreviewTestPorts} />
+            </React.Suspense>}
+            <div className="flex items-center gap-1">
+              <Popover open={foldersOpen} onOpenChange={setFoldersOpen}>
+                <PopoverTrigger asChild>
+                  <Button className="min-w-0 flex-1 justify-start" variant="ghost" size="sm" aria-label="Browse folders">
+                    <FolderOpen/><span className="truncate">{folderLabel}</span><ChevronDown className="ml-auto"/>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="work note-popover w-80 p-1" align="start" aria-label="Browse folders">
+                  <NoteFolderTree folderId={activeFolderId} select={(scope,id)=>{
+                    setActiveFolderId(id);
+                    setNotesSyllabusScope(scope);
+                  }}/>
+                  <Button className="w-full" variant="ghost" onClick={()=>setFoldersOpen(false)}>Done</Button>
+                </PopoverContent>
+              </Popover>
+              {(scopeSubject||activeFolderId!=='fld-all')&&<Button size="icon-sm" variant="ghost" aria-label="Clear folder filter"
+                onClick={()=>{setActiveFolderId('fld-all');setNotesSyllabusScope({subjectId:''})}}><X/></Button>}
+            </div>
+            {scopeSubject && <select aria-label="Filter notes by chapter" value={notesSyllabusScope.chapterId ?? ''} onChange={e=>setNotesSyllabusScope({...notesSyllabusScope,chapterId:e.target.value || undefined})} className="w-full text-xs rounded px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)]"><option value="">All chapters</option>{groups.filter(({unit})=>!notesSyllabusScope.unitId || unit.id===notesSyllabusScope.unitId).flatMap(({chapters})=>chapters.map(ch=><option key={ch.id} value={ch.id}>{formatChapterTitle(scopeSubject, ch)}</option>))}</select>}
+            <NoteFilters library={library}/>
+          </div>
+          <div onScroll={revealScroll} className="note-list quiet-scroll">
+            <NoteGroups notes={library.visible} subjects={subjects} selected={activeNote?.id}
+              onOpen={id=>{setSelectedNoteId(id);setMobileLibrary(false)}}/>
+            {!library.visible.length && <div className="nt-empty">
+              <FileText/><strong>{notes.length?'No matching notes':'No notes yet'}</strong>
+              {!!notes.length && <Button size="sm" variant="outline" onClick={()=>{
+                library.reset();setActiveFolderId('fld-all');setNotesSyllabusScope({subjectId:''});
+              }}>Clear filters</Button>}
+            </div>}
+          </div>
+        </aside>
       )}
 
       {/* PANEL 2: Note Workspace with Collapsible Office/Paint Ribbon */}
       {activeNote ? (
-        <div className="note-document flex-1 flex flex-col min-w-0 min-h-[480px] lg:min-h-0 relative">
+        <div className="note-document flex-1 flex flex-col min-w-0 min-h-0 relative">
           {/* Compact Document Header Bar */}
           <div
             className="note-document-header px-3 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0"
-            style={{ borderBottom: '1px solid var(--border-subtle)' }}
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <input
-                type="text"
-                dir="auto"
-                value={activeNote.title}
-                onChange={(e) =>
-                  updateNote(activeNote.id, { title: e.target.value, updatedAt: 'Just now' })
-                }
-                placeholder="Untitled Note…"
-                aria-label="Note title" title={activeNote.title}
-                className="flex-1 min-w-0 bg-transparent text-[16px] font-semibold tracking-tight text-[var(--text-primary)] focus:outline-none truncate"
-                style={{ fontFamily: noteFontFamily }}
-              />
-              <span role="status" className="hidden md:inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] shrink-0 tabular-nums">
-                <Check className="w-3 h-3 text-emerald-500" />
-                {saveState} · {wordCount}w
-              </span>
+              {!distractionFree&&<>
+                <Button className="library-toggle" variant="ghost" size="icon-sm" title="Toggle note library"
+                  aria-label="Toggle note library" aria-expanded={!libraryHidden} onClick={()=>setLibraryHidden(!libraryHidden)}><PanelLeft/></Button>
+                <Button className="mobile-library-toggle" variant="ghost" size="sm"
+                  aria-label="Open note library" onClick={()=>setMobileLibrary(true)}><PanelLeft/>Notes</Button>
+              </>}
+              <SubjectTag subject={activeSubject}/>
+              <span className="truncate text-xs text-[var(--text-secondary)]">{syllabusLinkLabels(activeSubject,activeNote.syllabusLinks).join(' · ')}</span>
             </div>
 
             {/* Contextual Popover & Temporary Drawer Triggers */}
@@ -1072,14 +1028,28 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
             </div>
           </div>
 
+          <div className="nt-document-title">
+              <input ref={titleInput}
+                type="text"
+                dir="auto"
+                value={activeNote.title}
+                onChange={(e) =>
+                  updateNote(activeNote.id, { title: e.target.value, updatedAt: 'Just now' })
+                }
+                placeholder="Untitled Note…"
+                aria-label="Note title" title={activeNote.title}
+                className="flex-1 min-w-0 bg-transparent text-[21px] font-semibold tracking-tight text-[var(--text-primary)] focus:outline-none truncate"
+                style={{ fontFamily: noteFontFamily }}
+              />
+              <span role="status"><Check/>{saveState} · {wordCount} {wordCount===1?'word':'words'}</span>
+          </div>
           {/* Office / Paint-style Collapsible Editing Ribbon */}
           <NoteRibbon
             activeTab={ribbonTab}
             onChangeTab={setRibbonTab}
-            collapsed={ribbonCollapsed}
+            collapsed={editorPrefs.ribbonCollapsed}
             onToggleCollapsed={() => {
-              const next = !ribbonCollapsed;
-              setRibbonCollapsed(next);
+              const next = !editorPrefs.ribbonCollapsed;
               handleChangeEditorPrefs({ ribbonCollapsed: next });
             }}
             viewMode={viewMode}
@@ -1162,7 +1132,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   viewMode === 'split' ? 'border-r border-[var(--border-subtle)]' : ''
                 }`}
               >
-                <div className={`w-full flex-1 flex flex-col px-6 py-5 ${pageWidthClass}`}>
+                <div className={`w-full min-h-0 flex-1 flex flex-col px-6 py-5 ${pageWidthClass}`}>
                   <textarea
                     ref={textareaRef}
                     dir="auto"
@@ -1174,7 +1144,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     onMouseUp={handleSyncSelection}
                     placeholder="Start writing in Markdown, use the ribbon above for formatting, math, tables, or drawings, or open Files to attach a PDF…"
                     aria-label="Note markdown editor"
-                    onScroll={revealScroll} className="quiet-scroll flex-1 w-full min-h-[360px] resize-none bg-transparent leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                    onScroll={revealScroll} className="quiet-scroll flex-1 w-full min-h-0 resize-none bg-transparent leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                     style={{
                       fontFamily: noteFontFamily,
                       fontSize: `${Math.round((editorPrefs.fontSize * editorPrefs.zoomPercent) / 100)}px`,
@@ -1271,8 +1241,8 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
-          <div className="text-[15px] font-semibold text-[var(--text-primary)]">{notes.length ? 'No matching notes' : 'No notes yet'}</div>
+        <div className="note-blank flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+          <div className="text-[15px] font-semibold text-[var(--text-primary)]">Start a note</div>
           <p className="text-[12.5px] text-[var(--text-muted)] max-w-sm">
             Create your first note to start writing in Markdown or importing PDF and Word documents.
           </p>

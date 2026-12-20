@@ -13,7 +13,7 @@
 .study-nav .sf-primary-nav button[aria-current]{background:var(--accent);color:var(--accent-fg);box-shadow:0 2px 4px #080d1912}
 .study-nav button[aria-current]>span:first-child *{color:inherit}
 .nav-count{min-width:22px;padding:2px 5px;border-radius:6px;font:600 11px var(--font-mono);background:var(--bg-surface-hover)}
-[aria-current] .nav-count,[aria-current]>span:last-child:not(:first-child){background:#ffffff26!important;color:inherit}
+.study-nav [aria-current] .nav-count,.study-nav [aria-current]>span:last-child:not(:first-child){background:#ffffff26!important;color:inherit}
 .study-nav[data-compact=true] .sf-primary-nav{padding-inline:8px}
 .study-nav[data-compact=true] .sf-primary-nav button{height:38px}
 .study-nav>div:last-child{border-top:0!important;padding-top:4px}

@@ -3,7 +3,8 @@ import { Button } from '../ui/button';
 import { Plus } from 'lucide-react';
 import { playSessionStartChime } from '../../utils/soundAlert';
 import { useState } from 'react';
-import { Folder } from 'lucide-react';
+import { Folder, Library, Layers } from 'lucide-react';
+import { SUBJECT_ICONS } from '../subjects/subjectHelpers';
 import { useApp } from '../../context/AppContext';
 import { formatUnitTitle, groupedChapters, type SyllabusScope } from '../../utils/syllabusHierarchy';
 
@@ -20,11 +21,13 @@ export function NoteFolderTree({ folderId, select }: {
   const currentName = selected?.name ?? unit?.title ?? subject?.name;
   const row = (label: string, target: SyllabusScope, id = 'fld-all') => {
     const active = folderId === id && scope.subjectId === target.subjectId && scope.unitId === target.unitId;
+    const item = subjects.find(s=>s.id===target.subjectId);
+    const Icon = id!=='fld-all'?Folder:target.unitId?Layers:item?SUBJECT_ICONS[item.icon]??Folder:Library;
     return <button type="button" key={id === 'fld-all' ? target.unitId ?? target.subjectId : id}
       aria-pressed={active} title={label}
       className={'flex w-full items-center gap-2 px-2 py-1.5 rounded-md text-left text-[13px] ' + (active ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hover:bg-[var(--bg-surface-hover)]')}
       onClick={() => { select(target, id); setEditing(undefined); }}>
-      <Folder size={14} className="shrink-0" /><span className="truncate">{label}</span>
+      <Icon className="size-4 shrink-0" /><span className="truncate">{label}</span>
     </button>;
   };
   function customRows(subjectId?: string, unitId?: string) {
@@ -32,7 +35,7 @@ export function NoteFolderTree({ folderId, select }: {
       .map(f => row(f.name, { subjectId: subjectId ?? '', unitId }, f.id));
   }
   return <nav aria-label="Note folders" className="px-2 py-2 border-b border-[var(--border-subtle)]">
-    <div onScroll={revealScroll} className="quiet-scroll lg:max-h-52 lg:overflow-y-auto">
+    <div onScroll={revealScroll} className="quiet-scroll max-h-[45dvh] overflow-y-auto">
       {row('All notes', { subjectId: '' })}
       {subjects.map(s => <div key={s.id}>
         {row(s.name, { subjectId: s.id })}

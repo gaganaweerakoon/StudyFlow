@@ -598,3 +598,46 @@ test('Subjects verify every status and both directions of each heading with dist
   await p.keyboard.press('Escape');
   await checkWidth(p);
 });
+
+test('Notes library groups, filters and sorts without redirecting the editor', async t=>{
+  const p = await open(t,'notes');
+  const title = p.getByLabel('Note title',{exact:true});
+  const list = p.locator('.note-library');
+  const names = list.locator('.nt-title strong');
+  const chemistry = list.getByRole('button',{name:/^Chemistry/});
+  await chemistry.click();
+  assert.deepEqual(await names.allTextContents(),['Laws of motion']);
+  await chemistry.click();
+  await button(p,'Pin note').click();
+  await list.getByRole('button',{name:/^Pinned/}).click();
+  assert.deepEqual(await names.allTextContents(),['Atomic structure']);
+  await button(p,'Unpin note').click();
+  await list.getByText('No matching notes').waitFor();
+  assert.equal(await title.inputValue(),'Atomic structure');
+  await list.getByRole('button',{name:/^Files/}).click();
+  assert.equal(await names.count(),0);
+  await button(p,'Clear filters').click();
+  await p.getByLabel('Search notes',{exact:true}).fill('physics');
+  assert.deepEqual(await names.allTextContents(),['Laws of motion']);
+  assert.equal(await title.inputValue(),'Atomic structure');
+  await button(p,'Create new note').click();
+  await title.fill('Zebra');
+  for(const [order,first] of [['Title A–Z','Atomic structure'],['Title Z–A','Zebra']]){
+    await button(p,'Sort notes').click();
+    await button(p,order).click();
+    assert.equal(await names.first().textContent(),first);
+  }
+  await button(p,'Browse folders').click();
+  await button(p,'Physics').click();
+  await button(p,'Done').click();
+  assert.deepEqual(await names.allTextContents(),['Laws of motion']);
+  await button(p,'Clear folder filter').click();
+  await button(p,'Toggle note library').click();
+  assert.ok(await list.isHidden());
+  await p.setViewportSize({width:360,height:740});
+  await button(p,'Open note library').click();
+  await list.getByText('Laws of motion',{exact:true}).click();
+  assert.equal(await title.inputValue(),'Laws of motion');
+  assert.ok(await list.isHidden());
+  await checkWidth(p);
+});

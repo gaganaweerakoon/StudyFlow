@@ -55,14 +55,6 @@
 
 .note-workspace { box-shadow: var(--shadow-subtle) }
 .note-library h1 { font-size: 1.25rem; letter-spacing: -.035em; font-weight: 700 }
-.note-list { padding: 8px; min-height: 110px }
-.note-list > button { border: 1px solid transparent; padding: 10px; border-radius: 10px; margin-bottom: 4px }
-.note-list > button:hover { background: var(--bg-surface-hover) }
-.note-list > button[aria-current] {
-  background: var(--bg-surface);
-  border-color: var(--border-subtle);
-  box-shadow: var(--shadow-subtle);
-}
 .note-workspace .note-document-header { padding-block: 10px }
 .note-workspace .note-document-header input { font-size: 1.125rem; padding: 3px; border-radius: 5px }
 .note-workspace .note-document-header [data-state=open] { background: var(--accent-soft); color: var(--ink) }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight, CircleCheck,
-  Clock, FileText, Layers, Paperclip, Pin, Play, Plus, Target, Trophy } from 'lucide-react';
+  Clock, FileText, Layers, Play, Plus, Target, Trophy } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import type { FlashcardDeck, FlashcardItem, NoteItem, PracticeQuiz, Subject } from '../../types/studyflow';
@@ -8,7 +8,7 @@ import { localDay } from '../../domain/dateTime';
 import { uniqueHistory } from '../../study/history';
 import { focusCredits } from '../../utils/focusCredits';
 import { calculateSubjectProgress } from '../../utils/studyLogic';
-import { markdownToPlainPreview } from '../../assistant/markdownNormalize';
+import { NoteFilters, NotePreview, useNoteLibrary } from '../notes/NoteLibrary';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -56,8 +56,7 @@ export function SyllabusSummary({sub,progress,weekly}:{
 
 export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
   const {createNote,setSelectedNoteId,setNotesSyllabusScope} = useApp();
-  const [query,setQuery] = useState('');
-  const visible = notes.filter(n=>matches(query,n.title,n.content,...n.tags)).sort((a,b)=>Number(b.pinned)-Number(a.pinned));
+  const library = useNoteLibrary(notes,[sub]);
   function open(id?:string) {
     setNotesSyllabusScope({subjectId:sub.id});
     if (id) setSelectedNoteId(id);
@@ -65,22 +64,15 @@ export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
     location.hash='notes';
   }
   return <>
-    <div className="panel-tools">
-      <Finder label="Search notes" placeholder="Search titles, notes and tags" value={query} onChange={setQuery}/>
+    <NoteFilters library={library}>
       <Button onClick={()=>open()}><Plus/>New note</Button>
-    </div>
-    {!visible.length && <Card className="work-empty subject-blank"><FileText/><strong>{query?'No matching notes':'No notes for this subject yet'}</strong>
-      {query&&<Button size="sm" variant="outline" onClick={()=>setQuery('')}>Clear search</Button>}</Card>}
-    <div className="subject-notes">{visible.map(n=><Card key={n.id}>
-      <button className="note-preview" onClick={()=>open(n.id)}>
-        <span className="panel-line"><span className="syllabus-icon"><FileText/></span>
-          <strong>{n.title||'Untitled note'}</strong>{n.pinned && <Pin/>}<ArrowUpRight/></span>
-        <span className="note-excerpt">{markdownToPlainPreview(n.content)|| (n.pdf ? 'PDF document' : 'Start writing…')}</span>
-        <span className="note-foot"><Clock/>Updated {n.updatedAt}
-          {!!n.attachments.length && <><Paperclip/>{n.attachments.length}</>}
-          {n.tags.slice(0,3).map(tag=><Badge key={tag} className="work-subject">{tag}</Badge>)}
-        </span>
-      </button>
+    </NoteFilters>
+    {!library.visible.length && <Card className="work-empty subject-blank"><FileText/>
+      <strong>{notes.length?'No matching notes':'No notes for this subject yet'}</strong>
+      {!!notes.length&&<Button size="sm" variant="outline" onClick={library.reset}>Clear filters</Button>}
+    </Card>}
+    <div className="subject-notes">{library.visible.map(n=><Card key={n.id}>
+      <NotePreview note={n} subject={sub} onOpen={()=>open(n.id)}/>
     </Card>)}</div>
   </>;
 }
