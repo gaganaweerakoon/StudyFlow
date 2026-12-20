@@ -155,3 +155,47 @@
 }
 .work .exam-calendar button:disabled { opacity: 1; color: var(--quiet) }
 .exam-calendar button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent) }
+
+/* Compare syllabus coverage independently of time spent this week. */
+.course-library.work { gap: 22px }
+.course-library > header.work-header { height: auto; min-height: 58px }
+.course-library > header > div:first-child { flex: 1 1 300px }
+.course-library > .work-header:nth-child(2) { padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle) }
+.work .course-card { padding: 20px 20px 0; gap: 20px }
+.course-card .syllabus-heading h2 { font-size: 1.125rem }
+.syllabus-heading > div:first-of-type > .truncate { font-weight: 600; letter-spacing: .025em }
+.topic-summary { display: flex; align-items: center; gap: 14px; font-size: .875rem }
+.topic-summary strong { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 3px }
+.course-card .topic-summary {
+  margin-top: auto;
+  padding: 14px;
+  background: color-mix(in srgb, var(--tone) 6%, var(--bg-surface));
+  border-radius: 10px;
+}
+.topic-ring {
+  position: relative;
+  width: 64px;
+  aspect-ratio: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-primary);
+  font: 650 .875rem var(--font-mono);
+}
+.topic-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; stroke-width: 4 }
+.topic-ring circle:first-child { stroke: color-mix(in srgb, var(--tone) 16%, var(--bg-surface)) }
+.topic-ring circle + circle { stroke: var(--tone) }
+.course-card .syllabus-meter { margin-top: 0; font-size: .875rem }
+.course-card .syllabus-meter > div:first-child { height: auto; line-height: 1.5 }
+.learning .syllabus-grid.unit-chapters { grid-template-columns: repeat(auto-fit,minmax(min(100%,360px),1fr)) }
+.work .chapter-card { gap: 12px; padding: 16px 16px 0 }
+.chapter-card .topic-summary { margin-top: auto; gap: 10px }
+.chapter-card .topic-ring { width: 48px; font-size: .75rem }
+.chapter-card .topic-summary > div:last-child { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline }
+.chapter-card .topic-summary strong { margin: 0 }
+.chapter-card footer { padding-block: 7px; min-height: 42px }
+.chapter-card .syllabus-heading h2 { line-height: 1.6 }
+@media (max-width: 480px) {
+  .work .course-card { padding: 14px 14px 0; gap: 14px }
+  .course-card .topic-summary { padding: 10px }
+}

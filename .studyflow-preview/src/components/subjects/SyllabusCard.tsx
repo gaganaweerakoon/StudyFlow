@@ -8,6 +8,8 @@ import { Badge } from '../ui/badge';
 import { tone } from '../work/Controls';
 
 interface Props {
+  chapter?: boolean;
+  topics: { completed: number; total: number };
   icon: ComponentType<{ className?: string }>;
   title: string;
   meta: string;
@@ -25,9 +27,10 @@ interface Props {
 }
 
 export function SyllabusCard({
-  icon: Icon, title, meta, color, value, label, quantity, percent, footer,
+  topics, chapter, icon: Icon, title, meta, color, value, label, quantity, percent, footer,
   archived, onOpen, onEdit, onArchive, onDelete,
 }: Props) {
+  const completion = topics.total ? Math.round(100 * topics.completed / topics.total) : 0;
   const trigger = useRef<HTMLButtonElement>(null);
   function openDialog(open: () => void) {
     // Let the native dialog restore focus to a button that survives menu dismissal.
@@ -36,9 +39,9 @@ export function SyllabusCard({
   }
 
   return (
-    <Card className="syllabus-card" style={tone(color)}>
+    <Card className={chapter ? "syllabus-card chapter-card" : "syllabus-card course-card"} style={tone(color)}>
       <div className="syllabus-heading">
-        <span className="syllabus-icon"><Icon className="size-5" /></span>
+        {!chapter && <span className="syllabus-icon"><Icon className="size-5" /></span>}
         <div className="min-w-0">
           <div className="truncate" title={meta}>{meta}</div>
           <h2><button type="button" onClick={onOpen} title={title}>{title}</button></h2>
@@ -60,10 +63,24 @@ export function SyllabusCard({
           </DropdownMenu.Root>
         </div>
       </div>
-      <div className="syllabus-meter">
+      <div className="topic-summary">
+        <div className="topic-ring">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="21" />
+            {completion > 0 && <circle cx="24" cy="24" r="21" pathLength="100"
+              strokeDasharray={`${completion} 100`} strokeLinecap="round" />}
+          </svg>
+          {topics.total ? `${completion}%` : '–'}
+        </div>
+        <div>
+          <strong>{chapter ? label : 'Syllabus progress'}</strong>
+          <div>{topics.total ? `${topics.completed} of ${topics.total} topics` : 'No topics yet'}</div>
+        </div>
+      </div>
+      {!chapter && <div className="syllabus-meter">
         <div><span>{label}</span><strong>{quantity}</strong></div>
         <Progress value={percent} aria-label={label} />
-      </div>
+      </div>}
       <footer>{footer}</footer>
     </Card>
   );
