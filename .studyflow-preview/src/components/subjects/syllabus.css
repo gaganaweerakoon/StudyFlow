@@ -4,7 +4,7 @@
 .sy-bar,.sy-search,.sy-info,.sy-entry,.sy-split,.sy-segment,.sy-actions,.sy-name,.sy-meter,.sy-info button{display:flex;align-items:center;gap:8px}
 .sy-bar,.sy-info,.sy-entry{flex-wrap:wrap;margin-bottom:12px}
 .sy-work svg,.sy-menu svg{width:16px;height:16px;flex:none}
-.sy-search,.sy-segment{background:var(--bg-surface);border:1px solid var(--line);height:33px;border-radius:8px;color:var(--quiet)}
+.sy-search,.sy-segment{background:var(--bg-surface);border:1px solid var(--line);height:35px;border-radius:8px;color:var(--quiet)}
 .sy-search{flex:1 1 152px;padding:0 9px;transition:flex-basis .18s}
 .sy-search:focus-within{border-color:var(--tone)}
 .sy-search input{min-width:0;width:100%;font-size:13px;outline:none!important}
@@ -56,7 +56,14 @@
 .sy-topic{height:40px;background:var(--soft)}
 .sy-work[data-dense=true] :is(.sy-unit,.sy-chapter,.sy-topic){height:36px}
 .sy-table tbody tr:hover{background:var(--bg-surface-hover)}
-.sy-chevron{width:24px;height:26px;color:var(--quiet)}
+.sy-row-controls{display:flex;align-items:center;justify-content:flex-end;gap:3px}
+.sy-table [data-col=expand]{padding-inline:0 2px}
+.sy-row-controls .sy-select{width:16px;height:16px;flex:none}
+.sy-work[data-selecting=true] .sy-select{opacity:1}
+.sy-chevron{width:28px;height:30px;color:var(--quiet);background:transparent;border:none;border-radius:6px}
+.sy-chevron:is(:hover,:focus-visible){color:var(--text-primary);background:color-mix(in srgb,var(--quiet) 10%,transparent)}
+.sy-chevron svg{width:15px;height:15px;stroke-width:1.7}
+@media(hover:none){.sy-row-controls .sy-select{width:19px;height:19px}}
 .sy-chevron svg{transition:transform .16s}
 .sy-chevron[aria-expanded=true] svg{transform:rotate(90deg)}
 .sy-name{gap:10px;color:var(--text-primary);position:relative;min-width:0;flex:1;font-size:14px}
@@ -88,7 +95,7 @@
 }
 @container sy (max-width:560px){
  .sy-search{flex-basis:55%}
- .sy-select{display:none}
+
  .sy-name{gap:5px}
  .sy-table .sy-name{flex-wrap:wrap}
  .sy-table .sy-text{flex-basis:66%}
@@ -105,9 +112,6 @@
 .sy-frame .sy-table :is(td,th):last-child{border-right:1px solid var(--line)}
 .sy-table .sy-unit{background:color-mix(in srgb,var(--tone) 5%,var(--soft))}
 .sy-table th{box-shadow:none;background:var(--bg-canvas)}
-.sy-table .sy-chevron{background:var(--bg-surface);border:1px solid var(--line);border-radius:7px;width:25px;height:25px;margin-left:5px}
-.sy-table .sy-chevron:is(:hover,[aria-expanded=true]){color:var(--tone);border-color:color-mix(in srgb,var(--tone) 38%,var(--line));background:var(--wash)}
-.sy-chevron svg{width:14px;height:14px}
 .sy-table .sy-state,.sy-extra .sy-state{font-size:11.5px;font-weight:600;white-space:nowrap;padding:4px 8px;line-height:16px;border-radius:7px;color:color-mix(in srgb,var(--state,var(--quiet)) 76%,var(--text-primary));background:color-mix(in srgb,var(--state,var(--quiet)) 12%,transparent)}
 .sy-state svg{width:13px;height:13px}
 .sy-state[data-state=Completed]{--state:#0f9970}

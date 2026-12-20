@@ -13,7 +13,7 @@ const PANEL_GAP = 10;
 const VIEWPORT_MARGIN = 12;
 
 export function FloatingAssistant() {
-  const { route, selectedSubjectId, focusTimer, activeModal, commandPaletteOpen, preferences } = useApp();
+  const { route, focusTimer, activeModal, commandPaletteOpen, preferences } = useApp();
   const petName = readProfile(preferences.pipProfile).name;
   const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = useAssistant();
   const panel = useRef<HTMLDivElement>(null);
@@ -50,7 +50,7 @@ export function FloatingAssistant() {
 
   const timer = useTimerBounds();
   // In the planner, keep the draggable default launcher clear of task controls.
-  const plannerDock = (route === 'planner' || (route === 'subjects' && !!selectedSubjectId)) && !position;
+  const plannerDock = (route === 'planner' || route === 'subjects') && !position;
   const preferred = position ?? (plannerDock ? {x: viewport.width-68, y: viewport.width>=1024 ? 18 : 12} : {
     x: viewport.width - 18 - LAUNCHER_SIZE, y: viewport.height - 18 - LAUNCHER_SIZE,
   });

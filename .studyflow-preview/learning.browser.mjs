@@ -459,6 +459,13 @@ test('Full-height scrolling and syllabus alignment across screen sizes', async t
   assert.deepEqual(cols[0],cols[1]);assert.deepEqual(cols[0],cols[2]);
   assert.ok(await p.locator('.sy-frame').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  }
+ const chapter=p.locator('.sy-chapter').first();
+ const select=chapter.locator('.sy-select');
+ assert.ok((await select.boundingBox()).x < (await chapter.locator('.sy-number').boundingBox()).x);
+ await select.click();
+ await button(p,'Clear selection').waitFor();
+ assert.equal(await chapter.locator('.sy-chevron').getAttribute('aria-expanded'),'true');
+ await button(p,'Clear selection').click();
  const box=p.locator('.sy-topic [role=checkbox]').first();
  const done=await box.isChecked();
  await box.click();

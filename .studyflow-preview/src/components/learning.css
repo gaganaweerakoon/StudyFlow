@@ -650,12 +650,12 @@ main:has(.subject-workspace) {scrollbar-gutter:stable}
 .syllabus-layout {display:flex;align-items:flex-start;gap:var(--gap)}
 .syllabus-layout>.chapter-library {flex:1;min-width:0}
 .study-rail {position:sticky;top:0;flex:0 0 235px;border:1px solid var(--border-subtle);background:var(--bg-surface);border-radius:13px;padding:16px;max-height:calc(100dvh - 110px);overflow:auto}
-.study-rail header,.syllabus-summary span,.sort-summary,.status-filter {display:flex;align-items:center;gap:8px}
+.study-rail header,.syllabus-summary span,.status-filter {display:flex;align-items:center;gap:8px}
 .study-rail header {justify-content:space-between}
 .study-rail h2 {font-weight:650;font-size:16px}
 .syllabus-summary section {display:grid;gap:9px;border-top:1px solid var(--border-subtle);margin-top:14px;padding-top:16px}
-.syllabus-summary span,.syllabus-summary small,.sort-summary {font-size:13px;color:var(--quiet)}
-.syllabus-summary svg,.sort-summary svg {width:16px;height:16px;color:var(--tone)}
+.syllabus-summary span,.syllabus-summary small {font-size:13px;color:var(--quiet)}
+.syllabus-summary svg {width:16px;height:16px;color:var(--tone)}
 .syllabus-summary b {font-size:22px;letter-spacing:-.035em;font-weight:650}
 .syllabus-summary strong {font-size:16px;font-weight:600}
 .work-drawer:has(.study-rail) {width:min(320px,95vw);background:var(--bg-surface);overflow:auto}
@@ -664,8 +664,7 @@ main:has(.subject-workspace) {scrollbar-gutter:stable}
 .unit-heading .status-filter {padding:0 8px;border:1px solid var(--border-subtle);border-radius:7px;background:var(--bg-surface);font-size:12px}
 .unit-heading .status-filter[data-active=true] {background:var(--accent-soft)}
 .unit-heading .status-reset {order:0;height:28px}
-.sort-summary {flex-wrap:wrap;padding:4px 0 8px}
-.sort-summary button {color:var(--ink);font-weight:600}
+
 @container (max-width:540px){
  .unit-heading .status-filter {order:3;margin-right:0}
  .unit-heading .status-reset {order:4}
@@ -712,4 +711,60 @@ header.subject-heading .work-actions{margin-left:4px;gap:4px}
  .subject-workspace .subject-tabs [role=tablist]{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:12px;scrollbar-width:thin}
  .subject-workspace .subject-tabs [role=tab]{flex:none;padding-inline:3px}
  .subject-tabs [role=tab][aria-selected=true]::after{bottom:0}
+}
+
+/* Shared subject and chapter controls */
+.learning :is(.unit-bar button[aria-expanded]>svg,.card-question .twist){
+ width:15px;height:15px;color:var(--quiet);stroke-width:1.7
+}
+.learning :is(.unit-meter span,.lesson-progress b,.subject-panel b,.subject-bar b,.resume-meter b,.subject-week b){
+ font-family:var(--font-mono);white-space:nowrap;min-width:5ch;flex-shrink:0;text-align:right
+}
+.learning :is(.unit-meter,.lesson-progress,.subject-bar,.subject-week,.resume-meter) [data-slot=progress]{height:5px;min-width:0}
+.chapter-library .unit-bar{
+ padding:7px 10px;border:1px solid var(--border-subtle);border-radius:9px;
+ background:color-mix(in srgb,var(--tone) 5%,var(--soft))
+}
+.chapter-library .unit-bar strong{font-size:15px;overflow-wrap:anywhere}
+.chapter-library .unit-bar b{min-width:28px;text-align:center;line-height:19px}
+.chapter-library .unit-bar [aria-expanded=true]>svg{color:var(--shade)}
+.chapter-library .unit-bar:has([aria-expanded=true]){box-shadow:inset 3px 0 var(--tone)}
+.chapter-library .lesson-grid{margin-top:8px}
+.chapter-library .lesson-list{border-left-color:color-mix(in srgb,var(--tone) 38%,var(--border-subtle))}
+.chapter-library .chapter-line::before{content:"";position:absolute;left:0;top:50%;width:10px;border-top:1px solid color-mix(in srgb,var(--tone) 38%,var(--border-subtle))}
+.chapter-library .chapter-sort svg{opacity:0}
+.chapter-library .chapter-sort:is(:hover,:focus-visible,[data-active=true]) svg{opacity:1}
+@media(hover:none){.chapter-library .chapter-sort svg{opacity:.75}}
+.work.learning .subject-blank,.work.learning .chapter-empty{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+ padding:32px 16px;gap:12px;color:var(--quiet)
+}
+.subject-blank>svg{width:36px;height:36px;padding:8px;border-radius:10px;background:var(--soft)}
+.subject-workspace :is(.panel-tools,.work-controls),.chapter-library .chapter-tools{gap:8px}
+.subject-workspace :is(.panel-tools,.work-controls) .work-search{max-width:400px}
+.learning :is(.subject-panel h2,.note-preview strong,.attempt-line>span,.card-question summary>span:first-of-type,.tk-name strong){
+ font-family:var(--font-body),"Noto Sans Sinhala",sans-serif;line-height:1.75;overflow-wrap:anywhere;min-width:0
+}
+.subject-workspace .subject-panel :is(header,.card-question summary,.attempt-line){padding-block:11px;min-height:48px}
+.subject-workspace .subject-panel h2,.subject-workspace .note-preview strong{font-size:15px;font-weight:650}
+.subject-workspace .card-question[open] summary{background:var(--soft)}
+.subject-workspace .card-question p{margin-top:8px}
+.subject-workspace .card-question [data-mastery=new]{color:var(--quiet);background:var(--soft)}
+.subject-workspace .card-question [data-mastery=mature]{background:color-mix(in srgb,#12a877 12%,transparent);color:color-mix(in srgb,#12a877 72%,var(--text-primary))}
+.subject-workspace .subject-panel small,.subject-workspace .tk-meta,.note-foot{font-size:12px;line-height:1.6}
+.subject-workspace .subject-panel .attempt-line b{width:5ch}
+.subject-workspace .note-foot{flex-wrap:wrap}
+.subject-workspace .note-preview{width:100%;min-width:0;gap:10px}
+.subject-workspace .note-excerpt{overflow-wrap:anywhere}
+.subject-workspace .work-tasks .work-header h1{font-size:16px}
+.subject-workspace .work-tasks .tk-head{font-size:12px;font-weight:550}
+@container subject (max-width:540px){
+ .subject-workspace .panel-tools .work-search{flex:1 0 100%;max-width:none}
+ .subject-workspace .subject-panel h2{max-width:100%}
+ .subject-workspace .subject-panel .attempt-line b{grid-column:3}
+}
+@media(min-width:1024px){
+ .course-home>header.work-header{position:sticky;top:0;z-index:6;background:var(--bg-canvas);padding-right:48px}
+ .course-home>header.work-header::before{content:"";position:absolute;bottom:100%;height:var(--density-pad);inset-inline:0;background:var(--bg-canvas)}
+ main:has(.course-home){scroll-padding-top:92px}
 }

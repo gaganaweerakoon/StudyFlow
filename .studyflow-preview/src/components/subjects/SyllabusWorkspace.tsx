@@ -23,7 +23,7 @@ type Node={id:string;unit:UnitItem;ch?:ChapterItem;topic?:TopicItem;name:string;
 const headings={expand:'',name:'Units & chapters',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
 type Key=keyof typeof headings;
 const keys=Object.keys(headings) as Key[];
-const widths=[42,310,138,78,76,146,110,74];
+const widths=[62,310,138,78,76,146,110,74];
 const columns:ColumnDef<Node>[]=keys.map((id,i)=>({id,header:headings[id],size:widths[i],minSize:id==='name'?170:widths[i]-6,maxSize:id==='name'?900:widths[i]+110,enableResizing:!['actions','expand'].includes(id)}));
 const statuses={'Not started':Circle,'In progress':CircleDashed,Completed:CircleCheck,'Needs revision':RotateCcw};
 const levels=['Unrated','Very weak','Weak','Moderate','Confident','Mastered'];
@@ -228,7 +228,10 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
   const Icon=statuses[status];
   const editing=draft?.node?.id===n.id;
   switch(k){
-   case 'expand':return !topic&&<button className="sy-chevron" aria-expanded={isOpen(n)} aria-label={(isOpen(n)?'Collapse ':'Expand ')+n.name} onClick={()=>toggle(n)}><ChevronRight/></button>;
+   case 'expand':return !topic&&<div className="sy-row-controls">
+    {ch&&<Checkbox className="sy-select" title="Select chapter" checked={selected.includes(n.id)} aria-label={'Select '+n.name}
+      onCheckedChange={checked=>select(old=>checked?[...old,n.id]:old.filter(id=>id!==n.id))}/>}
+    <button className="sy-chevron" aria-expanded={isOpen(n)} aria-label={(isOpen(n)?'Collapse ':'Expand ')+n.name} onClick={()=>toggle(n)}><ChevronRight/></button></div>;
    case 'name':return <div className="sy-name" data-last={n.last}>
     {topic?<><span className="sy-topic-number">{n.number}</span><Checkbox checked={topic.completed} aria-label={'Toggle completion for '+n.name} onCheckedChange={()=>app.toggleTopicCompletion(sub.id,ch!.id,topic.id)}/></>:
      ch?<span className="sy-number">{n.number}</span>:<b>{n.number}</b>}
@@ -241,8 +244,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
      {!topic&&isOpen(n)&&!n.children.length&&!editing&&<small>{ch?'No topics yet':'No chapters yet'}</small>}
      {editing&&draft.kind==='topic'&&entryForm()}
     </div>
-    {ch&&!topic&&<Checkbox className="sy-select" checked={selected.includes(n.id)} aria-label={'Select '+n.name}
-      onCheckedChange={checked=>select(old=>checked?[...old,n.id]:old.filter(id=>id!==n.id))}/>}
+
    </div>;
    case 'status':return topic?null:<span className="sy-state" data-state={status} title={status+(status==='Completed'&&m.revision?' · Low confidence, review suggested':'')} aria-label={status}>
     <Icon/>{status}</span>;
@@ -321,7 +323,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
     onCheckedChange={v=>visibility(old=>({...old,[k]:v}))}>{headings[k]}<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.CheckboxItem>)}
    <Menu.Item onSelect={()=>{visibility({});setSizing({})}}>Reset columns</Menu.Item></>}
  </ActionMenu>;
- return <div ref={wrap} className="sy-work" data-dense={dense}>
+ return <div ref={wrap} className="sy-work" data-dense={dense} data-selecting={!!chosen.length}>
   <div className="sy-bar">
     <label className="sy-search"><Search/><input type="search" aria-label="Search chapters" placeholder="Search syllabus" value={query} onChange={e=>search(e.target.value)}/></label>
     <Popover><PopoverTrigger asChild><Button aria-label="Filters" variant="outline" size="sm"><Funnel/>Filters{count>0&&<b>{count}</b>}</Button></PopoverTrigger>

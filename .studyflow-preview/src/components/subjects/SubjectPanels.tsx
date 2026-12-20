@@ -69,7 +69,8 @@ export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
       <Finder label="Search notes" placeholder="Search titles, notes and tags" value={query} onChange={setQuery}/>
       <Button onClick={()=>open()}><Plus/>New note</Button>
     </div>
-    {!visible.length && <Card className="work-empty"><FileText/>{query?'No matching notes':'No notes for this subject yet'}</Card>}
+    {!visible.length && <Card className="work-empty subject-blank"><FileText/><strong>{query?'No matching notes':'No notes for this subject yet'}</strong>
+      {query&&<Button size="sm" variant="outline" onClick={()=>setQuery('')}>Clear search</Button>}</Card>}
     <div className="subject-notes">{visible.map(n=><Card key={n.id}>
       <button className="note-preview" onClick={()=>open(n.id)}>
         <span className="panel-line"><span className="syllabus-icon"><FileText/></span>
@@ -103,7 +104,8 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
       </ChoiceSelect>
       <Button variant="outline" onClick={()=>location.hash='flashcards'}>All decks<ArrowUpRight/></Button>
     </div>
-    {!groups.length && <Card className="work-empty"><Layers/>{decks.length?'No matching cards':'No decks for this subject yet'}</Card>}
+    {!groups.length && <Card className="work-empty subject-blank"><Layers/><strong>{decks.length?'No matching cards':'No decks for this subject yet'}</strong>
+      {(filter||query)&&<Button size="sm" variant="outline" onClick={()=>{setQuery('');setFilter('')}}>Clear filters</Button>}</Card>}
     {groups.map(({deck,all,visible})=><Card key={deck.id} className="subject-panel">
       <header>
         <h2><Layers/><span>{deck.title}</span></h2>
@@ -115,7 +117,7 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
       {!all.length && <p>No cards in this deck.</p>}
       {visible.map(c=><details className="card-question" key={c.id}>
         <summary><ChevronRight className="twist"/><span>{c.front}</span>
-          <Badge className="work-subject">{c.mastery}</Badge><small>Interval {c.intervalDays}d</small>
+          <Badge className="work-subject" data-mastery={c.mastery}>{c.mastery}</Badge><small>Interval {c.intervalDays}d</small>
         </summary>
         <p>{c.back}</p>
       </details>)}
@@ -130,7 +132,7 @@ export function SubjectPerformance({sub,quizzes}:{sub:Subject;quizzes:PracticeQu
   const latest = attempts.at(-1);
   const recent = attempts.slice(-10);
   const action = <Button variant="outline" size="sm" onClick={()=>location.hash='practice'}>Practice tests<ArrowUpRight/></Button>;
-  if (!latest) return <Card className="work-empty"><ChartNoAxesCombined/>No attempts recorded for {sub.name} yet.{action}</Card>;
+  if (!latest) return <Card className="work-empty subject-blank"><ChartNoAxesCombined/><strong>No attempts recorded for {sub.name} yet.</strong>{action}</Card>;
   return <>
     <div className="subject-metrics">
       <Metric icon={Target} label="Average score" value={Math.round(scores.reduce((a,b)=>a+b,0)/scores.length)+'%'}

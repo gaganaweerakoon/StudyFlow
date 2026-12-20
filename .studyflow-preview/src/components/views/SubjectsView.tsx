@@ -736,10 +736,6 @@ export const SubjectsView: React.FC = () => {
       {column('rating','Confidence',collapsed ? toggle : undefined)}
       {viewMode==='list' && <span>Actions</span>}
     </div>
-    {sort!=='order' && <div className="sort-summary">
-      <ArrowUpDown/>Within each unit · {({name:'Chapter title',topics:'Topic count',progress:'Progress',rating:'Confidence'} as Record<string,string>)[sort]} · {descending?'Descending':'Ascending'}
-      <button onClick={()=>{setSort('order');setDescending(false)}}>Reset sort</button>
-    </div>}
     </>
   );
   function filterStatus(value:string) {
@@ -796,8 +792,8 @@ export const SubjectsView: React.FC = () => {
             <Progress value={prog.percent} aria-label="Overall syllabus completion"/>
           </div>
           <div className="work-actions">
-            {activeTab==='chapters' && <Button className="stats-toggle" size="icon-sm" aria-label="Study stats" title="Study stats" variant="ghost" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
-              onClick={()=>setStatsOpen(!statsOpen)}><ChartNoAxesColumn/></Button>}
+            <Button className="stats-toggle" size="icon-sm" aria-label="Study stats" title="Study stats" variant="ghost" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
+              onClick={()=>setStatsOpen(!statsOpen)}><ChartNoAxesColumn/></Button>
             <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
               onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
               onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
@@ -825,8 +821,8 @@ export const SubjectsView: React.FC = () => {
             edit={ch=>openEditChapterModal(activeSubject.id,ch)}
             remove={ch=>setDeleteTarget({kind:'chapter',subjectId:activeSubject.id,chapter:ch})}/>
           </React.Suspense>
-          {summary}
         </>}
+        {summary}
         {activeTab==='tasks' && <TasksView subjectScope={activeSubject.id} key={activeSubject.id}/>}
         {activeTab==='notes' && <SubjectNotes key={activeSubject.id} sub={activeSubject} notes={subNotes}/>}
         {activeTab==='flashcards' && <SubjectCards key={activeSubject.id} decks={subDecks} cards={subCards}/>}
@@ -976,6 +972,7 @@ export const SubjectsView: React.FC = () => {
               const Icon = SUBJECT_ICONS[sub.icon] ?? Code2;
               const count = sub.chapters.filter(ch => !isChapterArchived(sub, ch)).length;
               const { percent } = weeklyProgress(sub.id);
+              const openCount = tasks.filter(t=>t.subjectId===sub.id && t.status!=='done').length;
               const last = lastStudy.get(sub.id);
               const date = last === today ? 'Today' : last
                 ? new Date(last + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -989,7 +986,7 @@ export const SubjectsView: React.FC = () => {
                     }}>{sub.name}</button>
                     {sub.code && <SubjectTag subject={sub} />}</div>
                     <span>{[sub.instructor?.trim(), `${count} chapter${count === 1 ? '' : 's'}`,
-                      studyTime(sub.totalHours)].filter(Boolean).join(' · ')}</span>
+                      openCount+' open task'+(openCount===1?'':'s'), studyTime(sub.totalHours)].filter(Boolean).join(' · ')}</span>
                   </div>
                   <div className="subject-date">
                     <span>Last studied</span>
@@ -1065,9 +1062,9 @@ export const SubjectsView: React.FC = () => {
                       if (copy.has(key)) copy.delete(key); else copy.add(key);
                       setLibraryOverrides(copy);
                     }}>
-                      <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b><strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
+                      <ChevronRight /><b><span className="sr-only">Unit </span>{String(number).padStart(2,'0')}</b><strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
                       <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>
-                      <span className="unit-meter" title={`${stats.completed}/${stats.total} topics`}><Progress value={stats.percent} aria-label={title}/>{stats.percent}%</span>
+                      <span className="unit-meter" title={`${stats.completed}/${stats.total} topics`}><Progress value={stats.percent} aria-label={title}/><span>{stats.percent}%</span></span>
                     </button>
                     {archiveFilter === 'active' && <Button size="icon-sm" variant="ghost"
                       aria-label={`Add chapter to ${title}`} title="Add chapter to this unit"
