@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { ChapterItem, Subject } from '../../domain/workspaceTypes';
 
-export type DetailTab = 'chapters' | 'overview' | 'tasks' | 'notes' | 'flashcards' | 'performance';
+export type DetailTab = 'chapters' | 'tasks' | 'notes' | 'flashcards' | 'performance';
 export type RootSectionTab = 'subjects' | 'chapters';
 export type ArchiveFilter = 'active' | 'archived';
 

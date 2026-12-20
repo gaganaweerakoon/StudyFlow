@@ -4,7 +4,7 @@ import { Progress } from '../ui/progress';
 import { Modes, tone, WorkDialog } from '../work/Controls';
 import { CourseInsights } from '../subjects/CourseInsights';
 import { Card } from '../ui/card';
-import { studyTime, SubjectOverview, SubjectNotes, SubjectCards, SubjectPerformance } from '../subjects/SubjectPanels';
+import { studyTime, SyllabusSummary, SubjectNotes, SubjectCards, SubjectPerformance } from '../subjects/SubjectPanels';
 import { TasksView } from './TasksView';
 import { ChapterDialog, ChapterEntry, chapterStatus } from '../subjects/ChapterEntry';
 import { ChoiceSelect, Finder, SubjectTag } from '../work/Controls';
@@ -52,7 +52,7 @@ import {
 
 function parseTab(value:string): DetailTab {
   switch(value) {
-    case 'overview': case 'tasks': case 'notes': case 'flashcards': case 'performance': return value;
+    case 'tasks': case 'notes': case 'flashcards': case 'performance': return value;
     default: return 'chapters';
   }
 }
@@ -90,7 +90,7 @@ export const SubjectsView: React.FC = () => {
   const [status,setStatus] = useState('');
   const [sort,setSort] = useState('order');
   const [chapterSearch, setChapterSearch] = useState('');
-  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const [libraryOverrides, setLibraryOverrides] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
   const layoutKey = 'studyflow.layout.' + (selectedSubjectId ? 'syllabus.' + selectedSubjectId : rootTab);
   const [layouts, setLayouts] = useState<Record<string,'grid'|'list'>>({});
@@ -141,7 +141,7 @@ export const SubjectsView: React.FC = () => {
   const [newChapterUnitId, setNewChapterUnitId] = useState('');
   const [editChapterUnitId, setEditChapterUnitId] = useState('');
   const [unitDraft, setUnitDraft] = useState<{ subjectId: string; unitId?: string; title: string } | null>(null);
-  const [collapsedUnits, setCollapsedUnits] = useState<Set<string>>(() => new Set());
+  const [unitOverrides, setUnitOverrides] = useState<Set<string>>(() => new Set());
   const [openUnitMenuId, setOpenUnitMenuId] = useState<string | null>(null);
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [newChapterTopics, setNewChapterTopics] = useState('');
@@ -193,7 +193,7 @@ export const SubjectsView: React.FC = () => {
     setChapterArchiveFilter('active');
     setStatus('');
     setChapterSearch('');
-    setCollapsedUnits(new Set());
+    setUnitOverrides(new Set());
   }, [selectedSubjectId]);
   const surfaceStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-surface)',
@@ -252,14 +252,14 @@ export const SubjectsView: React.FC = () => {
       .filter(Boolean);
     addChapter(newChapterSubjectId, newChapterTitle.trim(), topics, newChapterUnitId || undefined);
     if (activeSubject) {
-      setStatus(''); setChapterSearch(''); setCollapsedUnits(new Set());
+      setStatus(''); setChapterSearch(''); setUnitOverrides(new Set([newChapterSubjectId+':'+newChapterUnitId]));
     }
     if (!activeSubject && rootTab === 'chapters') {
       if (chapterSubject) setChapterSubject(newChapterSubjectId);
       setStatus('');
       setChapterSearch('');
       setArchiveFilter('active');
-      setFolded(new Set());
+      setLibraryOverrides(new Set([JSON.stringify([newChapterSubjectId,newChapterUnitId])]));
     }
     setChapterModalOpen(false);
     setNewChapterTitle('');
@@ -680,6 +680,9 @@ export const SubjectsView: React.FC = () => {
 
   // =========================================================================
   const query = chapterSearch.trim().toLocaleLowerCase();
+  // A search opens matching units. The set records exceptions to the current default.
+  const defaultOpen = Boolean(query || status);
+  const toggleAll = (keys:string[],open:boolean) => new Set(open===defaultOpen ? [] : keys);
   const matching = (subject:Subject, title:string, available:ChapterItem[]) => {
       const matches = available.filter(ch => (!status || chapterStatus(ch) === status) && (!query ||
         [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
@@ -690,7 +693,7 @@ export const SubjectsView: React.FC = () => {
       return matches;
   };
   const filters = <>
-            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setFolded(new Set());setCollapsedUnits(new Set())}}>
+            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setLibraryOverrides(new Set());setUnitOverrides(new Set())}}>
               <option value="">All statuses</option>
               {['Not started','In progress','Completed','Needs revision'].map(name=><option key={name}>{name}</option>)}
             </ChoiceSelect>
@@ -699,7 +702,17 @@ export const SubjectsView: React.FC = () => {
               <option value="progress">Least progress</option><option value="rating">Lowest confidence</option>
             </ChoiceSelect>
   </>;
-  // LEVEL 2: SUBJECT DETAIL VIEW (CHAPTERS HIERARCHY + OVERVIEW/TASKS/NOTES)
+  const unitHeader = (count:number,collapsed:boolean,toggle:()=>void) => (
+    <div className={viewMode==='list' ? 'unit-tools lesson-head' : 'unit-tools'}>
+      <div className="lesson-filters">
+        <h3>Units <span>{count}</span></h3>
+        {filters}
+        {count>0 && <Button variant="ghost" size="sm" onClick={toggle}>{collapsed?'Expand all':'Collapse all'}</Button>}
+      </div>
+      {viewMode==='list' && <><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></>}
+    </div>
+  );
+  // LEVEL 2: SUBJECT DETAIL VIEW (SYLLABUS AND RESOURCES)
   // =========================================================================
   if (activeSubject) {
     const Icon = SUBJECT_ICONS[activeSubject.icon] ?? Code2;
@@ -748,7 +761,7 @@ export const SubjectsView: React.FC = () => {
         <Tabs.Root className="subject-tabs work-scope" value={activeTab} onValueChange={v=>changeTab(parseTab(v))}>
           <Tabs.List aria-label="Subject detail tabs">
             {([
-              ['chapters','Syllabus',activeChapters.length], ['overview','Overview'],
+              ['chapters','Syllabus',activeChapters.length],
               ['tasks','Tasks',subTasks.length], ['notes','Notes',subNotes.length],
               ['flashcards','Flashcards',subCards.length], ['performance','Performance'],
             ] as const).map(([id,label,count])=>
@@ -761,22 +774,21 @@ export const SubjectsView: React.FC = () => {
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
         {activeTab === 'chapters' && (
           <div className="chapter-library">
+            <SyllabusSummary sub={activeSubject} progress={prog} weekly={weeklyProgress(activeSubject.id)}/>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Modes label="Chapter archive filter" value={chapterArchiveFilter}
                 onChange={v => setChapterArchiveFilter(v as ArchiveFilter)}
                 choices={[['active', `Active (${activeChapters.length})`], ['archived', `Archived (${archivedChapters.length})`, Archive]]} />
+              <Finder label="Search chapters" placeholder="Search syllabus…" value={chapterSearch}
+                onChange={v=>{setChapterSearch(v);setUnitOverrides(new Set())}} />
               <div className="work-actions">
                 <SyllabusImport key={activeSubject.id} subject={activeSubject.id} />
                 {layoutControl}
+                <Button variant="outline" onClick={()=>setUnitDraft({subjectId:activeSubject.id,title:''})}><Plus/>Add Unit</Button>
                 <Button onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>
               </div>
             </div>
 
-            <div className="lesson-filters">
-              <Finder label="Search chapters" placeholder="Search units, chapters or topics" value={chapterSearch}
-                onChange={v=>{setChapterSearch(v);setCollapsedUnits(new Set())}} />
-              {filters}
-            </div>
             {(() => {
               const visibleUnitGroups = groupedChapters(activeSubject).filter(({ unit, chapters }) =>
                 chapterArchiveFilter === 'active'
@@ -787,43 +799,10 @@ export const SubjectsView: React.FC = () => {
                 formatUnitTitle(number,unit.title), chapters.filter(ch=>isChapterArchived(activeSubject,ch) === (chapterArchiveFilter==='archived'))));
               const visibleKeys = visibleUnitGroups.filter((_,i)=>!(query || status) || results[i].length).map(({ unit }) => `${activeSubject.id}:${unit.id}`);
               const allCollapsed =
-                visibleKeys.length > 0 && visibleKeys.every((k) => collapsedUnits.has(k));
+                visibleKeys.length > 0 && visibleKeys.every((k) => defaultOpen === unitOverrides.has(k));
 
               return (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
-                        Units & chapters
-                      </h3>
-                      <span className="text-[12px] text-[var(--text-muted)]">
-                        <span className="font-mono-num tabular-nums">{visibleUnitGroups.length}</span>{' '}
-                        {visibleUnitGroups.length === 1 ? 'unit' : 'units'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {visibleUnitGroups.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCollapsedUnits((previous) => {
-                              const next = new Set(previous);
-                              if (allCollapsed) visibleKeys.forEach((k) => next.delete(k));
-                              else visibleKeys.forEach((k) => next.add(k));
-                              return next;
-                            })
-                          }
-                          className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap"
-                        >
-                          {allCollapsed ? 'Expand all' : 'Collapse all'}
-                        </button>
-                      )}
-                      <Button variant="outline" size="sm" onClick={() => setUnitDraft({ subjectId: activeSubject.id, title: '' })}>
-                        <Plus />Add Unit
-                      </Button>
-                    </div>
-                  </div>
-
                   {unitDraft?.subjectId === activeSubject.id && (
                     <form
                       className="flex flex-wrap sm:flex-nowrap gap-2 items-center p-3 rounded-xl"
@@ -869,7 +848,7 @@ export const SubjectsView: React.FC = () => {
                     </form>
                   )}
                   <div className="chapter-course" style={tone(activeSubject.color)}>
-                    {viewMode === 'list' && <div className="lesson-head"><span>Chapter</span><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></div>}
+                  {unitHeader(visibleKeys.length,allCollapsed,()=>setUnitOverrides(toggleAll(visibleKeys,allCollapsed)))}
                   {!visibleKeys.length && <p className="p-4">No matching units or chapters</p>}
                   {visibleUnitGroups.map(({ unit, number, chapters }, unitIdx) => {
                     const shown = results[unitIdx];
@@ -880,7 +859,7 @@ export const SubjectsView: React.FC = () => {
                         : isChapterArchived(activeSubject, ch),
                     );
                     const key = `${activeSubject.id}:${unit.id}`;
-                    const expanded = !collapsedUnits.has(key);
+                    const expanded = defaultOpen !== unitOverrides.has(key);
                     const menuOpen = openUnitMenuId === key;
 
                     const unitTopicsTotal = groupChapters.reduce(
@@ -911,9 +890,9 @@ export const SubjectsView: React.FC = () => {
                       <section className="chapter-unit" key={unit.id}>
                         <div className="unit-bar">
                           <button type="button" aria-expanded={expanded} onClick={() => {
-                            const copy = new Set(collapsedUnits);
-                            if (expanded) copy.add(key); else copy.delete(key);
-                            setCollapsedUnits(copy);
+                            const copy = new Set(unitOverrides);
+                            if (copy.has(key)) copy.delete(key); else copy.add(key);
+                            setUnitOverrides(copy);
                           }}>
                             <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b>
                             <strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
@@ -1051,9 +1030,6 @@ export const SubjectsView: React.FC = () => {
           </div>
         )}
 
-        {activeTab==='overview' && <SubjectOverview key={activeSubject.id} sub={activeSubject}
-          tasks={subTasks} progress={prog} weekly={weeklyProgress(activeSubject.id)} changeTab={changeTab}
-          open={id=>showChapter({subjectId:activeSubject.id,id})}/>}
         {activeTab==='tasks' && <TasksView subjectScope={activeSubject.id} key={activeSubject.id}/>}
         {activeTab==='notes' && <SubjectNotes key={activeSubject.id} sub={activeSubject} notes={subNotes}/>}
         {activeTab==='flashcards' && <SubjectCards key={activeSubject.id} decks={subDecks} cards={subCards}/>}
@@ -1093,7 +1069,7 @@ export const SubjectsView: React.FC = () => {
     return units.length ? [{ subject, units }] : [];
   });
   const keys = groups.flatMap(g => g.units.map(u => u.key));
-  const allFolded = keys.length > 0 && keys.every(key => folded.has(key));
+  const allFolded = keys.length > 0 && keys.every(key => defaultOpen === libraryOverrides.has(key));
 
   const today = localDay();
   const lastStudy = new Map<string, string>();
@@ -1262,18 +1238,14 @@ export const SubjectsView: React.FC = () => {
               })}
             </div>
             <Finder label="Search chapters" placeholder="Search units, chapters or topics"
-              value={chapterSearch} onChange={value => { setChapterSearch(value); setFolded(new Set()); }} />
+              value={chapterSearch} onChange={value => { setChapterSearch(value); setLibraryOverrides(new Set()); }} />
           </div>
-          <div className="lesson-filters">
-            {filters}
-            {keys.length > 0 && <Button variant="ghost" size="sm"
-              onClick={() => setFolded(new Set(allFolded ? [] : keys))}>
-              {allFolded ? 'Expand all' : 'Collapse all'}
-            </Button>}
+          <div className="chapter-course">
+            {unitHeader(keys.length,allFolded,()=>setLibraryOverrides(toggleAll(keys,allFolded)))}
           </div>
           {!groups.length && <Card className="chapter-empty">
             <h2>{query || status ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
-            {query || status ? <Button variant="outline" onClick={() => {setChapterSearch('');setStatus('')}}>{status ? 'Clear filters' : 'Clear search'}</Button>
+            {query || status ? <Button variant="outline" onClick={() => {setChapterSearch('');setStatus('');setLibraryOverrides(new Set())}}>{status ? 'Clear filters' : 'Clear search'}</Button>
               : archiveFilter === 'active' && subjects.length > 0 &&
                 <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />Add Chapter</Button>}
           </Card>}
@@ -1286,16 +1258,15 @@ export const SubjectsView: React.FC = () => {
                 <h2>{subject.name}</h2>
                 <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
               </header>
-              {viewMode === 'list' && <div className="lesson-head"><span>Chapter</span><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></div>}
               {units.map(({unit, key, title, number, available, chapters}) => {
                 const stats = calculateSubjectProgress(available);
-                const expanded = !folded.has(key);
+                const expanded = defaultOpen !== libraryOverrides.has(key);
                 return <section key={key} className="chapter-unit">
                   <div className="unit-bar">
                     <button type="button" aria-expanded={expanded} onClick={() => {
-                      const copy = new Set(folded);
-                      if (expanded) copy.add(key); else copy.delete(key);
-                      setFolded(copy);
+                      const copy = new Set(libraryOverrides);
+                      if (copy.has(key)) copy.delete(key); else copy.add(key);
+                      setLibraryOverrides(copy);
                     }}>
                       <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b><strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
                       <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>

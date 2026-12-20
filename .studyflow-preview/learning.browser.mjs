@@ -99,7 +99,7 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
   await p.reload();
-  await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
+  await button(p,'Expand all').click();
   await button(p, 'පරීක්ෂණ Test chapter').click();
   assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
   await p.keyboard.press('Escape');
@@ -156,8 +156,10 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   const p = await open(t, 'subjects');
   await tab(p, 'Chapters (102)').click();
   const library = p.getByRole('region', { name: 'Chapter library' });
-  assert.equal(await library.locator('.chapter-course').count(), 3);
+  assert.equal(await library.locator('section.chapter-course').count(), 3);
   await library.getByRole('button', { name: /^Physics 25/ }).click();
+  assert.equal(await library.locator('.lesson-card').count(), 0);
+  await button(p,'Expand all').click();
   assert.equal(await library.locator('.lesson-card').count(), 25);
   await tab(p, 'Active (25)').waitFor();
   await button(p, 'Collapse all').click();
@@ -174,6 +176,7 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   await tab(p, 'Archived (0)').click();
   await p.getByText('No archived chapters', {exact:true}).waitFor();
   await tab(p, 'Active (25)').click();
+  await button(p,"Expand all").click();
   await p.setViewportSize({width: 350, height: 815});
   await checkWidth(p);
   const entry = library.locator('.chapter-entry').first();
@@ -325,7 +328,7 @@ test('Exams keep calendar selection, edit details and update Dashboard after rel
   await p.locator('.pip-stats dd').filter({hasText: /^3d$/}).waitFor();
 });
 
-test('Subjects share chapter details between overview, grid and list and preserve tab navigation', async t=>{
+test('Subjects share chapter details between grid and list and preserve tab navigation', async t=>{
   const p = await open(t,'subjects');
   await button(p,'Chemistry').click();
   assert.equal(await tab(p,'List').getAttribute('aria-selected'),'true');
@@ -338,23 +341,24 @@ test('Subjects share chapter details between overview, grid and list and preserv
   await tab(p,'List').click();
   await button(p,'Chemistry').click();
   await p.reload();
-  await p.locator('.lesson-card').first().waitFor();
-  await tab(p,'Overview').click();
-  const group = p.locator('.mastery-group').first();
-  await group.locator('summary').press('Enter');
-  await group.locator('button').first().click();
+  await button(p,'Expand all').waitFor();
+  assert.equal(await tab(p,'Overview').count(),0);
+  assert.equal(await p.locator('.lesson-card').count(),0);
+  const group = p.locator('.chapter-unit').first();
+  await group.locator('.unit-bar button').first().press('Enter');
+  await group.locator('.lesson-title').first().click();
   const dialog = p.locator('dialog:has(.chapter-sheet)');
   const name = await dialog.locator('h2').innerText();
   const dimensions = await dialog.boundingBox();
   await button(p,'Close chapter').click();
-  assert.ok(await group.evaluate(el=>el.open));
+  assert.equal(await group.locator('.unit-bar button').first().getAttribute('aria-expanded'),'true');
   await button(p,'Switch subject').click();
   await p.getByRole('menuitem',{name:'Physics'}).click();
   await p.locator('.subject-heading h1').filter({hasText:'Physics'}).waitFor();
-  assert.equal(await tab(p,'Overview').getAttribute('aria-selected'),'true');
+  assert.equal(await tab(p,'Syllabus (25)').getAttribute('aria-selected'),'true');
   await p.goBack();
   await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
-  await tab(p,'Syllabus (31)').click();
+  await button(p,'Expand all').click();
   for (const mode of ['Grid','List']) {
     await tab(p,mode).click();
     await button(p,name).press('Enter');

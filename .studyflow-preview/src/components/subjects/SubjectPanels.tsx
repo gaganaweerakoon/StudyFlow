@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import { ArrowUpRight, BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight, CircleCheck,
-  Clock, FileText, Layers, ListChecks, Paperclip, Pin, Play, Plus, Target, Trophy } from 'lucide-react';
+  Clock, FileText, Layers, Paperclip, Pin, Play, Plus, Target, Trophy } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApp } from '../../context/AppContext';
-import type { FlashcardDeck, FlashcardItem, NoteItem, PracticeQuiz, Subject, TaskItem } from '../../types/studyflow';
+import type { FlashcardDeck, FlashcardItem, NoteItem, PracticeQuiz, Subject } from '../../types/studyflow';
 import { localDay } from '../../domain/dateTime';
 import { uniqueHistory } from '../../study/history';
 import { focusCredits } from '../../utils/focusCredits';
 import { calculateSubjectProgress } from '../../utils/studyLogic';
-import { chapterNumber, groupedChapters, stripSyllabusNumberPrefix } from '../../utils/syllabusHierarchy';
 import { markdownToPlainPreview } from '../../assistant/markdownNormalize';
-import { getChapterStats, type DetailTab } from './subjectHelpers';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
-import { Checkbox } from '../ui/checkbox';
 import { Progress } from '../ui/progress';
 import { ChoiceSelect, Finder } from '../work/Controls';
 
@@ -36,66 +33,21 @@ function Metric({icon:Icon,label,value,caption}:{icon:typeof Clock;label:string;
   </Card>;
 }
 
-export function SubjectOverview({sub,tasks,progress,weekly,open,changeTab}:{
-  sub:Subject; tasks:TaskItem[]; progress:ReturnType<typeof calculateSubjectProgress>;
-  weekly:{total:number;completed:number};open:(id:string)=>void;changeTab:(tab:DetailTab)=>void;
+export function SyllabusSummary({sub,progress,weekly}:{
+  sub:Subject; progress:ReturnType<typeof calculateSubjectProgress>; weekly:{total:number;completed:number}
 }) {
-  const {focusHistory,toggleTaskStatus} = useApp();
+  const {focusHistory} = useApp();
   const today = localDay();
   const credits = uniqueHistory(focusHistory).filter(log=>log.subjectId===sub.id)
     .flatMap(log=>focusCredits(log)).filter(row=>row.seconds>0 && row.day<=today);
   const last = credits.map(row=>row.day).sort().at(-1);
   const hours = credits.reduce((sum,row)=>sum+row.seconds,0)/3600 || sub.totalHours;
-  const groups = groupedChapters(sub).filter(g=>!g.unit.archived)
-    .map(g=>({...g, chapters:g.chapters.filter(ch=>!ch.archived)})).filter(g=>g.chapters.length);
-  const upcoming = tasks.filter(t=>t.status!=='done').sort((a,b)=>(a.dueDate||'~').localeCompare(b.dueDate||'~'));
-  const done = tasks.filter(t=>t.status==='done');
-  const taskRow = (task:TaskItem) => <label className="agenda-item" key={task.id}>
-    <Checkbox checked={task.status==='done'} aria-label={'Toggle '+task.title} onCheckedChange={()=>toggleTaskStatus(task.id)}/>
-    <span>{task.title}<small><CalendarDays/>{task.dueDate ? shortDate(task.dueDate) : task.dueLabel || 'No due date'}</small></span>
-  </label>;
-  return <>
-    <div className="subject-metrics">
-      <Metric icon={BookOpen} label="Syllabus progress" value={progress.percent+'%'} caption={progress.completed+' of '+progress.total+' topics'}/>
-      <Metric icon={Clock} label="Total study time" value={studyTime(hours)||'0m'}
-        caption={last ? 'Last studied '+shortDate(last) : sub.lastStudied?.trim() || 'No sessions logged'}/>
-      <Metric icon={Target} label="This week" value={studyTime(weekly.completed)||'0m'}
-        caption={weekly.total ? studyTime(weekly.total)+' planned' : 'No time planned'}/>
-    </div>
-    <div className="subject-overview">
-      <Card className="subject-panel">
-        <header><h2><Layers/>Chapter mastery</h2>
-          <Button size="sm" variant="ghost" onClick={()=>changeTab('chapters')}>Syllabus<ChevronRight/></Button>
-        </header>
-        {!groups.length && <p>No active chapters yet.</p>}
-        {groups.map(({unit,number,chapters})=>{
-          const stats = calculateSubjectProgress(chapters);
-          return <details className="mastery-group" key={unit.id}>
-            <summary><ChevronRight className="twist"/><Badge className="work-subject">{String(number).padStart(2,'0')}</Badge>
-              <span>{stripSyllabusNumberPrefix(unit.title)}
-                <small>{chapters.length} {chapters.length===1?'chapter':'chapters'} · {stats.completed}/{stats.total} topics</small>
-              </span>
-              <Progress value={stats.percent} aria-label={unit.title}/><b>{stats.percent}%</b>
-            </summary>
-            {chapters.map(ch=>{
-              const stat = getChapterStats(ch);
-              return <button key={ch.id} onClick={()=>open(ch.id)} aria-haspopup="dialog">
-                <Badge className="work-subject">{chapterNumber(sub,ch.id)}</Badge>
-                <span>{stripSyllabusNumberPrefix(ch.title)}<small>{stat.completed}/{stat.total} topics</small></span>
-                <Progress value={stat.percent} aria-label={ch.title}/><b>{stat.percent}%</b>
-              </button>;
-            })}
-          </details>;
-        })}
-      </Card>
-      <Card className="subject-panel">
-        <header><h2><ListChecks/>Open tasks ({upcoming.length})</h2>
-          <Button variant="ghost" size="sm" onClick={()=>changeTab('tasks')}>All tasks<ChevronRight/></Button></header>
-        {upcoming.length ? upcoming.map(taskRow) : <p>No open tasks.</p>}
-        {!!done.length && <details><summary><ChevronRight className="twist"/>Completed ({done.length})</summary>{done.map(taskRow)}</details>}
-      </Card>
-    </div>
-  </>;
+  return <div className="syllabus-summary">
+    <span><BookOpen/><b>{progress.percent}%</b> complete</span>
+    <span><Clock/><b>{studyTime(hours)||'0m'}</b> total</span>
+    <span><Target/><b>{studyTime(weekly.completed)||'0m'}{weekly.total ? ' / '+studyTime(weekly.total) : ''}</b> this week</span>
+    {(last || sub.lastStudied?.trim()) && <span><CalendarDays/>Last studied {last ? shortDate(last) : sub.lastStudied}</span>}
+  </div>;
 }
 
 export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
