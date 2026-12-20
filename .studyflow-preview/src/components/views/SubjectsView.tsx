@@ -7,7 +7,7 @@ import { Card } from '../ui/card';
 import { studyTime, SyllabusSummary, SubjectNotes, SubjectCards, SubjectPerformance } from '../subjects/SubjectPanels';
 import { TasksView } from './TasksView';
 import { ChapterDialog, ChapterEntry, chapterStatus } from '../subjects/ChapterEntry';
-import { ChoiceSelect, Finder, SubjectTag } from '../work/Controls';
+import { Finder, SubjectTag } from '../work/Controls';
 import { focusCredits } from '../../utils/focusCredits';
 import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
@@ -16,7 +16,7 @@ import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ListChecks,
+  ArrowUpDown, Funnel, ListChecks,
   LayoutGrid,
   List,
   Plus,
@@ -89,6 +89,7 @@ export const SubjectsView: React.FC = () => {
   const [chapterSubject, setChapterSubject] = useState('');
   const [status,setStatus] = useState('');
   const [sort,setSort] = useState('order');
+  const [descending,setDescending] = useState(false);
   const [chapterSearch, setChapterSearch] = useState('');
   const [libraryOverrides, setLibraryOverrides] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
@@ -687,31 +688,62 @@ export const SubjectsView: React.FC = () => {
       const matches = available.filter(ch => (!status || chapterStatus(ch) === status) && (!query ||
         [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
           .some(text => text.toLocaleLowerCase().includes(query))));
-      if (sort === 'name') matches.sort((a,b) => a.title.localeCompare(b.title));
-      if (sort === 'progress') matches.sort((a,b) => getChapterStats(a).percent - getChapterStats(b).percent);
-      if (sort === 'rating') matches.sort((a,b) => getChapterStats(a).avgConfidence - getChapterStats(b).avgConfidence);
+      if (sort !== 'order') {
+        const value = (ch:ChapterItem) => sort==='topics' ? ch.topics.length :
+          sort==='progress' ? getChapterStats(ch).percent : getChapterStats(ch).avgConfidence;
+        matches.sort((a,b)=>(descending ? -1 : 1) * (sort==='name'
+          ? a.title.localeCompare(b.title) : value(a)-value(b)));
+      }
       return matches;
   };
-  const filters = <>
-            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setLibraryOverrides(new Set());setUnitOverrides(new Set())}}>
-              <option value="">All statuses</option>
-              {['Not started','In progress','Completed','Needs revision'].map(name=><option key={name}>{name}</option>)}
-            </ChoiceSelect>
-            <ChoiceSelect label="Sort chapters within units" value={sort} onChange={setSort}>
-              <option value="order">Syllabus order</option><option value="name">Chapter title</option>
-              <option value="progress">Least progress</option><option value="rating">Lowest confidence</option>
-            </ChoiceSelect>
-  </>;
+
+  function column(key:string,label:string) {
+    const active = sort===key;
+    const Icon = !active ? ArrowUpDown : descending ? ArrowDown : ArrowUp;
+    const hint = active && descending ? 'Restore syllabus order' :
+      'Sort by '+label.toLowerCase()+' within units, '+(active?'descending':'ascending');
+    return <button className="chapter-sort" aria-label={hint} title={hint} data-active={active}
+      onClick={()=>{
+        setSort(active && descending ? 'order' : key);
+        setDescending(active && !descending);
+      }}>{label}<Icon/></button>;
+  }
+
   const unitHeader = (count:number,collapsed:boolean,toggle:()=>void) => (
     <div className={viewMode==='list' ? 'unit-tools lesson-head' : 'unit-tools'}>
-      <div className="lesson-filters">
-        <h3>Units <span>{count}</span></h3>
-        {filters}
+      <div className="unit-heading">
+        {column('name','Chapter')}
+        <span>{count} {count===1?'unit':'units'}</span>
+        {status && <button className="status-reset" onClick={()=>filterStatus('')} aria-label="Clear status filter">{status}<X/></button>}
         {count>0 && <Button variant="ghost" size="sm" onClick={toggle}>{collapsed?'Expand all':'Collapse all'}</Button>}
       </div>
-      {viewMode==='list' && <><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></>}
+      {column('topics','Topics')}
+      <div className="progress-heading">
+        {column('progress','Progress')}
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger aria-label="Filter by chapter status" title="Filter by chapter status" data-active={!!status}><Funnel/></DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="chapter-options" sideOffset={6} collisionPadding={10}>
+              <DropdownMenu.Label>Chapter status</DropdownMenu.Label>
+              <DropdownMenu.RadioGroup value={status} onValueChange={filterStatus}>
+                {['','Not started','In progress','Completed','Needs revision'].map(value=>
+                  <DropdownMenu.RadioItem key={value} value={value}>
+                    {value || 'All statuses'}<DropdownMenu.ItemIndicator><Check/></DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>)}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </div>
+      {column('rating','Confidence')}
+      {viewMode==='list' && <span>Actions</span>}
     </div>
   );
+  function filterStatus(value:string) {
+    setStatus(value);
+    setLibraryOverrides(new Set());
+    setUnitOverrides(new Set());
+  }
   // LEVEL 2: SUBJECT DETAIL VIEW (SYLLABUS AND RESOURCES)
   // =========================================================================
   if (activeSubject) {
@@ -785,7 +817,7 @@ export const SubjectsView: React.FC = () => {
                 <SyllabusImport key={activeSubject.id} subject={activeSubject.id} />
                 {layoutControl}
                 <Button variant="outline" onClick={()=>setUnitDraft({subjectId:activeSubject.id,title:''})}><Plus/>Add Unit</Button>
-                <Button onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>
+                <Button variant="outline" onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>
               </div>
             </div>
 

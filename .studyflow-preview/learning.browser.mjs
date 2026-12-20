@@ -434,3 +434,24 @@ test('Subjects support note and deck links, answer disclosure and practice histo
   await button(p,'Practice tests').click();
   await p.locator('main h1').filter({ hasText:'Practice' }).waitFor();
 });
+
+test('Subjects sort within units and filter from the progress heading',async t=>{
+  const p=await open(t,'subjects');
+  await button(p,'Chemistry').click();
+  await button(p,'Expand all').click();
+  const group=p.locator('.chapter-unit').nth(2);
+  const values=()=>group.locator('.lesson-count').evaluateAll(items=>items.map(el=>Number(el.textContent.split('/')[1].trim())));
+  const original=await values();
+  await button(p,'Sort by topics within units, ascending').click();
+  assert.deepEqual(await values(),original.slice().sort((a,b)=>a-b));
+  await button(p,'Sort by topics within units, descending').click();
+  assert.deepEqual(await values(),original.slice().sort((a,b)=>b-a));
+  await button(p,'Restore syllabus order').click();
+  assert.deepEqual(await values(),original);
+  await button(p,'Filter by chapter status').click();
+  await p.getByRole('menuitemradio',{name:'In progress'}).click();
+  await p.locator('.chapter-line[data-status="In progress"]').first().waitFor();
+  assert.equal(await p.locator('.chapter-line:not([data-status="In progress"])').count(),0);
+  await button(p,'Clear status filter').click();
+  await button(p,'Expand all').waitFor();
+});
