@@ -614,3 +614,11 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
  .subject-task-actions {grid-column:2;justify-content:flex-start;margin-bottom:10px}
  .subject-task-actions .tk-finish {margin:0}
 }
+
+.subject-task-actions .tk-finish {width:138px}
+@media (min-width:1024px) {
+ body:has(.pip-launcher-fixed) main:has(.subject-workspace .work-tasks) {
+   margin-bottom:0;
+   margin-right:76px;
+ }
+}

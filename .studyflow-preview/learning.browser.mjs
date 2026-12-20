@@ -328,6 +328,17 @@ test('Exams keep calendar selection, edit details and update Dashboard after rel
 test('Subjects share chapter details between overview, grid and list and preserve tab navigation', async t=>{
   const p = await open(t,'subjects');
   await button(p,'Chemistry').click();
+  assert.equal(await tab(p,'List').getAttribute('aria-selected'),'true');
+  await tab(p,'Grid').click();
+  await button(p,'Switch subject').click();
+  await p.getByRole('menuitem',{name:'Physics'}).click();
+  assert.equal(await tab(p,'List').getAttribute('aria-selected'),'true');
+  await button(p,'Back to all subjects').click();
+  assert.equal(await tab(p,'Grid').getAttribute('aria-selected'),'true');
+  await tab(p,'List').click();
+  await button(p,'Chemistry').click();
+  await p.reload();
+  await p.locator('.lesson-card').first().waitFor();
   await tab(p,'Overview').click();
   const group = p.locator('.mastery-group').first();
   await group.locator('summary').press('Enter');

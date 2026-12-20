@@ -86,13 +86,26 @@ export const SubjectsView: React.FC = () => {
     setActiveModal, setExamDraftSubject,
   } = useApp();
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [chapterSubject, setChapterSubject] = useState('');
   const [status,setStatus] = useState('');
   const [sort,setSort] = useState('order');
   const [chapterSearch, setChapterSearch] = useState('');
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
+  const layoutKey = 'studyflow.layout.' + (selectedSubjectId ? 'syllabus.' + selectedSubjectId : rootTab);
+  const [layouts, setLayouts] = useState<Record<string,'grid'|'list'>>({});
+  function readLayout() {
+    try {
+      const saved = localStorage.getItem(layoutKey);
+      if (saved === 'grid' || saved === 'list') return saved;
+    } catch { /* Storage may be unavailable in private browsing. */ }
+    return selectedSubjectId ? 'list' : 'grid';
+  }
+  const viewMode = layouts[layoutKey] ?? readLayout();
+  function setViewMode(mode:'grid'|'list') {
+    setLayouts(current=>({...current,[layoutKey]:mode}));
+    try { localStorage.setItem(layoutKey,mode); } catch { /* Keep the in-memory preference. */ }
+  }
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('active');
   const [chapterArchiveFilter, setChapterArchiveFilter] = useState<ArchiveFilter>('active');
   const [activeTab, setActiveTab] = useState<DetailTab>(()=>detailTab(selectedSubjectId));
