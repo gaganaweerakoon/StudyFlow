@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   ResponsiveContainer,
+  BarChart, Bar,
   AreaChart,
   Area,
   XAxis,
@@ -305,7 +306,7 @@ export const SubjectsView: React.FC = () => {
       isChapterArchived(sub, ch) && 'Archived'].filter(Boolean).join(' · ');
     return (
       <SyllabusCard key={`${sub.id}-${ch.id}`} icon={BookOpen} color={sub.color}
-        title={title} meta={meta} value="" topics={stats} chapter archived={ch.archived}
+        title={title} meta={meta} value={`${stats.percent}%`} archived={ch.archived}
         onOpen={() => {
           setSelectedSubjectId(sub.id);
           setActiveTab('chapters');
@@ -316,7 +317,7 @@ export const SubjectsView: React.FC = () => {
         onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: sub.id, chapter: ch })}
         label="Topics completed" quantity={`${stats.completed} / ${stats.total}`} percent={stats.percent}
         footer={<>
-          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'Complete' : `${stats.remaining} remaining`}</span>
+          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'All topics mastered' : `${stats.remaining} remaining`}</span>
           {stats.total > 0 && <span>Confidence {stats.avgConfidence}/5</span>}
           {reorder && (reorder.canUp || reorder.canDown) && (
             <span className="syllabus-reorder">
@@ -1513,7 +1514,7 @@ export const SubjectsView: React.FC = () => {
                                 )}
                               </div>
                             ) : viewMode === 'grid' ? (
-                              <div className="syllabus-grid unit-chapters">
+                              <div className="syllabus-grid">
                                 {groupChapters.map((ch, idx) =>
                                   renderChapterCard(activeSubject, ch, false, {
                                     canUp: idx > 0,
@@ -1965,8 +1966,21 @@ export const SubjectsView: React.FC = () => {
   const visibleAllChapters =
     archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
 
+  const showInsights = rootTab === 'subjects' && archiveFilter === 'active' && activeSubjectsList.length > 0;
+  const activeIds = new Set(activeSubjectsList.map(sub => sub.id));
+  const week = showInsights ? studyChart('weekly',
+    sessions.filter(block => block.subjectId && activeIds.has(block.subjectId) && block.countsTowardStudy !== false),
+    focusHistory.filter(item => item.subjectId && activeIds.has(item.subjectId)),
+    { creditCompletedBlocks: false }) : [];
+  const hours = (field: 'planned' | 'actual') => +week.reduce((sum, day) => sum + day[field], 0).toFixed(2);
+  const coverage = showInsights ? activeSubjectsList.map(sub => ({
+    sub, ...calculateSubjectProgress(sub.chapters.filter(ch => !isChapterArchived(sub, ch))),
+  })) : [];
+  const done = coverage.reduce((sum, row) => sum + row.completed, 0);
+  const total = coverage.reduce((sum, row) => sum + row.total, 0);
+
   return (
-    <div className="work learning course-library pb-6">
+    <div className="work learning course-home pb-6">
       <header className="work-header">
         <div>
           <h1>Subjects &amp; Courses</h1>
@@ -2024,17 +2038,13 @@ export const SubjectsView: React.FC = () => {
               const openTasks = tasks.filter(
                 (t) => t.subjectId === sub.id && t.status !== 'done',
               ).length;
-              const chapters = sub.chapters.filter(c => !isChapterArchived(sub, c));
-              const activeChCount = chapters.length;
-              const topics = chapters.map(getChapterStats).reduce((sum, chapter) => ({
-                total: sum.total + chapter.total, completed: sum.completed + chapter.completed,
-              }), { total: 0, completed: 0 });
+              const activeChCount = sub.chapters.filter((c) => !isChapterArchived(sub, c)).length;
               const daysToExam = examDaysRemaining(upcomingExam(sub.id)?.date);
 
               return (
                 <SyllabusCard key={sub.id} icon={Icon} color={sub.color}
                   title={sub.name} meta={[sub.code, sub.instructor, sub.archived && 'Archived'].filter(Boolean).join(' · ')}
-                  topics={topics} value={sub.currentGrade} archived={sub.archived}
+                  value={sub.currentGrade} archived={sub.archived}
                   onOpen={() => {
                     setSelectedChapterId(null);
                     setSelectedSubjectId(sub.id);
@@ -2146,6 +2156,36 @@ export const SubjectsView: React.FC = () => {
             })}
           </div>
         )
+      )}
+
+      {showInsights && (
+        <section className="course-insights" aria-label="Study progress">
+          <article style={surfaceStyle}>
+            <h2>Study time this week</h2>
+            <div className="course-total"><strong>{hours('actual')}h</strong> of {hours('planned')}h planned</div>
+            <div className="course-key"><span>Studied</span><span>Planned</span></div>
+            <ResponsiveContainer width="100%" height={190}>
+              <BarChart data={week} margin={{top: 8, right: 4, bottom: 0, left: 0}}>
+                <CartesianGrid vertical={false} stroke="var(--border-subtle)" strokeDasharray="4 4" />
+                <XAxis dataKey="label" axisLine={false} tickLine={false} tickMargin={9} fontSize={12} stroke="var(--text-muted)" />
+                <YAxis width={36} axisLine={false} tickLine={false} unit="h" fontSize={12} stroke="var(--text-muted)" />
+                <Tooltip cursor={{fill:'var(--border-subtle)'}} contentStyle={{...surfaceStyle, borderRadius:10}} />
+                <Bar dataKey="actual" name="Studied" unit="h" fill="var(--accent)" maxBarSize={20} radius={[4,4,0,0]} />
+                <Bar dataKey="planned" name="Planned" unit="h" fill="var(--text-muted)" fillOpacity={0.45} maxBarSize={20} radius={[4,4,0,0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </article>
+          <article style={surfaceStyle}>
+            <h2>Syllabus progress</h2>
+            <div className="course-total"><strong>{done}</strong> of {total} topics completed</div>
+            {coverage.map(({ sub, completed, total, percent }) => (
+              <div key={sub.id} className="course-row" style={tone(sub.color)}>
+                <div><b>{sub.name}</b><span>{completed} / {total}</span><strong>{total ? `${percent}%` : '—'}</strong></div>
+                <Progress value={percent} aria-label={`${sub.name} syllabus completion`} />
+              </div>
+            ))}
+          </article>
+        </section>
       )}
 
       {/* CHAPTERS SECTION (All Chapters across subjects — same card language as Subjects) */}
