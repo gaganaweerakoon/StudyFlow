@@ -1,4 +1,4 @@
-import { AlertDialog, DropdownMenu } from 'radix-ui';
+import { AlertDialog, DropdownMenu, Tabs } from 'radix-ui';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
 import { Modes, tone, WorkDialog } from '../work/Controls';
@@ -21,7 +21,7 @@ import {
   List,
   Plus,
   Code2,
-  ArrowLeft, ChevronDown, ChartNoAxesCombined, LayoutDashboard,
+  ArrowLeft, ChevronDown,
   Check,
   Calendar,
   BookOpen,
@@ -740,20 +740,24 @@ export const SubjectsView: React.FC = () => {
             </div>
           </div>
           <div className="work-actions">
-            {activeTab==='chapters' && <Button onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>}
             <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
               onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
               onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
           </div>
         </header>
-        <div className="subject-tabs">
-          <Modes label="Subject detail tabs" value={activeTab} onChange={v => changeTab(parseTab(v))}
-            choices={[
-              ['chapters', `Syllabus (${activeChapters.length})`,BookOpen], ['overview','Overview',LayoutDashboard],
-              ['tasks', `Tasks (${subTasks.length})`,ListChecks], ['notes', `Notes (${subNotes.length})`,FileText],
-              ['flashcards', `Flashcards (${subCards.length})`,Layers], ['performance','Performance',ChartNoAxesCombined],
-            ]} />
-        </div>
+        <Tabs.Root className="subject-tabs work-scope" value={activeTab} onValueChange={v=>changeTab(parseTab(v))}>
+          <Tabs.List aria-label="Subject detail tabs">
+            {([
+              ['chapters','Syllabus',activeChapters.length], ['overview','Overview'],
+              ['tasks','Tasks',subTasks.length], ['notes','Notes',subNotes.length],
+              ['flashcards','Flashcards',subCards.length], ['performance','Performance'],
+            ] as const).map(([id,label,count])=>
+              <Tabs.Trigger key={id} value={id} aria-label={count===undefined ? label : `${label} (${count})`}>
+                {label}{count!==undefined && <span>{count}</span>}
+              </Tabs.Trigger>
+            )}
+          </Tabs.List>
+        </Tabs.Root>
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
         {activeTab === 'chapters' && (
           <div className="chapter-library">
@@ -764,6 +768,7 @@ export const SubjectsView: React.FC = () => {
               <div className="work-actions">
                 <SyllabusImport key={activeSubject.id} subject={activeSubject.id} />
                 {layoutControl}
+                <Button onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>
               </div>
             </div>
 

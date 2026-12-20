@@ -528,10 +528,7 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
 .subject-identity h1 {font-size:clamp(21px,1.8vw,26px)}
 .subject-identity p {font-size:13px;margin-top:2px;color:var(--quiet);line-height:1.55}
 .subject-heading .work-actions {margin-left:auto}
-.subject-tabs [data-slot=tabs-list] {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));height:auto;width:100%;padding:4px}
-.subject-tabs [data-slot=tabs-trigger] {height:34px;gap:7px;padding-inline:3px;letter-spacing:-.01em}
-.subject-tabs [data-slot=tabs-trigger][data-state=active] {color:var(--text-primary);font-weight:650;box-shadow:0 1px 4px #0002}
-.subject-tabs [data-state=active] svg,.subject-metric svg,.subject-panel h2 svg {color:color-mix(in srgb,var(--tone) 75%,var(--text-primary))}
+.subject-metric svg,.subject-panel h2 svg {color:color-mix(in srgb,var(--tone) 75%,var(--text-primary))}
 .subject-metrics,.subject-overview,.subject-notes {display:grid;gap:var(--gap);grid-template-columns:repeat(3,minmax(0,1fr))}
 .subject-overview {grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}
 .subject-notes {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -577,19 +574,13 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
 .subject-workspace .tk-list {max-height:none;overflow:visible}
 .subject-task-edit {display:grid;gap:12px;margin:12px 0}
 .subject-task-edit :is(input,textarea) {display:block;width:100%;padding:8px 10px;margin-top:5px;line-height:1.7}
-@container subject (max-width:900px) {
- .subject-tabs [data-slot=tabs-trigger] svg {display:none}
-}
 @container subject (max-width:795px) {
- .subject-tabs [data-slot=tabs-list] {grid-template-columns:repeat(3,minmax(0,1fr))}
- .subject-tabs [data-slot=tabs-trigger] svg {display:block}
  .subject-overview {grid-template-columns:1fr}
 }
 @container subject (max-width:540px) {
  .subject-notes,.subject-metrics {grid-template-columns:1fr}
  .work .subject-metric {display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 6px;padding:10px 14px}
  .subject-metric strong {grid-row:1/3;grid-column:2;font-size:1.22rem}
- .subject-tabs [data-slot=tabs-trigger] svg {display:none}
  .card-question summary,.attempt-line {display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px}
  .card-question summary>span:not([data-slot]) {grid-column:2/-1}
  .card-question summary [data-slot] {grid-column:2;width:fit-content}
@@ -601,7 +592,6 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
  .subject-heading .work-actions {margin-left:0}
 }
 @container subject (max-width:375px) {
- .subject-tabs [data-slot=tabs-list] {grid-template-columns:repeat(2,minmax(0,1fr))}
  .panel-tools .work-search {flex-basis:100%}
 }
 
@@ -619,6 +609,23 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
 @media (min-width:1024px) {
  body:has(.pip-launcher-fixed) main:has(.subject-workspace .work-tasks) {
    margin-bottom:0;
+ }
+ body:has(.pip-launcher-fixed) .subject-workspace .work-tasks {
    margin-right:76px;
  }
+}
+
+main:has(.subject-workspace) {scrollbar-gutter:stable}
+.subject-tabs [role=tablist] {display:flex;flex-wrap:wrap;gap:0 8px;width:100%}
+.subject-tabs [role=tab] {display:inline-flex;align-items:center;gap:8px;padding:0 9px 9px;height:38px;font-size:13px;font-weight:550;color:var(--quiet);position:relative}
+.subject-tabs [role=tab]:hover {color:var(--text-primary)}
+.subject-tabs [aria-selected=true] {color:var(--ink)}
+.subject-tabs [aria-selected=true] span {background:var(--accent-soft)}
+.subject-tabs [aria-selected=true]::after {content:"";position:absolute;bottom:-1px;inset-inline:1px;height:2px;border-radius:3px;background:var(--accent)}
+@container subject (max-width:720px) {
+ .subject-tabs [role=tablist] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 0}
+ .subject-tabs [role=tab] {justify-content:center;gap:4px;padding:4px 0}
+}
+@container subject (max-width:385px) {
+ .subject-tabs [role=tablist] {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
