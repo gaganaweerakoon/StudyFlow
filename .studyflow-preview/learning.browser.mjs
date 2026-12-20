@@ -435,7 +435,7 @@ test('Subjects support note and deck links, answer disclosure and practice histo
   await p.locator('main h1').filter({ hasText:'Practice' }).waitFor();
 });
 
-test('Subjects sort within units and filter from the progress heading',async t=>{
+test('Subjects sort within units and filter from the chapter heading',async t=>{
   const p=await open(t,'subjects');
   await button(p,'Chemistry').click();
   await button(p,'Expand all').click();
@@ -454,4 +454,66 @@ test('Subjects sort within units and filter from the progress heading',async t=>
   assert.equal(await p.locator('.chapter-line:not([data-status="In progress"])').count(),0);
   await button(p,'Clear status filter').click();
   await button(p,'Expand all').waitFor();
+});
+
+test('Subjects verify every status and both directions of each heading with distinct values', async t=>{
+  const p=await browser.newPage();
+  t.after(()=>p.close());
+  p.setDefaultTimeout(12000);
+  // Substitute a disposable fixture only in this browser context.
+  await p.route(/\/src\/sample\.ts(\?.*)?$/,async route=>{
+    const response=await route.fetch();
+    const body=(await response.text()).replace('export function sample()', 'function originalSample()')+`
+      export function sample(){
+        const data=originalSample(), subject=data.subjects[0];
+        const base=subject.chapters[0];
+        subject.chapters=['Zulu','Bravo','Alpha','Delta'].map((title,i)=>({
+          ...base,id:'fixture-'+i,title,
+          topics:Array.from({length:[2,4,1,3][i]},(_,j)=>({
+            ...base.topics[0],id:'topic-'+i+'-'+j,title:'Lesson '+i+'-'+j,
+            completed:j<[2,1,0,2][i],confidence:[2,5,3,1][i],
+            revisionStatus:i===3?'in_review':'not_started'
+          }))
+        }));
+        return data;
+      }`;
+    await route.fulfill({response,body});
+  });
+  await p.goto(origin+'/#subjects',{timeout:60000});
+  await button(p,'Chemistry').click();
+  const titles=()=>p.locator('.lesson-title strong').allTextContents();
+  const original=['Zulu','Bravo','Alpha','Delta'];
+  for(const [key,expected] of Object.entries({
+    chapter:['Alpha','Bravo','Delta','Zulu'],
+    topics:['Alpha','Zulu','Delta','Bravo'],
+    progress:['Alpha','Bravo','Delta','Zulu'],
+    confidence:['Delta','Zulu','Alpha','Bravo']
+  })){
+    await button(p,'Sort by '+key+' within units, ascending').click();
+    assert.deepEqual(await titles(),expected,key);
+    await button(p,'Sort by '+key+' within units, descending').click();
+    assert.deepEqual(await titles(),expected.slice().reverse(),key);
+    await button(p,'Restore syllabus order').click();
+    assert.deepEqual(await titles(),original);
+  }
+  for(const [index,status] of ['Completed','In progress','Not started','Needs revision'].entries()){
+    await button(p,'Filter by chapter status').click();
+    await p.getByRole('menuitemradio',{name:status,exact:true}).click();
+    assert.deepEqual(await titles(),[original[index]],status);
+    await p.getByText('1 chapter',{exact:true}).waitFor();
+  }
+  await tab(p,'Grid').click();
+  assert.deepEqual(await titles(),['Delta']);
+  await button(p,'Filter by chapter status').click();
+  await p.getByRole('menuitemradio',{name:'All statuses'}).click();
+  await button(p,'Expand all').click();
+  assert.deepEqual(await titles(),original);
+  await p.getByLabel('Search chapters',{exact:true}).fill('Lesson 1-3');
+  assert.deepEqual(await titles(),['Bravo']);
+  await button(p,'Study stats').click();
+  await p.getByText('Total study time',{exact:true}).waitFor();
+  await p.setViewportSize({width:350,height:815});
+  await p.getByRole('dialog',{name:'Study stats'}).waitFor();
+  await p.keyboard.press('Escape');
+  await checkWidth(p);
 });

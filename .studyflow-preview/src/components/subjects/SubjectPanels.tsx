@@ -43,10 +43,14 @@ export function SyllabusSummary({sub,progress,weekly}:{
   const last = credits.map(row=>row.day).sort().at(-1);
   const hours = credits.reduce((sum,row)=>sum+row.seconds,0)/3600 || sub.totalHours;
   return <div className="syllabus-summary">
-    <span><BookOpen/><b>{progress.percent}%</b> complete</span>
-    <span><Clock/><b>{studyTime(hours)||'0m'}</b> total</span>
-    <span><Target/><b>{studyTime(weekly.completed)||'0m'}{weekly.total ? ' / '+studyTime(weekly.total) : ''}</b> this week</span>
-    {(last || sub.lastStudied?.trim()) && <span><CalendarDays/>Last studied {last ? shortDate(last) : sub.lastStudied}</span>}
+    <section><span><BookOpen/>Syllabus progress</span><b>{progress.percent}%</b>
+      <Progress aria-label="Syllabus progress" value={progress.percent}/>
+      <small>{progress.completed} of {progress.total} topics complete</small></section>
+    <section><span><Target/>This week</span><b>{studyTime(weekly.completed)||'0m'}</b>
+      {!!weekly.total && <Progress aria-label="Weekly target" value={Math.min(100,100*weekly.completed/weekly.total)}/>}
+      <small>{weekly.total ? studyTime(weekly.total)+' planned' : 'No time planned'}</small></section>
+    <section><span><Clock/>Total study time</span><b>{studyTime(hours)||'0m'}</b></section>
+    <section><span><CalendarDays/>Last studied</span><strong>{last ? shortDate(last) : sub.lastStudied?.trim() || 'No sessions yet'}</strong></section>
   </div>;
 }
 

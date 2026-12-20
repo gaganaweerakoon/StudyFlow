@@ -16,7 +16,7 @@ import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpDown, Funnel, ListChecks,
+  PanelRight, ArrowUpDown, Funnel, ListChecks,
   LayoutGrid,
   List,
   Plus,
@@ -87,6 +87,14 @@ export const SubjectsView: React.FC = () => {
   } = useApp();
 
   const [chapterSubject, setChapterSubject] = useState('');
+  const [statsOpen,setStatsOpen] = useState(false);
+  const [compact,setCompact] = useState(()=>window.matchMedia('(max-width: 1100px)').matches);
+  useEffect(()=>{
+    const media=window.matchMedia('(max-width: 1100px)');
+    const sync=()=>setCompact(media.matches);
+    media.addEventListener('change',sync);
+    return ()=>media.removeEventListener('change',sync);
+  },[]);
   const [status,setStatus] = useState('');
   const [sort,setSort] = useState('order');
   const [descending,setDescending] = useState(false);
@@ -692,12 +700,12 @@ export const SubjectsView: React.FC = () => {
         const value = (ch:ChapterItem) => sort==='topics' ? ch.topics.length :
           sort==='progress' ? getChapterStats(ch).percent : getChapterStats(ch).avgConfidence;
         matches.sort((a,b)=>(descending ? -1 : 1) * (sort==='name'
-          ? a.title.localeCompare(b.title) : value(a)-value(b)));
+          ? stripSyllabusNumberPrefix(a.title).localeCompare(stripSyllabusNumberPrefix(b.title),undefined,{numeric:true,sensitivity:'base'}) : value(a)-value(b)));
       }
       return matches;
   };
 
-  function column(key:string,label:string) {
+  function column(key:string,label:string,reveal?:()=>void) {
     const active = sort===key;
     const Icon = !active ? ArrowUpDown : descending ? ArrowDown : ArrowUp;
     const hint = active && descending ? 'Restore syllabus order' :
@@ -706,22 +714,18 @@ export const SubjectsView: React.FC = () => {
       onClick={()=>{
         setSort(active && descending ? 'order' : key);
         setDescending(active && !descending);
+        reveal?.();
       }}>{label}<Icon/></button>;
   }
 
   const unitHeader = (count:number,collapsed:boolean,toggle:()=>void) => (
+    <>
     <div className={viewMode==='list' ? 'unit-tools lesson-head' : 'unit-tools'}>
       <div className="unit-heading">
-        {column('name','Chapter')}
+        {column('name','Chapter',collapsed ? toggle : undefined)}
         <span>{count} {count===1?'unit':'units'}</span>
-        {status && <button className="status-reset" onClick={()=>filterStatus('')} aria-label="Clear status filter">{status}<X/></button>}
-        {count>0 && <Button variant="ghost" size="sm" onClick={toggle}>{collapsed?'Expand all':'Collapse all'}</Button>}
-      </div>
-      {column('topics','Topics')}
-      <div className="progress-heading">
-        {column('progress','Progress')}
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger aria-label="Filter by chapter status" title="Filter by chapter status" data-active={!!status}><Funnel/></DropdownMenu.Trigger>
+          <DropdownMenu.Trigger className="status-filter" aria-label="Filter by chapter status" title="Filter by chapter status" data-active={!!status}><Funnel/>{status || "All statuses"}<ChevronDown/></DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="chapter-options" sideOffset={6} collisionPadding={10}>
               <DropdownMenu.Label>Chapter status</DropdownMenu.Label>
@@ -734,10 +738,21 @@ export const SubjectsView: React.FC = () => {
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
+        {status && <button className="status-reset" onClick={()=>filterStatus('')} aria-label="Clear status filter"><X/></button>}
+        {count>0 && <Button variant="ghost" size="sm" onClick={toggle}>{collapsed?'Expand all':'Collapse all'}</Button>}
       </div>
-      {column('rating','Confidence')}
+      {column('topics','Topics',collapsed ? toggle : undefined)}
+      <div className="progress-heading">
+        {column('progress','Progress',collapsed ? toggle : undefined)}
+      </div>
+      {column('rating','Confidence',collapsed ? toggle : undefined)}
       {viewMode==='list' && <span>Actions</span>}
     </div>
+    {sort!=='order' && <div className="sort-summary">
+      <ArrowUpDown/>Within each unit · {({name:'Chapter title',topics:'Topic count',progress:'Progress',rating:'Confidence'} as Record<string,string>)[sort]} · {descending?'Descending':'Ascending'}
+      <button onClick={()=>{setSort('order');setDescending(false)}}>Reset sort</button>
+    </div>}
+    </>
   );
   function filterStatus(value:string) {
     setStatus(value);
@@ -757,6 +772,10 @@ export const SubjectsView: React.FC = () => {
     const subCards = flashcards.filter((c) => subDecks.some((d) => d.id === c.deckId));
     const nextExam = upcomingExam(activeSubject.id);
     const daysToExam = examDaysRemaining(nextExam?.date);
+    const summary = statsOpen && <aside className="study-rail" id="study-stats" aria-label="Study stats" style={tone(activeSubject.color)}>
+      <header><h2>Study stats</h2><Button variant="ghost" size="icon-sm" aria-label="Close study stats" onClick={()=>setStatsOpen(false)}><X/></Button></header>
+      <SyllabusSummary sub={activeSubject} progress={prog} weekly={weeklyProgress(activeSubject.id)}/>
+    </aside>;
     const changeTab = (tab:DetailTab) => navigateSubject(activeSubject.id,tab);
 
     return (
@@ -773,6 +792,8 @@ export const SubjectsView: React.FC = () => {
                 </DropdownMenu.Item>)}
               </DropdownMenu.Content>
             </DropdownMenu.Root>
+            {activeTab==='chapters' && <Button className="stats-toggle" size="sm" variant="outline" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
+              onClick={()=>setStatsOpen(!statsOpen)}><PanelRight/>Study stats</Button>}
           </nav>
           <div className="subject-identity">
             <span className="syllabus-icon"><Icon className="size-5" /></span>
@@ -805,8 +826,8 @@ export const SubjectsView: React.FC = () => {
         </Tabs.Root>
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
         {activeTab === 'chapters' && (
+          <div className="syllabus-layout">
           <div className="chapter-library">
-            <SyllabusSummary sub={activeSubject} progress={prog} weekly={weeklyProgress(activeSubject.id)}/>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Modes label="Chapter archive filter" value={chapterArchiveFilter}
                 onChange={v => setChapterArchiveFilter(v as ArchiveFilter)}
@@ -885,20 +906,15 @@ export const SubjectsView: React.FC = () => {
                   {visibleUnitGroups.map(({ unit, number, chapters }, unitIdx) => {
                     const shown = results[unitIdx];
                     if (!shown.length && (query || status)) return null;
-                    const groupChapters = chapters.filter((ch) =>
-                      chapterArchiveFilter === 'active'
-                        ? !isChapterArchived(activeSubject, ch)
-                        : isChapterArchived(activeSubject, ch),
-                    );
                     const key = `${activeSubject.id}:${unit.id}`;
                     const expanded = defaultOpen !== unitOverrides.has(key);
                     const menuOpen = openUnitMenuId === key;
 
-                    const unitTopicsTotal = groupChapters.reduce(
+                    const unitTopicsTotal = shown.reduce(
                       (sum, ch) => sum + ch.topics.length,
                       0,
                     );
-                    const unitTopicsDone = groupChapters.reduce(
+                    const unitTopicsDone = shown.reduce(
                       (sum, ch) => sum + ch.topics.filter((t) => t.completed).length,
                       0,
                     );
@@ -910,7 +926,7 @@ export const SubjectsView: React.FC = () => {
                       (n) =>
                         n.subjectId === activeSubject.id &&
                         (n.syllabusLinks?.unitIds?.includes(unit.id) ||
-                          groupChapters.some((ch) =>
+                          shown.some((ch) =>
                             n.syllabusLinks?.chapterIds?.includes(ch.id) || ch.topics.some(t => n.syllabusLinks?.topicIds?.includes(t.id)),
                           )),
                     ).length;
@@ -928,7 +944,7 @@ export const SubjectsView: React.FC = () => {
                           }}>
                             <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b>
                             <strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
-                            <span>{groupChapters.length} {groupChapters.length === 1 ? 'chapter' : 'chapters'}</span>
+                            <span>{shown.length} {shown.length === 1 ? 'chapter' : 'chapters'}</span>
                             <span className="unit-meter" title={`${unitTopicsDone}/${unitTopicsTotal} topics`}>
                               <Progress value={unitPercent} aria-label="Unit completion"/>{unitPercent}%
                             </span>
@@ -1046,7 +1062,7 @@ export const SubjectsView: React.FC = () => {
                               </div>
                         </div>
                         {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
-                          {!groupChapters.length && <p className="p-3">No chapters yet</p>}
+                          {!shown.length && <p className="p-3">No chapters yet</p>}
                           {shown.map((ch) => <ChapterEntry key={ch.id} sub={activeSubject} ch={ch}
                             grid={viewMode === 'grid'} open={rating=>showChapter({subjectId:activeSubject.id,id:ch.id,rating})}
                             edit={() => openEditChapterModal(activeSubject.id,ch)}
@@ -1059,6 +1075,8 @@ export const SubjectsView: React.FC = () => {
                 </>
               );
             })()}
+          </div>
+          {summary && (compact ? <WorkDialog sheet label="Study stats" onDismiss={()=>setStatsOpen(false)}>{summary}</WorkDialog> : summary)}
           </div>
         )}
 
@@ -1291,7 +1309,7 @@ export const SubjectsView: React.FC = () => {
                 <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
               </header>
               {units.map(({unit, key, title, number, available, chapters}) => {
-                const stats = calculateSubjectProgress(available);
+                const stats = calculateSubjectProgress(chapters);
                 const expanded = defaultOpen !== libraryOverrides.has(key);
                 return <section key={key} className="chapter-unit">
                   <div className="unit-bar">
