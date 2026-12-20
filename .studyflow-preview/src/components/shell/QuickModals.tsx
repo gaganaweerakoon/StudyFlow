@@ -23,7 +23,7 @@ export const QuickModals: React.FC = () => {
     examDraftSubject: exSubject, setExamDraftSubject: setExSubject,
     setActiveModal,
     legacyCalendar,
-    subjects,
+    subjects, route, selectedSubjectId,
     tasks,
     decks,
     addTask,
@@ -57,7 +57,8 @@ export const QuickModals: React.FC = () => {
       setTaskSubject('');setTaskMinutes('');setLink(null);setSteps([]);
       setTaskTitle('');setTaskDesc('');setTaskDue(localDay());
     }
-  },[activeModal]);
+    else if (route==='subjects' && selectedSubjectId) setTaskSubject(selectedSubjectId);
+  },[activeModal,route,selectedSubjectId]);
   const [taskDesc, setTaskDesc] = useState('');
 
   // Subject form

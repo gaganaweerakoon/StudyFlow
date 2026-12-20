@@ -55,7 +55,11 @@ export function WorkDialog({label,onDismiss,children,sheet=false}:{
   useLayoutEffect(()=>{
     const el=ref.current!
     el.showModal()
-    if (!sheet) el.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not([type=checkbox])')?.focus()
+    if (!sheet) {
+      const target = el.querySelector<HTMLElement>('[data-initial-focus]') ??
+        el.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not([type=checkbox])')
+      target?.focus()
+    }
     return ()=>el.close()
   },[])
   return <dialog ref={ref} aria-label={label} aria-modal="true" className={'work work-modal'+(sheet?' work-drawer':'')}

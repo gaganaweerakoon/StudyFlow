@@ -16,17 +16,22 @@ const previewRoutes = [
 ] as const
 
 function PreviewEntry(){
- const {setRoute}=useApp()
+ const {setRoute,setSelectedSubjectId}=useApp()
  useLayoutEffect(()=>{
    const openView=()=>{
      const hash=location.hash.slice(1).split('/')[0]
      const view=previewRoutes.find(route=>route===(hash || 'dashboard'))
+     if(view==='subjects') {
+       const key=location.hash.split('/')[1]
+       try { setSelectedSubjectId(key ? decodeURIComponent(key) : null) }
+       catch { setSelectedSubjectId(null) }
+     }
      if(view) setRoute(view)
    }
    openView()
    window.addEventListener('hashchange',openView)
    return ()=>window.removeEventListener('hashchange',openView)
- },[setRoute])
+ },[setRoute,setSelectedSubjectId])
  return null
 }
 

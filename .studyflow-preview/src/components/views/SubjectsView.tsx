@@ -1,17 +1,16 @@
 import { AlertDialog, DropdownMenu } from 'radix-ui';
 import { Button } from '../ui/button';
-import { Checkbox } from '../ui/checkbox';
 import { Progress } from '../ui/progress';
-import { revealScroll } from '../ui/quietScroll';
 import { Modes, tone, WorkDialog } from '../work/Controls';
 import { CourseInsights } from '../subjects/CourseInsights';
 import { Card } from '../ui/card';
-import { ChapterEntry, chapterStatus } from '../subjects/ChapterEntry';
+import { studyTime, SubjectOverview, SubjectNotes, SubjectCards, SubjectPerformance } from '../subjects/SubjectPanels';
+import { TasksView } from './TasksView';
+import { ChapterDialog, ChapterEntry, chapterStatus } from '../subjects/ChapterEntry';
 import { ChoiceSelect, Finder, SubjectTag } from '../work/Controls';
 import { focusCredits } from '../../utils/focusCredits';
 import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
-import { formatChartValue } from '../../utils/chartValue';
 import { SyllabusImport } from '../../notes/SyllabusImport';
 import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
@@ -22,11 +21,7 @@ import {
   List,
   Plus,
   Code2,
-  Sigma,
-  FlaskConical,
-  Brain,
-  LineChart as LineChartIcon,
-  ArrowLeft,
+  ArrowLeft, ChevronDown, ChartNoAxesCombined, LayoutDashboard,
   Check,
   Calendar,
   BookOpen,
@@ -35,7 +30,6 @@ import {
   ChevronRight,
   Layers,
   X,
-  Trash2,
   Pencil,
   MoreHorizontal,
   ArrowUp,
@@ -43,20 +37,10 @@ import {
   FileText,
   FilePlus,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 import { useApp } from '../../context/AppContext';
-import { markdownToPlainPreview } from '../../assistant/markdownNormalize';
-import type { ChapterItem, Subject, TopicItem } from '../../types/studyflow';
+import type { ChapterItem, Subject } from '../../types/studyflow';
 import { calculateSubjectProgress } from '../../utils/studyLogic';
-import { matchesSyllabusScope, chapterNumber, chapterUnit, formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, stripSyllabusNumberPrefix, syllabusUnits } from '../../utils/syllabusHierarchy';
+import { formatChapterTitle, formatUnitTitle, groupedChapters, isChapterArchived, stripSyllabusNumberPrefix, syllabusUnits } from '../../utils/syllabusHierarchy';
 import {
   getChapterStats,
   SUBJECT_ICONS,
@@ -66,9 +50,15 @@ import {
   type RootSectionTab,
 } from '../subjects/subjectHelpers';
 
-function studyTime(hours: number) {
-  const minutes = Math.round(hours * 60);
-  return [minutes >= 60 && `${Math.floor(minutes / 60)}h`, minutes % 60 && `${minutes % 60}m`].filter(Boolean).join(' ');
+function parseTab(value:string): DetailTab {
+  switch(value) {
+    case 'overview': case 'tasks': case 'notes': case 'flashcards': case 'performance': return value;
+    default: return 'chapters';
+  }
+}
+function detailTab(id:string|null):DetailTab {
+  const [root,subject,tab] = location.hash.split('/');
+  return root==='#subjects' && id && subject===encodeURIComponent(id) ? parseTab(tab) : 'chapters';
 }
 
 export const SubjectsView: React.FC = () => {
@@ -85,22 +75,14 @@ export const SubjectsView: React.FC = () => {
     updateSubject,
     deleteSubject,
     toggleArchiveSubject,
-    toggleArchiveChapter,
-    addUnit, updateUnit, reorderUnit, reorderChapter,
+    addUnit, updateUnit, reorderUnit,
     addChapter,
     updateChapter,
     deleteChapter,
-    addTopic,
-    deleteTopic,
-    toggleTopicCompletion,
-    updateTopicConfidence,
     tasks,
-    toggleTaskStatus,
     notes, createNote, setNotesSyllabusScope,
-    setSelectedNoteId,
     decks,
     flashcards,
-    setRoute,
     setActiveModal, setExamDraftSubject,
   } = useApp();
 
@@ -113,8 +95,32 @@ export const SubjectsView: React.FC = () => {
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('active');
   const [chapterArchiveFilter, setChapterArchiveFilter] = useState<ArchiveFilter>('active');
-  const [activeTab, setActiveTab] = useState<DetailTab>('chapters');
-  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DetailTab>(()=>detailTab(selectedSubjectId));
+  const [chapterDialog, showChapter] = useState<{subjectId:string; id:string; rating?:number} | null>(null);
+
+  // Sidebar and command-palette navigation can also open this view without changing the hash.
+  React.useLayoutEffect(()=>{
+    const hash = selectedSubjectId ? '#subjects/'+encodeURIComponent(selectedSubjectId)+'/'+activeTab : '#subjects';
+    if (location.hash !== hash) history.pushState(null,'',hash);
+  },[selectedSubjectId,activeTab]);
+
+  function navigateSubject(id:string|null, tab:DetailTab='chapters') {
+    setSelectedSubjectId(id);
+    setActiveTab(tab);
+    showChapter(null);
+    document.querySelector('main')?.scrollTo({top:0});
+  }
+  useEffect(()=>{
+    const sync = () => {
+      const [root,,tab] = location.hash.split('/');
+      if (root !== '#subjects') return;
+      showChapter(null);
+      setActiveTab(parseTab(tab));
+      document.querySelector('main')?.scrollTo({top:0});
+    };
+    window.addEventListener('hashchange',sync);
+    return ()=>window.removeEventListener('hashchange',sync);
+  },[]);
 
   // Add Chapter popup state
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
@@ -157,16 +163,14 @@ export const SubjectsView: React.FC = () => {
     ? subjects.find((s) => s.id === selectedSubjectId) ?? null
     : null;
 
-  const activeChapter =
-    activeSubject && selectedChapterId
-      ? activeSubject.chapters.find((c) => c.id === selectedChapterId) ?? null
-      : null;
+  const chapterOwner = subjects.find(s=>s.id===chapterDialog?.subjectId);
+  const dialogChapter = chapterOwner?.chapters.find(c=>c.id===chapterDialog?.id);
 
   useEffect(() => {
     if (!chapterToOpen) return;
     if (activeSubject?.chapters.some(chapter => chapter.id === chapterToOpen)) {
       setActiveTab('chapters');
-      setSelectedChapterId(chapterToOpen);
+      showChapter({subjectId:activeSubject.id,id:chapterToOpen});
     }
     setChapterToOpen(null);
   }, [activeSubject, chapterToOpen, setChapterToOpen]);
@@ -178,16 +182,6 @@ export const SubjectsView: React.FC = () => {
     setChapterSearch('');
     setCollapsedUnits(new Set());
   }, [selectedSubjectId]);
-  useEffect(() => {
-    if (!selectedChapterId || !activeSubject || !activeChapter) return;
-    setStatus(''); setChapterSearch('');
-    setChapterArchiveFilter(isChapterArchived(activeSubject,activeChapter) ? 'archived' : 'active');
-    setCollapsedUnits(new Set());
-    const id = requestAnimationFrame(() => setSelectedChapterId(null));
-    return () => cancelAnimationFrame(id);
-  }, [selectedChapterId,activeChapter,activeSubject]);
-
-
   const surfaceStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-surface)',
     border: '1px solid var(--border-subtle)',
@@ -301,13 +295,12 @@ export const SubjectsView: React.FC = () => {
     if (deleteTarget.kind === 'subject') {
       deleteSubject(deleteTarget.subject.id);
       if (selectedSubjectId === deleteTarget.subject.id) {
-        setSelectedChapterId(null);
-        setSelectedSubjectId(null);
+        navigateSubject(null);
       }
     } else {
       deleteChapter(deleteTarget.subjectId, deleteTarget.chapter.id);
-      if (selectedChapterId === deleteTarget.chapter.id) {
-        setSelectedChapterId(null);
+      if (chapterDialog?.id === deleteTarget.chapter.id) {
+        showChapter(null);
       }
     }
     setDeleteTarget(null);
@@ -662,6 +655,9 @@ export const SubjectsView: React.FC = () => {
 
   const allModals = (
     <>
+      {chapterOwner && dialogChapter && <ChapterDialog sub={chapterOwner} ch={dialogChapter}
+        initialRating={chapterDialog?.rating} dismiss={()=>showChapter(null)}
+        canMove={!!activeSubject && sort==='order' && !chapterSearch.trim() && !status}/>}
       {addChapterModal}
       {editSubjectModal}
       {editChapterModal}
@@ -703,109 +699,46 @@ export const SubjectsView: React.FC = () => {
     const subCards = flashcards.filter((c) => subDecks.some((d) => d.id === c.deckId));
     const nextExam = upcomingExam(activeSubject.id);
     const daysToExam = examDaysRemaining(nextExam?.date);
-    const perfSeries = quizzes.filter(quiz => quiz.subjectId === activeSubject.id)
-      .flatMap(quiz => (quiz.attempts ?? []).map(attempt => ({ date: attempt.at, quiz: attempt.score })))
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(-10)
-      .map(attempt => ({ ...attempt, wk: new Date(attempt.date).toLocaleDateString() }));
+    const changeTab = (tab:DetailTab) => navigateSubject(activeSubject.id,tab);
 
     return (
-      <div className="work learning pb-6">
-        {/* Subject Detail Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setSelectedSubjectId(null)}
-              aria-label="Back to all subjects"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
-              style={surfaceStyle}
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${activeSubject.color}1F`, color: activeSubject.color }}
-            >
-              <Icon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[12px] text-[var(--text-muted)] truncate">
-                {activeSubject.code}{activeSubject.instructor && ` · ${activeSubject.instructor}`}
-                {activeSubject.archived ? ' · Archived' : ''}
-              </div>
-              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] break-words">
-                {activeSubject.name}
-              </h1>
+      <div className="work learning subject-workspace pb-6" style={tone(activeSubject.color)}>
+        <header className="subject-heading">
+          <nav aria-label="Subject navigation">
+            <button aria-label="Back to all subjects" onClick={()=>navigateSubject(null)}><ArrowLeft/>All subjects</button>
+            <ChevronRight/>
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger aria-label="Switch subject">{activeSubject.code || activeSubject.name}<ChevronDown/></DropdownMenu.Trigger>
+              <DropdownMenu.Content className="subject-switch" align="start" sideOffset={6}>
+                {subjects.map(sub=><DropdownMenu.Item key={sub.id} onSelect={()=>navigateSubject(sub.id,activeTab)}>
+                  {sub.name}{sub.archived && ' · Archived'}{sub.id===activeSubject.id && <Check/>}
+                </DropdownMenu.Item>)}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          </nav>
+          <div className="subject-identity">
+            <span className="syllabus-icon"><Icon className="size-5" /></span>
+            <div>
+              <h1>{activeSubject.name}</h1>
+              <p>{[activeSubject.archived && 'Archived',activeSubject.instructor,
+                activeSubject.currentGrade && 'Grade '+activeSubject.currentGrade,activeSubject.targetGrade && 'Target '+activeSubject.targetGrade,
+                nextExam && (daysToExam===0 ? 'Exam today' : 'Next exam in '+daysToExam+(daysToExam===1?' day':' days')),
+                prog.completed+' of '+prog.total+' topics complete'].filter(Boolean).join(' · ')}</p>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-            <div className="text-right">
-              <div className="text-[11px] text-[var(--text-muted)]">Current / Target</div>
-              <div className="font-mono-num font-semibold text-[var(--text-primary)]">
-                {activeSubject.currentGrade || '—'} → {activeSubject.targetGrade || '—'}
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="text-[11px] text-[var(--text-muted)]">Next Exam</div>
-              <div className="font-mono-num font-semibold text-amber-600 dark:text-amber-400">
-                {Number.isFinite(daysToExam) ? `in ${daysToExam} days` : 'No exam scheduled'}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => openEditSubjectModal(activeSubject)}
-              aria-label={`Edit subject ${activeSubject.name}`}
-              title="Edit subject"
-              className="p-2 rounded-lg text-[var(--text-muted)] opacity-70 hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-opacity transition-colors"
-              style={surfaceStyle}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleArchiveSubject(activeSubject.id)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-              style={surfaceStyle}
-            >
-              {activeSubject.archived ? (
-                <>
-                  <ArchiveRestore className="w-3.5 h-3.5" /> Restore
-                </>
-              ) : (
-                <>
-                  <Archive className="w-3.5 h-3.5" /> Archive
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeleteTarget({ kind: 'subject', subject: activeSubject })}
-              aria-label={`Delete subject ${activeSubject.name}`}
-              title="Delete subject"
-              className="p-2 rounded-lg text-[var(--text-muted)] opacity-70 hover:opacity-100 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-opacity transition-colors"
-              style={surfaceStyle}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => openAddChapterModal(activeSubject.id)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Chapter
-            </button>
+          <div className="work-actions">
+            {activeTab==='chapters' && <Button onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>}
+            <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
+              onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
+              onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
           </div>
-        </div>
-
-        <div className="learning-tabs quiet-scroll" onScroll={revealScroll}>
-          <Modes label="Subject detail tabs" value={activeTab} onChange={v => setActiveTab(v as DetailTab)}
+        </header>
+        <div className="subject-tabs">
+          <Modes label="Subject detail tabs" value={activeTab} onChange={v => changeTab(parseTab(v))}
             choices={[
-              ['chapters', `Syllabus (${activeChapters.length})`], ['overview', 'Overview'],
-              ['tasks', `Tasks (${subTasks.length})`], ['notes', `Notes (${subNotes.length})`],
-              ['flashcards', `Flashcards (${subCards.length})`], ['performance', 'Performance'],
+              ['chapters', `Syllabus (${activeChapters.length})`,BookOpen], ['overview','Overview',LayoutDashboard],
+              ['tasks', `Tasks (${subTasks.length})`,ListChecks], ['notes', `Notes (${subNotes.length})`,FileText],
+              ['flashcards', `Flashcards (${subCards.length})`,Layers], ['performance','Performance',ChartNoAxesCombined],
             ]} />
         </div>
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
@@ -990,7 +923,7 @@ export const SubjectsView: React.FC = () => {
                                           subjectId: activeSubject.id,
                                           unitId: unit.id,
                                         });
-                                        setRoute('notes');
+                                        location.hash='notes';
                                       }}
                                     >
                                       <span className="inline-flex items-center gap-2">
@@ -1013,7 +946,7 @@ export const SubjectsView: React.FC = () => {
                                           subjectId: activeSubject.id,
                                           unitId: unit.id,
                                         });
-                                        setRoute('notes');
+                                        location.hash='notes';
                                       }}
                                     >
                                       <FilePlus className="w-3.5 h-3.5 text-[var(--text-muted)]" />
@@ -1085,10 +1018,8 @@ export const SubjectsView: React.FC = () => {
                         </div>
                         {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
                           {!groupChapters.length && <p className="p-3">No chapters yet</p>}
-                          {shown.map((ch,index) => <ChapterEntry key={ch.id} sub={activeSubject} ch={ch}
-                            grid={viewMode === 'grid'} reveal={selectedChapterId === ch.id}
-                            earlier={sort === 'order' && !query && !status && index ? () => reorderChapter(activeSubject.id,ch.id,-1) : undefined}
-                            later={sort === 'order' && !query && !status && index+1 < groupChapters.length ? () => reorderChapter(activeSubject.id,ch.id,1) : undefined}
+                          {shown.map((ch) => <ChapterEntry key={ch.id} sub={activeSubject} ch={ch}
+                            grid={viewMode === 'grid'} open={rating=>showChapter({subjectId:activeSubject.id,id:ch.id,rating})}
                             edit={() => openEditChapterModal(activeSubject.id,ch)}
                             remove={() => setDeleteTarget({kind:'chapter',subjectId:activeSubject.id,chapter:ch})} />)}
                         </div>}
@@ -1102,281 +1033,13 @@ export const SubjectsView: React.FC = () => {
           </div>
         )}
 
-        {/* OVERVIEW TAB */}
-        {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl p-4" style={surfaceStyle}>
-                  <div className="text-[12px] text-[var(--text-muted)]">Syllabus Completion</div>
-                  <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-                    {prog.percent}%
-                  </div>
-                  <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
-                    {prog.completed} of {prog.total} active topics
-                  </div>
-                </div>
-                <div className="rounded-xl p-4" style={surfaceStyle}>
-                  <div className="text-[12px] text-[var(--text-muted)]">Total Study Time</div>
-                  <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-                    {activeSubject.totalHours}h
-                  </div>
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
-                    Weekly plan: {weeklyProgress(activeSubject.id).total}h
-                  </div>
-                </div>
-                <div className="rounded-xl p-4" style={surfaceStyle}>
-                  <div className="text-[12px] text-[var(--text-muted)]">Last Studied</div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)] mt-1.5">
-                    {activeSubject.lastStudied}
-                  </div>
-                  <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                    {nextExam?.title}
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Chapter Mastery Snapshot */}
-              <div className="rounded-xl p-4" style={surfaceStyle}>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                    Chapter Mastery Breakdown
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('chapters')}
-                    className="text-[12px] font-medium hover:underline"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    Open chapters
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {activeChapters.length === 0 ? (
-                    <p className="text-[12.5px] text-[var(--text-muted)]">
-                      No active chapters yet.
-                    </p>
-                  ) : (
-                    activeChapters.map((ch) => {
-                      const stats = getChapterStats(ch);
-                      return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                  onClick={() => { setActiveTab('chapters'); setSelectedChapterId(ch.id); }}
-                          className="w-full text-left group"
-                        >
-                          <div className="flex items-center justify-between text-[12.5px] mb-1">
-                            <span className="font-medium text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">
-                              {formatChapterTitle(activeSubject, ch)}
-                            </span>
-                            <span className="font-mono-num text-[12px] text-[var(--text-muted)] tabular-nums">
-                              {stats.completed}/{stats.total} ({stats.percent}%)
-                            </span>
-                          </div>
-                          <div
-                            className="h-1.5 rounded-full overflow-hidden"
-                            style={{ backgroundColor: 'var(--bg-surface-hover)' }}
-                          >
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `${stats.percent}%`,
-                                backgroundColor: activeSubject.color,
-                              }}
-                            />
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 rounded-xl p-4 space-y-3" style={surfaceStyle}>
-              <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                Upcoming Course Tasks
-              </h2>
-              {subTasks.length === 0 ? (
-                <p className="text-[12.5px] text-[var(--text-muted)]">
-                  All tasks complete for this course.
-                </p>
-              ) : (
-                <div className="divide-y divide-[var(--border-subtle)]">
-                  {subTasks.map((t) => (
-                    <div key={t.id} className="py-2.5 flex items-start gap-2.5">
-                      <Checkbox checked={t.status === "done"} aria-label={`Toggle ${t.title}`}
-                        onCheckedChange={() => toggleTaskStatus(t.id)} />
-                      <div className="min-w-0">
-                        <div
-                          className={`text-[12.5px] font-medium ${
-                            t.status === 'done'
-                              ? 'line-through text-[var(--text-muted)]'
-                              : 'text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {t.title}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-muted)]">{t.dueLabel}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TASKS TAB */}
-        {activeTab === 'tasks' && (
-          <div className="rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
-            {subTasks.length === 0 ? (
-              <div className="p-8 text-center text-[13px] text-[var(--text-muted)]">
-                No tasks assigned to {activeSubject.code}.
-              </div>
-            ) : (
-              subTasks.map((t) => (
-                <div key={t.id} className="px-4 py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Checkbox checked={t.status === "done"} aria-label={`Toggle ${t.title}`}
-                        onCheckedChange={() => toggleTaskStatus(t.id)} />
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
-                        {t.title}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)]">{t.description}</div>
-                    </div>
-                  </div>
-                  <span className="text-[12px] font-mono-num text-[var(--text-secondary)] shrink-0">
-                    {t.dueLabel}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* NOTES TAB */}
-        {activeTab === 'notes' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {subNotes.length === 0 ? (
-              <div
-                className="md:col-span-2 rounded-xl p-8 text-center text-[13px] text-[var(--text-muted)]"
-                style={surfaceStyle}
-              >
-                No notes linked to {activeSubject.code} yet.
-              </div>
-            ) : (
-              subNotes.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedNoteId(n.id);
-                    setRoute('notes');
-                  }}
-                  className="rounded-xl p-4 text-left hover:border-[var(--border-strong)] transition-colors"
-                  style={surfaceStyle}
-                >
-                  <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                    {n.title}
-                  </div>
-                  <div className="text-[12px] text-[var(--text-muted)] mt-1">
-                    Updated {n.updatedAt} · {n.attachments.length} attachment
-                    {n.attachments.length === 1 ? '' : 's'}
-                  </div>
-                  <p className="text-[12.5px] text-[var(--text-secondary)] mt-2 line-clamp-2">
-                    {markdownToPlainPreview(n.content)}
-                  </p>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* FLASHCARDS TAB */}
-        {activeTab === 'flashcards' && (
-          <div className="rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
-            {subCards.length === 0 ? (
-              <div className="p-8 text-center text-[13px] text-[var(--text-muted)]">
-                No flashcards created for {activeSubject.code} yet.
-              </div>
-            ) : (
-              subCards.map((c) => (
-                <div key={c.id} className="p-4 flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                      {c.front}
-                    </div>
-                    <div className="text-[12.5px] text-[var(--text-secondary)]">{c.back}</div>
-                  </div>
-                  <div className="text-right shrink-0 text-[11.5px] text-[var(--text-muted)] font-mono-num">
-                    <div className="capitalize">{c.mastery}</div>
-                    <div>Interval: {c.intervalDays}d</div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* PERFORMANCE TAB */}
-        {activeTab === 'performance' && (
-          <div className="rounded-xl p-4" style={surfaceStyle}>
-            <div className="mb-3">
-              <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                Practice Quiz Scores
-              </h2>
-              <p className="text-[12px] text-[var(--text-muted)]">
-                Latest recorded attempts for {activeSubject.code}
-              </p>
-            </div>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={perfSeries} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                  <CartesianGrid
-                    stroke="var(--chart-grid)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="wk"
-                    tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    domain={[0, 100]}
-                    tick={{ fill: 'var(--text-muted)', fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                    unit="%"
-                  />
-                  <Tooltip
-                    formatter={formatChartValue}
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 10,
-                      fontSize: 12,
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="quiz"
-                    name="Quiz Score (%)"
-                    stroke={activeSubject.color}
-                    fill={`${activeSubject.color}24`}
-                    strokeWidth={2.5}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        )}
-
+        {activeTab==='overview' && <SubjectOverview key={activeSubject.id} sub={activeSubject}
+          tasks={subTasks} progress={prog} weekly={weeklyProgress(activeSubject.id)} changeTab={changeTab}
+          open={id=>showChapter({subjectId:activeSubject.id,id})}/>}
+        {activeTab==='tasks' && <TasksView subjectScope={activeSubject.id} key={activeSubject.id}/>}
+        {activeTab==='notes' && <SubjectNotes key={activeSubject.id} sub={activeSubject} notes={subNotes}/>}
+        {activeTab==='flashcards' && <SubjectCards key={activeSubject.id} decks={subDecks} cards={subCards}/>}
+        {activeTab==='performance' && <SubjectPerformance sub={activeSubject} quizzes={quizzes.filter(q=>q.subjectId===activeSubject.id)}/>}
         {allModals}
       </div>
     );
@@ -1495,9 +1158,7 @@ export const SubjectsView: React.FC = () => {
                   course title={sub.name} meta={[sub.instructor, sub.archived && 'Archived'].filter(Boolean).join(' · ')}
                   value={sub.currentGrade} archived={sub.archived}
                   onOpen={() => {
-                    setSelectedChapterId(null);
-                    setSelectedSubjectId(sub.id);
-                    setActiveTab('chapters');
+                    navigateSubject(sub.id);
                   }}
                   onEdit={() => openEditSubjectModal(sub)}
                   onArchive={() => toggleArchiveSubject(sub.id)}
@@ -1533,9 +1194,7 @@ export const SubjectsView: React.FC = () => {
                   <span className="syllabus-icon"><Icon className="size-5" /></span>
                   <div className="subject-info">
                     <div><button type="button" onClick={() => {
-                      setSelectedChapterId(null);
-                      setSelectedSubjectId(sub.id);
-                      setActiveTab('chapters');
+                      navigateSubject(sub.id);
                     }}>{sub.name}</button>
                     {sub.code && <SubjectTag subject={sub} />}</div>
                     <span>{[sub.instructor?.trim(), `${count} chapter${count === 1 ? '' : 's'}`,
@@ -1563,10 +1222,8 @@ export const SubjectsView: React.FC = () => {
       {showInsights && (
         <CourseInsights subjects={activeSubjectsList} sessions={sessions} history={focusHistory}
           open={(subjectId, chapterId) => {
-            document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
-            setSelectedSubjectId(subjectId);
-            setSelectedChapterId(chapterId ?? null);
-            setActiveTab('chapters');
+            if (chapterId) showChapter({subjectId,id:chapterId});
+            else navigateSubject(subjectId);
           }} />
       )}
 
@@ -1631,7 +1288,7 @@ export const SubjectsView: React.FC = () => {
                       onClick={() => openAddChapterModal(subject.id, unit.id)}><Plus /></Button>}
                   </div>
                   {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
-                    {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} grid={viewMode === 'grid'}
+                    {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} open={rating=>showChapter({subjectId:subject.id,id:ch.id,rating})} grid={viewMode === 'grid'}
                       edit={() => openEditChapterModal(subject.id, ch)}
                       remove={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />)}
                   </div>}

@@ -4,7 +4,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Badge } from '../ui/badge';
 import { Progress } from '../ui/progress';
 import { WorkHeader, Modes, Finder, ChoiceSelect, SubjectTag, WorkDialog, tone } from '../work/Controls';
-import { ExternalLink, CornerDownLeft, Flag, ArrowDownWideNarrow, CalendarClock, ListChecks, Undo2, Circle, CircleDashed, CircleDot, CircleCheck } from 'lucide-react';
+import { Pencil, ExternalLink, CornerDownLeft, Flag, ArrowDownWideNarrow, CalendarClock, ListChecks, Undo2, Circle, CircleDashed, CircleDot, CircleCheck } from 'lucide-react';
 import { uniqueHistory } from '../../study/history';
 import {SharedStudy} from '../../sync/SharedStudy';
 import { localDay } from '../../domain/dateTime';
@@ -49,9 +49,30 @@ const PRIORITY_STYLE: Record<Priority, { label: string; color: string }> = {
   low: { label: 'Low', color: '#64748B' },
 };
 
-export const TasksView: React.FC = () => {
+function TaskEditor({task,save,cancel}:{
+  task:TaskItem; save:(patch:Partial<TaskItem>)=>void; cancel:()=>void;
+}) {
+  return <form className="subject-task-edit" onSubmit={e=>{
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    const title = String(fields.get('title')).trim();
+    const dueDate = String(fields.get('date'));
+    if (!title) return;
+    save({title, description:String(fields.get('description')), dueDate,
+      dueLabel:dueDate===localDay()?'Today':dueDate, estimatedMinutes:Number(fields.get('minutes'))});
+  }}>
+    <label>Task title<input name="title" required pattern=".*\S.*" defaultValue={task.title} autoFocus/></label>
+    <label>Description<textarea name="description" rows={5} defaultValue={task.description}/></label>
+    <label>Due date<input name="date" type="date" defaultValue={task.dueDate}/></label>
+    <label>Estimate in minutes<input name="minutes" type="number" min="0" defaultValue={task.estimatedMinutes||''}/></label>
+    <div className="work-actions"><Button type="submit">Save changes</Button>
+      <Button type="button" variant="outline" onClick={cancel}>Cancel</Button></div>
+  </form>
+}
+
+export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
   const {
-    tasks, focusHistory,
+    tasks:allTasks, focusHistory,
     desktopSession,
     taskDueView,
     setTaskDueView,
@@ -67,6 +88,8 @@ export const TasksView: React.FC = () => {
     setActiveModal,
     pushToast,
   } = useApp();
+  const [editing,setEditing] = useState(false);
+  const tasks = useMemo(()=>subjectScope ? allTasks.filter(t=>t.subjectId===subjectScope) : allTasks,[allTasks,subjectScope]);
   const logged = React.useMemo(()=>{
     const totals = new Map<string,number>();
     for(const row of uniqueHistory(focusHistory)) if(row.taskId)
@@ -75,7 +98,7 @@ export const TasksView: React.FC = () => {
   },[focusHistory]);
 
   const [layout, setLayout] = useState<TasksLayout>('list');
-  const [scope, setScope] = useState<TaskScope>(() => taskDueView?.scope ?? 'all');
+  const [scope, setScope] = useState<TaskScope>(() => subjectScope ? 'all' : taskDueView?.scope ?? 'all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'all'>('all');
   const [sortBy, setSortBy] = useState<'openFirst' | 'dueDate' | 'priority' | 'title'>('openFirst');
@@ -106,7 +129,7 @@ export const TasksView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!taskDueView) return;
+    if (subjectScope || !taskDueView) return;
     setScope(taskDueView.scope);
     setLayout('list');
     setQuery('');
@@ -114,7 +137,7 @@ export const TasksView: React.FC = () => {
     setDrawerTaskId(taskDueView.taskId ?? null);
     setPriorityFilter('all');
     setTaskDueView(null);
-  }, [taskDueView, setTaskDueView]);
+  }, [taskDueView, setTaskDueView, subjectScope]);
 
   const today = localDay();
   const calendarDates = Array.from({ length: 5 }, (_, index) => {
@@ -277,7 +300,7 @@ export const TasksView: React.FC = () => {
   function clearFilters(){
     setScope('all');setSubjectFilter('all');setPriorityFilter('all');setQuery('');
   }
-  const resetDrawer=()=>{setDrawerTaskId(null);setNewSubtaskText('')};
+  const resetDrawer=()=>{setEditing(false);setDrawerTaskId(null);setNewSubtaskText('')};
   const subjectFor=(task:TaskItem)=>subjects.find(s=>s.id===task.subjectId);
   function due(task:TaskItem){
     const day = task.dueDate;
@@ -293,11 +316,13 @@ export const TasksView: React.FC = () => {
     return <span className="tk-priority" style={tone(p.color)}><Flag/>{p.label}</span>;
   }
   function details(task:TaskItem){
-    return <span className="tk-meta"><SubjectTag subject={subjectFor(task)}/>
+    return <span className="tk-meta">{subjectScope
+      ? <span><CircleDot/>{COLUMNS.find(c=>c.id===task.status)?.label}</span>
+      : <SubjectTag subject={subjectFor(task)}/>}
       {task.subtasks.length>0 && <span><ListChecks/>{task.subtasks.filter(st=>st.done).length}/{task.subtasks.length} subtasks</span>}
       {task.estimatedMinutes>0&&<span><Clock/>{task.estimatedMinutes}m</span>}
       {logged.has(task.id)&&<span>{Number(logged.get(task.id)!.toFixed(2))}m logged</span>}
-      {task.status!=='todo' && task.status!=='done'&&<span>{COLUMNS.find(c=>c.id===task.status)?.label}</span>}
+      {!subjectScope && task.status!=='todo' && task.status!=='done'&&<span>{COLUMNS.find(c=>c.id===task.status)?.label}</span>}
     </span>;
   }
   const icons={todo:Circle,in_progress:CircleDot,review:CircleDashed,done:CircleCheck};
@@ -305,7 +330,7 @@ export const TasksView: React.FC = () => {
 
   return (
     <div className="work work-tasks">
-      {desktopSession?.sync && <SharedStudy client={desktopSession.sync.study}/>}
+      {!subjectScope && desktopSession?.sync && <SharedStudy client={desktopSession.sync.study}/>}
       {deletionNotice && <p role="status">{deletionNotice}</p>}
       <WorkHeader title="Tasks" action="New task" onCreate={()=>setActiveModal('create_task')}
         summary={<><b>{tasks.length-completed}</b> open <span>·</span> <b>{completed}</b> completed</>}>
@@ -327,10 +352,10 @@ export const TasksView: React.FC = () => {
         </div>
         <div className="work-controls">
           <Finder label="Filter tasks" placeholder="Search tasks…" value={query} onChange={setQuery}/>
-          <ChoiceSelect label="Filter by subject" value={subjectFilter} onChange={setSubjectFilter}>
+          {!subjectScope && <ChoiceSelect label="Filter by subject" value={subjectFilter} onChange={setSubjectFilter}>
             <option value="all">All subjects</option>
             {subjects.map(s=><option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
-          </ChoiceSelect>
+          </ChoiceSelect>}
           <ChoiceSelect label="Filter by priority" value={priorityFilter} onChange={v=>setPriorityFilter(v as Priority|'all')}>
             <option value="all">All priorities</option>
             <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
@@ -370,7 +395,11 @@ export const TasksView: React.FC = () => {
                   <span className="tk-name"><strong title={task.title}>{task.title}</strong>{details(task)}</span>
                   {priority(task)}{due(task)}
                 </button>
-                {completeAction(task)}
+                {subjectScope ? <div className="subject-task-actions">
+                  <Button variant="ghost" size="icon-sm" aria-label={'Edit '+task.title} title="Edit task"
+                    onClick={()=>{setDrawerTaskId(task.id);setEditing(true)}}><Pencil/></Button>
+                  {completeAction(task)}
+                </div> : completeAction(task)}
               </div>;
             })}
           </>}
@@ -421,6 +450,9 @@ export const TasksView: React.FC = () => {
           <header><h2>Task details</h2><Button variant="ghost" size="icon-sm" onClick={resetDrawer} aria-label="Close task drawer"><X/></Button></header>
           <div className="tk-info">
             <SubjectTag subject={subjectFor(drawerTask)}/>
+            {subjectScope && editing ? <TaskEditor task={drawerTask} cancel={()=>setEditing(false)}
+              save={patch=>{updateTask(drawerTask.id,patch);setEditing(false)}}/> : <>
+            {subjectScope && <Button variant="outline" size="sm" className="ml-2" onClick={()=>setEditing(true)}><Pencil/>Edit task</Button>}
             <h2>{drawerTask.title}</h2>
             {drawerTask.description&&<p>{drawerTask.description}</p>}
             {drawerTask.resourceUrl&&/^https?:\/\//i.test(drawerTask.resourceUrl)&&
@@ -446,9 +478,10 @@ export const TasksView: React.FC = () => {
                 <Button type="submit" disabled={!newSubtaskText.trim()}><Plus/>Add</Button>
               </form>
             </div>
+            </>}
           </div>
-          <footer><Button variant="ghost" className="work-danger" onClick={e=>openDeletion('drawer',e.currentTarget)}><Trash2/>Delete task</Button>
-            {completeAction(drawerTask)}<Button onClick={resetDrawer}>Close</Button></footer>
+          {!editing && <footer><Button variant="ghost" className="work-danger" onClick={e=>openDeletion('drawer',e.currentTarget)}><Trash2/>Delete task</Button>
+            {completeAction(drawerTask)}<Button onClick={resetDrawer}>Close</Button></footer>}
         </div>
       </WorkDialog>}
       {completion && <dialog ref={confirmDialog} className="work-modal tk-confirm" aria-labelledby="tk-confirm-title"

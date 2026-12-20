@@ -99,11 +99,13 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
   await p.reload();
-  await button(p, 'Chemistry').click();
+  await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
   await button(p, 'පරීක්ෂණ Test chapter').click();
   assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
+  await p.keyboard.press('Escape');
   await tab(p, 'List').click();
-  await p.locator('.chapter-line .lesson-title[aria-expanded=true]').waitFor();
+  await button(p, 'පරීක්ෂණ Test chapter').click();
+  await p.getByRole('dialog', { name:'පරීක්ෂණ Test chapter' }).waitFor();
   await button(p, '+ Create Note').click();
   await p.getByLabel('Note title', { exact: true }).waitFor();
   assert.equal(await p.getByLabel('Note title', { exact: true }).inputValue(), 'පරීක්ෂණ Test chapter');
@@ -130,9 +132,9 @@ test('Subjects compare time ranges, switch progress units and open the next chap
   const title = await first.locator('.resume-title').innerText();
   await first.click();
   await p.getByRole('progressbar', { name: 'Chapter completion' }).waitFor();
-  const expanded = p.locator('.chapter-entry[data-state=open]');
-  assert.ok(title.includes(await expanded.locator('.lesson-title strong').innerText()));
-  await expanded.locator('.lesson-topics').waitFor();
+  assert.ok(title.includes(await p.getByRole('dialog').locator('h2').innerText()));
+  await p.keyboard.press('Escape');
+  await panel.waitFor();
 });
 
 test('Subjects count each study record once, split overnight plans and exclude future days from All time', async t => {
@@ -176,17 +178,17 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   await checkWidth(p);
   const entry = library.locator('.chapter-entry').first();
   await entry.locator('.lesson-title').press('Enter');
-  const topic = entry.getByRole('checkbox').first();
+  const topic = p.getByRole('dialog').getByRole('checkbox').first();
   const checked = await topic.isChecked();
   await topic.click();
   assert.equal(await topic.isChecked(), !checked);
-  await entry.locator('.lesson-rating button').nth(3).click();
+  await p.locator('.sheet-stats .rating button').nth(3).click();
   await button(p, 'Apply').click();
+  await p.keyboard.press('Escape');
   await tab(p, 'Grid').click();
   assert.equal(await entry.locator('.lesson-rating [data-lit=true]').count(), 4);
   await entry.locator('.lesson-title').click();
-  await entry.locator('.lesson-title').click();
-  assert.equal(await entry.locator('.lesson-title').getAttribute('aria-expanded'), 'true');
+  await p.getByRole('dialog').waitFor();
   await p.getByRole('progressbar', {name:'Chapter completion'}).waitFor();
 });
 
@@ -321,4 +323,99 @@ test('Exams keep calendar selection, edit details and update Dashboard after rel
   await p.getByText('South', { exact: true }).waitFor();
   await p.goto(origin + '/#dashboard');
   await p.locator('.pip-stats dd').filter({hasText: /^3d$/}).waitFor();
+});
+
+test('Subjects share chapter details between overview, grid and list and preserve tab navigation', async t=>{
+  const p = await open(t,'subjects');
+  await button(p,'Chemistry').click();
+  await tab(p,'Overview').click();
+  const group = p.locator('.mastery-group').first();
+  await group.locator('summary').press('Enter');
+  await group.locator('button').first().click();
+  const dialog = p.locator('dialog:has(.chapter-sheet)');
+  const name = await dialog.locator('h2').innerText();
+  const dimensions = await dialog.boundingBox();
+  await button(p,'Close chapter').click();
+  assert.ok(await group.evaluate(el=>el.open));
+  await button(p,'Switch subject').click();
+  await p.getByRole('menuitem',{name:'Physics'}).click();
+  await p.locator('.subject-heading h1').filter({hasText:'Physics'}).waitFor();
+  assert.equal(await tab(p,'Overview').getAttribute('aria-selected'),'true');
+  await p.goBack();
+  await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
+  await tab(p,'Syllabus (31)').click();
+  for (const mode of ['Grid','List']) {
+    await tab(p,mode).click();
+    await button(p,name).press('Enter');
+    assert.deepEqual(await dialog.boundingBox(), dimensions);
+    await p.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.ok(await button(p,name).evaluate(el=>el===document.activeElement));
+  }
+  await button(p,'Back to all subjects').click();
+  await button(p,'Chemistry').waitFor();
+});
+
+test('Subjects scope task creation, editing, completion and reload to the selected course', async t=>{
+  const p = await open(t,'subjects');
+  await button(p,'Chemistry').click();
+  await tab(p,'Tasks (11)').click();
+  await button(p,'New task').click();
+  assert.match(await p.locator('#work-taskSubject option:checked').innerText(),/Chemistry/);
+  await p.keyboard.press('Escape');
+  await p.locator('.tk-row button.tk-body').first().click();
+  await button(p,'Edit task').click();
+  const title = 'StudyFlow · Edited task';
+  await p.getByLabel('Task title',{exact:true}).fill(title);
+  await p.getByLabel('Estimate in minutes').fill('44');
+  await button(p,'Save changes').click();
+  const drawer = p.getByRole('dialog',{name:'Task details'});
+  await drawer.getByText(title,{exact:true}).waitFor();
+  await drawer.getByText('Est. 44 min').waitFor();
+  await button(drawer,'Complete task').click();
+  await button(p,'Confirm').waitFor();
+  await p.keyboard.press('Escape');
+  await button(drawer,'Complete task').click();
+  await button(p,'Confirm').press('Enter');
+  await button(drawer,'Reopen').waitFor();
+  await p.reload();
+  const row = p.locator('.tk-row').filter({hasText:title});
+  await button(row,'Reopen').click();
+  await button(row,'Complete task').waitFor();
+  await button(p,'Switch subject').click();
+  await p.getByRole('menuitem',{name:'Physics'}).click();
+  await p.locator('.subject-heading h1').filter({hasText:'Physics'}).waitFor();
+  assert.equal(await row.count(),0);
+});
+
+test('Subjects support note and deck links, answer disclosure and practice history on narrow screens', async t=>{
+  const p = await open(t,'subjects');
+  await button(p,'Chemistry').click();
+  await p.setViewportSize({width:350,height:815});
+  const tabs = p.locator('.subject-tabs');
+  await tabs.getByRole('tab',{name:/^Notes/}).click();
+  await p.getByLabel('Search notes',{exact:true}).fill('unmatched-text');
+  await p.getByText('No matching notes').waitFor();
+  await p.getByLabel('Search notes',{exact:true}).fill('Atomic');
+  await checkWidth(p);
+  await p.locator('.note-preview').first().click();
+  assert.equal(await p.getByLabel('Note title',{exact:true}).inputValue(),'Atomic structure');
+  await p.goBack();
+  await p.locator('.note-preview').first().waitFor();
+  await tabs.getByRole('tab',{name:/^Flashcards/}).click();
+  await p.getByLabel('Filter flashcards').selectOption('learning');
+  const question = p.locator('.card-question').first();
+  await question.locator('summary').press('Enter');
+  await question.locator('p').waitFor();
+  await checkWidth(p);
+  await button(p,'Study deck').first().click();
+  await button(p,'Flip card to reveal answer').waitFor();
+  await p.goBack();
+  await question.waitFor();
+  await tab(p,'Performance').click();
+  await p.locator('.performance-chart svg').first().waitFor();
+  assert.equal(await p.locator('.attempt-line').count(),2);
+  await checkWidth(p);
+  await button(p,'Practice tests').click();
+  await p.locator('main h1').filter({ hasText:'Practice' }).waitFor();
 });
