@@ -4,7 +4,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Badge } from '../ui/badge';
 import { Progress } from '../ui/progress';
 import { WorkHeader, Modes, Finder, ChoiceSelect, SubjectTag, WorkDialog, tone } from '../work/Controls';
-import { Pencil, ExternalLink, CornerDownLeft, Flag, ArrowDownWideNarrow, CalendarClock, ListChecks, Undo2, Circle, CircleDashed, CircleDot, CircleCheck } from 'lucide-react';
+import { SearchX, Pencil, ExternalLink, CornerDownLeft, Flag, ArrowDownWideNarrow, CalendarClock, ListChecks, Undo2, Circle, CircleDashed, CircleDot, CircleCheck } from 'lucide-react';
 import { uniqueHistory } from '../../study/history';
 import {SharedStudy} from '../../sync/SharedStudy';
 import { localDay } from '../../domain/dateTime';
@@ -344,11 +344,11 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
             {scopes.map((key,i)=><Button key={key} variant="ghost" aria-pressed={scope===key}
               onClick={()=>setScope(key)}>{key[0].toUpperCase()+key.slice(1)}<span>{counts[i]}</span></Button>)}
           </div>
-          <ChoiceSelect label="Open task deadlines" icon={CalendarClock} className="work-deadline"
+          {!subjectScope && <ChoiceSelect label="Open task deadlines" icon={CalendarClock} className="work-deadline"
             value={Object.hasOwn(OPEN_DUE_SCOPES,scope)?scope:''} onChange={v=>setScope((v as OpenDueScope)||'all')}>
             <option value="">Open task deadlines</option>
             {Object.entries(OPEN_DUE_SCOPES).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-          </ChoiceSelect>
+          </ChoiceSelect>}
         </div>
         <div className="work-controls">
           <Finder label="Filter tasks" placeholder="Search tasks…" value={query} onChange={setQuery}/>
@@ -365,7 +365,7 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
             <option value="openFirst">Open first</option><option value="dueDate">Due date</option>
             <option value="priority">Priority</option><option value="title">Title</option>
           </ChoiceSelect>
-          {filtered && <Button size="sm" variant="ghost" onClick={clearFilters}><X/>Clear filters</Button>}
+          {filtered && (layout!=='list'||visibleTasks.length>0) && <Button size="sm" variant="ghost" onClick={clearFilters}><X/>Clear filters</Button>}
         </div>
       </div>
 
@@ -377,8 +377,10 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
       </div>}
 
       {layout==='list' && <Card className="tk-list">
-        {!visibleTasks.length?<div className="work-empty"><CheckSquare/>
-          <strong>{tasks.length?'No tasks match your filters':'No tasks yet'}</strong>
+        {!visibleTasks.length?<div className="work-empty task-blank">
+          <span>{filtered?<SearchX/>:<CheckSquare/>}</span>
+          <strong>{filtered?'No matching tasks':'No tasks yet'}</strong>
+          <p>{filtered?'Try another search or clear your filters.':subjectScope?'Add a task for this subject.':'Add your first study task.'}</p>
           {filtered?<Button variant="outline" onClick={clearFilters}>Clear filters</Button>:
             <Button onClick={()=>setActiveModal('create_task')}><Plus/>New task</Button>}</div>:
           <>

@@ -16,7 +16,7 @@ import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 const SyllabusWorkspace=React.lazy(()=>import('../subjects/SyllabusWorkspace').then(m=>({default:m.SyllabusWorkspace})));
 import {
-  PanelRight, ArrowUpDown, Funnel, ListChecks,
+  ChartNoAxesColumn, ArrowUpDown, Funnel, ListChecks,
   LayoutGrid,
   List,
   Plus,
@@ -767,7 +767,7 @@ export const SubjectsView: React.FC = () => {
 
     return (
       <div className="work learning subject-workspace pb-6" style={tone(activeSubject.color)}>
-        <header className="subject-heading">
+        <div className="subject-heading">
           <nav aria-label="Subject navigation">
             <button aria-label="Back to all subjects" onClick={()=>navigateSubject(null)}><ArrowLeft/>All subjects</button>
             <ChevronRight/>
@@ -779,21 +779,25 @@ export const SubjectsView: React.FC = () => {
                 </DropdownMenu.Item>)}
               </DropdownMenu.Content>
             </DropdownMenu.Root>
-            {activeTab==='chapters' && <Button className="stats-toggle" size="sm" variant="outline" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
-              onClick={()=>setStatsOpen(!statsOpen)}><PanelRight/>Study stats</Button>}
           </nav>
+        </div>
+        <header className="subject-heading">
           <div className="subject-identity">
             <span className="syllabus-icon"><Icon className="size-5" /></span>
             <div>
               <h1>{activeSubject.name}</h1>
               <p>{[activeSubject.archived && 'Archived',activeSubject.instructor,
                 activeSubject.currentGrade && 'Grade '+activeSubject.currentGrade,activeSubject.targetGrade && 'Target '+activeSubject.targetGrade,
-                nextExam && (daysToExam===0 ? 'Exam today' : 'Next exam in '+daysToExam+(daysToExam===1?' day':' days')),
-                prog.completed+'/'+prog.total+' topics',prog.percent+'% complete'].filter(Boolean).join(' · ')}</p>
-              <Progress value={prog.percent} aria-label="Overall syllabus completion"/>
+                nextExam && (daysToExam===0 ? 'Exam today' : 'Next exam in '+daysToExam+(daysToExam===1?' day':' days'))].filter(Boolean).join(' · ')}</p>
             </div>
           </div>
+          <div className="subject-completion">
+            <div><span><b>{prog.completed}/{prog.total}</b> topics</span><strong>{prog.percent}%</strong></div>
+            <Progress value={prog.percent} aria-label="Overall syllabus completion"/>
+          </div>
           <div className="work-actions">
+            {activeTab==='chapters' && <Button className="stats-toggle" size="icon-sm" aria-label="Study stats" title="Study stats" variant="ghost" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
+              onClick={()=>setStatsOpen(!statsOpen)}><ChartNoAxesColumn/></Button>}
             <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
               onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
               onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
@@ -814,7 +818,7 @@ export const SubjectsView: React.FC = () => {
         </Tabs.Root>
         {activeTab==='chapters' && <>
           <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading syllabus">{Array.from({length:6},(_,i)=><div key={i}/>)}</div>}>
-          <SyllabusWorkspace key={activeSubject.id} sub={activeSubject} layout={viewMode} setLayout={setViewMode}
+          <SyllabusWorkspace key={activeSubject.id} sub={activeSubject}
             target={newUnitTarget} clearTarget={()=>setNewUnitTarget(null)}
             add={unit=>openAddChapterModal(activeSubject.id,unit)}
             open={id=>showChapter({subjectId:activeSubject.id,id})}

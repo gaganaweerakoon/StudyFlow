@@ -104,7 +104,6 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await button(p, 'පරීක්ෂණ Test chapter').click();
   assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
   await p.keyboard.press('Escape');
-  await tab(p, 'List').click();
   await button(p, 'පරීක්ෂණ Test chapter').click();
   await p.getByRole('dialog', { name:'පරීක්ෂණ Test chapter' }).waitFor();
   await button(p, '+ Create Note').click();
@@ -329,14 +328,16 @@ test('Exams keep calendar selection, edit details and update Dashboard after rel
   await p.locator('.pip-stats dd').filter({hasText: /^3d$/}).waitFor();
 });
 
-test('Subjects share chapter details between grid and list and preserve tab navigation', async t=>{
+test('Subjects use a full-width syllabus list and preserve tab navigation', async t=>{
   const p = await open(t,'subjects');
   await button(p,'Chemistry').click();
-  assert.equal(await tab(p,'List').getAttribute('aria-selected'),'true');
-  await tab(p,'Grid').click();
+  await p.locator('.sy-table').waitFor();
+  assert.equal(await tab(p,'Grid').count(),0);
+
   await button(p,'Switch subject').click();
   await p.getByRole('menuitem',{name:'Physics'}).click();
-  assert.equal(await tab(p,'List').getAttribute('aria-selected'),'true');
+  await p.locator('.sy-table').waitFor();
+  assert.equal(await tab(p,'Grid').count(),0);
   await button(p,'Back to all subjects').click();
   assert.equal(await tab(p,'Grid').getAttribute('aria-selected'),'true');
   await tab(p,'List').click();
@@ -345,9 +346,9 @@ test('Subjects share chapter details between grid and list and preserve tab navi
   await button(p,'Expand all').waitFor();
   assert.equal(await tab(p,'Overview').count(),0);
   assert.equal(await p.locator('.lesson-card').count(),0);
-  const group = p.locator('.sy-pack').first();
+  const group = p.locator('.sy-unit').first();
   await group.locator('.sy-chevron').first().press('Enter');
-  await group.locator('.sy-title').first().click();
+  await p.locator('.sy-title').first().click();
   const dialog = p.locator('dialog:has(.chapter-sheet)');
   const name = await dialog.locator('h2').innerText();
   const dimensions = await dialog.boundingBox();
@@ -360,8 +361,7 @@ test('Subjects share chapter details between grid and list and preserve tab navi
   await p.goBack();
   await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
   await p.locator('.sy-title').first().waitFor();
-  for (const mode of ['Grid','List']) {
-    await tab(p,mode).click();
+  {
     await button(p,name).press('Enter');
     assert.deepEqual(await dialog.boundingBox(), dimensions);
     await p.keyboard.press('Escape');
@@ -376,6 +376,10 @@ test('Subjects scope task creation, editing, completion and reload to the select
   const p = await open(t,'subjects');
   await button(p,'Chemistry').click();
   await tab(p,'Tasks (11)').click();
+  assert.equal(await p.getByLabel('Open task deadlines').count(),0);
+  await p.getByLabel('Filter tasks',{exact:true}).fill('no-result-zzzz');
+  await p.locator('.task-blank').waitFor();
+  await button(p,'Clear filters').click();
   await button(p,'New task').click();
   assert.match(await p.locator('#work-taskSubject option:checked').innerText(),/Chemistry/);
   await p.keyboard.press('Escape');
@@ -499,7 +503,7 @@ test('Subjects verify every status and both directions of each heading with dist
   const titles=()=>p.locator('.sy-title strong').allTextContents();
   const original=['Zulu','Bravo','Alpha','Delta'];
   for(const [key,expected] of Object.entries({
-    chapter:['Alpha','Bravo','Delta','Zulu'],
+    'units & chapters':['Alpha','Bravo','Delta','Zulu'],
     topics:['Alpha','Zulu','Delta','Bravo'],
     progress:['Alpha','Bravo','Delta','Zulu'],
     confidence:['Delta','Zulu','Alpha','Bravo']
@@ -528,8 +532,7 @@ test('Subjects verify every status and both directions of each heading with dist
     await p.keyboard.press('Escape');
     assert.deepEqual(await titles(),original);
   }
-  await tab(p,'Grid').click();
-  assert.deepEqual(await titles(),original);
+  assert.equal(await p.locator('.sy-info').count(),0);
   await p.getByLabel('Search chapters',{exact:true}).fill('Lesson 1-3');
   assert.deepEqual(await titles(),['Bravo']);
   await button(p,'Study stats').click();

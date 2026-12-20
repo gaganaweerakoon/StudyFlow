@@ -1,7 +1,7 @@
 import {useEffect,useState,useRef,type ReactNode} from 'react';
 import {getCoreRowModel,getExpandedRowModel,useReactTable,type ColumnDef,type ExpandedState,type VisibilityState} from '@tanstack/react-table';
 import {AlertDialog,DropdownMenu as Menu} from 'radix-ui';
-import {ArrowDown,ArrowUp,ArrowUpDown,BookOpen,Check,ChevronDown,ChevronRight,ChevronsDownUp,ChevronsUpDown,Circle,CircleCheck,CircleDashed,Download,FileUp,Funnel,GripVertical,LayoutGrid,List,MoreHorizontal,Plus,RotateCcw,Search,SlidersHorizontal,X} from 'lucide-react';
+import {ArrowDown,ArrowUp,ArrowUpDown,BookOpen,Check,ChevronDown,ChevronRight,FoldVertical,UnfoldVertical,Circle,CircleCheck,CircleDashed,Download,FileUp,Funnel,GripVertical,Archive,ArchiveRestore,Copy,FilePlus2,Files,ListPlus,NotebookPen,Pencil,SquarePen,Trash2,Play,CheckSquare,MoreHorizontal,Plus,RotateCcw,Search,SlidersHorizontal,X} from 'lucide-react';
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '../ui/table';
 import {Button} from '../ui/button';
 import {Checkbox} from '../ui/checkbox';
@@ -17,13 +17,13 @@ import '@fontsource/noto-sans-sinhala/sinhala-400.css';
 import '@fontsource/noto-sans-sinhala/sinhala-600.css';
 import './syllabus.css';
 
-type Props={sub:Subject;layout:'grid'|'list';setLayout:(v:'grid'|'list')=>void;target:{id:string}|null;clearTarget:()=>void;
+type Props={sub:Subject;target:{id:string}|null;clearTarget:()=>void;
   add:(unit?:string)=>void;open:(id:string)=>void;edit:(ch:ChapterItem)=>void;remove:(ch:ChapterItem)=>void};
 type Node={id:string;unit:UnitItem;ch?:ChapterItem;topic?:TopicItem;name:string;number:string;children:Node[];topics:TopicItem[];last?:boolean};
-const headings={expand:'',name:'Chapter',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
+const headings={expand:'',name:'Units & chapters',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
 type Key=keyof typeof headings;
 const keys=Object.keys(headings) as Key[];
-const widths=[36,310,82,78,76,155,114,78];
+const widths=[42,310,138,78,76,146,110,74];
 const columns:ColumnDef<Node>[]=keys.map((id,i)=>({id,header:headings[id],size:widths[i],minSize:id==='name'?170:widths[i]-6,maxSize:id==='name'?900:widths[i]+110,enableResizing:!['actions','expand'].includes(id)}));
 const statuses={'Not started':Circle,'In progress':CircleDashed,Completed:CircleCheck,'Needs revision':RotateCcw};
 const levels=['Unrated','Very weak','Weak','Moderate','Confident','Mastered'];
@@ -61,7 +61,7 @@ function field(label:string,options:string[],value:string,change:(v:string)=>voi
  return <label key={label}>{label}<select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">All</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>;
 }
 
-export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,open,edit,remove}:Props){
+export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:Props){
  const app=useApp();
  const [archived,archive]=useState(false);
  const [query,search]=useState('');
@@ -125,7 +125,7 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
  useEffect(()=>{setFilteredOpen(Object.fromEntries(groups.map(g=>['u'+g.unit.id,true])));select([])},[query,filters,archived]);
  useEffect(()=>{if(target){archive(false);clear();expand(old=>({...old===true?{}:old,['u'+target.id]:true}));clearTarget()}},[target]);
  useEffect(()=>{const obs=new ResizeObserver(([e])=>resize(e.contentRect.width));obs.observe(wrap.current!);return ()=>obs.disconnect()},[]);
- const auto={status:width>=680,chapters:width>=940,topics:width>=585,rating:width>=805,progress:width>=465};
+ const auto={status:width>=725,chapters:width>=1080,topics:width>=600,rating:width>=885,progress:width>=465};
  const table=useReactTable({data:tree,columns,getRowId:n=>n.id,getSubRows:n=>n.children,getCoreRowModel:getCoreRowModel(),
   getExpandedRowModel:getExpandedRowModel(),autoResetPageIndex:false,autoResetExpanded:false,columnResizeMode:'onChange',
   state:{expanded:state,columnVisibility:{...auto,...visible},columnSizing:sizing},onColumnSizingChange:setSizing,onExpandedChange:change});
@@ -168,7 +168,15 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
  function actions(n:Node){
   const {unit,ch,topic}=n;
   const title=topic?'Topic':ch?'Chapter':'Unit';
-  const item=(label:string,run:()=>void,disabled=false)=><Menu.Item onSelect={run} disabled={disabled}>{label}</Menu.Item>;
+  const icons:Record<string,typeof Pencil>={
+    'Review chapter':RotateCcw,'Study chapter':Play,'Create task':ListPlus,'View unit notes':BookOpen,
+    'Create note':NotebookPen,'Create flashcard':FilePlus2,Rename:Pencil,'Edit or move chapter':SquarePen,
+    Duplicate:Copy,'Move up':ArrowUp,'Move down':ArrowDown,Restore:ArchiveRestore,Archive,Delete:Trash2
+  };
+  const item=(label:string,run:()=>void,disabled=false)=>{
+   const Icon=icons[label];
+   return <Menu.Item onSelect={run} disabled={disabled} data-danger={label==='Delete'}><Icon/>{label}</Menu.Item>
+  };
   const siblings=topic?all.find(c=>c.ch?.id===ch?.id)?.children:ch?tree.find(u=>u.unit.id===unit.id)?.children:tree;
   const index=siblings?.indexOf(n)??-1;
   const before=siblings?.[index-1],after=siblings?.[index+1];
@@ -228,8 +236,8 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
      {editing&&draft.kind==='rename'?entryForm():topic?<button onClick={()=>setDraft({kind:'rename',node:n})} data-done={topic.completed}>{n.name}</button>:
       ch?<button className="sy-title" onClick={()=>open(ch.id)}><strong>{n.name}</strong></button>:
       <button aria-expanded={isOpen(n)} onClick={()=>toggle(n)}>{n.name}</button>}
-     {width<805&&!topic&&<details className="sy-extra"><summary>{m.done}/{m.total} topics · {m.total?m.progress+'%':'No progress'}</summary>
-       {status} · {m.rating?m.rating+'/5':'Unrated'}{cell(n,'rating')}</details>}
+     {width<885&&!topic&&<details className="sy-extra"><summary>{m.done}/{m.total} topics · {m.total?m.progress+'%':'No progress'}</summary>
+       {cell(n,'status')} · {m.rating?m.rating+'/5':'Unrated'}{cell(n,'rating')}</details>}
      {!topic&&isOpen(n)&&!n.children.length&&!editing&&<small>{ch?'No topics yet':'No chapters yet'}</small>}
      {editing&&draft.kind==='topic'&&entryForm()}
     </div>
@@ -237,7 +245,7 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
       onCheckedChange={checked=>select(old=>checked?[...old,n.id]:old.filter(id=>id!==n.id))}/>}
    </div>;
    case 'status':return topic?null:<span className="sy-state" data-state={status} title={status+(status==='Completed'&&m.revision?' · Low confidence, review suggested':'')} aria-label={status}>
-    <Icon/></span>;
+    <Icon/>{status}</span>;
    case 'chapters':return !ch?n.children.length:null;
    case 'topics':return topic?null:<span className="sy-count">{m.done}/{m.total}</span>;
    case 'progress':return topic?null:!m.total?'—':<div className="sy-meter" title={m.done+' of '+m.total+' topics completed · '+(m.total-m.done)+' remaining'} data-complete={m.progress===100}>
@@ -268,7 +276,7 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
     onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{headings[k]}<Icon/></button>:headings[k];
  }
  const rows=table.getRowModel().rows;
- const list=<div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?138:205,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
+ const list=<div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?130:190,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
   <colgroup>{cols.map(c=><col key={c.id} style={{width:c.id==='name'?undefined:c.getSize()}}/>)}</colgroup>
   <TableHeader><TableRow>{table.getFlatHeaders().map(h=><TableHead key={h.id} data-col={h.id}
     aria-sort={sort===h.id?desc?'descending':'ascending':undefined}>
@@ -293,16 +301,6 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
    </TableRow>
   })}</TableBody>
  </Table></div>;
- const grid=layout==='grid'&&tree.map(n=><section className="sy-pack" key={n.id}>
-   <header {...rowProps(n)}>{handle(n)}{cell(n,'expand')}{cell(n,'name')}{cell(n,'progress')}{actions(n)}</header>
-   {isOpen(n)&&<div className="sy-grid">
-     {n.children.map(c=><article key={c.id} {...rowProps(c)}>
-      <div>{handle(c)}{cell(c,'expand')}{cell(c,'status')}{cell(c,'topics')} topics{actions(c)}</div>
-      {cell(c,'name')}{cell(c,'progress')}
-      <div>Confidence {cell(c,'rating')}</div>
-      {isOpen(c)&&c.children.map(t=><div className="sy-child" key={t.id} {...rowProps(t)}>{cell(t,'name')}{cell(t,'rating')}{actions(t)}</div>)}
-     </article>)}</div>}
- </section>);
  const options=<ActionMenu label="View options" trigger={<Button aria-label="View options" variant="outline" size="sm"><SlidersHorizontal/>View<ChevronDown/></Button>}>
   <Menu.Label>Sort chapters within units</Menu.Label>
   <Menu.RadioGroup value={sort} onValueChange={v=>sortBy(v as Sort)}>
@@ -311,7 +309,7 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
   <Menu.CheckboxItem disabled={sort==='order'} checked={desc} onCheckedChange={reverse}>Descending<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.CheckboxItem>
   <Menu.Separator/><Menu.Label>Appearance</Menu.Label>
   <Menu.CheckboxItem checked={dense} onCheckedChange={density}>Compact rows<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.CheckboxItem>
-  {layout==='list'&&<><Menu.Label>Visible columns</Menu.Label>
+  {<><Menu.Label>Visible columns</Menu.Label>
    {keys.slice(2,-1).map(k=><Menu.CheckboxItem key={k} checked={table.getColumn(k)?.getIsVisible()} onSelect={e=>e.preventDefault()}
     onCheckedChange={v=>visibility(old=>({...old,[k]:v}))}>{headings[k]}<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.CheckboxItem>)}
    <Menu.Item onSelect={()=>{visibility({});setSizing({})}}>Reset columns</Menu.Item></>}
@@ -327,24 +325,22 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
      </PopoverContent>
     </Popover>
     <div className="sy-segment">{[false,true].map((v,i)=><button key={i} aria-pressed={v===archived} onClick={()=>archive(v)}>{v?'Archived':'Active'} <span>{counts[i]}</span></button>)}</div>
-    <div role="tablist" aria-label="Layout" className="sy-segment">{(['grid','list'] as const).map(v=><button role="tab" key={v} aria-label={v==='grid'?'Grid':'List'} title={v==='grid'?'Grid':'List'} aria-selected={layout===v} onClick={()=>setLayout(v)}>{v==='grid'?<LayoutGrid/>:<List/>}</button>)}</div>
-    <Button variant="ghost" size="icon-sm" disabled={!tree.length} aria-label={collapsed?'Expand all':'Collapse all'} title={collapsed?'Expand all':'Collapse all'} onClick={()=>change(collapsed?unitsOpen:{})}>{collapsed?<ChevronsUpDown/>:<ChevronsDownUp/>}</Button>
+    <Button variant="outline" size="sm" className="sy-expand" disabled={!tree.length} aria-label={collapsed?'Expand all':'Collapse all'} title={collapsed?'Expand all':'Collapse all'} onClick={()=>change(collapsed?unitsOpen:{})}>{collapsed?<UnfoldVertical/>:<FoldVertical/>}<span>{collapsed?'Expand all':'Collapse all'}</span></Button>
     {options}
     <div className="sy-split">
      <Button size="sm" onClick={()=>groups.some(g=>!g.unit.archived)?add():setDraft({kind:'unit'})}><Plus/>{groups.some(g=>!g.unit.archived)?'Add Chapter':'Add Unit'}</Button>
      <ActionMenu label="More creation options" trigger={<Button size="sm" aria-label="More creation options"><ChevronDown/></Button>}>
-      <Menu.Item onSelect={()=>setDraft({kind:'unit'})}>Add Unit</Menu.Item>
-      <Menu.Item disabled={!groups.some(g=>!g.unit.archived)} onSelect={()=>add()}>Add Chapter</Menu.Item>
+      <Menu.Item onSelect={()=>setDraft({kind:'unit'})}><Plus/>Add Unit</Menu.Item>
+      <Menu.Item disabled={!groups.some(g=>!g.unit.archived)} onSelect={()=>add()}><Files/>Add Chapter</Menu.Item>
      </ActionMenu>
     </div>
     <ActionMenu label="Syllabus actions">
       <Menu.Item onSelect={()=>showImport(true)}><FileUp/>Import Syllabus</Menu.Item>
       <Menu.Item onSelect={exportFile}><Download/>Export syllabus JSON</Menu.Item>
-      <Menu.Item onSelect={()=>select(all.map(n=>n.id))} disabled={!all.length}>Select all chapters</Menu.Item>
+      <Menu.Item onSelect={()=>select(all.map(n=>n.id))} disabled={!all.length}><CheckSquare/>Select all chapters</Menu.Item>
     </ActionMenu>
   </div>
-  {(searching||sort!=='order')&&<div className="sy-info">{all.length} chapters
-   {sort!=='order'&&<button onClick={()=>sortBy('order')}>{sorts[sort]} · {desc?'Descending':'Ascending'} within units <X/></button>}
+  {searching&&<div className="sy-info">{all.length} chapters
    {searching&&<button onClick={clear}>Clear search and filters <X/></button>}
   </div>}
   {!!chosen.length&&<div className="sy-info">{chosen.length} selected
@@ -353,7 +349,7 @@ export function SyllabusWorkspace({sub,layout,setLayout,target,clearTarget,add,o
   </div>}
   {draft?.kind==='unit'&&entryForm()}
   {!tree.length?<div className="sy-empty"><BookOpen/><strong>{searching?'No chapters match':archived?'No archived units or chapters':'No units yet'}</strong>
-    {searching?<Button variant="outline" onClick={clear}>Clear filters</Button>:!archived&&<Button onClick={()=>setDraft({kind:'unit'})}>Create first unit</Button>}</div>:layout==='grid'?grid:list}
+    {searching?<Button variant="outline" onClick={clear}>Clear filters</Button>:!archived&&<Button onClick={()=>setDraft({kind:'unit'})}>Create first unit</Button>}</div>:list}
   {draft?.kind==='card'&&draft.node&&<WorkDialog label="Create flashcard" onDismiss={()=>setDraft(null)}>
     <form className="sy-cardform" onSubmit={e=>{
      e.preventDefault();const data=new FormData(e.currentTarget),n=draft.node!;

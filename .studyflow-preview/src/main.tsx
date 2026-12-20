@@ -1,3 +1,4 @@
+import { observeNumericLabels } from "./numericLabels"
 import {createRoot} from 'react-dom/client'
 import {useLayoutEffect} from "react"
 import {AppProvider,useApp} from './context/AppContext'
@@ -16,6 +17,7 @@ const previewRoutes = [
 ] as const
 
 function PreviewEntry(){
+ useLayoutEffect(observeNumericLabels,[])
  const {setRoute,setSelectedSubjectId}=useApp()
  useLayoutEffect(()=>{
    const openView=()=>{

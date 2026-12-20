@@ -683,5 +683,33 @@ main:has(.subject-workspace) {scrollbar-gutter:stable}
 .sy-loading div{height:46px;margin-bottom:6px;background:var(--soft);border-radius:8px;animation:sy-pulse 1s ease-in-out infinite alternate}
 @keyframes sy-pulse{to{opacity:.5}}
 @media(min-width:1024px){
- body:has(.pip-launcher-fixed:not([style])) .subject-workspace :is(.sy-work,.sy-loading){margin-right:clamp(0px,calc(70px - max(0px,(100vw - 1700px)/2)),70px)}
+}
+.subject-heading nav button,.subject-tabs [role=tab],.sy-segment button{white-space:nowrap;word-break:normal}
+.subject-identity p:empty{display:none}
+.subject-completion{width:clamp(160px,20%,235px);margin-left:auto;font-size:13px;color:var(--quiet)}
+.subject-completion>div:first-child{display:flex;justify-content:space-between;align-items:center;gap:12px;white-space:nowrap}
+.subject-completion :is(b,strong){font-family:var(--font-mono);font-weight:600;color:var(--text-primary)}
+.work .subject-completion [data-slot=progress]{height:5px;margin-top:6px}
+header.subject-heading .work-actions{margin-left:4px;gap:4px}
+.subject-heading .stats-toggle svg{width:19px;height:19px}
+@media(min-width:1024px){
+ .subject-workspace>div.subject-heading:first-child{position:sticky;top:0;z-index:6;background:var(--bg-canvas);padding-right:50px;min-height:48px;margin-block:-6px}
+ .subject-workspace .sy-table th{top:48px}
+ body:has(.subject-workspace) .pip-launcher-fixed[data-planner-dock=true]{top:9px}
+}
+@container subject (max-width:560px){
+ header.subject-heading .subject-identity{flex:1 1 55%}
+ .subject-completion{order:3;width:100%}
+}
+.work .work-empty.task-blank{flex-direction:column;justify-content:center;gap:6px;padding:32px 16px}
+.task-blank>span{display:grid;place-items:center;background:var(--soft);height:40px;width:40px;border-radius:12px;margin-bottom:5px}
+.task-blank p{font-size:13px;margin:0 0 9px}
+@media(min-width:1024px){
+ .subject-workspace>div.subject-heading:first-child::before{content:"";position:absolute;bottom:100%;height:var(--density-pad);inset-inline:0;background:var(--bg-canvas)}
+ main:has(.subject-workspace){scroll-padding-top:110px}
+}
+@container subject (max-width:620px){
+ .subject-workspace .subject-tabs [role=tablist]{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:12px;scrollbar-width:thin}
+ .subject-workspace .subject-tabs [role=tab]{flex:none;padding-inline:3px}
+ .subject-tabs [role=tab][aria-selected=true]::after{bottom:0}
 }
