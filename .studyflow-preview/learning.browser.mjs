@@ -148,3 +148,40 @@ test('Flashcards import, filter, export, flip and retain the review after reload
   await p.setViewportSize({width: 390, height: 844});
   await checkWidth(p);
 });
+
+test('Practice Tests stop at zero and leave submission to the student', async t => {
+  const p = await open(t, 'practice');
+  await p.clock.install();
+  await button(p, 'Start Quiz').first().click();
+  await p.clock.runFor(12 * 60 * 1000);
+  await p.getByText('Time’s up').waitFor();
+  await button(p, 'Submit Test').click();
+  await button(p, 'Continue Editing').click();
+  assert.equal(await p.getByRole('timer').innerText(), '00:00');
+});
+
+test('Practice Tests retain answers on navigation and save one attempt', async t => {
+  const p = await open(t, 'practice');
+  await button(p, 'Start Quiz').first().click();
+  await p.locator('.practice-option').first().click();
+  await button(p, 'Next Question').click();
+  await button(p, 'Previous').click();
+  assert.equal(await p.locator('.practice-option').first().getAttribute('aria-pressed'), 'true');
+  await button(p, 'Submit Test').click();
+  await p.keyboard.press('Escape');
+  await p.getByRole('dialog').waitFor({state: 'hidden'});
+  await button(p, 'Submit Test').click();
+  await button(p, 'Confirm & Submit').click();
+  await button(p, 'Retake Quiz').waitFor();
+  await button(p, 'Back to Practice Tests').click();
+  await p.locator(".learning-resource").first().getByRole("button", { name: /^Attempt history/ }).waitFor();
+  await p.reload();
+  const quiz = p.locator('.learning-resource').first();
+  const history = quiz.getByRole('button', {name: /^Attempt history/});
+  await history.click();
+  assert.equal(await history.innerText(), '1');
+  await button(quiz, 'Review').click();
+  await button(p, 'Retake Quiz').waitFor();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await checkWidth(p);
+});

@@ -1,3 +1,8 @@
+import { Button } from '../ui/button';
+import { Progress } from '../ui/progress';
+import { Badge } from '../ui/badge';
+import { Card } from '../ui/card';
+import { WorkDialog, tone } from '../work/Controls';
 import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
@@ -139,23 +144,20 @@ export const PracticeTestsView: React.FC = () => {
     const sub = subjects.find((s) => s.id === activeQuiz.subjectId);
 
     return (
-      <div className="space-y-4 pb-6 max-w-4xl mx-auto">
-        <div className="flex items-center justify-between">
-          <button
+      <div className="work learning pb-6 max-w-4xl mx-auto">
+        <div className="work-header">
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={() => setActiveQuizId(null)}
-            className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Practice Tests
-          </button>
-          <button
+          </Button>
+          <Button size="sm"
             type="button"
             onClick={() => startQuiz(activeQuiz.id)}
-            className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
             Retake Quiz
-          </button>
+          </Button>
         </div>
 
         {/* Score Breakdown Header */}
@@ -166,7 +168,7 @@ export const PracticeTestsView: React.FC = () => {
               {activeQuiz.title}
             </h1>
           </div>
-          <div className="flex items-baseline gap-2 md:justify-center">
+          <div className="flex flex-wrap items-baseline gap-2 md:justify-center">
             <span className="font-mono-num text-[34px] font-semibold text-[var(--text-primary)]">
               {score}%
             </span>
@@ -305,18 +307,17 @@ export const PracticeTestsView: React.FC = () => {
     const answeredCount = Object.values(answers).filter((v) => v.trim().length > 0).length;
 
     return (
-      <div className="space-y-4 pb-6">
+      <div className="work learning pb-6">
         {/* Timed Test Header */}
         <div className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={surfaceStyle}>
           <div className="flex items-center gap-3">
-            <button
+            <Button variant="ghost" size="icon-sm"
               type="button"
               onClick={() => setActiveQuizId(null)}
               aria-label="Exit practice test"
-              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
             >
               <ArrowLeft className="w-4 h-4" />
-            </button>
+            </Button>
             <div>
               <div className="text-[11.5px] text-[var(--text-muted)]">{sub?.code} · {activeQuiz.difficulty}</div>
               <div className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
@@ -325,25 +326,23 @@ export const PracticeTestsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono-num text-[13px] font-semibold" style={{ backgroundColor: 'var(--bg-surface-subtle)', color: 'var(--text-primary)' }}>
-              <Clock className="w-3.5 h-3.5 text-[var(--accent)]" />
-              {formatTimerSeconds(secondsLeft)}
-            </div>
-            <button
+          <div className="work-actions">
+            <Badge role="timer" className="work-subject font-mono-num" style={tone(secondsLeft === 0 ? 'var(--error)' : undefined)}>
+              <Clock />{formatTimerSeconds(secondsLeft)}
+            </Badge>
+            {secondsLeft === 0 && <span role="status">Time’s up</span>}
+            <Button
               type="button"
               onClick={() => setConfirmSubmit(true)}
-              className="px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               Submit Test
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Question Card + Navigation Sidebar */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-9 rounded-xl p-6 space-y-5" style={surfaceStyle}>
+          <Card className="practice-question lg:col-span-9">
             <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
               <span>Question {questionIdx + 1} of {activeQuiz.questions.length}</span>
               <span>Topic: {q.topic}</span>
@@ -362,10 +361,10 @@ export const PracticeTestsView: React.FC = () => {
                   const selected = q.type === 'multi' ? chosen.includes(opt) : answers[q.id] === opt;
                   return (
                     <button
-                      key={opt}
+                      key={opt} aria-pressed={selected}
                       type="button"
                       onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: q.type === "multi" ? (selected ? chosen.filter(v=>v!==opt) : [...chosen,opt]).sort().join("\n") : opt }))}
-                      className="w-full p-3.5 rounded-xl text-left flex items-center gap-3 transition-colors"
+                      className="practice-option"
                       style={{
                         backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
                         border: selected ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
@@ -395,7 +394,7 @@ export const PracticeTestsView: React.FC = () => {
                   type="text"
                   value={answers[q.id] ?? ''}
                   onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                  placeholder="Enter algorithm or theorem name..."
+                  placeholder="Type your answer…"
                   className="w-full px-3.5 py-2.5 rounded-xl text-[14px]"
                   style={{
                     backgroundColor: 'var(--bg-surface-subtle)',
@@ -406,46 +405,41 @@ export const PracticeTestsView: React.FC = () => {
               </div>
             )}
 
-            <div className="pt-4 flex items-center justify-between" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              <button
+            <div className="pt-4 flex flex-wrap gap-2 items-center justify-between" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+              <Button variant="outline"
                 type="button"
                 disabled={questionIdx === 0}
                 onClick={() => setQuestionIdx((i) => i - 1)}
-                className="px-3.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-35"
-                style={{ border: '1px solid var(--border-subtle)' }}
               >
                 Previous
-              </button>
+              </Button>
               {questionIdx < activeQuiz.questions.length - 1 ? (
-                <button
+                <Button
                   type="button"
                   onClick={() => setQuestionIdx((i) => i + 1)}
-                  className="px-4 py-1.5 rounded-lg text-[13px] font-medium"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   Next Question
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
                   type="button"
                   onClick={() => setConfirmSubmit(true)}
-                  className="px-4 py-1.5 rounded-lg text-[13px] font-medium"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   Finish & Grade
-                </button>
+                </Button>
               )}
             </div>
-          </div>
+          </Card>
 
           {/* Question Navigator Sidebar */}
-          <div className="lg:col-span-3 rounded-xl p-4 space-y-3 h-fit" style={surfaceStyle}>
+          <Card className="practice-nav lg:col-span-3 h-fit">
             <div className="flex items-center justify-between text-[12.5px]">
               <span className="font-semibold text-[var(--text-primary)]">Questions</span>
               <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">
                 {answeredCount}/{activeQuiz.questions.length} answered
               </span>
             </div>
+            <Progress aria-label="Answered questions" value={Math.round(answeredCount / Math.max(1, activeQuiz.questions.length) * 100)} />
             <div className="grid grid-cols-4 gap-2">
               {activeQuiz.questions.map((item, idx) => {
                 const isCurrent = idx === questionIdx;
@@ -453,6 +447,8 @@ export const PracticeTestsView: React.FC = () => {
                 return (
                   <button
                     key={item.id}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    aria-label={`Question ${idx+1}, ${isAnswered ? 'answered' : 'unanswered'}`}
                     type="button"
                     onClick={() => setQuestionIdx(idx)}
                     className="h-9 rounded-lg font-mono-num text-[12.5px] font-medium transition-colors"
@@ -475,17 +471,13 @@ export const PracticeTestsView: React.FC = () => {
                 );
               })}
             </div>
-          </div>
+          </Card>
         </div>
 
         {/* Submit Confirmation Dialog */}
         {confirmSubmit && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-            <div className="fixed inset-0 bg-black/45" onClick={() => { if(!grading)setConfirmSubmit(false); }} />
-            <div
-              className="relative w-full max-w-sm rounded-2xl p-5 space-y-4"
-              style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-floating)' }}
-            >
+          <WorkDialog label="Submit Practice Test" onDismiss={() => { if (!grading) setConfirmSubmit(false); }}>
+            <div className="p-5 space-y-4">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
                 <div>
@@ -498,43 +490,36 @@ export const PracticeTestsView: React.FC = () => {
                 </div>
               </div>
               {gradingError && <p role="alert">{gradingError} <button onClick={()=>void handleConfirmSubmit(true)}>Use exact-answer grading</button></p>}
-              <div className="flex justify-end gap-2">
-                <button
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" disabled={grading}
                   type="button"
                   onClick={() => { if(!grading)setConfirmSubmit(false); }}
-                  className="px-3.5 py-1.5 rounded-lg text-[12.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
                 >
                   Continue Editing
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   disabled={grading}
                   onClick={() => void handleConfirmSubmit()}
-                  className="px-4 py-1.5 rounded-lg text-[12.5px] font-medium"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   {grading ? "Grading…" : "Confirm & Submit"}
-                </button>
+                </Button>
               </div>
             </div>
-          </div>
+          </WorkDialog>
         )}
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="work learning pb-6">
+      <header className="work-header">
         <div>
-          <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
-            Practice Tests
-          </h1>
-          <p className="text-[12.5px] text-[var(--text-muted)]">
-            Timed mock assessments with instant topic diagnostics and weak-area recommendations
-          </p>
+          <h1>Practice Tests</h1>
+          <p>Take a timed quiz and review your results by topic.</p>
         </div>
-        <button
+        <Button variant="outline"
           type="button"
           onClick={() =>
             askPip(
@@ -542,12 +527,10 @@ export const PracticeTestsView: React.FC = () => {
               { openFloating: true },
             )
           }
-          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          style={{ border: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
         >
           <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip for a Quiz
-        </button>
-      </div>
+        </Button>
+      </header>
 
       <StudyGeneration quiz onQuizCreated={(id) => startQuiz(id)} />
 
@@ -576,26 +559,12 @@ export const PracticeTestsView: React.FC = () => {
             .join(', ');
 
           return (
-            <article
-              key={qz.id}
-              className="rounded-xl p-4 flex flex-col justify-between gap-3.5 transition-colors hover:border-[var(--border-strong)]"
-              style={surfaceStyle}
-            >
+            <Card key={qz.id} className="learning-resource">
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <span
-                    className="inline-flex items-center gap-1.5 font-medium truncate"
-                    style={{ color: sub?.color ?? 'var(--text-muted)' }}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: sub?.color ?? 'var(--text-muted)' }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {sub ? `${sub.code} · ${qz.difficulty}` : qz.difficulty}
-                    </span>
-                  </span>
+                <div className="resource-top">
+                  <Badge className="work-subject min-w-0" style={tone(sub?.color)}>
+                    <span className="truncate" title={sub?.name}>{sub ? `${sub.code} · ${qz.difficulty}` : qz.difficulty}</span>
+                  </Badge>
                   {qz.lastScore !== undefined && (
                     <span className="text-[var(--text-muted)] shrink-0">
                       Last{' '}
@@ -604,6 +573,7 @@ export const PracticeTestsView: React.FC = () => {
                       </span>
                     </span>
                   )}
+                  <DeleteStudyItem label={qz.title} detail=" and its attempt history" onDelete={() => deleteQuiz(qz.id)} />
                 </div>
 
                 <div>
@@ -617,7 +587,7 @@ export const PracticeTestsView: React.FC = () => {
                   </div>
                 </div>
 
-                <DeleteStudyItem label={qz.title} detail=" and its attempt history" onDelete={() => deleteQuiz(qz.id)} />
+
                 {/* Quiet syllabus link & history controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[12px]">
                   <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
@@ -628,21 +598,19 @@ export const PracticeTestsView: React.FC = () => {
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {attempts.length > 0 && (
-                      <button
+                      <Button variant="ghost" size="sm" aria-label={`Attempt history for ${qz.title}`}
                         type="button"
                         aria-expanded={isHistoryOpen}
                         onClick={() => {
                           setOpenHistoryId(isHistoryOpen ? null : qz.id);
                           if (!isHistoryOpen) setOrganizingQuizId(null);
                         }}
-                        className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ color: isHistoryOpen ? 'var(--accent)' : 'var(--text-secondary)' }}
                       >
                         <History className="w-3 h-3" />
                         <span className="font-mono-num tabular-nums">{attempts.length}</span>
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button variant="ghost" size="sm"
                       type="button"
                       aria-expanded={isOrganizing}
                       aria-label={`Organize syllabus links for ${qz.title}`}
@@ -650,11 +618,9 @@ export const PracticeTestsView: React.FC = () => {
                         setOrganizingQuizId(isOrganizing ? null : qz.id);
                         if (!isOrganizing) setOpenHistoryId(null);
                       }}
-                      className="text-[12px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                      style={{ color: isOrganizing ? 'var(--accent)' : 'var(--text-secondary)' }}
                     >
                       {isOrganizing ? 'Close' : 'Organize'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -727,19 +693,17 @@ export const PracticeTestsView: React.FC = () => {
                 className="pt-3 flex items-center justify-between gap-3"
                 style={{ borderTop: '1px solid var(--border-subtle)' }}
               >
-                <span className="text-[12px] text-[var(--text-muted)] truncate min-w-0">
+                <span title={topicsPreview} className="text-[12px] text-[var(--text-muted)] truncate min-w-0">
                   {topicsPreview ? `Topics: ${topicsPreview}` : 'General review'}
                 </span>
-                <button
+                <Button size="sm"
                   type="button"
                   onClick={() => startQuiz(qz.id)}
-                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12.5px] font-medium shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
                   <Play className="w-3.5 h-3.5" /> Start Quiz
-                </button>
+                </Button>
               </div>
-            </article>
+            </Card>
           );
         }}
       />
