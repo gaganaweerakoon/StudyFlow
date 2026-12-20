@@ -6,7 +6,7 @@ import { revealScroll } from '../ui/quietScroll';
 import { Modes, tone, WorkDialog } from '../work/Controls';
 import { CourseInsights } from '../subjects/CourseInsights';
 import { Card } from '../ui/card';
-import { SubjectTag } from '../work/Controls';
+import { Finder, SubjectTag } from '../work/Controls';
 import { focusCredits } from '../../utils/focusCredits';
 import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
@@ -104,6 +104,9 @@ export const SubjectsView: React.FC = () => {
   } = useApp();
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [chapterSubject, setChapterSubject] = useState('');
+  const [chapterSearch, setChapterSearch] = useState('');
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('active');
   const [chapterArchiveFilter, setChapterArchiveFilter] = useState<ArchiveFilter>('active');
@@ -231,6 +234,12 @@ export const SubjectsView: React.FC = () => {
       .map((line) => line.trim())
       .filter(Boolean);
     addChapter(newChapterSubjectId, newChapterTitle.trim(), topics, newChapterUnitId || undefined);
+    if (!activeSubject && rootTab === 'chapters') {
+      if (chapterSubject) setChapterSubject(newChapterSubjectId);
+      setChapterSearch('');
+      setArchiveFilter('active');
+      setFolded(new Set());
+    }
     setChapterModalOpen(false);
     setNewChapterTitle('');
     setNewChapterTopics('');
@@ -312,17 +321,18 @@ export const SubjectsView: React.FC = () => {
   );
 
   const renderChapterCard = (
-    sub: Subject, ch: ChapterItem, showSubjectName: boolean,
+    sub: Subject, ch: ChapterItem, inLibrary: boolean,
     reorder?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void },
   ) => {
     const stats = getChapterStats(ch);
     const title = stripSyllabusNumberPrefix(ch.title);
-    const meta = [sub.code, showSubjectName && sub.name, `Chapter ${chapterNumber(sub, ch.id)}`,
+    const meta = [!inLibrary && sub.code, `Chapter ${chapterNumber(sub, ch.id)}`,
       isChapterArchived(sub, ch) && 'Archived'].filter(Boolean).join(' · ');
     return (
       <SyllabusCard key={`${sub.id}-${ch.id}`} icon={BookOpen} color={sub.color}
         title={title} meta={meta} value={`${stats.percent}%`} archived={ch.archived}
         onOpen={() => {
+          if (inLibrary) document.querySelector('main')?.scrollTo(0, 0);
           setSelectedSubjectId(sub.id);
           setActiveTab('chapters');
           setSelectedChapterId(ch.id);
@@ -332,7 +342,7 @@ export const SubjectsView: React.FC = () => {
         onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: sub.id, chapter: ch })}
         label="Topics completed" quantity={`${stats.completed} / ${stats.total}`} percent={stats.percent}
         footer={<>
-          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'All topics mastered' : `${stats.remaining} remaining`}</span>
+          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'All topics completed' : `${stats.remaining} remaining`}</span>
           {stats.total > 0 && <span>Confidence {stats.avgConfidence}/5</span>}
           {reorder && (reorder.canUp || reorder.canDown) && (
             <span className="syllabus-reorder">
@@ -1965,8 +1975,24 @@ export const SubjectsView: React.FC = () => {
   const archivedChaptersAll = allChaptersList.filter(
     ({ subject, chapter }) => isChapterArchived(subject, chapter) || Boolean(subject.archived),
   );
-  const visibleAllChapters =
-    archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
+  const selectedCourse = subjects.find(s => s.id === chapterSubject);
+  const scope = ({ subject }: { subject: Subject }) => !selectedCourse || selectedCourse.id === subject.id;
+  const pool = archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
+  const query = chapterSearch.trim().toLocaleLowerCase();
+  const groups = rootTab !== 'chapters' ? [] : subjects.flatMap(subject => {
+    if (!scope({subject})) return [];
+    const included = new Set(pool.filter(row => row.subject.id === subject.id).map(row => row.chapter.id));
+    const units = groupedChapters(subject).flatMap(({ unit, number, chapters }) => {
+      const title = formatUnitTitle(number, unit.title);
+      const matches = chapters.filter(ch => included.has(ch.id) && (!query ||
+        [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
+          .some(text => text.toLocaleLowerCase().includes(query))));
+      return matches.length ? [{ unit, title, chapters: matches, key: JSON.stringify([subject.id, unit.id]) }] : [];
+    });
+    return units.length ? [{ subject, units }] : [];
+  });
+  const keys = groups.flatMap(g => g.units.map(u => u.key));
+  const allFolded = keys.length > 0 && keys.every(key => folded.has(key));
 
   const today = localDay();
   const lastStudy = new Map<string, string>();
@@ -1994,7 +2020,7 @@ export const SubjectsView: React.FC = () => {
         <div className="work-actions">
           {layoutControl}
           {rootTab === 'chapters' ? (
-            <Button onClick={() => openAddChapterModal()} disabled={!subjects.length}><Plus />Add Chapter</Button>
+            <Button onClick={() => openAddChapterModal(selectedCourse?.id)} disabled={!subjects.length}><Plus />Add Chapter</Button>
           ) : (
             <Button onClick={() => setActiveModal('create_subject')}><Plus />Add Subject</Button>
           )}
@@ -2005,8 +2031,8 @@ export const SubjectsView: React.FC = () => {
           choices={[['subjects', `Subjects (${activeSubjectsList.length})`, Layers], ['chapters', `Chapters (${activeChaptersAll.length})`, BookOpen]]} />
         <Modes label="Active or archived filter" value={archiveFilter} onChange={v => setArchiveFilter(v as ArchiveFilter)}
           choices={[
-            ['active', `Active (${rootTab === 'subjects' ? activeSubjectsList.length : activeChaptersAll.length})`],
-            ['archived', `Archived (${rootTab === 'subjects' ? archivedSubjectsList.length : archivedChaptersAll.length})`, Archive],
+            ['active', `Active (${rootTab === 'subjects' ? activeSubjectsList.length : activeChaptersAll.filter(scope).length})`],
+            ['archived', `Archived (${rootTab === 'subjects' ? archivedSubjectsList.length : archivedChaptersAll.filter(scope).length})`, Archive],
           ]} />
       </div>
 
@@ -2124,128 +2150,87 @@ export const SubjectsView: React.FC = () => {
           }} />
       )}
 
-      {/* CHAPTERS SECTION (All Chapters across subjects — same card language as Subjects) */}
       {rootTab === 'chapters' && (
-        visibleAllChapters.length === 0 ? (
-          <div className="rounded-xl p-10 text-center space-y-2.5" style={surfaceStyle}>
-            <p className="text-[13.5px] font-medium text-[var(--text-primary)]">
-              {archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}
-            </p>
-            <p className="text-[12px] text-[var(--text-muted)]">
-              {archiveFilter === 'archived'
-                ? 'Chapters you archive appear here and can be restored anytime.'
-                : 'Add a chapter to any subject to track syllabus topics and mastery.'}
-            </p>
-            {archiveFilter === 'active' && subjects.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openAddChapterModal()}
-                className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Chapter
-              </button>
-            )}
+        <section className="chapter-library" aria-label="Chapter library">
+          <div className="chapter-tools">
+            <div role="group" aria-label="Filter chapters by subject">
+              <Button variant="ghost" size="sm" aria-pressed={!selectedCourse}
+                onClick={() => setChapterSubject('')}><Layers />All subjects <span>{pool.length}</span></Button>
+              {subjects.map(sub => {
+                const Icon = SUBJECT_ICONS[sub.icon] ?? Code2;
+                const count = pool.filter(row => row.subject.id === sub.id).length;
+                if (!count && sub.archived && selectedCourse !== sub) return null;
+                return <Button key={sub.id} variant="ghost" size="sm" style={tone(sub.color)}
+                  aria-pressed={selectedCourse === sub} onClick={() => setChapterSubject(sub.id)}>
+                  <Icon />{sub.name} <span>{count}</span>
+                </Button>;
+              })}
+            </div>
+            <Finder label="Search chapters" placeholder="Search units, chapters or topics"
+              value={chapterSearch} onChange={value => { setChapterSearch(value); setFolded(new Set()); }} />
           </div>
-        ) : viewMode === 'grid' ? (
-          <div className="syllabus-grid">
-            {visibleAllChapters.map(({ subject, chapter }) =>
-              renderChapterCard(subject, chapter, true),
-            )}
-          </div>
-        ) : (
-          <div className="rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
-            {visibleAllChapters.map(({ subject, chapter }) => {
-              const stats = getChapterStats(chapter);
-              const isArchived = Boolean(chapter.archived);
-              return (
-                <div
-                  key={`${subject.id}-${chapter.id}`}
-                  onClick={() => {
-                    setSelectedSubjectId(subject.id);
-                    setActiveTab('chapters');
-                    setSelectedChapterId(chapter.id);
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      setSelectedSubjectId(subject.id);
-                      setActiveTab('chapters');
-                      setSelectedChapterId(chapter.id);
-                    }
-                  }}
-                  className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: subject.color }}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
-                        {formatChapterTitle(subject, chapter)}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
-                        {subject.code} · {subject.name} · {stats.completed}/{stats.total} topics
-                      </div>
-                    </div>
+          {!groups.length && <Card className="chapter-empty">
+            <h2>{query ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
+            {query ? <Button variant="outline" onClick={() => setChapterSearch('')}>Clear search</Button>
+              : archiveFilter === 'active' && subjects.length > 0 &&
+                <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />Add Chapter</Button>}
+          </Card>}
+          {groups.map(({subject, units}, index) => {
+            const Icon = SUBJECT_ICONS[subject.icon] ?? Code2;
+            const count = units.reduce((n, u) => n + u.chapters.length, 0);
+            return <section className="chapter-course" key={subject.id} style={tone(subject.color)}>
+              <header>
+                <span className="syllabus-icon"><Icon className="size-5" /></span>
+                <h2>{subject.name}</h2>
+                <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
+                {index === 0 && <Button variant="outline" size="sm"
+                  onClick={() => setFolded(new Set(allFolded ? [] : keys))}>
+                  {allFolded ? 'Expand all' : 'Collapse all'}
+                </Button>}
+              </header>
+              {units.map(({unit, key, title, chapters}) => {
+                const stats = calculateSubjectProgress(chapters);
+                const expanded = !folded.has(key);
+                return <Card key={key} className="chapter-unit">
+                  <div className="unit-bar">
+                    <button type="button" aria-expanded={expanded} onClick={() => {
+                      const copy = new Set(folded);
+                      if (expanded) copy.add(key); else copy.delete(key);
+                      setFolded(copy);
+                    }}>
+                      <ChevronRight /><strong>{title}</strong>
+                      <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>
+                      <span>{stats.completed}/{stats.total} topics</span>
+                    </button>
+                    {archiveFilter === 'active' && <Button size="icon-sm" variant="ghost"
+                      aria-label={`Add chapter to ${title}`} title="Add chapter to this unit"
+                      onClick={() => openAddChapterModal(subject.id, unit.id)}><Plus /></Button>}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono-num text-[12px] font-semibold text-[var(--text-primary)] tabular-nums mr-1.5">
-                      {stats.percent}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditChapterModal(subject.id, chapter);
-                      }}
-                      aria-label={`Edit ${chapter.title}`}
-                      title="Edit chapter"
-                      className={fadedIconBtnClass}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleArchiveChapter(subject.id, chapter.id);
-                      }}
-                      aria-label={isArchived ? `Restore ${chapter.title}` : `Archive ${chapter.title}`}
-                      title={isArchived ? 'Restore chapter' : 'Archive chapter'}
-                      className={fadedIconBtnClass}
-                    >
-                      {isArchived ? (
-                        <ArchiveRestore className="w-3.5 h-3.5" />
-                      ) : (
-                        <Archive className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteTarget({
-                          kind: 'chapter',
-                          subjectId: subject.id,
-                          chapter,
-                        });
-                      }}
-                      aria-label={`Delete ${chapter.title}`}
-                      title="Delete chapter"
-                      className={fadedTrashBtnClass}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )
+                  {expanded && (viewMode === 'grid' ?
+                    <div className="syllabus-grid">{chapters.map(ch => renderChapterCard(subject, ch, true))}</div>
+                    : chapters.map(ch => {
+                      const progress = getChapterStats(ch);
+                      const name = formatChapterTitle(subject, ch);
+                      return <div key={ch.id} className="chapter-line">
+                        <button type="button" onClick={() => {
+                          document.querySelector('main')?.scrollTo(0, 0);
+                          setSelectedSubjectId(subject.id);
+                          setActiveTab('chapters');
+                          setSelectedChapterId(ch.id);
+                        }}>{name}</button>
+                        <span>{progress.completed}/{progress.total} topics</span>
+                        <div><Progress value={progress.percent} aria-label={name} /><b>{progress.percent}%</b></div>
+                        <SyllabusActions title={name} archived={ch.archived}
+                          onEdit={() => openEditChapterModal(subject.id, ch)}
+                          onArchive={() => toggleArchiveChapter(subject.id, ch.id)}
+                          onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />
+                      </div>;
+                    }))}
+                </Card>;
+              })}
+            </section>;
+          })}
+        </section>
       )}
 
       {allModals}

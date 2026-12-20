@@ -147,6 +147,34 @@ test('Subjects count each study record once, split overnight plans and exclude f
   assert.deepEqual(totals, [[1, 0.75], [1, 0]]);
 });
 
+test('Subjects group chapters by unit and keep filters across grid and list', async t => {
+  const p = await open(t, 'subjects');
+  await tab(p, 'Chapters (102)').click();
+  const library = p.getByRole('region', { name: 'Chapter library' });
+  assert.equal(await library.locator('.chapter-course').count(), 3);
+  await library.getByRole('button', { name: /^Physics 25/ }).click();
+  assert.equal(await library.locator('.syllabus-card').count(), 25);
+  await tab(p, 'Active (25)').waitFor();
+  await button(p, 'Collapse all').click();
+  await tab(p, 'List').click();
+  assert.equal(await library.locator('.chapter-line').count(), 0);
+  await button(p, 'Expand all').click();
+  assert.equal(await library.locator('.chapter-line').count(), 25);
+  await library.getByRole('button', { name: /^Add chapter to / }).first().click();
+  assert.match(await p.locator('#learning-newChapterSubjectId option:checked').innerText(), /Physics/);
+  await p.keyboard.press('Escape');
+  const search = p.getByLabel('Search chapters', { exact: true });
+  await search.fill('zzzz-no-matches');
+  await button(p, 'Clear search').click();
+  await tab(p, 'Archived (0)').click();
+  await p.getByText('No archived chapters', {exact:true}).waitFor();
+  await tab(p, 'Active (25)').click();
+  await p.setViewportSize({width: 350, height: 815});
+  await checkWidth(p);
+  await library.locator('.chapter-line > button').first().press('Enter');
+  await p.getByRole('progressbar', {name:'Chapter completion'}).waitFor();
+});
+
 test('Notes retain edits across switching and reload, math preview, ribbon and drawer actions', async t => {
   const p = await open(t, 'notes');
   await button(p, 'Create new note').click();
