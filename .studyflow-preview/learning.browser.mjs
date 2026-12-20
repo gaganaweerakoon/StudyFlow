@@ -93,6 +93,46 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   assert.equal(await p.getByLabel('Note title', { exact: true }).inputValue(), 'පරීක්ෂණ Test chapter');
 });
 
+test('Subjects compare time ranges, switch progress units and open the next chapter', async t => {
+  const p = await open(t, 'subjects');
+  const panel = p.getByRole('region', { name: 'Study progress' });
+  await panel.waitFor();
+  assert.equal(await tab(p, 'All time').getAttribute('aria-selected'), 'true');
+  await tab(p, 'All time').press('ArrowRight');
+  await panel.getByText('This week', { exact: true }).waitFor();
+  await tab(p, 'Monthly').click();
+  await panel.getByText('This month').waitFor();
+  await tab(p, 'All time').click();
+  await panel.getByText('Through today').waitFor();
+  await tab(p, 'Chapters').click();
+  await panel.getByText(/of 102 chapters completed/).waitFor();
+  await tab(p, 'Topics').click();
+  await panel.getByText(/of 320 topics completed/).waitFor();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await checkWidth(p);
+  const first = panel.locator('.course-next button').first();
+  const title = await first.locator('span:nth-child(2)').innerText();
+  await first.click();
+  await p.getByRole('progressbar', { name: 'Chapter completion' }).waitFor();
+  await p.locator('main').getByText(title, { exact: true }).waitFor();
+  assert.equal(await p.locator('main').evaluate(el => el.scrollTop), 0);
+});
+
+test('Subjects count each study record once, split overnight plans and exclude future days from All time', async t => {
+  const p = await open(t, 'subjects');
+  const totals = await p.evaluate(async () => {
+    const { studySeries } = await import('/src/components/subjects/studySeries.ts');
+    const today = new Date(2026, 0, 1, 12);
+    const plan = { id: 'block', date: '2025-12-31', startHour: 23, durationHours: 2 };
+    const log = { id: 'focus', completedAt: '2025-12-31', durationMinutes: 45 };
+    const blocks = [plan, plan, { ...plan, id: 'future', date: '2026-01-02' },
+      { ...plan, id: 'break', blockType: 'break' }];
+    const history = [log, log, { ...log, id: 'future', completedAt: '2026-01-02' }];
+    return studySeries('all', blocks, history, today).map(row => [row.planned, row.actual]);
+  });
+  assert.deepEqual(totals, [[1, 0.75], [1, 0]]);
+});
+
 test('Notes retain edits across switching and reload, math preview, ribbon and drawer actions', async t => {
   const p = await open(t, 'notes');
   await button(p, 'Create new note').click();

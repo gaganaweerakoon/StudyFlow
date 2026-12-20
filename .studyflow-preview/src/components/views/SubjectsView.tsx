@@ -4,6 +4,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Progress } from '../ui/progress';
 import { revealScroll } from '../ui/quietScroll';
 import { Modes, tone, WorkDialog } from '../work/Controls';
+import { CourseInsights } from '../subjects/CourseInsights';
 import { SyllabusCard } from '../subjects/SyllabusCard';
 import '../learning.css';
 import { formatChartValue } from '../../utils/chartValue';
@@ -39,7 +40,6 @@ import {
 } from 'lucide-react';
 import {
   ResponsiveContainer,
-  BarChart, Bar,
   AreaChart,
   Area,
   XAxis,
@@ -1967,18 +1967,6 @@ export const SubjectsView: React.FC = () => {
     archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
 
   const showInsights = rootTab === 'subjects' && archiveFilter === 'active' && activeSubjectsList.length > 0;
-  const activeIds = new Set(activeSubjectsList.map(sub => sub.id));
-  const week = showInsights ? studyChart('weekly',
-    sessions.filter(block => block.subjectId && activeIds.has(block.subjectId) && block.countsTowardStudy !== false),
-    focusHistory.filter(item => item.subjectId && activeIds.has(item.subjectId)),
-    { creditCompletedBlocks: false }) : [];
-  const hours = (field: 'planned' | 'actual') => +week.reduce((sum, day) => sum + day[field], 0).toFixed(2);
-  const coverage = showInsights ? activeSubjectsList.map(sub => ({
-    sub, ...calculateSubjectProgress(sub.chapters.filter(ch => !isChapterArchived(sub, ch))),
-  })) : [];
-  const done = coverage.reduce((sum, row) => sum + row.completed, 0);
-  const total = coverage.reduce((sum, row) => sum + row.total, 0);
-
   return (
     <div className="work learning course-home pb-6">
       <header className="work-header">
@@ -2159,33 +2147,13 @@ export const SubjectsView: React.FC = () => {
       )}
 
       {showInsights && (
-        <section className="course-insights" aria-label="Study progress">
-          <article style={surfaceStyle}>
-            <h2>Study time this week</h2>
-            <div className="course-total"><strong>{hours('actual')}h</strong> of {hours('planned')}h planned</div>
-            <div className="course-key"><span>Studied</span><span>Planned</span></div>
-            <ResponsiveContainer width="100%" height={190}>
-              <BarChart data={week} margin={{top: 8, right: 4, bottom: 0, left: 0}}>
-                <CartesianGrid vertical={false} stroke="var(--border-subtle)" strokeDasharray="4 4" />
-                <XAxis dataKey="label" axisLine={false} tickLine={false} tickMargin={9} fontSize={12} stroke="var(--text-muted)" />
-                <YAxis width={36} axisLine={false} tickLine={false} unit="h" fontSize={12} stroke="var(--text-muted)" />
-                <Tooltip cursor={{fill:'var(--border-subtle)'}} contentStyle={{...surfaceStyle, borderRadius:10}} />
-                <Bar dataKey="actual" name="Studied" unit="h" fill="var(--accent)" maxBarSize={20} radius={[4,4,0,0]} />
-                <Bar dataKey="planned" name="Planned" unit="h" fill="var(--text-muted)" fillOpacity={0.45} maxBarSize={20} radius={[4,4,0,0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </article>
-          <article style={surfaceStyle}>
-            <h2>Syllabus progress</h2>
-            <div className="course-total"><strong>{done}</strong> of {total} topics completed</div>
-            {coverage.map(({ sub, completed, total, percent }) => (
-              <div key={sub.id} className="course-row" style={tone(sub.color)}>
-                <div><b>{sub.name}</b><span>{completed} / {total}</span><strong>{total ? `${percent}%` : '—'}</strong></div>
-                <Progress value={percent} aria-label={`${sub.name} syllabus completion`} />
-              </div>
-            ))}
-          </article>
-        </section>
+        <CourseInsights subjects={activeSubjectsList} sessions={sessions} history={focusHistory}
+          open={(subjectId, chapterId) => {
+            document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
+            setSelectedSubjectId(subjectId);
+            setSelectedChapterId(chapterId ?? null);
+            setActiveTab('chapters');
+          }} />
       )}
 
       {/* CHAPTERS SECTION (All Chapters across subjects — same card language as Subjects) */}

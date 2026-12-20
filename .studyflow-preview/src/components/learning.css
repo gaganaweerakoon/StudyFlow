@@ -158,19 +158,68 @@
 
 .course-home > header.work-header { height: auto; min-height: 56px }
 .course-home > header > div:first-child { flex: 1 1 290px }
-.course-insights { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--gap); margin-top: 6px }
-.course-insights article { min-width: 0; border-radius: 14px; padding: 20px; font-size: .875rem; color: var(--quiet) }
-.course-insights h2, .course-insights strong, .course-row b { color: var(--text-primary); font-weight: 600 }
-.course-insights h2 { font-size: 1rem }
-.course-total { margin: 6px 0 16px; font-variant-numeric: tabular-nums }
-.course-total strong { font-size: 1.65rem; letter-spacing: -.04em; margin-right: 3px }
-.course-key, .course-row > div:first-child { display: flex; align-items: center; gap: 14px; margin-bottom: 9px }
-.course-key span { display: flex; align-items: center; gap: 6px; font-size: .8125rem }
-.course-key span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--accent) }
-.course-key span + span::before { background: var(--text-muted); opacity: .45 }
-.course-row { margin-top: 24px; font-variant-numeric: tabular-nums }
-.course-row b { flex: 1; font-weight: 500 }
-.course-row strong { min-width: 4ch; text-align: right }
-@media (max-width: 1070px) {
+
+.course-insights {
+  --dash-ink: var(--quiet);
+  --dash-accent: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  gap: var(--gap);
+  color: var(--quiet);
+  font-size: .8125rem;
+}
+.course-insights [data-slot=card] { padding: var(--pad); color: inherit }
+.course-insights header, .course-insights h2, .course-total, .course-key,
+.course-coverage button, .course-track > span, .course-next button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.course-insights header { flex-wrap: wrap; justify-content: space-between; min-height: 34px }
+.course-insights h2 { font-size: 1rem; font-weight: 650; letter-spacing: -.02em; color: var(--text-primary) }
+.course-insights h2 svg, .course-next button > svg { width: 17px; height: 17px; color: var(--quiet) }
+.course-insights [data-slot=tabs-trigger] { padding-inline: 10px; font-size: .8125rem }
+.course-insights [data-slot=tabs-list] { height: 34px }
+.course-total { flex-wrap: wrap; margin: 9px 0 12px; align-items: baseline; gap: 4px 8px }
+.course-total strong { font-size: 1.75rem; font-weight: 700; letter-spacing: -.045em; line-height: 1.25; color: var(--text-primary) }
+.course-total [data-slot=badge] { background: var(--accent-soft); color: var(--ink); border-radius: 6px; font-weight: 650; align-self: center }
+.course-key { flex-wrap: wrap; margin-bottom: 8px; font-size: .8125rem }
+.course-key .planned { margin-left: 8px }
+.course-key span { margin-left: auto }
+.course-insights .study-plot { height: clamp(158px, 21vh, 208px) }
+.course-insights .recharts-cartesian-axis-tick text { fill: var(--quiet) }
+.course-empty { margin: auto; padding: 32px 0 }
+.course-coverage { display: flex; flex-direction: column; flex: 1; justify-content: space-around }
+.course-insights button:not([role=tab]) { text-align: left }
+.course-coverage button, .course-next button {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 12px 8px;
+  border-radius: 8px;
+  gap: 12px;
+}
+.course-coverage button:hover, .course-next button:hover { background: var(--bg-surface-hover) }
+.course-track { flex: 1; min-width: 0 }
+.course-track > span { margin-bottom: 8px; flex-wrap: wrap }
+.course-track b { flex: 1; font-size: .875rem; font-weight: 580; color: var(--text-primary) }
+.course-track strong { color: var(--text-primary); min-width: 4ch; text-align: right }
+.course-next { grid-column: 1 / -1 }
+.course-insights .course-next { padding-block: 10px }
+.course-next header { margin-bottom: 4px }
+.course-next button { min-height: 46px; font-size: .875rem; padding-block: 9px }
+.course-next button + button { border-top: 1px solid var(--border-subtle); border-radius: 0 }
+.course-next .work-subject { width: 62px; display: block; overflow: hidden; text-align: center; white-space: nowrap }
+.course-next button > span:nth-child(2) { flex: 1; font-weight: 520; color: var(--text-primary); line-height: 1.65 }
+.course-next small { font-size: .8125rem }
+.course-next button:hover > svg { color: var(--ink) }
+@media (max-width: 1110px) {
   .course-insights { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 560px) {
+  .course-next button { display: grid; grid-template-columns: auto 1fr auto; gap: 6px }
+  .course-next button > span:nth-child(2) { grid-column: 1 / 3; grid-row: 2 }
+  .course-next button > svg { grid-column: 3; grid-row: 1 / 3 }
+  .course-insights [data-slot=tabs-trigger] { padding-inline: 7px }
+  .course-track > span { gap: 4px 8px }
+  .course-track b { flex-basis: 100% }
 }
