@@ -153,10 +153,6 @@ export const SubjectsView: React.FC = () => {
     updateDeleteTarget(target);
   }
 
-  // Inline Add Topic state inside Chapter view
-  const [newTopicTitle, setNewTopicTitle] = useState('');
-  const [newTopicDifficulty, setNewTopicDifficulty] = useState<TopicItem['difficulty']>('medium');
-
   const activeSubject = selectedSubjectId
     ? subjects.find((s) => s.id === selectedSubjectId) ?? null
     : null;
@@ -178,7 +174,18 @@ export const SubjectsView: React.FC = () => {
   // Reset chapter archive filter when switching subjects
   useEffect(() => {
     setChapterArchiveFilter('active');
+    setStatus('');
+    setChapterSearch('');
+    setCollapsedUnits(new Set());
   }, [selectedSubjectId]);
+  useEffect(() => {
+    if (!selectedChapterId || !activeSubject || !activeChapter) return;
+    setStatus(''); setChapterSearch('');
+    setChapterArchiveFilter(isChapterArchived(activeSubject,activeChapter) ? 'archived' : 'active');
+    setCollapsedUnits(new Set());
+    const id = requestAnimationFrame(() => setSelectedChapterId(null));
+    return () => cancelAnimationFrame(id);
+  }, [selectedChapterId,activeChapter,activeSubject]);
 
 
   const surfaceStyle: React.CSSProperties = {
@@ -237,6 +244,9 @@ export const SubjectsView: React.FC = () => {
       .map((line) => line.trim())
       .filter(Boolean);
     addChapter(newChapterSubjectId, newChapterTitle.trim(), topics, newChapterUnitId || undefined);
+    if (activeSubject) {
+      setStatus(''); setChapterSearch(''); setCollapsedUnits(new Set());
+    }
     if (!activeSubject && rootTab === 'chapters') {
       if (chapterSubject) setChapterSubject(newChapterSubjectId);
       setStatus('');
@@ -323,43 +333,6 @@ export const SubjectsView: React.FC = () => {
     <Modes label="Layout" value={viewMode} onChange={v => setViewMode(v as 'grid' | 'list')}
       choices={[['grid', 'Grid', LayoutGrid], ['list', 'List', List]]} />
   );
-
-  const renderChapterCard = (
-    sub: Subject, ch: ChapterItem, inLibrary: boolean,
-    reorder?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void },
-  ) => {
-    const stats = getChapterStats(ch);
-    const title = stripSyllabusNumberPrefix(ch.title);
-    const meta = [!inLibrary && sub.code, `Chapter ${chapterNumber(sub, ch.id)}`,
-      isChapterArchived(sub, ch) && 'Archived'].filter(Boolean).join(' · ');
-    return (
-      <SyllabusCard key={`${sub.id}-${ch.id}`} icon={BookOpen} color={sub.color}
-        title={title} meta={meta} value={`${stats.percent}%`} archived={ch.archived}
-        onOpen={() => {
-          if (inLibrary) document.querySelector('main')?.scrollTo(0, 0);
-          setSelectedSubjectId(sub.id);
-          setActiveTab('chapters');
-          setSelectedChapterId(ch.id);
-        }}
-        onEdit={() => openEditChapterModal(sub.id, ch)}
-        onArchive={() => toggleArchiveChapter(sub.id, ch.id)}
-        onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: sub.id, chapter: ch })}
-        label="Topics completed" quantity={`${stats.completed} / ${stats.total}`} percent={stats.percent}
-        footer={<>
-          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'All topics completed' : `${stats.remaining} remaining`}</span>
-          {stats.total > 0 && <span>Confidence {stats.avgConfidence}/5</span>}
-          {reorder && (reorder.canUp || reorder.canDown) && (
-            <span className="syllabus-reorder">
-              <Button variant="ghost" size="icon-xs" disabled={!reorder.canUp} onClick={reorder.onUp}
-                aria-label={`Move chapter ${title} earlier`}><ArrowUp /></Button>
-              <Button variant="ghost" size="icon-xs" disabled={!reorder.canDown} onClick={reorder.onDown}
-                aria-label={`Move chapter ${title} later`}><ArrowDown /></Button>
-            </span>
-          )}
-        </>}
-      />
-    );
-  };
 
   // Shared Add Chapter Popup Modal
   const addChapterModal = chapterModalOpen ? (
@@ -697,285 +670,26 @@ export const SubjectsView: React.FC = () => {
   );
 
   // =========================================================================
-  // LEVEL 3: CHAPTER DETAIL VIEW (INSIDE A SUBJECT)
-  // =========================================================================
-  if (activeSubject && activeChapter) {
-    const stats = getChapterStats(activeChapter);
-
-    return (
-      <div className="work learning pb-6">
-        {/* Breadcrumb + Chapter Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setSelectedChapterId(null)}
-              aria-label={`Back to ${activeSubject.name} chapters`}
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
-              style={surfaceStyle}
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${activeSubject.color}1F`, color: activeSubject.color }}
-            >
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)] flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedChapterId(null);
-                    setSelectedSubjectId(null);
-                  }}
-                  className="hover:text-[var(--text-primary)] hover:underline"
-                >
-                  Subjects & Courses
-                </button>
-                <span aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedChapterId(null)}
-                  className="hover:text-[var(--text-primary)] hover:underline"
-                >
-                  {activeSubject.code}
-                </button>
-                <span aria-hidden="true">/</span><span>{stripSyllabusNumberPrefix(chapterUnit(activeSubject, activeChapter)?.title ?? '')}</span>
-                {isChapterArchived(activeSubject, activeChapter) && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>Archived</span>
-                  </>
-                )}
-              </div>
-              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] break-words">
-                {formatChapterTitle(activeSubject, activeChapter)}
-              </h1>
-            </div>
-          </div>
-
-          <div className="work-actions">
-            <button type="button" onClick={()=>{ const scope={subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}; setNotesSyllabusScope(scope); setRoute('notes'); }} className="rounded-lg px-3 py-2 text-xs border border-[var(--border-subtle)]">Linked notes ({notes.filter(note=>matchesSyllabusScope(note, activeSubject, {subjectId: activeSubject.id, chapterId: activeChapter.id})).length})</button>
-            <button type="button" onClick={()=>{createNote(activeSubject.id,'fld-all',{title:stripSyllabusNumberPrefix(activeChapter.title),syllabusLinks:{chapterIds:[activeChapter.id]}}); setNotesSyllabusScope({subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}); setRoute('notes');}} className="rounded-lg px-3 py-2 text-xs bg-[var(--accent)] text-[var(--accent-fg)]">+ Create Note</button>
-            <button
-              type="button"
-              onClick={() => openEditChapterModal(activeSubject.id, activeChapter)}
-              aria-label={`Edit chapter ${activeChapter.title}`}
-              title="Edit chapter"
-              className="p-2 rounded-lg text-[var(--text-muted)] opacity-70 hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-opacity transition-colors"
-              style={surfaceStyle}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleArchiveChapter(activeSubject.id, activeChapter.id)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-              style={surfaceStyle}
-            >
-              {activeChapter.archived ? (
-                <>
-                  <ArchiveRestore className="w-3.5 h-3.5" /> Restore Chapter
-                </>
-              ) : (
-                <>
-                  <Archive className="w-3.5 h-3.5" /> Archive Chapter
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setDeleteTarget({
-                  kind: 'chapter',
-                  subjectId: activeSubject.id,
-                  chapter: activeChapter,
-                })
-              }
-              aria-label={`Delete chapter ${activeChapter.title}`}
-              title="Delete chapter"
-              className="p-2 rounded-lg text-[var(--text-muted)] opacity-70 hover:opacity-100 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-opacity transition-colors"
-              style={surfaceStyle}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Chapter Summary Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl p-4" style={surfaceStyle}>
-            <div className="text-[12px] text-[var(--text-muted)]">Chapter Completion</div>
-            <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-              {stats.percent}%
-            </div>
-            <Progress aria-label="Chapter completion" className="mt-2" value={stats.percent} style={tone(activeSubject.color)} />
-          </div>
-          <div className="rounded-xl p-4" style={surfaceStyle}>
-            <div className="text-[12px] text-[var(--text-muted)]">Topics Completed</div>
-            <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-              {stats.completed} / {stats.total}
-            </div>
-            <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-              {stats.remaining} remaining in this chapter
-            </div>
-          </div>
-          <div className="rounded-xl p-4" style={surfaceStyle}>
-            <div className="text-[12px] text-[var(--text-muted)]">Average Confidence</div>
-            <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
-              {stats.total > 0 ? `${stats.avgConfidence} / 5` : '—'}
-            </div>
-            <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-              Self-rated recall readiness
-            </div>
-          </div>
-        </div>
-
-        {/* Topics List + Add Topic Form */}
-        <div className="rounded-xl overflow-hidden" style={surfaceStyle}>
-          <div
-            className="px-4 py-3 flex flex-wrap items-center justify-between gap-2"
-            style={{ borderBottom: '1px solid var(--border-subtle)' }}
-          >
-            <div>
-              <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                Chapter Topics
-              </h2>
-              <p className="text-[12px] text-[var(--text-muted)]">
-                Check off mastered topics and track recall confidence
-              </p>
-            </div>
-          </div>
-
-          {activeChapter.topics.length === 0 ? (
-            <div className="p-8 text-center text-[13px] text-[var(--text-muted)]">
-              No topics in this chapter yet. Add your first topic below.
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {activeChapter.topics.map((tp) => (
-                <div
-                  key={tp.id}
-                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 group"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Checkbox checked={tp.completed} aria-label={`Toggle completion for ${tp.title}`}
-                      onCheckedChange={() => toggleTopicCompletion(activeSubject.id, activeChapter.id, tp.id)} />
-                    <div className="min-w-0">
-                      <div
-                        className={`text-[13px] font-medium ${
-                          tp.completed
-                            ? 'text-[var(--text-muted)] line-through'
-                            : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {tp.title}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)] capitalize">
-                        Difficulty: {tp.difficulty} · Revision: {tp.revisionStatus.replace('_', ' ')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-[var(--text-muted)]">Confidence</span>
-                      <div className="flex items-center gap-1">
-                        {[1, 2, 3, 4, 5].map((lvl) => (
-                          <button
-                            key={lvl}
-                            type="button"
-                            onClick={() =>
-                              updateTopicConfidence(activeSubject.id, activeChapter.id, tp.id, lvl)
-                            }
-                            aria-label={`Set confidence ${lvl} of 5 for ${tp.title}`}
-                            aria-pressed={tp.confidence === lvl} className="w-5 h-3 rounded-sm transition-colors"
-                            style={{
-                              backgroundColor:
-                                lvl <= tp.confidence
-                                  ? activeSubject.color
-                                  : 'var(--bg-surface-hover)',
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => deleteTopic(activeSubject.id, activeChapter.id, tp.id)}
-                      aria-label={`Remove topic ${tp.title}`}
-                      title="Remove topic"
-                      className="p-1 rounded text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-600 dark:hover:text-rose-400 transition-opacity"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Add Topic Inline Row */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!newTopicTitle.trim()) return;
-              addTopic(activeSubject.id, activeChapter.id, newTopicTitle.trim(), newTopicDifficulty);
-              setNewTopicTitle('');
-            }}
-            className="px-4 py-3 flex flex-wrap items-center gap-2"
-            style={{
-              borderTop: '1px solid var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface-subtle)',
-            }}
-          >
-            <input
-              type="text"
-              value={newTopicTitle}
-              onChange={(e) => setNewTopicTitle(e.target.value)}
-              placeholder="Add a topic to this chapter..."
-              aria-label="New topic title"
-              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg text-[12.5px]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            <select
-              value={newTopicDifficulty}
-              onChange={(e) => setNewTopicDifficulty(e.target.value as TopicItem['difficulty'])}
-              aria-label="Topic difficulty"
-              className="px-2.5 py-1.5 rounded-lg text-[12.5px]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-            <button
-              type="submit"
-              disabled={!newTopicTitle.trim()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12.5px] font-medium disabled:opacity-40 whitespace-nowrap"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Topic
-            </button>
-          </form>
-        </div>
-
-        {allModals}
-      </div>
-    );
-  }
-
-  // =========================================================================
+  const query = chapterSearch.trim().toLocaleLowerCase();
+  const matching = (subject:Subject, title:string, available:ChapterItem[]) => {
+      const matches = available.filter(ch => (!status || chapterStatus(ch) === status) && (!query ||
+        [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
+          .some(text => text.toLocaleLowerCase().includes(query))));
+      if (sort === 'name') matches.sort((a,b) => a.title.localeCompare(b.title));
+      if (sort === 'progress') matches.sort((a,b) => getChapterStats(a).percent - getChapterStats(b).percent);
+      if (sort === 'rating') matches.sort((a,b) => getChapterStats(a).avgConfidence - getChapterStats(b).avgConfidence);
+      return matches;
+  };
+  const filters = <>
+            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setFolded(new Set());setCollapsedUnits(new Set())}}>
+              <option value="">All statuses</option>
+              {['Not started','In progress','Completed','Needs revision'].map(name=><option key={name}>{name}</option>)}
+            </ChoiceSelect>
+            <ChoiceSelect label="Sort chapters within units" value={sort} onChange={setSort}>
+              <option value="order">Syllabus order</option><option value="name">Chapter title</option>
+              <option value="progress">Least progress</option><option value="rating">Lowest confidence</option>
+            </ChoiceSelect>
+  </>;
   // LEVEL 2: SUBJECT DETAIL VIEW (CHAPTERS HIERARCHY + OVERVIEW/TASKS/NOTES)
   // =========================================================================
   if (activeSubject) {
@@ -1096,7 +810,7 @@ export const SubjectsView: React.FC = () => {
         </div>
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
         {activeTab === 'chapters' && (
-          <div className="space-y-4">
+          <div className="chapter-library">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Modes label="Chapter archive filter" value={chapterArchiveFilter}
                 onChange={v => setChapterArchiveFilter(v as ArchiveFilter)}
@@ -1107,13 +821,20 @@ export const SubjectsView: React.FC = () => {
               </div>
             </div>
 
+            <div className="lesson-filters">
+              <Finder label="Search chapters" placeholder="Search units, chapters or topics" value={chapterSearch}
+                onChange={v=>{setChapterSearch(v);setCollapsedUnits(new Set())}} />
+              {filters}
+            </div>
             {(() => {
               const visibleUnitGroups = groupedChapters(activeSubject).filter(({ unit, chapters }) =>
                 chapterArchiveFilter === 'active'
                   ? !unit.archived
                   : Boolean(unit.archived) || chapters.some((ch) => ch.archived),
               );
-              const visibleKeys = visibleUnitGroups.map(({ unit }) => `${activeSubject.id}:${unit.id}`);
+              const results = visibleUnitGroups.map(({unit,number,chapters}) => matching(activeSubject,
+                formatUnitTitle(number,unit.title), chapters.filter(ch=>isChapterArchived(activeSubject,ch) === (chapterArchiveFilter==='archived'))));
+              const visibleKeys = visibleUnitGroups.filter((_,i)=>!(query || status) || results[i].length).map(({ unit }) => `${activeSubject.id}:${unit.id}`);
               const allCollapsed =
                 visibleKeys.length > 0 && visibleKeys.every((k) => collapsedUnits.has(k));
 
@@ -1196,8 +917,12 @@ export const SubjectsView: React.FC = () => {
                       </button>
                     </form>
                   )}
-
+                  <div className="chapter-course" style={tone(activeSubject.color)}>
+                    {viewMode === 'list' && <div className="lesson-head"><span>Chapter</span><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></div>}
+                  {!visibleKeys.length && <p className="p-4">No matching units or chapters</p>}
                   {visibleUnitGroups.map(({ unit, number, chapters }, unitIdx) => {
+                    const shown = results[unitIdx];
+                    if (!shown.length && (query || status)) return null;
                     const groupChapters = chapters.filter((ch) =>
                       chapterArchiveFilter === 'active'
                         ? !isChapterArchived(activeSubject, ch)
@@ -1232,102 +957,23 @@ export const SubjectsView: React.FC = () => {
                     const canMoveUnitDown = unitIdx < visibleUnitGroups.length - 1;
 
                     return (
-                      <section
-                        key={unit.id}
-                        className={`rounded-xl transition-colors hover:border-[var(--border-strong)] ${menuOpen ? 'relative z-20' : 'relative'}`}
-                        style={{
-                          ...surfaceStyle,
-                          opacity: unit.archived ? 0.8 : 1,
-                        }}
-                      >
-                        {/* Unit Card Header — rich, scannable when collapsed and clean when expanded */}
-                        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                          <button
-                            type="button"
-                            aria-expanded={expanded}
-                            onClick={() =>
-                              setCollapsedUnits((previous) => {
-                                const next = new Set(previous);
-                                if (next.has(key)) next.delete(key);
-                                else next.add(key);
-                                return next;
-                              })
-                            }
-                            className="flex flex-1 items-center gap-3 min-w-0 text-left group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                          >
-                            <ChevronRight
-                              className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
-                            />
-                            <div
-                              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                              style={{
-                                backgroundColor: `${activeSubject.color}16`,
-                                color: activeSubject.color,
-                              }}
-                            >
-                              <Layers className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="font-display text-[14.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors break-words">
-                                {formatUnitTitle(number, unit.title)}
-                              </div>
-                              <div className="text-[12px] text-[var(--text-muted)] truncate mt-0.5">
-                                <span className="font-mono-num tabular-nums">
-                                  {groupChapters.length}
-                                </span>{' '}
-                                {groupChapters.length === 1 ? 'chapter' : 'chapters'}
-                                {unitTopicsTotal > 0 ? (
-                                  <>
-                                    {' '}
-                                    ·{' '}
-                                    <span className="font-mono-num tabular-nums">
-                                      {unitTopicsDone}/{unitTopicsTotal}
-                                    </span>{' '}
-                                    topics
-                                  </>
-                                ) : null}
-                                {unitNoteCount > 0 ? (
-                                  <>
-                                    {' '}
-                                    ·{' '}
-                                    <span className="font-mono-num tabular-nums">
-                                      {unitNoteCount}
-                                    </span>{' '}
-                                    {unitNoteCount === 1 ? 'note' : 'notes'}
-                                  </>
-                                ) : null}
-                                {unit.archived ? ' · Archived' : ''}
-                              </div>
-                            </div>
+                      <section className="chapter-unit" key={unit.id}>
+                        <div className="unit-bar">
+                          <button type="button" aria-expanded={expanded} onClick={() => {
+                            const copy = new Set(collapsedUnits);
+                            if (expanded) copy.add(key); else copy.delete(key);
+                            setCollapsedUnits(copy);
+                          }}>
+                            <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b>
+                            <strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
+                            <span>{groupChapters.length} {groupChapters.length === 1 ? 'chapter' : 'chapters'}</span>
+                            <span className="unit-meter" title={`${unitTopicsDone}/${unitTopicsTotal} topics`}>
+                              <Progress value={unitPercent} aria-label="Unit completion"/>{unitPercent}%
+                            </span>
                           </button>
-
-                          {/* Right progress preview + uncluttered action cluster */}
-                          <div className="flex items-center gap-3 shrink-0 ml-auto">
-                            {unitTopicsTotal > 0 && (
-                              <div className="hidden md:flex items-center gap-2.5">
-                                <Progress aria-label="Unit completion" className="w-20" value={unitPercent} style={tone(activeSubject.color)} />
-                                <span className="font-mono-num tabular-nums text-[12px] font-semibold text-[var(--text-primary)] w-9 text-right">
-                                  {unitPercent}%
-                                </span>
-                              </div>
-                            )}
-
-                            <div className="flex items-center gap-1.5">
-                              {!unit.archived && (
-                                <button
-                                  type="button"
-                                  onClick={() => openAddChapterModal(activeSubject.id, unit.id)}
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                                  style={{
-                                    color: 'var(--accent)',
-                                    border: '1px solid var(--border-subtle)',
-                                  }}
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  Chapter
-                                </button>
-                              )}
-
+                          {!unit.archived && chapterArchiveFilter === 'active' &&
+                            <Button variant="ghost" size="icon-sm" aria-label={`Add chapter to ${unit.title}`}
+                              onClick={()=>openAddChapterModal(activeSubject.id,unit.id)}><Plus /></Button>}
                               <div className="gl-menu">
                                 <DropdownMenu.Root modal={false} open={menuOpen}
                                   onOpenChange={open => setOpenUnitMenuId(open ? key : null)}>
@@ -1436,249 +1082,20 @@ export const SubjectsView: React.FC = () => {
                                   </DropdownMenu.Content>
                                 </DropdownMenu.Root>
                               </div>
-                            </div>
-                          </div>
                         </div>
-
-                        {/* Collapsed Unit Preview — scannable chapter index with direct jump */}
-                        {!expanded && groupChapters.length > 0 && (
-                          <div
-                            className="px-4 py-2 rounded-b-xl flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]"
-                            style={{
-                              borderTop: '1px solid var(--border-subtle)',
-                              backgroundColor: 'var(--bg-surface-subtle)',
-                            }}
-                          >
-                            {groupChapters.slice(0, 4).map((ch) => {
-                              const chStats = getChapterStats(ch);
-                              const chNum = chapterNumber(activeSubject, ch.id);
-                              const chTitle = stripSyllabusNumberPrefix(ch.title);
-                              return (
-                                <button
-                                  key={ch.id}
-                                  type="button"
-                                  onClick={() => setSelectedChapterId(ch.id)}
-                                  className="inline-flex items-center gap-1.5 min-w-0 max-w-[260px] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                                >
-                                  <span
-                                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                                    style={
-                                      chStats.total > 0 && chStats.percent === 100
-                                        ? { backgroundColor: activeSubject.color }
-                                        : chStats.completed > 0
-                                          ? {
-                                              backgroundColor: `${activeSubject.color}40`,
-                                              boxShadow: `inset 0 0 0 1px ${activeSubject.color}`,
-                                            }
-                                          : {
-                                              backgroundColor: 'transparent',
-                                              boxShadow: 'inset 0 0 0 1px var(--border-strong)',
-                                            }
-                                    }
-                                    aria-hidden="true"
-                                  />
-                                  <span className="font-mono-num tabular-nums text-[11px] text-[var(--text-muted)] shrink-0">
-                                    {chNum}
-                                  </span>
-                                  <span className="truncate">{chTitle}</span>
-                                </button>
-                              );
-                            })}
-                            {groupChapters.length > 4 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCollapsedUnits((previous) => {
-                                    const next = new Set(previous);
-                                    next.delete(key);
-                                    return next;
-                                  })
-                                }
-                                className="text-[11.5px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
-                              >
-                                +
-                                <span className="font-mono-num tabular-nums">
-                                  {groupChapters.length - 4}
-                                </span>{' '}
-                                more
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Expanded Unit Body */}
-                        {expanded && (
-                          <div
-                            className="px-4 py-3.5 rounded-b-xl"
-                            style={{
-                              borderTop: '1px solid var(--border-subtle)',
-                              backgroundColor: 'var(--bg-surface-subtle)',
-                            }}
-                          >
-                            {groupChapters.length === 0 ? (
-                              <div className="py-4 px-2 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--text-muted)]">
-                                <span>No chapters in this unit yet.</span>
-                                {!unit.archived && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openAddChapterModal(activeSubject.id, unit.id)}
-                                    className="inline-flex items-center gap-1 text-[12px] font-medium hover:underline"
-                                    style={{ color: 'var(--accent)' }}
-                                  >
-                                    <Plus className="w-3.5 h-3.5" /> Add first chapter
-                                  </button>
-                                )}
-                              </div>
-                            ) : viewMode === 'grid' ? (
-                              <div className="syllabus-grid">
-                                {groupChapters.map((ch, idx) =>
-                                  renderChapterCard(activeSubject, ch, false, {
-                                    canUp: idx > 0,
-                                    canDown: idx < groupChapters.length - 1,
-                                    onUp: () => reorderChapter(activeSubject.id, ch.id, -1),
-                                    onDown: () => reorderChapter(activeSubject.id, ch.id, 1),
-                                  }),
-                                )}
-                              </div>
-                            ) : (
-                              <div
-                                className="rounded-lg divide-y divide-[var(--border-subtle)] overflow-hidden"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-subtle)',
-                                }}
-                              >
-                                {groupChapters.map((ch, idx) => {
-                                  const stats = getChapterStats(ch);
-                                  const isArchived = Boolean(ch.archived);
-                                  return (
-                                    <div
-                                      key={ch.id}
-                                      onClick={() => setSelectedChapterId(ch.id)}
-                                      role="button"
-                                      tabIndex={0}
-                                      onKeyDown={(e) => {
-                                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                          e.preventDefault();
-                                          setSelectedChapterId(ch.id);
-                                        }
-                                      }}
-                                      className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer transition-colors"
-                                    >
-                                      <div className="flex items-center gap-3 min-w-0">
-                                        <span
-                                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                                          style={{ backgroundColor: activeSubject.color }}
-                                          aria-hidden="true"
-                                        />
-                                        <div className="min-w-0">
-                                          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
-                                            {formatChapterTitle(activeSubject, ch)}
-                                          </div>
-                                          <div className="text-[11.5px] text-[var(--text-muted)]">
-                                            <span className="font-mono-num tabular-nums">
-                                              {stats.completed}/{stats.total}
-                                            </span>{' '}
-                                            topics completed · Confidence{' '}
-                                            <span className="font-mono-num tabular-nums">
-                                              {stats.total > 0 ? `${stats.avgConfidence}/5` : '—'}
-                                            </span>
-                                          </div>
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        {groupChapters.length > 1 && (
-                                          <>
-                                            <button
-                                              type="button"
-                                              disabled={idx === 0}
-                                              aria-label={`Move ${stripSyllabusNumberPrefix(ch.title)} up`}
-                                              title="Move up"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                reorderChapter(activeSubject.id, ch.id, -1);
-                                              }}
-                                              className={`${fadedIconBtnClass} disabled:opacity-25 disabled:pointer-events-none`}
-                                            >
-                                              <ArrowUp className="w-3.5 h-3.5" />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={idx === groupChapters.length - 1}
-                                              aria-label={`Move ${stripSyllabusNumberPrefix(ch.title)} down`}
-                                              title="Move down"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                reorderChapter(activeSubject.id, ch.id, 1);
-                                              }}
-                                              className={`${fadedIconBtnClass} disabled:opacity-25 disabled:pointer-events-none`}
-                                            >
-                                              <ArrowDown className="w-3.5 h-3.5" />
-                                            </button>
-                                          </>
-                                        )}
-                                        <span className="font-mono-num text-[12px] font-semibold text-[var(--text-primary)] tabular-nums mx-1.5">
-                                          {stats.percent}%
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            openEditChapterModal(activeSubject.id, ch);
-                                          }}
-                                          aria-label={`Edit ${ch.title}`}
-                                          title="Edit chapter"
-                                          className={fadedIconBtnClass}
-                                        >
-                                          <Pencil className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            toggleArchiveChapter(activeSubject.id, ch.id);
-                                          }}
-                                          aria-label={
-                                            isArchived
-                                              ? `Restore ${ch.title}`
-                                              : `Archive ${ch.title}`
-                                          }
-                                          title={isArchived ? 'Restore chapter' : 'Archive chapter'}
-                                          className={fadedIconBtnClass}
-                                        >
-                                          {isArchived ? (
-                                            <ArchiveRestore className="w-3.5 h-3.5" />
-                                          ) : (
-                                            <Archive className="w-3.5 h-3.5" />
-                                          )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setDeleteTarget({
-                                              kind: 'chapter',
-                                              subjectId: activeSubject.id,
-                                              chapter: ch,
-                                            });
-                                          }}
-                                          aria-label={`Delete ${ch.title}`}
-                                          title="Delete chapter"
-                                          className={fadedTrashBtnClass}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        )}
+                        {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
+                          {!groupChapters.length && <p className="p-3">No chapters yet</p>}
+                          {shown.map((ch,index) => <ChapterEntry key={ch.id} sub={activeSubject} ch={ch}
+                            grid={viewMode === 'grid'} reveal={selectedChapterId === ch.id}
+                            earlier={sort === 'order' && !query && !status && index ? () => reorderChapter(activeSubject.id,ch.id,-1) : undefined}
+                            later={sort === 'order' && !query && !status && index+1 < groupChapters.length ? () => reorderChapter(activeSubject.id,ch.id,1) : undefined}
+                            edit={() => openEditChapterModal(activeSubject.id,ch)}
+                            remove={() => setDeleteTarget({kind:'chapter',subjectId:activeSubject.id,chapter:ch})} />)}
+                        </div>}
                       </section>
                     );
                   })}
+                  </div>
                 </>
               );
             })()}
@@ -1746,7 +1163,7 @@ export const SubjectsView: React.FC = () => {
                         <button
                           key={ch.id}
                           type="button"
-                          onClick={() => setSelectedChapterId(ch.id)}
+                  onClick={() => { setActiveTab('chapters'); setSelectedChapterId(ch.id); }}
                           className="w-full text-left group"
                         >
                           <div className="flex items-center justify-between text-[12.5px] mb-1">
@@ -1982,19 +1399,14 @@ export const SubjectsView: React.FC = () => {
   const selectedCourse = subjects.find(s => s.id === chapterSubject);
   const scope = ({ subject }: { subject: Subject }) => !selectedCourse || selectedCourse.id === subject.id;
   const pool = archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
-  const query = chapterSearch.trim().toLocaleLowerCase();
+
   const groups = rootTab !== 'chapters' ? [] : subjects.flatMap(subject => {
     if (!scope({subject})) return [];
     const included = new Set(pool.filter(row => row.subject.id === subject.id).map(row => row.chapter.id));
     const units = groupedChapters(subject).flatMap(({ unit, number, chapters }) => {
       const title = formatUnitTitle(number, unit.title);
       const available = chapters.filter(ch => included.has(ch.id));
-      const matches = available.filter(ch => (!status || chapterStatus(ch) === status) && (!query ||
-        [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
-          .some(text => text.toLocaleLowerCase().includes(query))));
-      if (sort === 'name') matches.sort((a,b) => a.title.localeCompare(b.title));
-      if (sort === 'progress') matches.sort((a,b) => getChapterStats(a).percent - getChapterStats(b).percent);
-      if (sort === 'rating') matches.sort((a,b) => getChapterStats(a).avgConfidence - getChapterStats(b).avgConfidence);
+      const matches = matching(subject,title,available);
       return matches.length ? [{ unit, title, available, number, chapters: matches, key: JSON.stringify([subject.id, unit.id]) }] : [];
     });
     return units.length ? [{ subject, units }] : [];
@@ -2178,14 +1590,7 @@ export const SubjectsView: React.FC = () => {
               value={chapterSearch} onChange={value => { setChapterSearch(value); setFolded(new Set()); }} />
           </div>
           <div className="lesson-filters">
-            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setFolded(new Set())}}>
-              <option value="">All statuses</option>
-              {['Not started','In progress','Completed','Needs revision'].map(name=><option key={name}>{name}</option>)}
-            </ChoiceSelect>
-            <ChoiceSelect label="Sort chapters within units" value={sort} onChange={setSort}>
-              <option value="order">Syllabus order</option><option value="name">Chapter title</option>
-              <option value="progress">Least progress</option><option value="rating">Lowest confidence</option>
-            </ChoiceSelect>
+            {filters}
             {keys.length > 0 && <Button variant="ghost" size="sm"
               onClick={() => setFolded(new Set(allFolded ? [] : keys))}>
               {allFolded ? 'Expand all' : 'Collapse all'}
@@ -2227,12 +1632,6 @@ export const SubjectsView: React.FC = () => {
                   </div>
                   {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
                     {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} grid={viewMode === 'grid'}
-                      open={() => {
-                        document.querySelector('main')?.scrollTo(0, 0);
-                        setSelectedSubjectId(subject.id);
-                        setActiveTab('chapters');
-                        setSelectedChapterId(ch.id);
-                      }}
                       edit={() => openEditChapterModal(subject.id, ch)}
                       remove={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />)}
                   </div>}

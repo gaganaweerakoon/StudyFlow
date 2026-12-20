@@ -94,14 +94,16 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.getByLabel('Topic difficulty').selectOption('hard');
   await p.getByLabel('New topic title').press('Enter');
   await p.getByRole('checkbox', { name: 'Toggle completion for Test topic' }).check();
-  await button(p, 'Set confidence 4 of 5 for Test topic').click();
+  await p.locator('.lesson-topic .rating button').nth(3).click();
   assert.equal(await p.getByRole('progressbar', { name: 'Chapter completion' }).getAttribute('aria-valuenow'), '100');
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
   await p.reload();
   await button(p, 'Chemistry').click();
   await button(p, 'පරීක්ෂණ Test chapter').click();
-  assert.equal(await button(p, 'Set confidence 4 of 5 for Test topic').getAttribute('aria-pressed'), 'true');
+  assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
+  await tab(p, 'List').click();
+  await p.locator('.chapter-line .lesson-title[aria-expanded=true]').waitFor();
   await button(p, '+ Create Note').click();
   await p.getByLabel('Note title', { exact: true }).waitFor();
   assert.equal(await p.getByLabel('Note title', { exact: true }).inputValue(), 'පරීක්ෂණ Test chapter');
@@ -128,8 +130,9 @@ test('Subjects compare time ranges, switch progress units and open the next chap
   const title = await first.locator('.resume-title').innerText();
   await first.click();
   await p.getByRole('progressbar', { name: 'Chapter completion' }).waitFor();
-  await p.locator('main').getByText(title, { exact: true }).waitFor();
-  assert.equal(await p.locator('main').evaluate(el => el.scrollTop), 0);
+  const expanded = p.locator('.chapter-entry[data-state=open]');
+  assert.ok(title.includes(await expanded.locator('.lesson-title strong').innerText()));
+  await expanded.locator('.lesson-topics').waitFor();
 });
 
 test('Subjects count each study record once, split overnight plans and exclude future days from All time', async t => {
@@ -181,7 +184,9 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   await button(p, 'Apply').click();
   await tab(p, 'Grid').click();
   assert.equal(await entry.locator('.lesson-rating [data-lit=true]').count(), 4);
-  await entry.locator('.lesson-actions > button').click();
+  await entry.locator('.lesson-title').click();
+  await entry.locator('.lesson-title').click();
+  assert.equal(await entry.locator('.lesson-title').getAttribute('aria-expanded'), 'true');
   await p.getByRole('progressbar', {name:'Chapter completion'}).waitFor();
 });
 
