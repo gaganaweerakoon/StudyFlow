@@ -100,7 +100,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
    if(filters.Completion&&(!m.total?'No topics':m.done===m.total?'Complete':'Incomplete')!==filters.Completion)return;
    if(filters.Revision&&(m.revision?'Needs revision':'No revision needed')!==filters.Revision)return;
    children.push({unit,ch,id:'c'+ch.id,name:clean(ch.title),number:num,topics:ch.topics,
-    children:ch.topics.map((topic,j)=>({id:'t'+topic.id,unit,ch,topic,name:topic.title,number:'',children:[],topics:[topic],last:j===ch.topics.length-1}))});
+    children:ch.topics.map((topic,j)=>({id:'t'+topic.id,unit,ch,topic,name:topic.title,number:num+'.'+(j+1),children:[],topics:[topic],last:j===ch.topics.length-1}))});
   });
   if(!children.length && (searching||!!unit.archived!==archived))continue;
   if(sort!=='order'){
@@ -230,11 +230,11 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
   switch(k){
    case 'expand':return !topic&&<button className="sy-chevron" aria-expanded={isOpen(n)} aria-label={(isOpen(n)?'Collapse ':'Expand ')+n.name} onClick={()=>toggle(n)}><ChevronRight/></button>;
    case 'name':return <div className="sy-name" data-last={n.last}>
-    {topic?<Checkbox checked={topic.completed} aria-label={'Toggle completion for '+n.name} onCheckedChange={()=>app.toggleTopicCompletion(sub.id,ch!.id,topic.id)}/>:
+    {topic?<><span className="sy-topic-number">{n.number}</span><Checkbox checked={topic.completed} aria-label={'Toggle completion for '+n.name} onCheckedChange={()=>app.toggleTopicCompletion(sub.id,ch!.id,topic.id)}/></>:
      ch?<span className="sy-number">{n.number}</span>:<b>{n.number}</b>}
     <div className="sy-text">
-     {editing&&draft.kind==='rename'?entryForm():topic?<button onClick={()=>setDraft({kind:'rename',node:n})} data-done={topic.completed}>{n.name}</button>:
-      ch?<button className="sy-title" onClick={()=>open(ch.id)}><strong>{n.name}</strong></button>:
+     {editing&&draft.kind==='rename'?entryForm():topic?<span className="sy-topic-title" data-done={topic.completed}>{n.name}</span>:
+      ch?<button className="sy-title" aria-expanded={isOpen(n)} onClick={()=>toggle(n)}><strong>{n.name}</strong></button>:
       <button aria-expanded={isOpen(n)} onClick={()=>toggle(n)}>{n.name}</button>}
      {width<885&&!topic&&<details className="sy-extra"><summary>{m.done}/{m.total} topics · {m.total?m.progress+'%':'No progress'}</summary>
        {cell(n,'status')} · {m.rating?m.rating+'/5':'Unrated'}{cell(n,'rating')}</details>}
@@ -276,6 +276,11 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
     onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{headings[k]}<Icon/></button>:headings[k];
  }
  const rows=table.getRowModel().rows;
+ const units: (typeof rows)[]=[];
+ for(const row of rows){
+  if(!row.depth)units.push([]);
+  units[units.length-1].push(row);
+ }
  const list=<div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?130:190,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
   <colgroup>{cols.map(c=><col key={c.id} style={{width:c.id==='name'?undefined:c.getSize()}}/>)}</colgroup>
   <TableHeader><TableRow>{table.getFlatHeaders().map(h=><TableHead key={h.id} data-col={h.id}
@@ -283,23 +288,25 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
     {header(h.id as Key)}
     {h.column.getCanResize()&&<span className="sy-resize" title="Drag to resize, double click to reset" onMouseDown={h.getResizeHandler()} onTouchStart={h.getResizeHandler()} onDoubleClick={()=>h.column.resetSize()}/>}
   </TableHead>)}</TableRow></TableHeader>
-  <TableBody>{rows.map(r=>{
+  {units.map(group=><TableBody key={group[0].id}>{group.map(r=>{
    const n=r.original;
    return <TableRow key={n.id} {...rowProps(n)} onKeyDown={e=>{
      if(e.target!==e.currentTarget)return;
      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();
-      const next=e.key==='ArrowDown'?e.currentTarget.nextElementSibling:e.currentTarget.previousElementSibling;
+      const current=e.currentTarget;
+      const next=current.closest('table')?.rows[current.rowIndex+(e.key==='ArrowDown'?1:-1)];
       if(next instanceof HTMLElement)next.focus();
      }else if(!n.topic&&(['Enter',' '].includes(e.key)||e.key===(isOpen(n)?'ArrowLeft':'ArrowRight'))){
       e.preventDefault();toggle(n);
      }
     }} tabIndex={0} className={!n.ch?'sy-unit':n.topic?'sy-topic':'sy-chapter'}>
     {r.getVisibleCells().map(c=><TableCell key={c.id} data-col={c.column.id}>
+      {c.column.id==='name'&&n.topic&&!r.getParentRow()?.original.last&&<span className="sy-trunk" aria-hidden/>}
       {c.column.id==='expand'&&handle(n)}{cell(n,c.column.id as Key)}
     </TableCell>)}
    </TableRow>
-  })}</TableBody>
+  })}</TableBody>)}
  </Table></div>;
  const options=<ActionMenu label="View options" trigger={<Button aria-label="View options" variant="outline" size="sm"><SlidersHorizontal/>View<ChevronDown/></Button>}>
   <Menu.Label>Sort chapters within units</Menu.Label>

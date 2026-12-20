@@ -38,7 +38,7 @@
 .sy-empty{justify-items:center;color:var(--quiet);padding:48px 0}
 .sy-empty svg{width:28px;height:28px}
 .sy-frame{overflow:clip}
-.sy-table{table-layout:fixed;border-spacing:0 5px;border-collapse:separate;font-size:13px;color:var(--quiet)}
+.sy-table{table-layout:fixed;border-spacing:0;border-collapse:separate;font-size:13px;color:var(--quiet)}
 .sy-table :is(th,td){position:relative;text-align:center;vertical-align:middle;padding:4px 6px}
 .sy-table th{position:sticky;top:0;z-index:3;height:38px;background:var(--soft);font-weight:550;font-size:12px;box-shadow:0 1px var(--line)}
 .sy-table [data-col=name]{text-align:left}
@@ -67,20 +67,15 @@
 .sy-text>button{font-family:var(--font-sans,system-ui),"Noto Sans Sinhala",sans-serif}
 [data-kind=unit] .sy-text>button{font-size:15px;font-weight:650}
 [data-kind=topic] .sy-text>button{font-weight:400}
-.sy-text>button[data-done=true],.sy-extra{color:var(--quiet);font-size:13px}
+.sy-topic-title[data-done=true],.sy-extra{color:var(--quiet);font-size:13px}
 .sy-text button:hover{color:var(--tone)}
 .sy-table [data-kind=chapter] .sy-name{padding-left:24px}
 .sy-table [data-kind=topic] .sy-name{padding-left:48px}
-.sy-table :is(.sy-topic,.sy-chapter) [data-col=name]::before,.sy-table :is(.sy-topic,.sy-chapter) [data-col=name]::after{content:"";position:absolute;left:18px;top:0;height:100%;border-left:1px solid var(--line)}
-.sy-table :is(.sy-topic,.sy-chapter) [data-col=name]::after{height:50%;width:12px;border-bottom:1px solid var(--line);border-radius:0 0 0 5px}
-.sy-table .sy-topic [data-col=name]::after{left:40px}
-.sy-table .sy-topic [data-col=name]::before{left:40px}
-.sy-table [data-col=name]:has([data-last=true])::before{display:none}
 .sy-state[data-state=Completed],.sy-meter[data-complete=true]{--tone:#15ac80;color:color-mix(in srgb,#15ac80 80%,var(--text-primary))}
 .sy-state[data-state="In progress"]{color:var(--tone)}
 .sy-state[data-state="Needs revision"],.sy-state svg+svg{color:#dc932c}
 .sy-meter [data-slot=progress]{height:5px;flex:1}
-.sy-meter span{width:4.4ch;text-align:right;font-size:12px;font-weight:600}
+.sy-meter span{flex:0 0 5ch;white-space:nowrap;overflow-wrap:normal;text-align:right;font-size:12px;font-weight:600}
 .sy-scale{width:90px;max-width:100%;gap:0}
 .sy-scale>*{height:27px;flex:1;padding:0 1px}
 .sy-scale i{width:100%;height:6px;border-radius:5px;background:color-mix(in srgb,var(--quiet) 30%,transparent);transition:background .15s}
@@ -98,18 +93,16 @@
  .sy-table .sy-name{flex-wrap:wrap}
  .sy-table .sy-text{flex-basis:66%}
  .sy-table [data-kind=topic] .sy-name{padding-left:34px}
- .sy-table .sy-topic [data-col=name]::after,.sy-table .sy-topic [data-col=name]::before{left:30px}
 }
 .work .sy-meter [data-slot=progress]{height:5px}
 .sy-table tr:focus-visible{outline-offset:-2px}
 .sy-text small{color:var(--quiet)}
 .sy-work .sy-table .sy-name .sy-text button{white-space:normal}
 @media(prefers-reduced-motion:reduce){.sy-work *{transition:none!important;animation:none!important}}
-.sy-table .sy-topic:not(:has([data-last=true])) [data-col=name]::before{height:100%}
 @container sy (min-width:1050px){.sy-search:focus-within{flex-basis:245px}}
 .sy-bar{margin-bottom:6px}
-.sy-frame .sy-table :is(td,th):first-child{border-radius:9px 0 0 9px;border-left:1px solid var(--line)}
-.sy-frame .sy-table :is(td,th):last-child{border-radius:0 9px 9px 0;border-right:1px solid var(--line)}
+.sy-frame .sy-table :is(td,th):first-child{border-left:1px solid var(--line)}
+.sy-frame .sy-table :is(td,th):last-child{border-right:1px solid var(--line)}
 .sy-table .sy-unit{background:color-mix(in srgb,var(--tone) 5%,var(--soft))}
 .sy-table th{box-shadow:none;background:var(--bg-canvas)}
 .sy-table .sy-chevron{background:var(--bg-surface);border:1px solid var(--line);border-radius:7px;width:25px;height:25px;margin-left:5px}
@@ -128,9 +121,37 @@
 .sy-name b,.sy-number,.sy-count,.sy-meter span,.sy-table td[data-col=chapters],.sy-segment span{font-family:var(--font-mono)}
 .sy-sort{position:relative}
 .sy-sort svg{position:absolute;left:calc(100% + 2px)}
-.sy-meter span{width:4ch}
+
 .sy-expand{min-width:118px}
 @container sy (max-width:910px){
  .sy-expand span{display:none}
  .sy-expand{min-width:0}
+}
+.sy-table tbody+tbody::before{content:"";display:table-row;height:7px}
+.sy-table tbody tr+tr td{border-top:0}
+.sy-table tbody tr:first-child td:first-child{border-top-left-radius:9px}
+.sy-table tbody tr:first-child td:last-child{border-top-right-radius:9px}
+.sy-table tbody tr:last-child td:first-child{border-bottom-left-radius:9px}
+.sy-table tbody tr:last-child td:last-child{border-bottom-right-radius:9px}
+.sy-table tbody{--branch:color-mix(in srgb,var(--tone) 44%,var(--quiet));--stem:19px}
+.sy-table .sy-topic{--stem:43px}
+.sy-table :is(.sy-chapter,.sy-topic) [data-col=name]::before,.sy-trunk{
+ content:"";position:absolute;left:var(--stem);top:-1px;bottom:-1px;border-left:1.5px solid var(--branch);pointer-events:none
+}
+.sy-table .sy-trunk{left:19px}
+.sy-table :is(.sy-chapter,.sy-topic) [data-col=name]::after{
+ content:"";position:absolute;left:var(--stem);top:-1px;height:calc(50% + 1px);width:10px;
+ border:solid var(--branch);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:5px;pointer-events:none
+}
+.sy-table [data-col=name]:has([data-last=true])::before{display:none}
+.sy-table .sy-topic .sy-name{gap:8px;flex-wrap:nowrap;padding-left:51px}
+.sy-table .sy-topic .sy-text{flex:1 1 0}
+.sy-topic-number{font:500 12px var(--font-mono);color:var(--quiet);white-space:nowrap}
+.sy-topic-title{display:block;line-height:1.75;overflow-wrap:anywhere;font-family:var(--font-body),"Noto Sans Sinhala",sans-serif}
+@container sy (max-width:560px){
+ .sy-table .sy-topic{--stem:31px}
+ .sy-table .sy-topic .sy-name{padding-left:38px;display:grid;grid-template-columns:auto 1fr;gap:3px 8px}
+ .sy-topic-number{grid-column:2}
+ .sy-topic .sy-name>[role=checkbox]{grid-column:1;grid-row:1/3}
+ .sy-topic .sy-text{grid-column:2}
 }

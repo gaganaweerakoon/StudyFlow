@@ -91,7 +91,8 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await unit.selectOption(await unit.locator('option').filter({ hasText: 'Test unit' }).getAttribute('value'));
   await p.getByLabel('Chapter Title').fill('පරීක්ෂණ Test chapter');
   await p.getByLabel('Chapter Title').press('Enter');
-  await button(p, 'පරීක්ෂණ Test chapter').click();
+  await button(p,'Chapter actions for පරීක්ෂණ Test chapter').click();
+  await p.getByRole('menuitem',{name:/^(Study|Review) chapter$/}).click();
   await p.getByLabel('New topic title').fill('Test topic');
   await p.getByLabel('Topic difficulty').selectOption('hard');
   await p.getByLabel('New topic title').press('Enter');
@@ -101,10 +102,12 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
   await p.reload();
-  await button(p, 'පරීක්ෂණ Test chapter').click();
+  await button(p,'Chapter actions for පරීක්ෂණ Test chapter').click();
+  await p.getByRole('menuitem',{name:/^(Study|Review) chapter$/}).click();
   assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
   await p.keyboard.press('Escape');
-  await button(p, 'පරීක්ෂණ Test chapter').click();
+  await button(p,'Chapter actions for පරීක්ෂණ Test chapter').click();
+  await p.getByRole('menuitem',{name:/^(Study|Review) chapter$/}).click();
   await p.getByRole('dialog', { name:'පරීක්ෂණ Test chapter' }).waitFor();
   await button(p, '+ Create Note').click();
   await p.getByLabel('Note title', { exact: true }).waitFor();
@@ -349,10 +352,10 @@ test('Subjects use a full-width syllabus list and preserve tab navigation', asyn
   const group = p.locator('.sy-unit').first();
   await group.locator('.sy-chevron').first().press('Enter');
   await p.locator('.sy-title').first().click();
-  const dialog = p.locator('dialog:has(.chapter-sheet)');
-  const name = await dialog.locator('h2').innerText();
-  const dimensions = await dialog.boundingBox();
-  await button(p,'Close chapter').click();
+  await p.locator('.sy-topic').first().waitFor();
+  assert.equal(await p.locator('dialog[open]').count(),0);
+  assert.equal(await p.locator('.sy-topic-number').first().innerText(),'1.1.1');
+  const name=await p.locator('.sy-title').first().innerText();
   assert.equal(await group.locator('.sy-chevron').first().getAttribute('aria-expanded'),'true');
   await button(p,'Switch subject').click();
   await p.getByRole('menuitem',{name:'Physics'}).click();
@@ -363,9 +366,8 @@ test('Subjects use a full-width syllabus list and preserve tab navigation', asyn
   await p.locator('.sy-title').first().waitFor();
   {
     await button(p,name).press('Enter');
-    assert.deepEqual(await dialog.boundingBox(), dimensions);
-    await p.keyboard.press('Escape');
-    await dialog.waitFor({state:'hidden'});
+    assert.equal(await p.locator('.sy-topic').count(),0);
+    assert.equal(await button(p,name).getAttribute('aria-expanded'),'false');
     assert.ok(await button(p,name).evaluate(el=>el===document.activeElement));
   }
   await button(p,'Back to all subjects').click();
@@ -449,7 +451,7 @@ test('Full-height scrolling and syllabus alignment across screen sizes', async t
  }
  await button(p,'Expand all').click();
  await p.locator('.sy-chapter .sy-chevron').first().click();
- for(const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080],[350,815]]){
+ for(const [width,height] of [[1269,815],[1280,720],[1366,768],[1440,900],[1920,1080],[350,815]]){
   await p.setViewportSize({width,height});
   await p.waitForTimeout(250);
   await checkWidth(p);
@@ -466,10 +468,13 @@ test('Full-height scrolling and syllabus alignment across screen sizes', async t
  await p.locator('.sy-chapter .sy-actions button').first().click();
  await p.getByLabel('New topic title').fill('Inline test topic');
  await p.getByLabel('New topic title').press('Enter');
- await button(p,'Inline test topic').click();
+ await p.getByText('Inline test topic',{exact:true}).click();
+ assert.equal(await p.locator('.sy-entry').count(),0);
+ await button(p,'Topic actions for Inline test topic').click();
+ await p.getByRole('menuitem',{name:'Rename'}).click();
  await p.locator('.sy-entry input').fill('Edited inline topic');
  await p.locator('.sy-entry input').press('Enter');
- await button(p,'Edited inline topic').waitFor();
+ await p.getByText('Edited inline topic',{exact:true}).waitFor();
  await p.locator('main').evaluate(el=>el.scrollTop=el.scrollHeight);
  await p.waitForTimeout(350);
  assert.ok(await p.locator('.sy-table').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60));
