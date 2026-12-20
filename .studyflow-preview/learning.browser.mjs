@@ -664,8 +664,8 @@ test('Notes insert custom tables beyond the quick grid',async t=>{
 test('Flashcard subject filters and study drawers work at narrow widths',async t=>{
   const p=await open(t,'flashcards');
   await p.setViewportSize({width:360,height:760});
-  const subjects=p.getByRole('tablist',{name:'Filter by subject'});
-  await subjects.getByRole('tab',{name:/CHEM/}).click();
+  const subjects=p.getByRole('group',{name:'Filter by subject'});
+  await subjects.getByRole('button',{name:/Chemistry/}).click();
   assert.equal(await p.locator('.fc-deck').count(),4);
   await button(p,'Generate flashcards from notes').click();
   await p.getByRole('dialog').getByLabel('Source Note',{exact:true}).waitFor();
@@ -673,7 +673,7 @@ test('Flashcard subject filters and study drawers work at narrow widths',async t
   await button(p,'Study stats').click();
   await p.getByText('Daily cards reviewed',{exact:true}).waitFor();
   await button(p,'Close panel').click();
-  assert.equal(await subjects.getByRole('tab',{name:/CHEM/}).getAttribute('aria-selected'),'true');
+  assert.equal(await subjects.getByRole('button',{name:/Chemistry/}).getAttribute('aria-pressed'),'true');
   await button(p,'Study stats').click();
   await button(p,'View retention').click();
   await p.getByText('Predicted recall today',{exact:true}).waitFor();

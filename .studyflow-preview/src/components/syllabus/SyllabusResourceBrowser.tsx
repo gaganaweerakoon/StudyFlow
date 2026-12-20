@@ -1,5 +1,6 @@
-import { Tabs as Scope } from 'radix-ui';
-import { Finder, ChoiceSelect, Modes } from '../work/Controls';
+import { Button } from '../ui/button';
+import { SUBJECT_ICONS } from '../subjects/subjectHelpers';
+import { Finder, ChoiceSelect, Modes, tone } from '../work/Controls';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { revealScroll } from '../ui/quietScroll';
 import '../learning.css';
@@ -216,17 +217,24 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           boxShadow: 'var(--shadow-subtle)',
         }}
       >
-        {/* Row 1: Instant Subject Selector + Layout Switch */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {label==='decks' ? <Scope.Root className="subject-tabs work-scope fc-subjects" value={subjectId||'all'}
-            onValueChange={id=>handleSelectSubject(id==='all'?'':id)}>
-            <Scope.List aria-label="Filter by subject">
-              <Scope.Trigger value="all">All subjects<span>{resources.length}</span></Scope.Trigger>
-              {subjects.map(sub=><Scope.Trigger key={sub.id} value={sub.id} title={sub.name}>
-                {sub.code}<span>{subjectCounts.get(sub.id)??0}</span>
-              </Scope.Trigger>)}
-            </Scope.List>
-          </Scope.Root> : (
+        {label==='decks' ? (
+          <div className="chapter-tools fc-selector">
+            <div role="group" aria-label="Filter by subject" className="quiet-scroll" onScroll={revealScroll}>
+              <Button variant="ghost" size="sm" aria-pressed={!subjectId} onClick={()=>handleSelectSubject('')}>
+                <Layers/>All subjects <span>{resources.length}</span>
+              </Button>
+              {subjects.map(sub=>{
+                const Icon=SUBJECT_ICONS[sub.icon]??Layers;
+                return <Button key={sub.id} variant="ghost" size="sm" style={tone(sub.color)}
+                  aria-pressed={subjectId===sub.id} onClick={()=>handleSelectSubject(sub.id)}>
+                  <Icon/>{sub.name} <span>{subjectCounts.get(sub.id)??0}</span>
+                </Button>;
+              })}
+            </div>
+            <Finder label="Search decks" placeholder="Search decks and cards" value={query} onChange={setQuery}/>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="learning-tabs quiet-scroll max-w-full" onScroll={revealScroll}>
             <Tabs value={subjectId || 'all'} onValueChange={id => handleSelectSubject(id === 'all' ? '' : id)}>
               <TabsList aria-label="Filter by subject">
@@ -240,18 +248,16 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
               </TabsList>
             </Tabs>
           </div>
-          )}
           <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
             choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
-        </div>
-
-        {/* Row 2: Unit, Chapter & Search Controls */}
-        <div
-          className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2.5"
-          style={{ borderTop: '1px solid var(--border-subtle)' }}
-        >
+          </div>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2.5" style={{borderTop:'1px solid var(--border-subtle)'}}>
           <div className="md:col-span-4 min-w-0">
-            <Finder label={`Search ${label}`} placeholder={matchesContent?'Search decks and cards':`Search ${label}…`} value={query} onChange={setQuery} />
+            {label==='decks' ? (
+          <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
+            choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
+            ) : <Finder label={`Search ${label}`} placeholder={`Search ${label}…`} value={query} onChange={setQuery}/>}
           </div>
           <ChoiceSelect className="md:col-span-4" label="Unit filter" onChange={handleSelectUnit}
             value={subject ? (currentUnit?.unit.id ?? '') : ''}>
