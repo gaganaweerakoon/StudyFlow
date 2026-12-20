@@ -17,7 +17,12 @@ import '@fontsource/noto-sans-sinhala/sinhala-400.css';
 import '@fontsource/noto-sans-sinhala/sinhala-600.css';
 import './syllabus.css';
 
-type Props={sub:Subject;target:{id:string}|null;clearTarget:()=>void;
+type LibraryScope={
+ order:Map<string,number>; archived:boolean; filtered:boolean;
+ sort:string; descending:boolean; onSort:(key:Sort,desc:boolean)=>void;
+ unitOpen:(id:string)=>boolean; toggleUnit:(id:string)=>void;
+};
+type Props={sub:Subject;library?:LibraryScope;target?:{id:string}|null;clearTarget?:()=>void;
   add:(unit?:string)=>void;open:(id:string)=>void;edit:(ch:ChapterItem)=>void;remove:(ch:ChapterItem)=>void};
 type Node={id:string;unit:UnitItem;ch?:ChapterItem;topic?:TopicItem;name:string;number:string;children:Node[];topics:TopicItem[];last?:boolean};
 const headings={expand:'',name:'Units & chapters',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
@@ -61,13 +66,15 @@ function field(label:string,options:string[],value:string,change:(v:string)=>voi
  return <label key={label}>{label}<select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">All</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>;
 }
 
-export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:Props){
+export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,remove}:Props){
  const app=useApp();
- const [archived,archive]=useState(false);
+ const [localArchived,archive]=useState(false);
+ const archived=library?.archived??localArchived;
  const [query,search]=useState('');
  const [filters,filter]=useState(empty);
- const [sort,setSort]=useState<Sort>('order');
- const [desc,reverse]=useState(false);
+ const [localSort,setSort]=useState<Sort>('order');
+ const [localDesc,reverse]=useState(false);
+ const sort=library?.sort??localSort, desc=library?.descending??localDesc;
  const [dense,density]=useState(false);
  const [visible,visibility]=useState<VisibilityState>({});
  const [importing,showImport]=useState(false);
@@ -78,14 +85,14 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
  const [width,resize]=useState(1000);
  const wrap=useRef<HTMLDivElement>(null);
  const [sizing,setSizing]=useState<Record<string,number>>({});
- const key='syllabus.expansion.'+sub.id;
+ const key=(library?'library.topics.':'syllabus.expansion.')+sub.id;
  const [expanded,expand]=useState<ExpandedState>(()=>saved(key));
  const [filteredOpen,setFilteredOpen]=useState<ExpandedState>({});
  const groups=groupedChapters(sub);
  const counts=[0,0];
  const count=Object.values(filters).filter(Boolean).length;
  const q=query.trim().toLocaleLowerCase();
- const searching=!!(q||count);
+ const searching=!!(q||count||library?.filtered);
  const tree:Node[]=[];
  for(const {unit,chapters,number} of groups){
   const children:Node[]=[];
@@ -93,7 +100,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
    const hidden=!!(unit.archived||ch.archived);
    counts[Number(hidden)]++;
    const num=number+'.'+(i+1);
-   if(hidden!==archived || (q&&![unit.title,ch.title,num,sub.name,sub.code,...ch.topics.map(t=>t.title)].some(v=>v.toLocaleLowerCase().includes(q))))return;
+   if(library ? !library.order.has(ch.id) : hidden!==archived || (q&&![unit.title,ch.title,num,sub.name,sub.code,...ch.topics.map(t=>t.title)].some(v=>v.toLocaleLowerCase().includes(q))))return;
    const m=measure(ch.topics);
    if(filters.Status&&chapterStatus(ch)!==filters.Status)return;
    if(filters.Confidence&&levels[Math.round(m.rating)]!==filters.Confidence)return;
@@ -102,8 +109,9 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
    children.push({unit,ch,id:'c'+ch.id,name:clean(ch.title),number:num,topics:ch.topics,
     children:ch.topics.map((topic,j)=>({id:'t'+topic.id,unit,ch,topic,name:topic.title,number:num+'.'+(j+1),children:[],topics:[topic],last:j===ch.topics.length-1}))});
   });
-  if(!children.length && (searching||!!unit.archived!==archived))continue;
-  if(sort!=='order'){
+  if(!children.length && (library||searching||!!unit.archived!==archived))continue;
+  if(library)children.sort((a,b)=>library.order.get(a.ch!.id)!-library.order.get(b.ch!.id)!);
+  else if(sort!=='order'){
    const score=(n:Node)=>sort==='topics'?n.topics.length:sort==='rating'?measure(n.topics).rating:measure(n.topics).progress;
    children.sort((a,b)=>(desc?-1:1)*(sort==='name'?a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'}):score(a)-score(b)));
   }
@@ -113,17 +121,23 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
  const all=tree.flatMap(n=>n.children);
  const chosen=all.filter(n=>selected.includes(n.id));
  const unitsOpen=Object.fromEntries(tree.map(n=>[n.id,true]));
- const state=searching?filteredOpen:expanded;
- const change=searching?setFilteredOpen:expand;
+ // The library controls units across subjects and both layouts. Chapter disclosure stays local.
+ const state:ExpandedState=library?{
+  ...(expanded===true?{}:expanded),
+  ...Object.fromEntries(tree.map(n=>[n.id,library.unitOpen(n.unit.id)]))
+ }:searching?filteredOpen:expanded;
+ const change=searching&&!library?setFilteredOpen:expand;
  const isOpen=(n:Node)=>state===true||!!state[n.id];
  const collapsed=!tree.some(isOpen);
- const toggle=(n:Node)=>change({...state===true?unitsOpen:state,[n.id]:!isOpen(n)});
+ const toggle=(n:Node)=>library
+  ? n.ch ? expand(old=>({...old===true?{}:old,[n.id]:!isOpen(n)})) : library.toggleUnit(n.unit.id)
+  : change({...state===true?unitsOpen:state,[n.id]:!isOpen(n)});
  const reveal=()=>{if(collapsed)change(old=>({...old===true?{}:old,...unitsOpen}))};
- function sortBy(next:Sort,down=false){setSort(next);reverse(down);if(next!=='order')reveal()}
+ function sortBy(next:Sort,down=false){if(library)return library.onSort(next,down);setSort(next);reverse(down);if(next!=='order')reveal()}
  function clear(){filter(empty);search('')}
  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(expanded))}catch{}},[expanded,key]);
  useEffect(()=>{setFilteredOpen(Object.fromEntries(groups.map(g=>['u'+g.unit.id,true])));select([])},[query,filters,archived]);
- useEffect(()=>{if(target){archive(false);clear();expand(old=>({...old===true?{}:old,['u'+target.id]:true}));clearTarget()}},[target]);
+ useEffect(()=>{if(target){archive(false);clear();expand(old=>({...old===true?{}:old,['u'+target.id]:true}));clearTarget?.()}},[target]);
  useEffect(()=>{const obs=new ResizeObserver(([e])=>resize(e.contentRect.width));obs.observe(wrap.current!);return ()=>obs.disconnect()},[]);
  const auto={status:width>=725,chapters:width>=1080,topics:width>=600,rating:width>=885,progress:width>=465};
  const table=useReactTable({data:tree,columns,getRowId:n=>n.id,getSubRows:n=>n.children,getCoreRowModel:getCoreRowModel(),
@@ -195,7 +209,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
     {ch&&item('Duplicate',()=>duplicate(n))}
     {item('Move up',()=>before&&move(n,before),!before||sort!=='order'||searching)}
     {item('Move down',()=>after&&move(n,after),!after||sort!=='order'||searching)}
-    {!topic&&item((ch?ch.archived:unit.archived)?'Restore':'Archive',()=>ch?app.toggleArchiveChapter(sub.id,ch.id):app.updateUnit(sub.id,unit.id,{archived:!unit.archived}),!!ch&&!!unit.archived)}
+    {!topic&&item((ch?ch.archived:unit.archived)?'Restore':'Archive',()=>ch?app.toggleArchiveChapter(sub.id,ch.id):app.updateUnit(sub.id,unit.id,{archived:!unit.archived}),!!library&&!!sub.archived||!!ch&&!!unit.archived)}
     {ch&&item('Delete',()=>topic?confirm(n):remove(ch))}
    </ActionMenu>
   </div>
@@ -324,7 +338,7 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
    <Menu.Item onSelect={()=>{visibility({});setSizing({})}}>Reset columns</Menu.Item></>}
  </ActionMenu>;
  return <div ref={wrap} className="sy-work" data-dense={dense} data-selecting={!!chosen.length}>
-  <div className="sy-bar">
+  {!library&&<div className="sy-bar">
     <label className="sy-search"><Search/><input type="search" aria-label="Search chapters" placeholder="Search syllabus" value={query} onChange={e=>search(e.target.value)}/></label>
     <Popover><PopoverTrigger asChild><Button aria-label="Filters" variant="outline" size="sm"><Funnel/>Filters{count>0&&<b>{count}</b>}</Button></PopoverTrigger>
      <PopoverContent className="sy-filter" align="start">
@@ -348,12 +362,12 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
       <Menu.Item onSelect={exportFile}><Download/>Export syllabus JSON</Menu.Item>
       <Menu.Item onSelect={()=>select(all.map(n=>n.id))} disabled={!all.length}><CheckSquare/>Select all chapters</Menu.Item>
     </ActionMenu>
-  </div>
-  {searching&&<div className="sy-info">{all.length} chapters
+  </div>}
+  {!library&&searching&&<div className="sy-info">{all.length} chapters
    {searching&&<button onClick={clear}>Clear search and filters <X/></button>}
   </div>}
   {!!chosen.length&&<div className="sy-info">{chosen.length} selected
-   <button onClick={()=>{chosen.forEach(n=>{if(!n.unit.archived)app.toggleArchiveChapter(sub.id,n.ch!.id)});select([])}} disabled={chosen.some(n=>n.unit.archived)}>{archived?'Restore':'Archive'} selected</button>
+   <button onClick={()=>{chosen.forEach(n=>{if(!n.unit.archived)app.toggleArchiveChapter(sub.id,n.ch!.id)});select([])}} disabled={!!library&&!!sub.archived||chosen.some(n=>n.unit.archived)}>{archived?'Restore':'Archive'} selected</button>
    <button onClick={()=>select([])}>Clear selection</button>
   </div>}
   {draft?.kind==='unit'&&entryForm()}
@@ -377,6 +391,6 @@ export function SyllabusWorkspace({sub,target,clearTarget,add,open,edit,remove}:
     <AlertDialog.Cancel asChild><Button variant="outline">Cancel</Button></AlertDialog.Cancel>
     <AlertDialog.Action asChild><Button variant="destructive" onClick={()=>app.deleteTopic(sub.id,danger.ch!.id,danger.topic!.id)}>Delete</Button></AlertDialog.Action>
    </AlertDialog.Content></AlertDialog.Portal></AlertDialog.Root>}
-  <SyllabusDeepImportModal open={importing} onClose={()=>showImport(false)} defaultSubjectId={sub.id}/>
+  {!library&&<SyllabusDeepImportModal open={importing} onClose={()=>showImport(false)} defaultSubjectId={sub.id}/>}
  </div>
 }

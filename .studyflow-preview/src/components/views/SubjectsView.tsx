@@ -708,9 +708,9 @@ export const SubjectsView: React.FC = () => {
 
   const unitHeader = (count:number,collapsed:boolean,toggle:()=>void) => (
     <>
-    <div className={viewMode==='list' ? 'unit-tools lesson-head' : 'unit-tools'}>
+    <div className="unit-tools">
       <div className="unit-heading">
-        {column('name','Chapter',collapsed ? toggle : undefined)}
+        {viewMode==='grid'&&column('name','Chapter',collapsed ? toggle : undefined)}
         <span>{count} {count===1?'unit':'units'}</span>
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger className="status-filter" aria-label="Filter by chapter status" title="Filter by chapter status" data-active={!!status}><Funnel/>{status || "All statuses"}<ChevronDown/></DropdownMenu.Trigger>
@@ -729,12 +729,12 @@ export const SubjectsView: React.FC = () => {
         {status && <button className="status-reset" onClick={()=>filterStatus('')} aria-label="Clear status filter"><X/></button>}
         {count>0 && <Button variant="ghost" size="sm" onClick={toggle}>{collapsed?'Expand all':'Collapse all'}</Button>}
       </div>
-      {column('topics','Topics',collapsed ? toggle : undefined)}
+      {viewMode==='grid'&&<>{column('topics','Topics',collapsed ? toggle : undefined)}
       <div className="progress-heading">
         {column('progress','Progress',collapsed ? toggle : undefined)}
       </div>
       {column('rating','Confidence',collapsed ? toggle : undefined)}
-      {viewMode==='list' && <span>Actions</span>}
+      </>}
     </div>
     </>
   );
@@ -862,6 +862,11 @@ export const SubjectsView: React.FC = () => {
     return units.length ? [{ subject, units }] : [];
   });
   const keys = groups.flatMap(g => g.units.map(u => u.key));
+  const toggleLibraryUnit = (key:string) => setLibraryOverrides(previous=>{
+    const next = new Set(previous);
+    if(next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
   const allFolded = keys.length > 0 && keys.every(key => defaultOpen === libraryOverrides.has(key));
 
   const today = localDay();
@@ -1052,16 +1057,30 @@ export const SubjectsView: React.FC = () => {
                 <h2>{subject.name}</h2>
                 <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
               </header>
-              {units.map(({unit, key, title, number, available, chapters}) => {
+              {viewMode==='list' ? (
+                <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading chapters"><div/><div/></div>}>
+                  <SyllabusWorkspace sub={subject}
+                    library={{
+                      order:new Map(units.flatMap(u=>u.chapters).map((ch,i)=>[ch.id,i])),
+                      archived:archiveFilter==='archived',filtered:defaultOpen,sort,descending,
+                      unitOpen:id=>defaultOpen!==libraryOverrides.has(JSON.stringify([subject.id,id])),
+                      toggleUnit:id=>toggleLibraryUnit(JSON.stringify([subject.id,id])),
+                      onSort:(next,desc)=>{
+                        setSort(next);setDescending(desc);
+                        if(allFolded&&next!=='order')setLibraryOverrides(toggleAll(keys,true));
+                      }
+                    }}
+                    add={unit=>openAddChapterModal(subject.id,unit)}
+                    open={id=>showChapter({subjectId:subject.id,id})}
+                    edit={ch=>openEditChapterModal(subject.id,ch)}
+                    remove={chapter=>setDeleteTarget({kind:'chapter',subjectId:subject.id,chapter})}/>
+                </React.Suspense>
+              ) : units.map(({unit, key, title, number, chapters}) => {
                 const stats = calculateSubjectProgress(chapters);
                 const expanded = defaultOpen !== libraryOverrides.has(key);
                 return <section key={key} className="chapter-unit">
                   <div className="unit-bar">
-                    <button type="button" aria-expanded={expanded} onClick={() => {
-                      const copy = new Set(libraryOverrides);
-                      if (copy.has(key)) copy.delete(key); else copy.add(key);
-                      setLibraryOverrides(copy);
-                    }}>
+                    <button type="button" aria-expanded={expanded} onClick={()=>toggleLibraryUnit(key)}>
                       <ChevronRight /><b><span className="sr-only">Unit </span>{String(number).padStart(2,'0')}</b><strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
                       <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>
                       <span className="unit-meter" title={`${stats.completed}/${stats.total} topics`}><Progress value={stats.percent} aria-label={title}/><span>{stats.percent}%</span></span>
@@ -1070,8 +1089,8 @@ export const SubjectsView: React.FC = () => {
                       aria-label={`Add chapter to ${title}`} title="Add chapter to this unit"
                       onClick={() => openAddChapterModal(subject.id, unit.id)}><Plus /></Button>}
                   </div>
-                  {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
-                    {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} open={rating=>showChapter({subjectId:subject.id,id:ch.id,rating})} grid={viewMode === 'grid'}
+                  {expanded && <div className="lesson-grid">
+                    {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} open={rating=>showChapter({subjectId:subject.id,id:ch.id,rating})} grid
                       edit={() => openEditChapterModal(subject.id, ch)}
                       remove={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />)}
                   </div>}

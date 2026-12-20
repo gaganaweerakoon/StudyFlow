@@ -768,3 +768,9 @@ header.subject-heading .work-actions{margin-left:4px;gap:4px}
  .course-home>header.work-header::before{content:"";position:absolute;bottom:100%;height:var(--density-pad);inset-inline:0;background:var(--bg-canvas)}
  main:has(.course-home){scroll-padding-top:92px}
 }
+.chapter-library .sy-work{color:var(--text-primary);font-size:14px}
+.chapter-library .sy-frame{scroll-margin-top:90px}
+@media(min-width:1024px){
+ .chapter-library .sy-table th{top:56px}
+ .chapter-library .sy-table tr{scroll-margin-top:16px}
+}
