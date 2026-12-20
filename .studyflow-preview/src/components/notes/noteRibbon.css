@@ -52,3 +52,33 @@
   .note-document-header > div:last-child button > span { display: none; }
   .note-document-header > div:first-child > span { display: none; }
 }
+
+.note-workspace { box-shadow: var(--shadow-subtle) }
+.note-library h1 { font-size: 1.25rem; letter-spacing: -.035em; font-weight: 700 }
+.note-list { padding: 8px; min-height: 110px }
+.note-list > button { border: 1px solid transparent; padding: 10px; border-radius: 10px; margin-bottom: 4px }
+.note-list > button:hover { background: var(--bg-surface-hover) }
+.note-list > button[aria-current] {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-subtle);
+}
+.note-workspace .note-document-header { padding-block: 10px }
+.note-workspace .note-document-header input { font-size: 1.125rem; padding: 3px; border-radius: 5px }
+.note-workspace .note-document-header [data-state=open] { background: var(--accent-soft); color: var(--ink) }
+.note-workspace .note-ribbon [data-slot=tabs-trigger],
+.note-workspace #note-right-panel [data-slot=tabs-trigger] { padding-inline: 9px }
+.note-workspace .note-commands select { border-radius: 7px; font-size: .8125rem }
+.note-workspace textarea[aria-label="Note markdown editor"]:focus-visible { outline-offset: 5px; outline-width: 1px; border-radius: 4px }
+.work.note-popover {
+  max-width: calc(100vw - 24px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  border-radius: 12px;
+  z-index: 70;
+}
+.note-popover :is(button,select) { font-size: .8125rem }
+@container document (max-width: 640px) {
+  .note-workspace .note-ribbon [data-slot=tabs-trigger] { padding-inline: 7px }
+  .note-document-header > div:first-child { flex-basis: 100% }
+}

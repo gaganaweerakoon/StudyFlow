@@ -1,3 +1,4 @@
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import React, { useRef, useState } from 'react';
 import {
   AlignCenter,
@@ -191,80 +192,28 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
 
       {/* Ribbon Tab Strip */}
       <div className="px-3 py-1 flex flex-wrap items-center justify-between gap-1">
-        <div className="flex items-center gap-1" role="tablist" aria-label="Ribbon tabs">
-          {(
-            [
-              { id: 'home', label: 'Home' },
-              { id: 'insert', label: 'Insert' },
-              { id: 'draw', label: 'Draw' },
-              { id: 'view', label: 'View' },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id && showCommands;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => handleTabClick(tab.id)}
-                className="px-2.5 h-8 rounded-md text-[13px] font-semibold tracking-tight transition-colors cursor-pointer"
-                style={
-                  active
-                    ? {
-                        backgroundColor: 'var(--bg-surface)',
-                        color: 'var(--accent-text)',
-                        border: '1px solid var(--border-subtle)',
-                      }
-                    : { color: 'var(--text-secondary)' }
-                }
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
+        <Tabs value={showCommands ? activeTab : ''} onValueChange={tab => handleTabClick(tab as RibbonTab)}>
+          <TabsList aria-label="Ribbon tabs">
+            <TabsTrigger value="home">Home</TabsTrigger>
+            <TabsTrigger value="insert">Insert</TabsTrigger>
+            <TabsTrigger value="draw" onClick={() => {
+              if (showCommands && activeTab === 'draw' && !drawActive) onToggleDrawActive(true);
+            }}>Draw</TabsTrigger>
+            <TabsTrigger value="view">View</TabsTrigger>
+          </TabsList>
+        </Tabs>
         <div className="flex items-center gap-1.5">
-          {/* Quick Edit / Split / Preview pill always accessible */}
-          <div
-            className="inline-flex items-center p-0.5 rounded-md"
-            style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}
-          >
-            {(
-              [
-                { id: 'edit', label: 'Edit', icon: Pencil },
-                { id: 'split', label: 'Split', icon: Columns2 },
-                { id: 'preview', label: 'Read', icon: Eye },
-              ] as const
-            ).map((m) => {
-              const Icon = m.icon;
-              const active = viewMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setOpenPopover(null);
-                    if (m.id === 'preview' && drawActive) onToggleDrawActive(false);
-                    onChangeViewMode(m.id);
-                  }}
-                  className={`px-2 h-7 rounded text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer ${
-                    m.id === 'split' ? 'hidden xl:inline-flex' : ''
-                  }`}
-                  style={{
-                    backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
-                  }}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{m.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
+          <Tabs value={viewMode} onValueChange={mode => {
+            setOpenPopover(null);
+            if (mode === 'preview' && drawActive) onToggleDrawActive(false);
+            onChangeViewMode(mode as typeof viewMode);
+          }}>
+            <TabsList aria-label="Note view">
+              <TabsTrigger value="edit"><Pencil />Edit</TabsTrigger>
+              <TabsTrigger value="split" className="hidden xl:inline-flex"><Columns2 />Split</TabsTrigger>
+              <TabsTrigger value="preview"><Eye />Read</TabsTrigger>
+            </TabsList>
+          </Tabs>
           <button
             type="button"
             onClick={() => {

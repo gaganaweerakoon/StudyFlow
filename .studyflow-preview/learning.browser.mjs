@@ -83,3 +83,38 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.getByLabel('Note title', { exact: true }).waitFor();
   assert.equal(await p.getByLabel('Note title', { exact: true }).inputValue(), 'පරීක්ෂණ Test chapter');
 });
+
+test('Notes retain edits across switching and reload, math preview, ribbon and drawer actions', async t => {
+  const p = await open(t, 'notes');
+  await button(p, 'Create new note').click();
+  const title = p.getByLabel('Note title', { exact: true });
+  const body = p.getByLabel('Note markdown editor');
+  const name = 'රසායන විද්‍යාව · Notes review';
+  await title.fill(name);
+  await body.fill('**Mass** $m = 2$');
+  await p.getByText('Laws of motion', { exact: true }).click();
+  await p.getByText(name, { exact: true }).click();
+  assert.equal(await body.inputValue(), '**Mass** $m = 2$');
+  await p.reload();
+  await p.getByText(name, { exact: true }).click();
+  assert.equal(await body.inputValue(), '**Mass** $m = 2$');
+  await tab(p, 'Split').click();
+  await p.locator('.katex').first().waitFor();
+  await tab(p, 'Read').click();
+  await tab(p, 'Edit').click();
+  await tab(p, 'Draw').click();
+  await button(p, 'Undo stroke').waitFor();
+  await tab(p, 'Home').click();
+  await button(p, 'Files and PDF').click();
+  await p.keyboard.press('Escape');
+  await button(p, 'Close files drawer').waitFor({ state: 'hidden' });
+  await button(p, 'Delete note').click();
+  await button(p, 'Cancel').click();
+  await p.setViewportSize({width: 390, height: 844});
+  await button(p, 'Properties').click();
+  const props = p.getByRole('dialog', { name: 'Note Properties' });
+  const rect = await props.boundingBox();
+  assert.ok(rect.x >= 0 && rect.x + rect.width <= 390);
+  await p.keyboard.press('Escape');
+  await checkWidth(p);
+});

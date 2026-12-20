@@ -1,3 +1,6 @@
+import { revealScroll } from '../ui/quietScroll';
+import { Button } from '../ui/button';
+import { Plus } from 'lucide-react';
 import { playSessionStartChime } from '../../utils/soundAlert';
 import { useState } from 'react';
 import { Folder } from 'lucide-react';
@@ -19,7 +22,7 @@ export function NoteFolderTree({ folderId, select }: {
     const active = folderId === id && scope.subjectId === target.subjectId && scope.unitId === target.unitId;
     return <button type="button" key={id === 'fld-all' ? target.unitId ?? target.subjectId : id}
       aria-pressed={active} title={label}
-      className={'flex w-full items-center gap-2 px-2 py-1 rounded text-left text-xs ' + (active ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hover:bg-[var(--bg-surface-hover)]')}
+      className={'flex w-full items-center gap-2 px-2 py-1.5 rounded-md text-left text-[13px] ' + (active ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'hover:bg-[var(--bg-surface-hover)]')}
       onClick={() => { select(target, id); setEditing(undefined); }}>
       <Folder size={14} className="shrink-0" /><span className="truncate">{label}</span>
     </button>;
@@ -29,7 +32,7 @@ export function NoteFolderTree({ folderId, select }: {
       .map(f => row(f.name, { subjectId: subjectId ?? '', unitId }, f.id));
   }
   return <nav aria-label="Note folders" className="px-2 py-2 border-b border-[var(--border-subtle)]">
-    <div className="lg:max-h-52 lg:overflow-y-auto">
+    <div onScroll={revealScroll} className="quiet-scroll lg:max-h-52 lg:overflow-y-auto">
       {row('All notes', { subjectId: '' })}
       {subjects.map(s => <div key={s.id}>
         {row(s.name, { subjectId: s.id })}
@@ -44,10 +47,10 @@ export function NoteFolderTree({ folderId, select }: {
       {customRows()}
     </div>
     <div className="flex gap-3 px-2 pt-2 text-xs">
-      <button onClick={() => { setName(''); setEditing('new'); }}>+ Folder</button>
-      {currentName && <button onClick={() => { setName(currentName); setEditing('rename'); }}>Rename</button>}
+      <Button variant="ghost" size="sm" onClick={() => { setName(''); setEditing('new'); }}><Plus />Folder</Button>
+      {currentName && <Button variant="ghost" size="sm" onClick={() => { setName(currentName); setEditing('rename'); }}>Rename</Button>}
     </div>
-    {editing && <form className="p-2 space-y-1 text-xs" onSubmit={event => {
+    {editing && <form onKeyDown={e => { if (e.key === 'Escape') setEditing(undefined); }} className="p-2 space-y-1 text-xs"  onSubmit={event => {
       event.preventDefault();
       const title = name.trim();
       if (!title) return;

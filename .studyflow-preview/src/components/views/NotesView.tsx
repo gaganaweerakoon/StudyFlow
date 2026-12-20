@@ -1,3 +1,7 @@
+import { Button } from '../ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Finder, Modes, SubjectTag, WorkDialog } from '../work/Controls';
+import { revealScroll } from '../ui/quietScroll';
 import { buildExcerptPrompt, excerptFromSelection, excerptFromText, MAX_NOTE_EXCERPT, selectionActions, type NoteExcerpt, type SelectionAction } from '../../utils/noteSelection';
 import { NoteFolderTree } from './NoteFolderTree';
 import { SyllabusLinkPicker } from '../syllabus/SyllabusLinkPicker';
@@ -22,7 +26,6 @@ import {
   Pencil,
   Pin,
   Plus,
-  Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -139,6 +142,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [selectedExcerpt, setSelectedExcerpt] = useState<NoteExcerpt>();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
   const rightFileInputRef = useRef<HTMLInputElement>(null);
 
   const scopeSubject = subjects.find(subject => subject.id === notesSyllabusScope.subjectId);
@@ -185,16 +189,17 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   // Dismiss modals / popovers / distraction-free mode on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (deleteConfirmOpen) setDeleteConfirmOpen(false);
-      else if (propsPopoverOpen) setPropsPopoverOpen(false);
-      else if (pipPopoverOpen) setPipPopoverOpen(false);
+      if (e.key !== 'Escape' || e.defaultPrevented || pendingImport || deleteConfirmOpen || propsPopoverOpen || pipPopoverOpen) return;
+      if (rightPanelOpen) {
+        setRightPanelOpen(false);
+        drawerTrigger.current?.focus();
+      }
       else if (drawActive) setDrawActive(false);
       else if (distractionFree) setDistractionFree(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [deleteConfirmOpen, propsPopoverOpen, pipPopoverOpen, drawActive, distractionFree]);
+  }, [pendingImport, deleteConfirmOpen, propsPopoverOpen, pipPopoverOpen, rightPanelOpen, drawActive, distractionFree]);
 
   // Dynamically load Unicode Noto fonts when non-Latin scripts appear in the note
   const noteFullText = `${activeNote?.title ?? ''}\n${activeNote?.content ?? ''}\n${
@@ -716,8 +721,8 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
     <div
       className={
         distractionFree
-          ? 'fixed inset-0 z-50 flex flex-col overflow-hidden'
-          : 'rounded-xl overflow-hidden flex flex-col lg:flex-row lg:h-[calc(100vh-36px)] min-h-[580px] relative'
+          ? 'work note-workspace fixed inset-0 z-50 flex flex-col overflow-hidden'
+          : 'work note-workspace rounded-xl overflow-hidden flex flex-col lg:flex-row lg:h-[calc(100vh-36px)] min-h-[580px] relative'
       }
       style={{
         backgroundColor: 'var(--bg-surface)',
@@ -727,7 +732,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {/* PANEL 1: Folders + Notes List (hidden in Distraction-Free mode) */}
       {!distractionFree && (
         <div
-          className="w-full lg:w-64 xl:w-72 shrink-0 flex flex-col max-h-64 overflow-y-auto lg:max-h-none"
+          onScroll={revealScroll} className="note-library quiet-scroll w-full lg:w-64 xl:w-72 shrink-0 flex flex-col max-h-64 overflow-y-auto lg:max-h-none"
           style={{
             backgroundColor: 'var(--bg-sidebar)',
             borderRight: '1px solid var(--border-subtle)',
@@ -738,47 +743,12 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
             <h1 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
               Notes
             </h1>
-            <button
-              type="button"
-              onClick={() => {
-                createScopedNote();
-              }}
-              aria-label="Create new note"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium transition-opacity hover:opacity-95 whitespace-nowrap shrink-0"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> New Note
-            </button>
+            <Button size="sm" onClick={createScopedNote} aria-label="Create new note"><Plus />New Note</Button>
           </div>
           {localPdfPreviewEnabled && <React.Suspense fallback={null}>
             <NotesPdfLocalPreviewEntry testPorts={pdfPreviewTestPorts} />
           </React.Suspense>}
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search notes…"
-              aria-label="Search notes"
-              className="w-full h-8 pl-8 pr-7 rounded-lg text-[12px]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          <Finder value={searchQuery} onChange={setSearchQuery} label="Search notes" placeholder="Search notes…" />
           <div className="space-y-1">
             {scopeSubject && <select aria-label="Filter notes by chapter" value={notesSyllabusScope.chapterId ?? ''} onChange={e=>setNotesSyllabusScope({...notesSyllabusScope,chapterId:e.target.value || undefined})} className="w-full text-xs rounded px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)]"><option value="">All chapters</option>{groups.filter(({unit})=>!notesSyllabusScope.unitId || unit.id===notesSyllabusScope.unitId).flatMap(({chapters})=>chapters.map(ch=><option key={ch.id} value={ch.id}>{formatChapterTitle(scopeSubject, ch)}</option>))}</select>}
           </div>
@@ -790,7 +760,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
         }} />
 
         {/* Notes List */}
-        <div className="flex-none lg:flex-1 lg:overflow-y-auto divide-y divide-[var(--border-subtle)]">
+        <div onScroll={revealScroll} className="note-list quiet-scroll flex-none lg:flex-1 lg:overflow-y-auto">
           {filteredNotes.length === 0 ? (
             <div className="p-5 text-center space-y-2">
               <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">
@@ -810,24 +780,11 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   key={n.id}
                   type="button"
                   onClick={() => setSelectedNoteId(n.id)}
-                  className="w-full p-3 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
-                  style={{
-                    backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
-                  }}
+                  aria-current={active ? 'true' : undefined}
+                  className="w-full text-left"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="inline-flex items-center gap-1.5 text-[11px] font-medium truncate"
-                      style={{ color: sub?.color ?? 'var(--text-muted)' }}
-                    >
-                      {sub && (
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: sub.color }}
-                        />
-                      )}
-                      {sub?.code ?? 'General'}
-                    </span>
+                    <SubjectTag subject={sub} />
                     <span className="flex items-center gap-1.5 shrink-0">
                       {fileCount > 0 && (
                         <span className="inline-flex items-center gap-0.5 text-[10.5px] text-[var(--text-muted)] tabular-nums">
@@ -840,11 +797,11 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   </div>
                   <div
                     dir="auto"
-                    className="text-[12.5px] font-semibold text-[var(--text-primary)] line-clamp-1 mt-0.5"
+                    title={n.title} className="text-sm font-semibold text-[var(--text-primary)] line-clamp-2 mt-1 break-words"
                   >
                     {n.title || 'Untitled Note'}
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">{syllabusLinkLabels(sub,n.syllabusLinks).join(' · ') || n.updatedAt}</div>
+                  <div title={syllabusLinkLabels(sub,n.syllabusLinks).join(' · ')} className="text-xs text-[var(--text-muted)] mt-0.5 truncate">{syllabusLinkLabels(sub,n.syllabusLinks).join(' · ') || n.updatedAt}</div>
                 </button>
               );
             })
@@ -870,11 +827,11 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   updateNote(activeNote.id, { title: e.target.value, updatedAt: 'Just now' })
                 }
                 placeholder="Untitled Note…"
-                aria-label="Note title"
+                aria-label="Note title" title={activeNote.title}
                 className="flex-1 min-w-0 bg-transparent text-[16px] font-semibold tracking-tight text-[var(--text-primary)] focus:outline-none truncate"
                 style={{ fontFamily: noteFontFamily }}
               />
-              <span className="hidden md:inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] shrink-0 tabular-nums">
+              <span role="status" className="hidden md:inline-flex items-center gap-1 text-[12px] text-[var(--text-muted)] shrink-0 tabular-nums">
                 <Check className="w-3 h-3 text-emerald-500" />
                 {saveState} · {wordCount}w
               </span>
@@ -896,31 +853,15 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               )}
 
               {/* Properties Popover Trigger (replaces permanent metadata clutter) */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPropsPopoverOpen((o) => !o);
-                    setPipPopoverOpen(false);
-                  }}
-                  aria-expanded={propsPopoverOpen}
-                  className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium transition-colors cursor-pointer"
-                  style={
-                    propsPopoverOpen
-                      ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent-border)' }
-                      : { backgroundColor: 'var(--bg-surface-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }
-                  }
-                  title="Note properties, subject, folder & syllabus links"
-                >
+              <Popover open={propsPopoverOpen} onOpenChange={setPropsPopoverOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" aria-label="Properties">
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Properties</span>
-                </button>
-
-                {propsPopoverOpen && (
-                  <div
-                    role="dialog"
-                    aria-label="Note Properties"
-                    className="absolute right-0 top-9 z-40 w-80 rounded-xl p-3.5 space-y-3"
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" collisionPadding={12} onScroll={revealScroll}
+                  aria-label="Note Properties" className="work note-popover quiet-scroll w-80 space-y-3 p-3.5"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',
@@ -994,40 +935,23 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                         {originalFontName && <div>Source font: {originalFontName}</div>}
                       </div>
                     </div>
-                  </div>
-                )}
-              </div>
+                </PopoverContent>
+              </Popover>
 
               {/* Study with Pip Popover Trigger */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPipPopoverOpen((o) => !o);
-                    setPropsPopoverOpen(false);
-                  }}
-                  aria-expanded={pipPopoverOpen}
-                  className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium transition-colors cursor-pointer"
-                  style={
-                    pipPopoverOpen
-                      ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent-border)' }
-                      : { backgroundColor: 'var(--bg-surface-subtle)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }
-                  }
-                  title="Study with Pip actions for this note"
-                >
+              <Popover open={pipPopoverOpen} onOpenChange={setPipPopoverOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" aria-label="Study with Pip">
                   {aiAction ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent)' }} />
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                   )}
                   <span className="hidden sm:inline">Pip</span>
-                </button>
-
-                {pipPopoverOpen && (
-                  <div
-                    role="dialog"
-                    aria-label="Study with Pip"
-                    className="absolute right-0 top-9 z-40 w-64 rounded-xl p-2.5 space-y-1"
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" collisionPadding={12} onScroll={revealScroll}
+                  aria-label="Study with Pip" className="work note-popover quiet-scroll w-64 space-y-1 p-2"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',
@@ -1103,15 +1027,14 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                       <ListTodo className="w-3.5 h-3.5 text-[var(--accent)]" />
                       <span>Extract Study Tasks</span>
                     </button>
-                  </div>
-                )}
-              </div>
+                </PopoverContent>
+              </Popover>
 
               {/* Temporary Files & PDF Drawer Toggle */}
               <button
                 type="button"
                 onClick={() => setRightPanelOpen((o) => !o)}
-                aria-expanded={rightPanelOpen}
+                ref={drawerTrigger} aria-label="Files and PDF" aria-expanded={rightPanelOpen}
                 aria-controls="note-right-panel"
                 className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium transition-colors cursor-pointer"
                 style={
@@ -1235,7 +1158,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
           >
             {(viewMode === 'edit' || viewMode === 'split') && (
               <div
-                className={`flex-1 min-w-0 flex flex-col overflow-y-auto ${
+                onScroll={revealScroll} className={`quiet-scroll flex-1 min-w-0 flex flex-col overflow-y-auto ${
                   viewMode === 'split' ? 'border-r border-[var(--border-subtle)]' : ''
                 }`}
               >
@@ -1251,7 +1174,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     onMouseUp={handleSyncSelection}
                     placeholder="Start writing in Markdown, use the ribbon above for formatting, math, tables, or drawings, or open Files to attach a PDF…"
                     aria-label="Note markdown editor"
-                    className="flex-1 w-full min-h-[360px] resize-none bg-transparent leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                    onScroll={revealScroll} className="quiet-scroll flex-1 w-full min-h-[360px] resize-none bg-transparent leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                     style={{
                       fontFamily: noteFontFamily,
                       fontSize: `${Math.round((editorPrefs.fontSize * editorPrefs.zoomPercent) / 100)}px`,
@@ -1262,7 +1185,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
             )}
 
             {aiPreview && aiPreview.noteId === activeNote.id && (
-              <section aria-label="AI rewrite preview" className="flex-1 min-w-0 overflow-y-auto px-6 py-5 border-l border-[var(--border-subtle)]">
+              <section aria-label="AI rewrite preview" onScroll={revealScroll} className="quiet-scroll flex-1 min-w-0 overflow-y-auto px-6 py-5 border-l border-[var(--border-subtle)]">
                 <div className="flex flex-wrap items-center gap-3 mb-4">
                   <h2 className="font-semibold">{aiPreview.label} preview</h2>
                   <button type="button" onClick={applyAiPreview} className="rounded-md px-3 py-1 bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer">
@@ -1277,7 +1200,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
             )}
 
             {(viewMode === 'preview' || viewMode === 'split') && (
-              <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
+              <div onScroll={revealScroll} className="quiet-scroll flex-1 min-w-0 overflow-y-auto px-6 py-5">
                 {normalizedPreviewMarkdown ? (
                   <article
                     className={`note-markdown ${pageWidthClass}`}
@@ -1405,40 +1328,11 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
           />
 
           <div
-            className="px-3 py-2 shrink-0 flex items-center justify-between gap-2"
+            className="px-3 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2"
             style={{ borderBottom: '1px solid var(--border-subtle)' }}
           >
-            <div
-              className="flex items-center gap-0.5 p-0.5 rounded-lg text-[11.5px]"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setRightTab('pdf')}
-                className="px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer"
-                style={{
-                  backgroundColor: rightTab === 'pdf' ? 'var(--accent-soft)' : 'transparent',
-                  color: rightTab === 'pdf' ? 'var(--accent)' : 'var(--text-muted)',
-                }}
-              >
-                PDF &amp; MD
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab('resources')}
-                className="px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap tabular-nums cursor-pointer"
-                style={{
-                  backgroundColor: rightTab === 'resources' ? 'var(--accent-soft)' : 'transparent',
-                  color: rightTab === 'resources' ? 'var(--accent)' : 'var(--text-muted)',
-                }}
-              >
-                Files ({totalResourceCount})
-              </button>
-            </div>
-
+            <Modes label="Note resources" value={rightTab} onChange={v => setRightTab(v as 'pdf' | 'resources')}
+              choices={[['pdf', 'PDF & MD'], ['resources', `Files (${totalResourceCount})`]]} />
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -1457,7 +1351,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               </button>
               <button
                 type="button"
-                onClick={() => setRightPanelOpen(false)}
+                onClick={() => { setRightPanelOpen(false); drawerTrigger.current?.focus(); }}
                 aria-label="Close files drawer"
                 className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
               >
@@ -1480,7 +1374,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               />
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4">
+            <div onScroll={revealScroll} className="quiet-scroll flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4">
               {/* Apparent Top Action Controls */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -1771,22 +1665,8 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
 
       {/* In-App Delete Note Confirmation Modal (no window.confirm) */}
       {deleteConfirmOpen && activeNote && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
-          onClick={() => setDeleteConfirmOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Delete note confirmation"
-            className="w-full max-w-sm rounded-xl p-5 space-y-4"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              boxShadow: 'var(--shadow-floating)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
+        <WorkDialog label="Delete note confirmation" onDismiss={() => setDeleteConfirmOpen(false)}>
+          <div className="p-5 space-y-4">
             <div className="space-y-1.5">
               <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
                 Delete note?
@@ -1818,7 +1698,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               </button>
             </div>
           </div>
-        </div>
+        </WorkDialog>
       )}
     </div>
   );
