@@ -43,7 +43,7 @@ export function NoteFilters({library,children}:{library:ReturnType<typeof useNot
             {order==='Pinned first'?<ArrowUpDown/>:order==='Title Z–A'?<ArrowDownZA/>:<ArrowDownAZ/>}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="work w-44 p-1" align="end">
+        <PopoverContent className="work note-popover w-44 p-1" align="end">
           {orders.map(o=><Button key={o} variant="ghost" className="w-full justify-between" aria-pressed={order===o}
             onClick={()=>{setOrder(o);setOpen(false)}}>{o}{order===o&&<Check/>}</Button>)}
         </PopoverContent>

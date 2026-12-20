@@ -242,7 +242,7 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   assert.equal(await same.locator('.sy-scale button').nth(3).getAttribute('aria-pressed'),'true');
 });
 
-test('Notes retain edits across switching and reload, math preview, ribbon and drawer actions', async t => {
+test('Notes retain edits across switching and reload, math preview, ribbon and dialog actions', async t => {
   const p = await open(t, 'notes');
   await button(p, 'Create new note').click();
   const title = p.getByLabel('Note title', { exact: true });
@@ -265,7 +265,7 @@ test('Notes retain edits across switching and reload, math preview, ribbon and d
   await tab(p, 'Home').click();
   await button(p, 'Files and PDF').click();
   await p.keyboard.press('Escape');
-  await button(p, 'Close files drawer').waitFor({ state: 'hidden' });
+  await button(p, 'Close files dialog').waitFor({ state: 'hidden' });
   await button(p, 'Delete note').click();
   await button(p, 'Cancel').click();
   await p.setViewportSize({width: 390, height: 844});

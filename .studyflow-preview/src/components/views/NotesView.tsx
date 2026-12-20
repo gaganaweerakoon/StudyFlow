@@ -113,7 +113,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [foldersOpen,setFoldersOpen] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<EditorViewMode>('edit');
-  // Temporary files/PDF slide-over drawer (no permanent right sidebar!)
+  // Files and PDF dialog
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'pdf' | 'resources'>('pdf');
   const [propsPopoverOpen, setPropsPopoverOpen] = useState(false);
@@ -147,7 +147,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [selectedExcerpt, setSelectedExcerpt] = useState<NoteExcerpt>();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const filesTrigger = useRef<HTMLButtonElement>(null);
   const rightFileInputRef = useRef<HTMLInputElement>(null);
 
   const scopeSubject = subjects.find(subject => subject.id === notesSyllabusScope.subjectId);
@@ -187,10 +187,10 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   // Dismiss modals / popovers / distraction-free mode on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || pendingImport || deleteConfirmOpen || propsPopoverOpen || pipPopoverOpen) return;
+      if (document.querySelector('dialog[open]') || e.key !== 'Escape' || e.defaultPrevented || pendingImport || deleteConfirmOpen || propsPopoverOpen || pipPopoverOpen) return;
       if (rightPanelOpen) {
         setRightPanelOpen(false);
-        drawerTrigger.current?.focus();
+        filesTrigger.current?.focus();
       }
       else if (drawActive) setDrawActive(false);
       else if (distractionFree) setDistractionFree(false);
@@ -990,7 +990,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               <button
                 type="button"
                 onClick={() => setRightPanelOpen((o) => !o)}
-                ref={drawerTrigger} aria-label="Files and PDF" aria-expanded={rightPanelOpen}
+                ref={filesTrigger} aria-label="Files and PDF" aria-expanded={rightPanelOpen}
                 aria-controls="note-right-panel"
                 className="inline-flex items-center gap-1 rounded-md px-2 h-7 text-[11.5px] font-medium transition-colors cursor-pointer"
                 style={
@@ -998,7 +998,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent-border)' }
                     : { backgroundColor: 'var(--bg-surface-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }
                 }
-                title="Open temporary Files & PDF panel"
+                title="Files and PDF"
               >
                 <Paperclip className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Files</span>
@@ -1259,16 +1259,10 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
         </div>
       )}
 
-      {/* Temporary Slide-Over Files & PDF Drawer (replaces permanent right sidebar) */}
-      {rightPanelOpen && activeNote && (
-        <aside
-          id="note-right-panel"
-          className="absolute inset-y-0 right-0 z-30 w-full max-w-[390px] min-w-0 flex flex-col overflow-hidden"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderLeft: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-floating)',
-          }}
+      {rightPanelOpen && activeNote && !pendingImport && (
+        <WorkDialog label="Files and PDF" onDismiss={()=>setRightPanelOpen(false)}>
+        <div id="note-right-panel" className="flex flex-col overflow-hidden"
+          data-preview={rightTab==='pdf' && !!activeNote.pdf} data-upload={rightTab==='pdf' && !activeNote.pdf}
           onDragOver={(e) => {
             e.preventDefault();
             setRightDragActive(true);
@@ -1321,8 +1315,8 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               </button>
               <button
                 type="button"
-                onClick={() => { setRightPanelOpen(false); drawerTrigger.current?.focus(); }}
-                aria-label="Close files drawer"
+                onClick={() => { setRightPanelOpen(false); filesTrigger.current?.focus(); }}
+                aria-label="Close files dialog"
                 className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1615,7 +1609,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               </div>
             </div>
           )}
-        </aside>
+        </div></WorkDialog>
       )}
 
       {/* Review, On-Demand AI Restructure & Destination Prompt Modal */}

@@ -12,17 +12,6 @@
 .note-commands button:has(> svg) { min-width: 36px; min-height: 36px; }
 .note-ribbon :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 
-.note-home, .note-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-.note-home { gap: 5px 12px; }
-.note-group + .note-group {
-  padding-inline-start: 12px;
-  border-inline-start: 1px solid var(--border-strong);
-}
 .note-commands[data-tab="insert"] button {
   flex-direction: column;
   min-width: 68px;
@@ -31,21 +20,7 @@
 }
 .note-commands[data-tab="insert"] svg { width: 24px; height: 24px; color: var(--accent-text); }
 
-/* Keep each command family together as the note list and editor change width. */
-@container document (max-width: 1140px) {
-  .note-home {
-    display: grid;
-    grid-template-columns: auto minmax(0, auto) auto;
-  }
-  .note-history { grid-row: span 2; flex-direction: column; }
-  .note-group:nth-child(3) { grid-row: 2; grid-column: 2; }
-  .note-group:nth-child(4) { grid-row: 1; grid-column: 3; }
-  .note-group select { min-width: 0; flex: 1 1 auto; }
-}
 @container document (max-width: 640px) {
-  .note-home { display: flex; gap: 5px 10px; }
-  .note-history { flex-direction: row; }
-  .note-group + .note-group { padding: 0; border: 0; }
   .note-commands, .note-ribbon > div:first-of-type { padding-inline: 6px; }
   .note-commands > span[aria-hidden] { display: none; }
   .note-commands button { min-width: 32px; }
@@ -74,3 +49,33 @@
   .note-workspace .note-ribbon [data-slot=tabs-trigger] { padding-inline: 7px }
   .note-document-header > div:first-child { flex-basis: 100% }
 }
+.note-commands[data-tab=home],.note-commands[data-tab=insert]{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.note-home{display:grid;grid-template-columns:54px minmax(310px,1fr) minmax(175px,.6fr);grid-template-rows:34px 34px auto;gap:3px 10px;flex:1;min-width:559px}
+.note-home .note-group{display:flex;align-items:center;justify-content:center;gap:2px;min-width:0}
+.note-group[aria-label="Text style"]{grid-area:1/2}
+.note-group[aria-label="Formatting"]{grid-area:2/2}
+.note-group[aria-label="Alignment"]{grid-area:1/3}
+.note-group[aria-label="Lists and indentation"]{grid-area:2/3}
+.note-home .note-history{grid-area:1/1/4;flex-direction:column;border-right:1px solid var(--border-subtle);padding-right:8px}
+.note-home:before,.note-home:after,.note-history:after{font-size:11px;color:var(--quiet);text-align:center;line-height:16px}
+.note-home:before{content:'Font & style';grid-area:3/2}
+.note-home:after{content:'Paragraph';grid-area:3/3}
+.note-history:after{content:'History'}
+.note-home .note-group button:has(svg){height:32px;min-height:32px;min-width:32px;width:32px;padding:5px}
+.note-home .note-group button svg{width:17px;height:17px}
+.note-home .note-group select{height:31px;min-width:0;flex:1;font-size:12px}
+.note-home .note-group select:last-child{flex:0 0 70px}
+.note-commands[data-tab=insert] button{flex:none}
+.work-modal:has(#note-right-panel){width:min(740px,calc(100vw - 24px))}
+#note-right-panel{height:min(440px,88dvh);background:var(--bg-surface)}
+#note-right-panel[data-preview=true]{height:88dvh}
+.note-insert{background:var(--bg-elevated);font-size:14px}
+.note-insert form{display:grid;grid-template-columns:1fr auto;gap:14px}
+.note-insert form :is(label,select){grid-column:1/-1;display:grid;gap:6px}
+.note-insert form input{width:100%}
+.note-insert form button{height:36px;font-size:13px;white-space:nowrap}
+.note-insert section>div{flex-wrap:wrap}
+.note-insert section>div>button{min-height:34px;font-size:13px}
+#note-right-panel[data-upload=true]{height:min(304px,88dvh)}
+#note-right-panel[data-upload=true] button[title^="Upload PDF"]{display:none}
+@media(max-width:540px){#note-right-panel[data-upload=true]{height:min(386px,88dvh)}}

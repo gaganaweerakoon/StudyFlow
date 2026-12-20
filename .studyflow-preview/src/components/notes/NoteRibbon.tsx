@@ -1,3 +1,5 @@
+import { WorkDialog } from '../work/Controls';
+import { CalendarDays, Omega, CaseUpper, CaseLower, X } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import React, { useRef, useState } from 'react';
 import {
@@ -52,7 +54,8 @@ const TEXT_COLORS = ['#F8FAFC', '#DC143C', '#F59E0B', '#10B981', '#38BDF8', '#A7
 const HIGHLIGHT_COLORS = ['#FACC15', '#34D399', '#38BDF8', '#F472B6', '#FB923C', '#A78BFA'];
 const DRAW_COLORS = ['#DC143C', '#38BDF8', '#10B981', '#FACC15', '#A78BFA', '#F8FAFC', '#0F172A'];
 const DRAW_SIZES = [2, 4, 7, 12];
-const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 22];
+const dialogTitles = {textColor:'Text color',highlight:'Highlight',link:'Insert link',table:'Insert table',equation:'Insert equation',callout:'Insert callout',symbol:'Insert symbol'};
+const FONT_SIZES = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
 
 interface NoteRibbonProps {
   activeTab: RibbonTab;
@@ -133,7 +136,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
   onInsertImageFile,
 }) => {
   const [openPopover, setOpenPopover] = useState<
-    null | 'textColor' | 'highlight' | 'link' | 'table' | 'equation' | 'callout'
+    null | 'textColor' | 'highlight' | 'link' | 'table' | 'equation' | 'callout' | 'symbol'
   >(null);
   const [linkLabel, setLinkLabel] = useState('');
   const [linkUrl, setLinkUrl] = useState('https://');
@@ -354,6 +357,8 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 >
                   <Highlighter className="w-5 h-5" />
                 </button>
+                <button type="button" title="Uppercase selection" aria-label="Uppercase selection" className={btnCls()} onClick={()=>onFormatAction({type:'changeCase',upper:true})}><CaseUpper/></button>
+                <button type="button" title="Lowercase selection" aria-label="Lowercase selection" className={btnCls()} onClick={()=>onFormatAction({type:'changeCase',upper:false})}><CaseLower/></button>
               </div>
               <div className="note-group" role="group" aria-label="Alignment">
 
@@ -451,6 +456,8 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 <MessageSquareQuote className="w-5 h-5" />
                 <span>Callout</span>
               </button>
+              <button type="button" className={btnCls()} onClick={()=>setOpenPopover('symbol')}><Omega/>Symbol</button>
+              <button type="button" className={btnCls()} onClick={()=>onFormatAction({type:'insertText',text:new Date().toLocaleDateString(undefined,{dateStyle:'medium'})})}><CalendarDays/>Date</button>
             </>
           )}
 
@@ -622,15 +629,18 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
         </div>
       )}
 
-      {/* Contextual Inline Popovers */}
       {showCommands && openPopover && (
-        <div
-          className="px-3 py-2 flex flex-wrap items-center gap-2 text-[12px]"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
+        <WorkDialog label={dialogTitles[openPopover]} onDismiss={()=>setOpenPopover(null)}>
+          <div className="note-insert">
+            <div className="flex items-center justify-between px-5 py-3">
+              <h2>{dialogTitles[openPopover]}</h2>
+              <button aria-label="Close dialog" onClick={()=>setOpenPopover(null)}><X size={18}/></button>
+            </div>
+            <section className="flex flex-wrap gap-2 items-center p-5">
+            {openPopover==='symbol' && Array.from('±×÷≈≠≤≥∞√∑∫πΔθλαβγμΩ°²³₀₁₂₃→⇌').map(text=>
+              <button key={text} className="size-9 rounded border hover:bg-[var(--accent-soft)]" onClick={()=>{
+                onFormatAction({type:'insertText',text});setOpenPopover(null);
+              }}>{text}</button>)}
           {openPopover === 'textColor' && (
             <>
               <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">Text color:</span>
@@ -680,13 +690,15 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 setOpenPopover(null);
               }}
             >
+              <label>Link text (optional)
               <input
                 type="text"
                 value={linkLabel}
                 onChange={(e) => setLinkLabel(e.target.value)}
                 placeholder="Link text (optional)"
                 className="h-7 px-2 rounded-md text-[12px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              />
+              /></label>
+              <label>Web address
               <input
                 type="url"
                 required
@@ -694,7 +706,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 onChange={(e) => setLinkUrl(e.target.value)}
                 placeholder="https://example.com"
                 className="h-7 px-2 rounded-md text-[12px] flex-1 min-w-[180px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              />
+              /></label>
               <button type="submit" className="h-7 px-3 rounded-md text-[11.5px] font-semibold bg-[var(--accent)] text-white cursor-pointer">
                 Insert Link
               </button>
@@ -725,7 +737,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                           setOpenPopover(null);
                         }}
                         aria-label={`Insert ${r} by ${c} table`}
-                        className="w-5 h-5 rounded-sm border cursor-pointer"
+                        onFocus={() => setTableHover({rows:r,cols:c})} className="size-8 rounded-sm border cursor-pointer"
                         style={{
                           backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
                           borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
@@ -759,13 +771,14 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 <option value="block">Block ($$)</option>
                 <option value="inline">Inline ($)</option>
               </select>
+              <label>LaTeX expression
               <input
                 type="text"
                 value={eqLatex}
                 onChange={(e) => setEqLatex(e.target.value)}
                 placeholder="LaTeX expression (e.g. \frac{-b \pm \sqrt{b^2-4ac}}{2a})"
                 className="h-7 px-2.5 rounded-md font-mono text-[12px] flex-1 min-w-[200px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              />
+              /></label>
               <button type="submit" className="h-7 px-3 rounded-md text-[11.5px] font-semibold bg-[var(--accent)] text-white cursor-pointer">
                 Insert Equation
               </button>
@@ -796,7 +809,9 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
               </button>
             </div>
           )}
-        </div>
+          </section>
+          </div>
+        </WorkDialog>
       )}
     </div>
   );

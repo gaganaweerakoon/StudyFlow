@@ -17,6 +17,8 @@ export type NoteFormatAction =
   | { type: 'insertLink'; label: string; url: string }
   | { type: 'insertTable'; rows: number; cols: number }
   | { type: 'insertEquation'; latex: string; display: 'inline' | 'block' }
+  | { type: 'insertText'; text: string }
+  | { type: 'changeCase'; upper: boolean }
   | { type: 'insertDivider' }
   | { type: 'insertCallout'; kind: 'info' | 'tip' | 'warning' | 'note'; text?: string };
 
@@ -142,6 +144,13 @@ export function applyNoteEditAction(
   const selected = content.slice(start, end);
 
   switch (action.type) {
+    case 'changeCase':
+    case 'insertText': {
+      const text = action.type === 'insertText' ? action.text :
+        action.upper ? selected.toLocaleUpperCase() : selected.toLocaleLowerCase();
+      return { content:content.slice(0,start)+text+content.slice(end),
+        selectionStart:action.type==='insertText'?start+text.length:start, selectionEnd:start+text.length };
+    }
     case 'bold':
       return wrapInline(content, start, end, '**', '**', 'bold text');
     case 'italic':

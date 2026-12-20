@@ -73,3 +73,4 @@ body:has(.pip-launcher-fixed) main.overflow-y-auto > div:first-child:has(.note-w
  .note-workspace .nt-document-title{flex-shrink:0}
  .note-library .note-list{flex:none;overflow:visible}
 }
+.work.note-popover[data-slot=popover-content] {background:var(--bg-elevated,var(--bg-surface));color:var(--text-primary);border:1px solid var(--border-subtle);box-shadow:var(--shadow-floating);opacity:1}
