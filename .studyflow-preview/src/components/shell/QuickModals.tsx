@@ -524,10 +524,10 @@ export const QuickModals: React.FC = () => {
               <form onSubmit={handleSubjectSubmit} className="p-5 space-y-3.5">
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-subCode" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Code
                     </label>
-                    <input
+                    <input id="learning-subCode"
                       type="text"
                       value={subCode}
                       onChange={(e) => setSubCode(e.target.value)}
@@ -538,10 +538,10 @@ export const QuickModals: React.FC = () => {
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-subName" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Subject Title
                     </label>
-                    <input
+                    <input id="learning-subName"
                       type="text"
                       value={subName}
                       onChange={(e) => setSubName(e.target.value)}
@@ -553,10 +553,10 @@ export const QuickModals: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-subInstructor" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Instructor
                     </label>
-                    <input
+                    <input id="learning-subInstructor"
                       type="text"
                       value={subInstructor}
                       onChange={(e) => setSubInstructor(e.target.value)}
@@ -577,7 +577,7 @@ export const QuickModals: React.FC = () => {
                         key={c}
                         type="button"
                         onClick={() => setSubColor(c)}
-                        aria-label={`Color ${c}`}
+                        aria-label={`Color ${c}`} aria-pressed={subColor === c}
                         className="w-6 h-6 rounded-full transition-transform hover:scale-110"
                         style={{
                           backgroundColor: c,
@@ -1051,6 +1051,9 @@ export const QuickModals: React.FC = () => {
 };
 
 function CreateWindow({kind,children,closeModal}:{kind:string,children:React.ReactNode,closeModal:()=>void}){
+  if(kind==='create_subject') return <WorkDialog label="Add Subject" onDismiss={closeModal}>
+    <div>{children}</div>
+  </WorkDialog>
   if(kind==='create_task'||kind==='create_goal') return <WorkDialog label={kind==='create_task'?'Create task':'Create study goal'} onDismiss={closeModal}>
     <div>{children}</div>
   </WorkDialog>

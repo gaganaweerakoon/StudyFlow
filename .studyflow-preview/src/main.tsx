@@ -10,15 +10,18 @@ import {openSiteWorkspace} from './siteMode'
 import {sample,alignSampleLinks} from './sample'
 import './index.css'
 
+const previewRoutes = [
+ 'dashboard', 'planner', 'focus', 'tasks', 'goals',
+ 'subjects', 'notes', 'flashcards', 'practice', 'exams',
+] as const
+
 function PreviewEntry(){
  const {setRoute}=useApp()
  useLayoutEffect(()=>{
    const openView=()=>{
-     const view=location.hash.split('/')[0]
-     if(view==='#planner')setRoute('planner')
-     if(view==='#focus')setRoute('focus')
-     if(view==='#tasks')setRoute('tasks')
-     if(view==='#goals')setRoute('goals')
+     const hash=location.hash.slice(1).split('/')[0]
+     const view=previewRoutes.find(route=>route===(hash || 'dashboard'))
+     if(view) setRoute(view)
    }
    openView()
    window.addEventListener('hashchange',openView)

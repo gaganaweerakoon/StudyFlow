@@ -1,3 +1,11 @@
+import { DropdownMenu } from 'radix-ui';
+import { Button } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
+import { Progress } from '../ui/progress';
+import { revealScroll } from '../ui/quietScroll';
+import { Modes, tone, WorkDialog } from '../work/Controls';
+import { SyllabusCard } from '../subjects/SyllabusCard';
+import '../learning.css';
 import { formatChartValue } from '../../utils/chartValue';
 import { SyllabusImport } from '../../notes/SyllabusImport';
 import { localDay } from '../../domain/dateTime';
@@ -103,24 +111,6 @@ export const SubjectsView: React.FC = () => {
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [newChapterTopics, setNewChapterTopics] = useState('');
 
-  useEffect(() => {
-    if (!openUnitMenuId) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-unit-menu]')) return;
-      setOpenUnitMenuId(null);
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenUnitMenuId(null);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openUnitMenuId]);
-
   // Edit Subject popup state
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
   const [editSubCode, setEditSubCode] = useState('');
@@ -168,20 +158,6 @@ export const SubjectsView: React.FC = () => {
     setChapterArchiveFilter('active');
   }, [selectedSubjectId]);
 
-  // Close popups on Escape
-  useEffect(() => {
-    if (!chapterModalOpen && !editingSubject && !editingChapter && !deleteTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setChapterModalOpen(false);
-        setEditingSubject(null);
-        setEditingChapter(null);
-        setDeleteTarget(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chapterModalOpen, editingSubject, editingChapter, deleteTarget]);
 
   const surfaceStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-surface)',
@@ -299,9 +275,9 @@ export const SubjectsView: React.FC = () => {
   };
 
   const fadedIconBtnClass =
-    'p-1 rounded-md text-[var(--text-muted)] opacity-45 group-hover:opacity-90 hover:!opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:opacity-100 transition-opacity transition-colors';
+    'p-1 rounded-md text-[var(--text-muted)] opacity-75 group-hover:opacity-100 hover:!opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:opacity-100 transition-opacity transition-colors';
   const fadedTrashBtnClass =
-    'p-1 rounded-md text-[var(--text-muted)] opacity-45 group-hover:opacity-90 hover:!opacity-100 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 focus-visible:opacity-100 transition-opacity transition-colors';
+    'p-1 rounded-md text-[var(--text-muted)] opacity-75 group-hover:opacity-100 hover:!opacity-100 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 focus-visible:opacity-100 transition-opacity transition-colors';
 
   // Flattened chapters across all subjects for the root "Chapters" view
   const allChaptersList = useMemo(() => {
@@ -314,215 +290,51 @@ export const SubjectsView: React.FC = () => {
     );
   }, [subjects]);
 
-  // Shared Chapter Card renderer — matches Subject Card visual language & hierarchy
+  const layoutControl = (
+    <Modes label="Layout" value={viewMode} onChange={v => setViewMode(v as 'grid' | 'list')}
+      choices={[['grid', 'Grid', LayoutGrid], ['list', 'List', List]]} />
+  );
+
   const renderChapterCard = (
-    sub: Subject,
-    ch: ChapterItem,
-    _chapterNumber: number,
-    showSubjectName = false,
-    reorderControls?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void },
+    sub: Subject, ch: ChapterItem, showSubjectName: boolean,
+    reorder?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void },
   ) => {
     const stats = getChapterStats(ch);
-    const isArchived = Boolean(ch.archived);
-
+    const title = stripSyllabusNumberPrefix(ch.title);
+    const meta = [sub.code, showSubjectName && sub.name, `Chapter ${chapterNumber(sub, ch.id)}`,
+      isChapterArchived(sub, ch) && 'Archived'].filter(Boolean).join(' · ');
     return (
-      <div
-        key={`${sub.id}-${ch.id}`}
-        onClick={() => {
+      <SyllabusCard key={`${sub.id}-${ch.id}`} icon={BookOpen} color={sub.color}
+        title={title} meta={meta} value={`${stats.percent}%`} archived={ch.archived}
+        onOpen={() => {
           setSelectedSubjectId(sub.id);
           setActiveTab('chapters');
           setSelectedChapterId(ch.id);
         }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setSelectedSubjectId(sub.id);
-            setActiveTab('chapters');
-            setSelectedChapterId(ch.id);
-          }
-        }}
-        className="rounded-xl p-4 text-left hover:border-[var(--border-strong)] transition-all space-y-3.5 group cursor-pointer"
-        style={{
-          ...surfaceStyle,
-          opacity: isArchived ? 0.78 : 1,
-        }}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${sub.color}1C`, color: sub.color }}
-            >
-              <BookOpen className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11.5px] font-medium text-[var(--text-muted)] truncate">
-                {showSubjectName ? `${sub.code} · ${sub.name} · ` : `${sub.code} · `}Chapter {chapterNumber(sub, ch.id)}
-                {isChapterArchived(sub, ch) ? ' · Archived' : ''}
-              </div>
-              <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
-                {stripSyllabusNumberPrefix(ch.title)}
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="font-mono-num text-[12.5px] font-semibold text-[var(--text-primary)] tabular-nums mr-0.5">
-              {stats.percent}%
+        onEdit={() => openEditChapterModal(sub.id, ch)}
+        onArchive={() => toggleArchiveChapter(sub.id, ch.id)}
+        onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: sub.id, chapter: ch })}
+        label="Topics completed" quantity={`${stats.completed} / ${stats.total}`} percent={stats.percent}
+        footer={<>
+          <span>{!stats.total ? 'No topics yet' : !stats.remaining ? 'All topics mastered' : `${stats.remaining} remaining`}</span>
+          {stats.total > 0 && <span>Confidence {stats.avgConfidence}/5</span>}
+          {reorder && (reorder.canUp || reorder.canDown) && (
+            <span className="syllabus-reorder">
+              <Button variant="ghost" size="icon-xs" disabled={!reorder.canUp} onClick={reorder.onUp}
+                aria-label={`Move chapter ${title} earlier`}><ArrowUp /></Button>
+              <Button variant="ghost" size="icon-xs" disabled={!reorder.canDown} onClick={reorder.onDown}
+                aria-label={`Move chapter ${title} later`}><ArrowDown /></Button>
             </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditChapterModal(sub.id, ch);
-              }}
-              aria-label={`Edit chapter ${ch.title}`}
-              title="Edit chapter"
-              className={fadedIconBtnClass}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleArchiveChapter(sub.id, ch.id);
-              }}
-              aria-label={isArchived ? `Restore chapter ${ch.title}` : `Archive chapter ${ch.title}`}
-              title={isArchived ? 'Restore chapter' : 'Archive chapter'}
-              className={fadedIconBtnClass}
-            >
-              {isArchived ? (
-                <ArchiveRestore className="w-3.5 h-3.5" />
-              ) : (
-                <Archive className="w-3.5 h-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDeleteTarget({ kind: 'chapter', subjectId: sub.id, chapter: ch });
-              }}
-              aria-label={`Delete chapter ${ch.title}`}
-              title="Delete chapter"
-              className={fadedTrashBtnClass}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between text-[12px] mb-1">
-            <span className="text-[var(--text-secondary)]">Topics completed</span>
-            <span className="font-mono-num font-medium text-[var(--text-primary)] tabular-nums">
-              {stats.completed} / {stats.total}
-            </span>
-          </div>
-          <div
-            className="h-1.5 w-full rounded-full overflow-hidden"
-            style={{ backgroundColor: 'var(--bg-surface-hover)' }}
-          >
-            <div
-              className="h-full rounded-full transition-all"
-              style={{ width: `${stats.percent}%`, backgroundColor: sub.color }}
-            />
-          </div>
-        </div>
-
-        <div
-          className="pt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]"
-          style={{ borderTop: '1px solid var(--border-subtle)' }}
-        >
-          <div className="flex items-center gap-2.5 min-w-0 truncate">
-            <span className="truncate">
-              {stats.remaining === 0 && stats.total > 0 ? (
-                'All topics mastered'
-              ) : (
-                <>
-                  <span className="font-mono-num tabular-nums">{stats.remaining}</span> remaining
-                </>
-              )}
-            </span>
-            <span aria-hidden="true" className="opacity-40">
-              ·
-            </span>
-            <span className="truncate">
-              {stats.total > 0 ? (
-                <>
-                  Confidence <span className="font-mono-num tabular-nums">{stats.avgConfidence}/5</span>
-                </>
-              ) : (
-                'No topics yet'
-              )}
-            </span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {reorderControls && (reorderControls.canUp || reorderControls.canDown) && (
-              <div
-                className="inline-flex items-center gap-0.5 mr-1 opacity-60 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  disabled={!reorderControls.canUp}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    reorderControls.onUp();
-                  }}
-                  aria-label={`Move chapter ${stripSyllabusNumberPrefix(ch.title)} earlier`}
-                  title="Move earlier"
-                  className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-25 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                >
-                  <ArrowUp className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!reorderControls.canDown}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    reorderControls.onDown();
-                  }}
-                  aria-label={`Move chapter ${stripSyllabusNumberPrefix(ch.title)} later`}
-                  title="Move later"
-                  className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-25 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                >
-                  <ArrowDown className="w-3 h-3" />
-                </button>
-              </div>
-            )}
-            <span className="inline-flex items-center gap-0.5 text-[var(--text-secondary)] group-hover:text-[var(--accent)] transition-colors">
-              Open <ChevronRight className="w-3 h-3" />
-            </span>
-          </div>
-        </div>
-      </div>
+          )}
+        </>}
+      />
     );
   };
 
   // Shared Add Chapter Popup Modal
   const addChapterModal = chapterModalOpen ? (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-chapter-modal-title"
-    >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={() => setChapterModalOpen(false)}
-      />
-      <div
-        className="relative w-full max-w-md rounded-2xl overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-elevated)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-floating)',
-        }}
-      >
+    <WorkDialog label="Add chapter" onDismiss={() => setChapterModalOpen(false)}>
+      <div>
         <div
           className="flex items-center justify-between px-5 py-3.5"
           style={{ borderBottom: '1px solid var(--border-subtle)' }}
@@ -545,10 +357,10 @@ export const SubjectsView: React.FC = () => {
 
         <form onSubmit={handleCreateChapterSubmit} className="p-5 space-y-3.5">
           <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="learning-newChapterSubjectId" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
               Subject
             </label>
-            <select
+            <select id="learning-newChapterSubjectId"
               value={newChapterSubjectId}
               onChange={(e) => { const id = e.target.value; setNewChapterSubjectId(id); setNewChapterUnitId(subjects.filter(subject => subject.id === id).flatMap(syllabusUnits).find(unit => !unit.archived)?.id ?? ''); }}
               className="w-full px-2.5 py-2 rounded-lg text-[13px]"
@@ -571,10 +383,10 @@ export const SubjectsView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="learning-newChapterTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
               Chapter Title
             </label>
-            <input
+            <input id="learning-newChapterTitle"
               type="text"
               value={newChapterTitle}
               onChange={(e) => setNewChapterTitle(e.target.value)}
@@ -586,10 +398,10 @@ export const SubjectsView: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="learning-newChapterTopics" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
               Initial Topics (optional, one per line)
             </label>
-            <textarea
+            <textarea id="learning-newChapterTopics"
               rows={3}
               value={newChapterTopics}
               onChange={(e) => setNewChapterTopics(e.target.value)}
@@ -617,28 +429,11 @@ export const SubjectsView: React.FC = () => {
           </div>
         </form>
       </div>
-    </div>
+    </WorkDialog>
   ) : null;
-
   const editSubjectModal = editingSubject ? (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-subject-modal-title"
-    >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={() => setEditingSubject(null)}
-      />
-      <div
-        className="relative w-full max-w-md rounded-2xl overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-elevated)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-floating)',
-        }}
-      >
+    <WorkDialog label="Edit subject" onDismiss={() => setEditingSubject(null)}>
+      <div>
         <div
           className="flex items-center justify-between px-5 py-3.5"
           style={{ borderBottom: '1px solid var(--border-subtle)' }}
@@ -662,10 +457,10 @@ export const SubjectsView: React.FC = () => {
         <form onSubmit={handleEditSubjectSubmit} className="p-5 space-y-3.5">
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="learning-editSubCode" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                 Code
               </label>
-              <input
+              <input id="learning-editSubCode"
                 type="text"
                 value={editSubCode}
                 onChange={(e) => setEditSubCode(e.target.value)}
@@ -676,10 +471,10 @@ export const SubjectsView: React.FC = () => {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="learning-editSubName" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                 Subject Title
               </label>
-              <input
+              <input id="learning-editSubName"
                 type="text"
                 value={editSubName}
                 onChange={(e) => setEditSubName(e.target.value)}
@@ -691,10 +486,10 @@ export const SubjectsView: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="learning-editSubInstructor" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                 Instructor
               </label>
-              <input
+              <input id="learning-editSubInstructor"
                 type="text"
                 value={editSubInstructor}
                 onChange={(e) => setEditSubInstructor(e.target.value)}
@@ -706,10 +501,10 @@ export const SubjectsView: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="learning-editSubCurrentGrade" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                 Current Grade
               </label>
-              <input
+              <input id="learning-editSubCurrentGrade"
                 type="text"
                 value={editSubCurrentGrade}
                 onChange={(e) => setEditSubCurrentGrade(e.target.value)}
@@ -718,10 +513,10 @@ export const SubjectsView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+              <label htmlFor="learning-editSubTargetGrade" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                 Target Grade
               </label>
-              <input
+              <input id="learning-editSubTargetGrade"
                 type="text"
                 value={editSubTargetGrade}
                 onChange={(e) => setEditSubTargetGrade(e.target.value)}
@@ -740,7 +535,7 @@ export const SubjectsView: React.FC = () => {
                   key={c}
                   type="button"
                   onClick={() => setEditSubColor(c)}
-                  aria-label={`Color ${c}`}
+                  aria-label={`Color ${c}`} aria-pressed={editSubColor === c}
                   className="w-6 h-6 rounded-full transition-transform hover:scale-110"
                   style={{
                     backgroundColor: c,
@@ -770,28 +565,11 @@ export const SubjectsView: React.FC = () => {
           </div>
         </form>
       </div>
-    </div>
+    </WorkDialog>
   ) : null;
-
   const editChapterModal = editingChapter ? (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-chapter-modal-title"
-    >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={() => setEditingChapter(null)}
-      />
-      <div
-        className="relative w-full max-w-md rounded-2xl overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-elevated)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-floating)',
-        }}
-      >
+    <WorkDialog label="Edit chapter" onDismiss={() => setEditingChapter(null)}>
+      <div>
         <div
           className="flex items-center justify-between px-5 py-3.5"
           style={{ borderBottom: '1px solid var(--border-subtle)' }}
@@ -819,10 +597,10 @@ export const SubjectsView: React.FC = () => {
             </select>
           </label>
           <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+            <label htmlFor="learning-editChapterTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
               Chapter Title
             </label>
-            <input
+            <input id="learning-editChapterTitle"
               type="text"
               value={editChapterTitle}
               onChange={(e) => setEditChapterTitle(e.target.value)}
@@ -851,28 +629,12 @@ export const SubjectsView: React.FC = () => {
           </div>
         </form>
       </div>
-    </div>
+    </WorkDialog>
   ) : null;
 
   const deleteConfirmModal = deleteTarget ? (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="delete-confirm-modal-title"
-    >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={() => setDeleteTarget(null)}
-      />
-      <div
-        className="relative w-full max-w-sm rounded-2xl overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-elevated)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-floating)',
-        }}
-      >
+    <WorkDialog label="Confirm deletion" onDismiss={() => setDeleteTarget(null)}>
+      <div>
         <div className="p-5 space-y-3">
           <h2
             id="delete-confirm-modal-title"
@@ -905,7 +667,7 @@ export const SubjectsView: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </WorkDialog>
   ) : null;
 
   const allModals = (
@@ -924,7 +686,7 @@ export const SubjectsView: React.FC = () => {
     const stats = getChapterStats(activeChapter);
 
     return (
-      <div className="space-y-4 pb-6">
+      <div className="work learning pb-6">
         {/* Breadcrumb + Chapter Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -971,13 +733,13 @@ export const SubjectsView: React.FC = () => {
                   </>
                 )}
               </div>
-              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] truncate">
+              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] break-words">
                 {formatChapterTitle(activeSubject, activeChapter)}
               </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="work-actions">
             <button type="button" onClick={()=>{ const scope={subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}; setNotesSyllabusScope(scope); setRoute('notes'); }} className="rounded-lg px-3 py-2 text-xs border border-[var(--border-subtle)]">Linked notes ({notes.filter(note=>matchesSyllabusScope(note, activeSubject, {subjectId: activeSubject.id, chapterId: activeChapter.id})).length})</button>
             <button type="button" onClick={()=>{createNote(activeSubject.id,'fld-all',{title:stripSyllabusNumberPrefix(activeChapter.title),syllabusLinks:{chapterIds:[activeChapter.id]}}); setNotesSyllabusScope({subjectId:activeSubject.id,unitId:chapterUnit(activeSubject,activeChapter)?.id,chapterId:activeChapter.id}); setRoute('notes');}} className="rounded-lg px-3 py-2 text-xs bg-[var(--accent)] text-[var(--accent-fg)]">+ Create Note</button>
             <button
@@ -1032,12 +794,7 @@ export const SubjectsView: React.FC = () => {
             <div className="font-mono-num text-[22px] font-semibold text-[var(--text-primary)] mt-1 tabular-nums">
               {stats.percent}%
             </div>
-            <div className="mt-2 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface-hover)' }}>
-              <div
-                className="h-full rounded-full transition-all"
-                style={{ width: `${stats.percent}%`, backgroundColor: activeSubject.color }}
-              />
-            </div>
+            <Progress aria-label="Chapter completion" className="mt-2" value={stats.percent} style={tone(activeSubject.color)} />
           </div>
           <div className="rounded-xl p-4" style={surfaceStyle}>
             <div className="text-[12px] text-[var(--text-muted)]">Topics Completed</div>
@@ -1084,22 +841,11 @@ export const SubjectsView: React.FC = () => {
               {activeChapter.topics.map((tp) => (
                 <div
                   key={tp.id}
-                  className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 group"
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleTopicCompletion(activeSubject.id, activeChapter.id, tp.id)}
-                      aria-label={`Toggle completion for ${tp.title}`}
-                      className="w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors"
-                      style={{
-                        border: tp.completed ? 'none' : '1.5px solid var(--border-strong)',
-                        backgroundColor: tp.completed ? activeSubject.color : 'transparent',
-                        color: '#fff',
-                      }}
-                    >
-                      {tp.completed && <Check className="w-3 h-3" strokeWidth={2.5} />}
-                    </button>
+                    <Checkbox checked={tp.completed} aria-label={`Toggle completion for ${tp.title}`}
+                      onCheckedChange={() => toggleTopicCompletion(activeSubject.id, activeChapter.id, tp.id)} />
                     <div className="min-w-0">
                       <div
                         className={`text-[13px] font-medium ${
@@ -1128,7 +874,7 @@ export const SubjectsView: React.FC = () => {
                               updateTopicConfidence(activeSubject.id, activeChapter.id, tp.id, lvl)
                             }
                             aria-label={`Set confidence ${lvl} of 5 for ${tp.title}`}
-                            className="w-4 h-2 rounded-sm transition-colors"
+                            aria-pressed={tp.confidence === lvl} className="w-5 h-3 rounded-sm transition-colors"
                             style={{
                               backgroundColor:
                                 lvl <= tp.confidence
@@ -1162,7 +908,7 @@ export const SubjectsView: React.FC = () => {
               addTopic(activeSubject.id, activeChapter.id, newTopicTitle.trim(), newTopicDifficulty);
               setNewTopicTitle('');
             }}
-            className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
+            className="px-4 py-3 flex flex-wrap items-center gap-2"
             style={{
               borderTop: '1px solid var(--border-subtle)',
               backgroundColor: 'var(--bg-surface-subtle)',
@@ -1233,7 +979,7 @@ export const SubjectsView: React.FC = () => {
       .map(attempt => ({ ...attempt, wk: new Date(attempt.date).toLocaleDateString() }));
 
     return (
-      <div className="space-y-4 pb-6">
+      <div className="work learning pb-6">
         {/* Subject Detail Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1254,10 +1000,10 @@ export const SubjectsView: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="text-[12px] text-[var(--text-muted)] truncate">
-                {activeSubject.code} · {activeSubject.instructor}
+                {activeSubject.code}{activeSubject.instructor && ` · ${activeSubject.instructor}`}
                 {activeSubject.archived ? ' · Archived' : ''}
               </div>
-              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] truncate">
+              <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] break-words">
                 {activeSubject.name}
               </h1>
             </div>
@@ -1267,7 +1013,7 @@ export const SubjectsView: React.FC = () => {
             <div className="text-right">
               <div className="text-[11px] text-[var(--text-muted)]">Current / Target</div>
               <div className="font-mono-num font-semibold text-[var(--text-primary)]">
-                {activeSubject.currentGrade} → {activeSubject.targetGrade}
+                {activeSubject.currentGrade || '—'} → {activeSubject.targetGrade || '—'}
               </div>
             </div>
             <div className="text-right">
@@ -1323,124 +1069,24 @@ export const SubjectsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Tabs */}
-        <div
-          className="flex items-center gap-1 overflow-x-auto pb-0.5"
-          style={{ borderBottom: '1px solid var(--border-subtle)' }}
-          role="tablist"
-          aria-label="Subject detail tabs"
-        >
-          {(
-            [
-              { id: 'chapters', label: `Syllabus (${activeChapters.length})` },
-              { id: 'overview', label: 'Overview' },
-              { id: 'tasks', label: `Tasks (${subTasks.length})` },
-              { id: 'notes', label: `Notes (${subNotes.length})` },
-              { id: 'flashcards', label: `Flashcards (${subCards.length})` },
-              { id: 'performance', label: 'Performance' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === t.id}
-              onClick={() => setActiveTab(t.id)}
-              className="px-3.5 py-2 text-[13px] font-medium whitespace-nowrap transition-colors relative"
-              style={{
-                color: activeTab === t.id ? 'var(--accent)' : 'var(--text-secondary)',
-                borderBottom:
-                  activeTab === t.id ? '2px solid var(--accent)' : '2px solid transparent',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="learning-tabs quiet-scroll" onScroll={revealScroll}>
+          <Modes label="Subject detail tabs" value={activeTab} onChange={v => setActiveTab(v as DetailTab)}
+            choices={[
+              ['chapters', `Syllabus (${activeChapters.length})`], ['overview', 'Overview'],
+              ['tasks', `Tasks (${subTasks.length})`], ['notes', `Notes (${subNotes.length})`],
+              ['flashcards', `Flashcards (${subCards.length})`], ['performance', 'Performance'],
+            ]} />
         </div>
-
         {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
         {activeTab === 'chapters' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                className="inline-flex items-center p-0.5 rounded-lg text-[12px]"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-                role="tablist"
-                aria-label="Chapter archive filter"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chapterArchiveFilter === 'active'}
-                  onClick={() => setChapterArchiveFilter('active')}
-                  className="px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-                  style={{
-                    backgroundColor:
-                      chapterArchiveFilter === 'active' ? 'var(--bg-surface)' : 'transparent',
-                    color:
-                      chapterArchiveFilter === 'active'
-                        ? 'var(--text-primary)'
-                        : 'var(--text-muted)',
-                  }}
-                >
-                  Active ({activeChapters.length})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chapterArchiveFilter === 'archived'}
-                  onClick={() => setChapterArchiveFilter('archived')}
-                  className="px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-                  style={{
-                    backgroundColor:
-                      chapterArchiveFilter === 'archived' ? 'var(--bg-surface)' : 'transparent',
-                    color:
-                      chapterArchiveFilter === 'archived'
-                        ? 'var(--text-primary)'
-                        : 'var(--text-muted)',
-                  }}
-                >
-                  Archived ({archivedChapters.length})
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
+              <Modes label="Chapter archive filter" value={chapterArchiveFilter}
+                onChange={v => setChapterArchiveFilter(v as ArchiveFilter)}
+                choices={[['active', `Active (${activeChapters.length})`], ['archived', `Archived (${archivedChapters.length})`, Archive]]} />
+              <div className="work-actions">
                 <SyllabusImport key={activeSubject.id} subject={activeSubject.id} />
-                <div
-                  className="inline-flex items-center p-0.5 rounded-lg"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-subtle)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('grid')}
-                    aria-label="Grid view"
-                    className="p-1.5 rounded-md"
-                    style={{
-                      backgroundColor: viewMode === 'grid' ? 'var(--bg-surface)' : 'transparent',
-                      color: viewMode === 'grid' ? 'var(--text-primary)' : 'var(--text-muted)',
-                    }}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('list')}
-                    aria-label="List view"
-                    className="p-1.5 rounded-md"
-                    style={{
-                      backgroundColor: viewMode === 'list' ? 'var(--bg-surface)' : 'transparent',
-                      color: viewMode === 'list' ? 'var(--text-primary)' : 'var(--text-muted)',
-                    }}
-                  >
-                    <List className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {layoutControl}
               </div>
             </div>
 
@@ -1483,14 +1129,9 @@ export const SubjectsView: React.FC = () => {
                           {allCollapsed ? 'Expand all' : 'Collapse all'}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setUnitDraft({ subjectId: activeSubject.id, title: '' })}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={surfaceStyle}
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Add Unit
-                      </button>
+                      <Button variant="outline" size="sm" onClick={() => setUnitDraft({ subjectId: activeSubject.id, title: '' })}>
+                        <Plus />Add Unit
+                      </Button>
                     </div>
                   </div>
 
@@ -1513,6 +1154,7 @@ export const SubjectsView: React.FC = () => {
                     >
                       <input
                         aria-label="Unit title"
+                        onKeyDown={e => { if (e.key === 'Escape') setUnitDraft(null); }}
                         autoFocus
                         required
                         value={unitDraft.title}
@@ -1582,7 +1224,7 @@ export const SubjectsView: React.FC = () => {
                         }}
                       >
                         {/* Unit Card Header — rich, scannable when collapsed and clean when expanded */}
-                        <div className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                           <button
                             type="button"
                             aria-expanded={expanded}
@@ -1609,7 +1251,7 @@ export const SubjectsView: React.FC = () => {
                               <Layers className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="font-display text-[14.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
+                              <div className="font-display text-[14.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors break-words">
                                 {formatUnitTitle(number, unit.title)}
                               </div>
                               <div className="text-[12px] text-[var(--text-muted)] truncate mt-0.5">
@@ -1646,21 +1288,7 @@ export const SubjectsView: React.FC = () => {
                           <div className="flex items-center gap-3 shrink-0 ml-auto">
                             {unitTopicsTotal > 0 && (
                               <div className="hidden md:flex items-center gap-2.5">
-                                <div
-                                  className="w-20 h-1.5 rounded-full overflow-hidden"
-                                  style={{
-                                    backgroundColor:
-                                      'color-mix(in srgb, var(--text-primary) 10%, transparent)',
-                                  }}
-                                >
-                                  <div
-                                    className="h-full rounded-full transition-all"
-                                    style={{
-                                      width: `${unitPercent}%`,
-                                      backgroundColor: activeSubject.color,
-                                    }}
-                                  />
-                                </div>
+                                <Progress aria-label="Unit completion" className="w-20" value={unitPercent} style={tone(activeSubject.color)} />
                                 <span className="font-mono-num tabular-nums text-[12px] font-semibold text-[var(--text-primary)] w-9 text-right">
                                   {unitPercent}%
                                 </span>
@@ -1683,40 +1311,24 @@ export const SubjectsView: React.FC = () => {
                                 </button>
                               )}
 
-                              <div className="relative" data-unit-menu>
-                                <button
-                                  type="button"
-                                  aria-label={`Unit actions for ${stripSyllabusNumberPrefix(unit.title)}`}
-                                  aria-expanded={menuOpen}
-                                  aria-haspopup="menu"
-                                  onClick={() => setOpenUnitMenuId(menuOpen ? null : key)}
-                                  className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                                >
-                                  <MoreHorizontal className="w-4 h-4" />
-                                </button>
-
-                                {menuOpen && (
-                                  <div
-                                    role="menu"
-                                    className="absolute right-0 mt-1.5 w-48 rounded-xl py-1.5 z-30"
-                                    style={{
-                                      backgroundColor: 'var(--bg-elevated)',
-                                      border: '1px solid var(--border-subtle)',
-                                      boxShadow: 'var(--shadow-floating)',
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenUnitMenuId(null);
+                              <div className="gl-menu">
+                                <DropdownMenu.Root modal={false} open={menuOpen}
+                                  onOpenChange={open => setOpenUnitMenuId(open ? key : null)}>
+                                  <DropdownMenu.Trigger asChild>
+                                    <Button variant="ghost" size="icon-sm" aria-label={`Unit actions for ${stripSyllabusNumberPrefix(unit.title)}`}>
+                                      <MoreHorizontal />
+                                    </Button>
+                                  </DropdownMenu.Trigger>
+                                  <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={10}
+                                    onCloseAutoFocus={event => { if (unitDraft) event.preventDefault(); }}>
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
                                         setNotesSyllabusScope({
                                           subjectId: activeSubject.id,
                                           unitId: unit.id,
                                         });
                                         setRoute('notes');
                                       }}
-                                      className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] flex items-center justify-between gap-2"
                                     >
                                       <span className="inline-flex items-center gap-2">
                                         <FileText className="w-3.5 h-3.5 text-[var(--text-muted)]" />
@@ -1727,12 +1339,9 @@ export const SubjectsView: React.FC = () => {
                                           {unitNoteCount}
                                         </span>
                                       )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenUnitMenuId(null);
+                                    </DropdownMenu.Item>
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
                                         createNote(activeSubject.id, 'fld-all', {
                                           title: stripSyllabusNumberPrefix(unit.title),
                                           syllabusLinks: { unitIds: [unit.id] },
@@ -1743,80 +1352,57 @@ export const SubjectsView: React.FC = () => {
                                         });
                                         setRoute('notes');
                                       }}
-                                      className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] flex items-center gap-2"
                                     >
                                       <FilePlus className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                                       New note in unit
-                                    </button>
+                                    </DropdownMenu.Item>
 
-                                    <div
-                                      className="my-1"
-                                      style={{ borderTop: '1px solid var(--border-subtle)' }}
-                                    />
+                                    <DropdownMenu.Separator />
 
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenUnitMenuId(null);
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
                                         setUnitDraft({
                                           subjectId: activeSubject.id,
                                           unitId: unit.id,
                                           title: stripSyllabusNumberPrefix(unit.title),
                                         });
                                       }}
-                                      className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] flex items-center gap-2"
                                     >
                                       <Pencil className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                                       Rename unit
-                                    </button>
+                                    </DropdownMenu.Item>
 
                                     {visibleUnitGroups.length > 1 && (
                                       <>
-                                        <button
-                                          type="button"
-                                          role="menuitem"
+                                        <DropdownMenu.Item
                                           disabled={!canMoveUnitUp}
-                                          onClick={() => {
-                                            setOpenUnitMenuId(null);
+                                          onSelect={() => {
                                             reorderUnit(activeSubject.id, unit.id, -1);
                                           }}
-                                          className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
                                         >
                                           <ArrowUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                                           Move unit up
-                                        </button>
-                                        <button
-                                          type="button"
-                                          role="menuitem"
+                                        </DropdownMenu.Item>
+                                        <DropdownMenu.Item
                                           disabled={!canMoveUnitDown}
-                                          onClick={() => {
-                                            setOpenUnitMenuId(null);
+                                          onSelect={() => {
                                             reorderUnit(activeSubject.id, unit.id, 1);
                                           }}
-                                          className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
                                         >
                                           <ArrowDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                                           Move unit down
-                                        </button>
+                                        </DropdownMenu.Item>
                                       </>
                                     )}
 
-                                    <div
-                                      className="my-1"
-                                      style={{ borderTop: '1px solid var(--border-subtle)' }}
-                                    />
+                                    <DropdownMenu.Separator />
 
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenUnitMenuId(null);
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
                                         updateUnit(activeSubject.id, unit.id, {
                                           archived: !unit.archived,
                                         });
                                       }}
-                                      className="w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] flex items-center gap-2"
                                     >
                                       {unit.archived ? (
                                         <>
@@ -1829,9 +1415,9 @@ export const SubjectsView: React.FC = () => {
                                           Archive unit
                                         </>
                                       )}
-                                    </button>
-                                  </div>
-                                )}
+                                    </DropdownMenu.Item>
+                                  </DropdownMenu.Content>
+                                </DropdownMenu.Root>
                               </div>
                             </div>
                           </div>
@@ -1927,9 +1513,9 @@ export const SubjectsView: React.FC = () => {
                                 )}
                               </div>
                             ) : viewMode === 'grid' ? (
-                              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                              <div className="syllabus-grid">
                                 {groupChapters.map((ch, idx) =>
-                                  renderChapterCard(activeSubject, ch, idx + 1, false, {
+                                  renderChapterCard(activeSubject, ch, false, {
                                     canUp: idx > 0,
                                     canDown: idx < groupChapters.length - 1,
                                     onUp: () => reorderChapter(activeSubject.id, ch.id, -1),
@@ -1955,12 +1541,12 @@ export const SubjectsView: React.FC = () => {
                                       role="button"
                                       tabIndex={0}
                                       onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
+                                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                                           e.preventDefault();
                                           setSelectedChapterId(ch.id);
                                         }
                                       }}
-                                      className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer transition-colors"
+                                      className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer transition-colors"
                                     >
                                       <div className="flex items-center gap-3 min-w-0">
                                         <span
@@ -1969,7 +1555,7 @@ export const SubjectsView: React.FC = () => {
                                           aria-hidden="true"
                                         />
                                         <div className="min-w-0">
-                                          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                                          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
                                             {formatChapterTitle(activeSubject, ch)}
                                           </div>
                                           <div className="text-[11.5px] text-[var(--text-muted)]">
@@ -2186,20 +1772,8 @@ export const SubjectsView: React.FC = () => {
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {subTasks.map((t) => (
                     <div key={t.id} className="py-2.5 flex items-start gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleTaskStatus(t.id)}
-                        aria-label={`Toggle ${t.title}`}
-                        className="mt-0.5 w-4 h-4 rounded-full flex items-center justify-center shrink-0"
-                        style={{
-                          border: t.status === 'done' ? 'none' : '1.5px solid var(--border-strong)',
-                          backgroundColor:
-                            t.status === 'done' ? activeSubject.color : 'transparent',
-                          color: '#fff',
-                        }}
-                      >
-                        {t.status === 'done' && <Check className="w-3 h-3" />}
-                      </button>
+                      <Checkbox checked={t.status === "done"} aria-label={`Toggle ${t.title}`}
+                        onCheckedChange={() => toggleTaskStatus(t.id)} />
                       <div className="min-w-0">
                         <div
                           className={`text-[12.5px] font-medium ${
@@ -2231,19 +1805,8 @@ export const SubjectsView: React.FC = () => {
               subTasks.map((t) => (
                 <div key={t.id} className="px-4 py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleTaskStatus(t.id)}
-                      aria-label={`Toggle ${t.title}`}
-                      className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
-                      style={{
-                        border: t.status === 'done' ? 'none' : '1.5px solid var(--border-strong)',
-                        backgroundColor: t.status === 'done' ? activeSubject.color : 'transparent',
-                        color: '#fff',
-                      }}
-                    >
-                      {t.status === 'done' && <Check className="w-3 h-3" />}
-                    </button>
+                    <Checkbox checked={t.status === "done"} aria-label={`Toggle ${t.title}`}
+                        onCheckedChange={() => toggleTaskStatus(t.id)} />
                     <div className="min-w-0">
                       <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                         {t.title}
@@ -2403,159 +1966,31 @@ export const SubjectsView: React.FC = () => {
     archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="work learning pb-6">
+      <header className="work-header">
         <div>
-          <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
-            Subjects & Courses
-          </h1>
-          <p className="text-[12.5px] text-[var(--text-muted)] tabular-nums">
-            {activeSubjectsList.length} active subjects · {activeChaptersAll.length} active chapters
-            {archivedSubjectsList.length > 0 || archivedChaptersAll.length > 0
-              ? ` · ${archivedSubjectsList.length} archived subject${archivedSubjectsList.length === 1 ? '' : 's'}`
-              : ''}
+          <h1>Subjects &amp; Courses</h1>
+          <p><b>{activeSubjectsList.length}</b> active subjects · <b>{activeChaptersAll.length}</b> active chapters
+            {archivedSubjectsList.length > 0 && <> · <b>{archivedSubjectsList.length}</b> archived subjects</>}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Grid / List toggle */}
-          <div
-            className="inline-flex items-center p-0.5 rounded-lg"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="Grid view"
-              className="p-1.5 rounded-md"
-              style={{
-                backgroundColor: viewMode === 'grid' ? 'var(--bg-surface)' : 'transparent',
-                color: viewMode === 'grid' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              aria-label="List view"
-              className="p-1.5 rounded-md"
-              style={{
-                backgroundColor: viewMode === 'list' ? 'var(--bg-surface)' : 'transparent',
-                color: viewMode === 'list' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
+        <div className="work-actions">
+          {layoutControl}
           {rootTab === 'chapters' ? (
-            <button
-              type="button"
-              onClick={() => openAddChapterModal()}
-              disabled={subjects.length === 0}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Chapter
-            </button>
+            <Button onClick={() => openAddChapterModal()} disabled={!subjects.length}><Plus />Add Chapter</Button>
           ) : (
-            <button
-              type="button"
-              onClick={() => setActiveModal('create_subject')}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Subject
-            </button>
+            <Button onClick={() => setActiveModal('create_subject')}><Plus />Add Subject</Button>
           )}
         </div>
-      </div>
-
-      {/* Section Switcher: Subjects | Chapters + Active | Archived Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="inline-flex items-center p-0.5 rounded-lg text-[12.5px]"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-          }}
-          role="tablist"
-          aria-label="Subjects or chapters view"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={rootTab === 'subjects'}
-            onClick={() => setRootTab('subjects')}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: rootTab === 'subjects' ? 'var(--bg-surface)' : 'transparent',
-              color: rootTab === 'subjects' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: rootTab === 'subjects' ? 'var(--shadow-subtle)' : 'none',
-            }}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            Subjects ({activeSubjectsList.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={rootTab === 'chapters'}
-            onClick={() => setRootTab('chapters')}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: rootTab === 'chapters' ? 'var(--bg-surface)' : 'transparent',
-              color: rootTab === 'chapters' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: rootTab === 'chapters' ? 'var(--shadow-subtle)' : 'none',
-            }}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            Chapters ({activeChaptersAll.length})
-          </button>
-        </div>
-
-        <div
-          className="inline-flex items-center p-0.5 rounded-lg text-[12px]"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-          }}
-          role="tablist"
-          aria-label="Active or archived filter"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={archiveFilter === 'active'}
-            onClick={() => setArchiveFilter('active')}
-            className="px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: archiveFilter === 'active' ? 'var(--bg-surface)' : 'transparent',
-              color: archiveFilter === 'active' ? 'var(--text-primary)' : 'var(--text-muted)',
-            }}
-          >
-            Active ({rootTab === 'subjects' ? activeSubjectsList.length : activeChaptersAll.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={archiveFilter === 'archived'}
-            onClick={() => setArchiveFilter('archived')}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: archiveFilter === 'archived' ? 'var(--bg-surface)' : 'transparent',
-              color: archiveFilter === 'archived' ? 'var(--text-primary)' : 'var(--text-muted)',
-            }}
-          >
-            <Archive className="w-3 h-3" />
-            Archived (
-            {rootTab === 'subjects' ? archivedSubjectsList.length : archivedChaptersAll.length})
-          </button>
-        </div>
+      </header>
+      <div className="work-header">
+        <Modes label="Subjects or chapters view" value={rootTab} onChange={v => setRootTab(v as RootSectionTab)}
+          choices={[['subjects', `Subjects (${activeSubjectsList.length})`, Layers], ['chapters', `Chapters (${activeChaptersAll.length})`, BookOpen]]} />
+        <Modes label="Active or archived filter" value={archiveFilter} onChange={v => setArchiveFilter(v as ArchiveFilter)}
+          choices={[
+            ['active', `Active (${rootTab === 'subjects' ? activeSubjectsList.length : activeChaptersAll.length})`],
+            ['archived', `Archived (${rootTab === 'subjects' ? archivedSubjectsList.length : archivedChaptersAll.length})`, Archive],
+          ]} />
       </div>
 
       {/* SUBJECTS SECTION */}
@@ -2582,7 +2017,7 @@ export const SubjectsView: React.FC = () => {
             )}
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="syllabus-grid">
             {visibleSubjects.map((sub) => {
               const Icon = SUBJECT_ICONS[sub.icon] ?? Code2;
               const prog = weeklyProgress(sub.id);
@@ -2591,128 +2026,27 @@ export const SubjectsView: React.FC = () => {
               ).length;
               const activeChCount = sub.chapters.filter((c) => !isChapterArchived(sub, c)).length;
               const daysToExam = examDaysRemaining(upcomingExam(sub.id)?.date);
-              const isArchived = Boolean(sub.archived);
 
               return (
-                <div
-                  key={sub.id}
-                  onClick={() => {
+                <SyllabusCard key={sub.id} icon={Icon} color={sub.color}
+                  title={sub.name} meta={[sub.code, sub.instructor, sub.archived && 'Archived'].filter(Boolean).join(' · ')}
+                  value={sub.currentGrade} archived={sub.archived}
+                  onOpen={() => {
                     setSelectedChapterId(null);
                     setSelectedSubjectId(sub.id);
                     setActiveTab('chapters');
                   }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedChapterId(null);
-                      setSelectedSubjectId(sub.id);
-                      setActiveTab('chapters');
-                    }
-                  }}
-                  className="rounded-xl p-4 text-left hover:border-[var(--border-strong)] transition-all space-y-3.5 group cursor-pointer"
-                  style={{ ...surfaceStyle, opacity: isArchived ? 0.78 : 1 }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${sub.color}1C`, color: sub.color }}
-                      >
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[11.5px] font-medium text-[var(--text-muted)] truncate">
-                          {sub.code}{sub.instructor && ` · ${sub.instructor}`}
-                          {isArchived ? ' · Archived' : ''}
-                        </div>
-                        <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
-                          {sub.name}
-                        </h2>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="font-mono-num text-[12.5px] font-semibold text-[var(--text-primary)] mr-0.5">
-                        {sub.currentGrade}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditSubjectModal(sub);
-                        }}
-                        aria-label={`Edit ${sub.name}`}
-                        title="Edit subject"
-                        className={fadedIconBtnClass}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleArchiveSubject(sub.id);
-                        }}
-                        aria-label={isArchived ? `Restore ${sub.name}` : `Archive ${sub.name}`}
-                        title={isArchived ? 'Restore subject' : 'Archive subject'}
-                        className={fadedIconBtnClass}
-                      >
-                        {isArchived ? (
-                          <ArchiveRestore className="w-3.5 h-3.5" />
-                        ) : (
-                          <Archive className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteTarget({ kind: 'subject', subject: sub });
-                        }}
-                        aria-label={`Delete ${sub.name}`}
-                        title="Delete subject"
-                        className={fadedTrashBtnClass}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-[12px] mb-1">
-                      <span className="text-[var(--text-secondary)]">
-                        Completed / scheduled this week
-                      </span>
-                      <span className="font-mono-num font-medium text-[var(--text-primary)] tabular-nums">
-                        {prog.completed}h / {prog.total}h
-                      </span>
-                    </div>
-                    <div
-                      className="h-1.5 w-full rounded-full overflow-hidden"
-                      style={{ backgroundColor: 'var(--bg-surface-hover)' }}
-                    >
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${prog.percent}%`, backgroundColor: sub.color }}
-                      />
-                    </div>
-                  </div>
-
-                  <div
-                    className="pt-2.5 flex items-center justify-between text-[11.5px] text-[var(--text-muted)]"
-                    style={{ borderTop: '1px solid var(--border-subtle)' }}
-                  >
-                    <span className="inline-flex items-center gap-1 font-mono-num tabular-nums">
-                      <BookOpen className="w-3 h-3" /> {activeChCount} ch · {sub.totalHours}h
-                    </span>
-                    <span>{openTasks} open tasks</span>
-                    <span className="inline-flex items-center gap-1 font-mono-num text-amber-600 dark:text-amber-400">
-                      <Calendar className="w-3 h-3" />{' '}
-                      {Number.isFinite(daysToExam) ? `Exam in ${daysToExam}d` : 'No exam'}
-                    </span>
-                  </div>
-                </div>
+                  onEdit={() => openEditSubjectModal(sub)}
+                  onArchive={() => toggleArchiveSubject(sub.id)}
+                  onDelete={() => setDeleteTarget({ kind: 'subject', subject: sub })}
+                  label="Completed / planned this week" quantity={`${prog.completed}h / ${prog.total}h`}
+                  percent={prog.percent}
+                  footer={<>
+                    <span><BookOpen />{activeChCount} ch · {sub.totalHours}h</span>
+                    <span>{openTasks} open {openTasks === 1 ? 'task' : 'tasks'}</span>
+                    <span><Calendar />{Number.isFinite(daysToExam) ? `Exam in ${daysToExam}d` : 'No exam'}</span>
+                  </>}
+                />
               );
             })}
           </div>
@@ -2733,14 +2067,14 @@ export const SubjectsView: React.FC = () => {
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
                       setSelectedChapterId(null);
                       setSelectedSubjectId(sub.id);
                       setActiveTab('chapters');
                     }
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
+                  className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span
@@ -2748,7 +2082,7 @@ export const SubjectsView: React.FC = () => {
                       style={{ backgroundColor: sub.color }}
                     />
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
                         {sub.code} — {sub.name}
                       </div>
                       <div className="text-[11.5px] text-[var(--text-muted)]">
@@ -2834,9 +2168,9 @@ export const SubjectsView: React.FC = () => {
             )}
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {visibleAllChapters.map(({ subject, chapter, index }) =>
-              renderChapterCard(subject, chapter, index + 1, true),
+          <div className="syllabus-grid">
+            {visibleAllChapters.map(({ subject, chapter }) =>
+              renderChapterCard(subject, chapter, true),
             )}
           </div>
         ) : (
@@ -2855,14 +2189,14 @@ export const SubjectsView: React.FC = () => {
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
                       setSelectedSubjectId(subject.id);
                       setActiveTab('chapters');
                       setSelectedChapterId(chapter.id);
                     }
                   }}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
+                  className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span
@@ -2870,7 +2204,7 @@ export const SubjectsView: React.FC = () => {
                       style={{ backgroundColor: subject.color }}
                     />
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
                         {formatChapterTitle(subject, chapter)}
                       </div>
                       <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">

@@ -1,3 +1,5 @@
+import { WorkDialog } from '../components/work/Controls';
+import { revealScroll } from '../components/ui/quietScroll';
 import { compactNumberedSyllabus } from './syllabusOutline';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { emptySyllabus, mergeSyllabus, splitSyllabus, unmatchedContents, type SyllabusPage } from './syllabusParsing';
@@ -119,15 +121,6 @@ export function SyllabusDeepImportModal({
       setSubjectId(defaultSubjectId || app.subjects[0]?.id || '');
     }
   }, [open, defaultSubjectId, app.subjects]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !parsing) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, parsing, onClose]);
 
   const counts = useMemo(
     () => ({
@@ -431,18 +424,8 @@ export function SyllabusDeepImportModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !parsing) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="PDF Syllabus Deep-Parser and Review"
-        className="w-full max-w-3xl max-h-[88dvh] flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
-      >
+    <WorkDialog label="Import syllabus" onDismiss={() => { if (!parsing) onClose(); }}>
+      <div className="learning-import max-h-[88dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
           <div className="min-w-0">
@@ -514,7 +497,7 @@ export function SyllabusDeepImportModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+        <div onScroll={revealScroll} className="quiet-scroll flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
           {status && (
             <div className="flex items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-3.5 py-2.5 text-[12.5px] text-[var(--text-primary)]">
               <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
@@ -848,6 +831,6 @@ export function SyllabusDeepImportModal({
           </div>
         </div>
       </div>
-    </div>
+    </WorkDialog>
   );
 }
