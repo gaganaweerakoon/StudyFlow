@@ -1,3 +1,5 @@
+import { ChartNoAxesCombined, X, FileText } from 'lucide-react';
+import './assessments.css';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
 import { Badge } from '../ui/badge';
@@ -41,6 +43,7 @@ const AssistantMarkdown = lazy(() => import('../../assistant/AssistantMarkdown')
 export const PracticeTestsView: React.FC = () => {
   const { quizzes, studyResourceToOpen, setStudyResourceToOpen, subjects, deleteQuiz, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
 
+  const [panel,setPanel]=useState<'stats'|'generate'|null>(null);
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -144,7 +147,7 @@ export const PracticeTestsView: React.FC = () => {
     const sub = subjects.find((s) => s.id === activeQuiz.subjectId);
 
     return (
-      <div className="work learning pb-6 max-w-4xl mx-auto">
+      <div className="work learning assessment-session pb-6 max-w-4xl mx-auto">
         <div className="work-header">
           <Button variant="ghost" size="sm"
             type="button"
@@ -307,7 +310,7 @@ export const PracticeTestsView: React.FC = () => {
     const answeredCount = Object.values(answers).filter((v) => v.trim().length > 0).length;
 
     return (
-      <div className="work learning pb-6">
+      <div className="work learning assessment-session pb-6">
         {/* Timed Test Header */}
         <div className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={surfaceStyle}>
           <div className="flex items-center gap-3">
@@ -512,13 +515,26 @@ export const PracticeTestsView: React.FC = () => {
     );
   }
 
+  function reviewAttempt(id:string,attempt:PracticeAttempt){
+    if(!attempt.review)return;
+    setActiveQuizId(id);
+    setPastAttempt(attempt);
+    setAnswers(attempt.review.answers);
+    setMarks(attempt.review.marks);
+    setSubmitted(true);
+  }
+  const history=quizzes.flatMap(quiz=>(quiz.attempts??[]).map(attempt=>({quiz,attempt})))
+    .sort((a,b)=>+new Date(b.attempt.at)-+new Date(a.attempt.at));
+  const average=history.length?Math.round(history.reduce((sum,row)=>sum+row.attempt.score,0)/history.length):null;
   return (
-    <div className="work learning pb-6">
+    <div className="work learning fc-library practice-library pb-6">
       <header className="work-header">
         <div>
           <h1>Practice Tests</h1>
-          <p>Take a timed quiz and review your results by topic.</p>
+          <p><b>{quizzes.length}</b> {quizzes.length===1?'test':'tests'} · <b>{history.length}</b> {history.length===1?'attempt':'attempts'} {average!==null&&<>· <b>{average}%</b> average score</>}</p>
         </div>
+        <div className="work-actions">
+          <Button variant="ghost" size="icon-sm" aria-label="Study stats" title="Study stats" onClick={()=>setPanel('stats')}><ChartNoAxesCombined/></Button>
         <Button variant="outline"
           type="button"
           onClick={() =>
@@ -528,16 +544,32 @@ export const PracticeTestsView: React.FC = () => {
             )
           }
         >
-          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip for a Quiz
+          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip
         </Button>
+          <Button onClick={()=>setPanel('generate')}><FileText/>Generate from notes</Button>
+        </div>
       </header>
-
-      <StudyGeneration quiz onQuizCreated={(id) => startQuiz(id)} />
+      {panel&&<WorkDialog sheet label={panel==='stats'?'Study stats':'Generate practice test'} onDismiss={()=>setPanel(null)}>
+        <div className="fc-sheet"><header><h2>{panel==='stats'?'Study stats':'Generate practice test'}</h2>
+          <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={()=>setPanel(null)}><X/></Button></header>
+          <section>{panel==='generate'?<StudyGeneration defaultOpen quiz onQuizCreated={id=>{setPanel(null);startQuiz(id)}}/>:
+            <div className="practice-history"><h3>Attempt history</h3>
+              {!history.length&&<p>Complete a test to see your scores here.</p>}
+              {history.map(({quiz,attempt},i)=><article key={attempt.id??i}>
+                <div><strong>{quiz.title}</strong><small>{new Date(attempt.at).toLocaleString()}</small></div>
+                <b>{attempt.score}%</b>
+                {attempt.review&&<Button variant="outline" size="sm" onClick={()=>{setPanel(null);reviewAttempt(quiz.id,attempt)}}>Review</Button>}
+              </article>)}
+            </div>}
+          </section>
+        </div>
+      </WorkDialog>}
 
       <SyllabusResourceBrowser
         subjects={subjects}
         resources={quizzes}
         label="practice tests"
+        matchesContent={(quiz,q)=>quiz.questions.some(item=>[item.prompt,item.topic].some(v=>v?.toLowerCase().includes(q)))}
         createLabel="Create test"
         onCreate={(subject, chapterId) => {
           const chapter = subject.chapters.find((ch) => ch.id === chapterId);
@@ -559,12 +591,17 @@ export const PracticeTestsView: React.FC = () => {
             .join(', ');
 
           return (
-            <Card key={qz.id} className="learning-resource">
-              <div className="space-y-2">
+            <Card key={qz.id} className="learning-resource practice-row">
+              <div className="space-y-2 min-w-0">
                 <div className="resource-top">
                   <Badge className="work-subject min-w-0" style={tone(sub?.color)}>
                     <span className="truncate" title={sub?.name}>{sub ? `${sub.code} · ${qz.difficulty}` : qz.difficulty}</span>
                   </Badge>
+                  <div className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                    <span className="font-mono-num tabular-nums">{qz.questions.length}</span>{' '}
+                    {qz.questions.length === 1 ? 'question' : 'questions'} ·{' '}
+                    <span className="font-mono-num tabular-nums">{qz.durationMinutes}</span> min
+                  </div>
                   {qz.lastScore !== undefined && (
                     <span className="text-[var(--text-muted)] shrink-0">
                       Last{' '}
@@ -580,20 +617,16 @@ export const PracticeTestsView: React.FC = () => {
                   <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug">
                     {displayTitle}
                   </h2>
-                  <div className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                    <span className="font-mono-num tabular-nums">{qz.questions.length}</span>{' '}
-                    {qz.questions.length === 1 ? 'question' : 'questions'} ·{' '}
-                    <span className="font-mono-num tabular-nums">{qz.durationMinutes}</span> min timer
-                  </div>
+
                 </div>
 
 
                 {/* Quiet syllabus link & history controls */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[12px]">
+                <div title={topicsPreview} className="practice-links flex items-center gap-2 text-[12px]">
                   <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
                     <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
                     <span className="truncate">
-                      {linkLabels.length ? linkLabels.join(' · ') : 'No unit or chapter linked'}
+                      {linkLabels.length ? linkLabels.join(' · ') : topicsPreview || 'No unit or chapter linked'}
                     </span>
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
@@ -669,11 +702,7 @@ export const PracticeTestsView: React.FC = () => {
                             className="text-[12px] font-medium hover:underline whitespace-nowrap shrink-0"
                             style={{ color: 'var(--accent)' }}
                             onClick={() => {
-                              setActiveQuizId(qz.id);
-                              setPastAttempt(attempt);
-                              setAnswers(attempt.review!.answers);
-                              setMarks(attempt.review!.marks);
-                              setSubmitted(true);
+                              reviewAttempt(qz.id,attempt);
                             }}
                           >
                             Review
@@ -690,12 +719,9 @@ export const PracticeTestsView: React.FC = () => {
               </div>
 
               <div
-                className="pt-3 flex items-center justify-between gap-3"
+                className="practice-start"
                 style={{ borderTop: '1px solid var(--border-subtle)' }}
               >
-                <span title={topicsPreview} className="text-[12px] text-[var(--text-muted)] truncate min-w-0">
-                  {topicsPreview ? `Topics: ${topicsPreview}` : 'General review'}
-                </span>
                 <Button size="sm"
                   type="button"
                   onClick={() => startQuiz(qz.id)}

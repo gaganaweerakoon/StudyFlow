@@ -679,3 +679,29 @@ test('Flashcard subject filters and study drawers work at narrow widths',async t
   await p.getByText('Predicted recall today',{exact:true}).waitFor();
   await checkWidth(p);
 });
+
+test('Assessment libraries filter subjects and open stats, generation and calendar windows',async t=>{
+  const p=await open(t,'practice');
+  await button(p,'Study stats').click();
+  await p.getByRole('dialog').getByText('Attempt history').waitFor();
+  await p.keyboard.press('Escape');
+  await button(p,'Generate from notes').click();
+  await p.getByLabel('Source Note',{exact:true}).waitFor();
+  await p.keyboard.press('Escape');
+  await p.getByLabel('Search practice tests',{exact:true}).fill('no-results-xyz');
+  assert.equal(await p.locator('.practice-row').count(),0);
+  await p.goto(origin+'/#exams');
+  const dates=p.locator('.exam-calendar button');
+  const first=await dates.first().getAttribute('aria-label');
+  await button(p,'Next four weeks').click();
+  assert.notEqual(await dates.first().getAttribute('aria-label'),first);
+  await button(p,'Previous four weeks').click();
+  assert.equal(await dates.first().getAttribute('aria-label'),first);
+  await button(p,'Show selected exam').click();
+  await p.locator('.exam-calendar [aria-pressed=true]').waitFor();
+  await p.setViewportSize({width:360,height:780});
+  await checkWidth(p);
+  await p.getByRole('group',{name:'Filter by subject'}).getByRole('button',{name:/Physics/}).click();
+  await button(p,'Clear filters').click();
+  await p.locator('.exam-countdown').first().waitFor();
+});

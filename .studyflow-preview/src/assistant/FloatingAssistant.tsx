@@ -50,7 +50,7 @@ export function FloatingAssistant() {
 
   const timer = useTimerBounds();
   // In the planner, keep the draggable default launcher clear of task controls.
-  const plannerDock = (route === 'planner' || route === 'subjects' || route === 'notes' || route === 'flashcards') && !position;
+  const plannerDock = (route === 'planner' || route === 'subjects' || route === 'notes' || route === 'flashcards' || route === 'practice' || route === 'exams') && !position;
   const preferred = position ?? (plannerDock ? {x: viewport.width-68, y: viewport.width>=1024 ? 18 : 12} : {
     x: viewport.width - 18 - LAUNCHER_SIZE, y: viewport.height - 18 - LAUNCHER_SIZE,
   });

@@ -1,7 +1,7 @@
 import { Button } from '../ui/button';
 import { SUBJECT_ICONS } from '../subjects/subjectHelpers';
 import { Finder, ChoiceSelect, Modes, tone } from '../work/Controls';
-import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
+import '../views/flashcards.css';
 import { revealScroll } from '../ui/quietScroll';
 import '../learning.css';
 import React, { useMemo, useState } from 'react';
@@ -82,14 +82,6 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
   }, [subject, activeGroups, currentUnit]);
 
   const currentChapter = availableChaptersForSubject.find((ch) => ch.id === chapterId);
-
-  const subjectCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of resources) {
-      counts.set(r.subjectId, (counts.get(r.subjectId) ?? 0) + 1);
-    }
-    return counts;
-  }, [resources]);
 
   const trimmedQuery = query.trim().toLowerCase();
 
@@ -217,47 +209,13 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           boxShadow: 'var(--shadow-subtle)',
         }}
       >
-        {label==='decks' ? (
-          <div className="chapter-tools fc-selector">
-            <div role="group" aria-label="Filter by subject" className="quiet-scroll" onScroll={revealScroll}>
-              <Button variant="ghost" size="sm" aria-pressed={!subjectId} onClick={()=>handleSelectSubject('')}>
-                <Layers/>All subjects <span>{resources.length}</span>
-              </Button>
-              {subjects.map(sub=>{
-                const Icon=SUBJECT_ICONS[sub.icon]??Layers;
-                return <Button key={sub.id} variant="ghost" size="sm" style={tone(sub.color)}
-                  aria-pressed={subjectId===sub.id} onClick={()=>handleSelectSubject(sub.id)}>
-                  <Icon/>{sub.name} <span>{subjectCounts.get(sub.id)??0}</span>
-                </Button>;
-              })}
-            </div>
-            <Finder label="Search decks" placeholder="Search decks and cards" value={query} onChange={setQuery}/>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="learning-tabs quiet-scroll max-w-full" onScroll={revealScroll}>
-            <Tabs value={subjectId || 'all'} onValueChange={id => handleSelectSubject(id === 'all' ? '' : id)}>
-              <TabsList aria-label="Filter by subject">
-                <TabsTrigger value="all">All Subjects <span className="font-mono-num">{resources.length}</span></TabsTrigger>
-                {subjects.map(sub => (
-                  <TabsTrigger key={sub.id} value={sub.id} title={sub.name}>
-                    <span className="size-2 rounded-full" style={{backgroundColor: sub.color}} />
-                    {sub.code} <span className="font-mono-num">{subjectCounts.get(sub.id) ?? 0}</span>
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          </div>
-          <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
-            choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
-          </div>
-        )}
+        <ResourceSubjects subjects={subjects} resources={resources} subjectId={subjectId} handleSelectSubject={handleSelectSubject}
+          label={label} query={query} setQuery={setQuery}/>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2.5" style={{borderTop:'1px solid var(--border-subtle)'}}>
           <div className="md:col-span-4 min-w-0">
-            {label==='decks' ? (
           <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
             choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
-            ) : <Finder label={`Search ${label}`} placeholder={`Search ${label}…`} value={query} onChange={setQuery}/>}
+
           </div>
           <ChoiceSelect className="md:col-span-4" label="Unit filter" onChange={handleSelectUnit}
             value={subject ? (currentUnit?.unit.id ?? '') : ''}>
@@ -739,5 +697,36 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
         </div>
       )}
     </div>
+  );
+}
+
+export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubject,label,query,setQuery}:{
+  subjects:Subject[]; resources:{subjectId:string}[]; subjectId:string; handleSelectSubject:(id:string)=>void;
+  label:string; query:string; setQuery:(value:string)=>void
+}){
+  const subjectCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of resources) {
+      counts.set(r.subjectId, (counts.get(r.subjectId) ?? 0) + 1);
+    }
+    return counts;
+  }, [resources]);
+
+  return (
+          <div className="chapter-tools fc-selector">
+            <div role="group" aria-label="Filter by subject" className="quiet-scroll" onScroll={revealScroll}>
+              <Button variant="ghost" size="sm" aria-pressed={!subjectId} onClick={()=>handleSelectSubject('')}>
+                <Layers/>All subjects <span>{resources.length}</span>
+              </Button>
+              {subjects.map(sub=>{
+                const Icon=SUBJECT_ICONS[sub.icon]??Layers;
+                return <Button key={sub.id} variant="ghost" size="sm" style={tone(sub.color)}
+                  aria-pressed={subjectId===sub.id} onClick={()=>handleSelectSubject(sub.id)}>
+                  <Icon/>{sub.name} <span>{subjectCounts.get(sub.id)??0}</span>
+                </Button>;
+              })}
+            </div>
+            <Finder label={'Search '+label} placeholder={label==='decks'?'Search decks and cards':label==='exams'?'Search exams and rooms':'Search tests and topics'} value={query} onChange={setQuery}/>
+          </div>
   );
 }
