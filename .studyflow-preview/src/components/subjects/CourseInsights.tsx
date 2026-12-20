@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { BookOpen, ChartNoAxesCombined, ChevronRight, Code2, ListChecks } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { BookOpen, ChartNoAxesCombined, Play, Code2, ListChecks } from 'lucide-react';
 import { CartesianGrid, LineChart, Line, Tooltip, XAxis, YAxis } from 'recharts';
+import { Button } from '../ui/button';
+import { Separator } from '../ui/separator';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { ChartContainer } from '../ui/chart';
 import { Progress } from '../ui/progress';
-import { Modes, SubjectTag, tone } from '../work/Controls';
+import { Modes, tone } from '../work/Controls';
 import { SUBJECT_ICONS } from './subjectHelpers';
 import { studySeries, type TimeRange } from './studySeries';
 import type { StudySession, Subject, FocusHistoryItem } from '../../types/studyflow';
@@ -116,18 +118,30 @@ export function CourseInsights({subjects, sessions, history, open}: Props) {
         </div>
       </Card>
       <Card className="course-next">
-        <header><h2><BookOpen />Continue studying</h2><span>Next unfinished chapter by subject</span></header>
+        <header><h2><BookOpen />Continue studying</h2></header>
         {pending.length === 0 && <p>{rows.some(row => row.total) ? 'No unfinished topics.' : 'Add topics to see where to start.'}</p>}
-        {pending.map(({sub, next}) => {
+        {pending.map(({sub, next}, index) => {
           if (!next) return null;
           const remaining = next.topics.filter(t => !t.completed).length;
+          const percent = Math.round(100 * (1 - remaining / next.topics.length));
+          const Icon = SUBJECT_ICONS[sub.icon] ?? Code2;
+          const title = formatChapterTitle(sub, next);
           return (
-            <button key={sub.id} onClick={() => open(sub.id, next.id)}>
-              <SubjectTag subject={sub} />
-              <span>{formatChapterTitle(sub, next)}</span>
-              <small>{remaining} {remaining === 1 ? 'topic' : 'topics'} left</small>
-              <ChevronRight />
-            </button>
+            <Fragment key={sub.id}>
+              {index > 0 && <Separator />}
+              <div className="resume-row" style={tone(sub.color)}>
+                <Badge className="resume-subject"><Icon />{sub.name}</Badge>
+                <strong className="resume-title" lang={/[\u0D80-\u0DFF]/.test(title) ? 'si' : undefined}>{title}</strong>
+                <div className="resume-meter">
+                  <Progress value={percent} aria-label={`${sub.name} chapter progress`} />
+                  <b>{percent}%</b>
+                  <small>{remaining} {remaining === 1 ? 'topic' : 'topics'} left</small>
+                </div>
+                <Button variant="ghost" size="sm" aria-label={`Resume ${sub.name}, ${title}`} onClick={() => open(sub.id, next.id)}>
+                  <Play />Resume
+                </Button>
+              </div>
+            </Fragment>
           );
         })}
       </Card>

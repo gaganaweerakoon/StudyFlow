@@ -20,6 +20,7 @@ const SUBJECT_SWATCHES = ['#4F46E5', '#0D9488', '#D97706', '#E11D48', '#7C3AED',
 export const QuickModals: React.FC = () => {
   const {
     activeModal,
+    examDraftSubject: exSubject, setExamDraftSubject: setExSubject,
     setActiveModal,
     legacyCalendar,
     subjects,
@@ -95,7 +96,6 @@ export const QuickModals: React.FC = () => {
 
   // Exam form
   const [exTitle, setExTitle] = useState('');
-  const [exSubject, setExSubject] = useState('');
   const [exTime,setExTime]=useState('');
   const [exDate, setExDate] = useState(localDay());
   const [exRoom, setExRoom] = useState('Science Hall 201');

@@ -8,6 +8,7 @@ import { Badge } from '../ui/badge';
 import { tone } from '../work/Controls';
 
 interface Props {
+  course?: boolean;
   icon: ComponentType<{ className?: string }>;
   title: string;
   meta: string;
@@ -25,7 +26,7 @@ interface Props {
 }
 
 export function SyllabusCard({
-  icon: Icon, title, meta, color, value, label, quantity, percent, footer,
+  course, icon: Icon, title, meta, color, value, label, quantity, percent, footer,
   archived, onOpen, onEdit, onArchive, onDelete,
 }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -36,11 +37,11 @@ export function SyllabusCard({
   }
 
   return (
-    <Card className="syllabus-card" style={tone(color)}>
+    <Card className={course ? 'syllabus-card subject-tile' : 'syllabus-card'} style={tone(color)}>
       <div className="syllabus-heading">
         <span className="syllabus-icon"><Icon className="size-5" /></span>
         <div className="min-w-0">
-          <div className="truncate" title={meta}>{meta}</div>
+          {meta && <div className="truncate" title={meta}>{meta}</div>}
           <h2><button type="button" onClick={onOpen} title={title}>{title}</button></h2>
         </div>
         {value && <Badge className="work-subject font-mono-num">{value}</Badge>}
@@ -62,7 +63,10 @@ export function SyllabusCard({
       </div>
       <div className="syllabus-meter">
         <div><span>{label}</span><strong>{quantity}</strong></div>
-        <Progress value={percent} aria-label={label} />
+        {course ? <div className="subject-bar">
+          <Progress value={percent} aria-label={`${title} weekly progress`} />
+          <b>{percent}%</b>
+        </div> : <Progress value={percent} aria-label={label} />}
       </div>
       <footer>{footer}</footer>
     </Card>

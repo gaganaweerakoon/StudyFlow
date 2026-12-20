@@ -40,6 +40,9 @@ test('Learning hashes support cold links, changes and Back', async t => {
 
 test('Subjects preserve keyboard controls, filtering, units, topics and progress', async t => {
   const p = await open(t, 'subjects');
+  await button(p, 'Add exam for Physics').click();
+  assert.match(await p.locator('#learning-exSubject option:checked').innerText(), /Physics/);
+  await p.keyboard.press('Escape');
   await tab(p, 'List').click();
   await button(p, 'Edit Chemistry').press('Enter');
   await p.getByLabel('Current Grade').fill('B');
@@ -110,8 +113,8 @@ test('Subjects compare time ranges, switch progress units and open the next chap
   await panel.getByText(/of 320 topics completed/).waitFor();
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
-  const first = panel.locator('.course-next button').first();
-  const title = await first.locator('span:nth-child(2)').innerText();
+  const first = panel.locator('.resume-row').first();
+  const title = await first.locator('.resume-title').innerText();
   await first.click();
   await p.getByRole('progressbar', { name: 'Chapter completion' }).waitFor();
   await p.locator('main').getByText(title, { exact: true }).waitFor();

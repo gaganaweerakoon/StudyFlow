@@ -286,6 +286,8 @@ interface AppContextValue {
   setMobileNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  examDraftSubject: string;
+  setExamDraftSubject: (id: string) => void;
   activeModal: ActiveModalType;
   setActiveModal: (m: ActiveModalType) => void;
 
@@ -591,6 +593,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [examDraftSubject, setExamDraftSubject] = useState('');
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [studyLabLaunch, setStudyLabLaunch] = useState<StudyLabLaunchState | null>(null);
 
@@ -4316,7 +4319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commandPaletteOpen,
         setCommandPaletteOpen,
         activeModal,
-        setActiveModal,
+        setActiveModal, examDraftSubject, setExamDraftSubject,
         theme,
         setTheme,
         accentColor,

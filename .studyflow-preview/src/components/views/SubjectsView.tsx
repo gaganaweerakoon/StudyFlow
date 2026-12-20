@@ -13,6 +13,7 @@ import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ListChecks,
   LayoutGrid,
   List,
   Plus,
@@ -61,6 +62,11 @@ import {
   type RootSectionTab,
 } from '../subjects/subjectHelpers';
 
+function studyTime(hours: number) {
+  const minutes = Math.round(hours * 60);
+  return [minutes >= 60 && `${Math.floor(minutes / 60)}h`, minutes % 60 && `${minutes % 60}m`].filter(Boolean).join(' ');
+}
+
 export const SubjectsView: React.FC = () => {
   const {
     subjects,
@@ -91,7 +97,7 @@ export const SubjectsView: React.FC = () => {
     decks,
     flashcards,
     setRoute,
-    setActiveModal,
+    setActiveModal, setExamDraftSubject,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -2031,7 +2037,7 @@ export const SubjectsView: React.FC = () => {
 
               return (
                 <SyllabusCard key={sub.id} icon={Icon} color={sub.color}
-                  title={sub.name} meta={[sub.code, sub.instructor, sub.archived && 'Archived'].filter(Boolean).join(' · ')}
+                  course title={sub.name} meta={[sub.instructor, sub.archived && 'Archived'].filter(Boolean).join(' · ')}
                   value={sub.currentGrade} archived={sub.archived}
                   onOpen={() => {
                     setSelectedChapterId(null);
@@ -2041,12 +2047,17 @@ export const SubjectsView: React.FC = () => {
                   onEdit={() => openEditSubjectModal(sub)}
                   onArchive={() => toggleArchiveSubject(sub.id)}
                   onDelete={() => setDeleteTarget({ kind: 'subject', subject: sub })}
-                  label="This week" quantity={`${prog.completed}h / ${prog.total}h`}
+                  label="This week" quantity={[studyTime(prog.completed) || (prog.total ? '0m' : ''), studyTime(prog.total)].filter(Boolean).join(' / ') || 'No plan'}
                   percent={prog.percent}
                   footer={<>
-                    <span><BookOpen />{activeChCount} ch · {sub.totalHours}h</span>
-                    <span>{openTasks} open {openTasks === 1 ? 'task' : 'tasks'}</span>
-                    <span><Calendar />{Number.isFinite(daysToExam) ? `Exam in ${daysToExam}d` : 'No exam'}</span>
+                    <span><BookOpen />{activeChCount} {activeChCount === 1 ? 'chapter' : 'chapters'}</span>
+                    <span><ListChecks />{openTasks} {openTasks === 1 ? 'task' : 'tasks'}</span>
+                    {Number.isFinite(daysToExam)
+                      ? <span><Calendar />{daysToExam ? `Exam in ${daysToExam}d` : 'Exam today'}</span>
+                      : <Button variant="ghost" size="sm" aria-label={`Add exam for ${sub.name}`}
+                          onClick={() => { setExamDraftSubject(sub.id); setActiveModal('create_exam'); }}>
+                          <Plus />Add exam
+                        </Button>}
                   </>}
                 />
               );
