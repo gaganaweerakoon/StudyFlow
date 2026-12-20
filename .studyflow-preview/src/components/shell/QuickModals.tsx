@@ -893,17 +893,17 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_exam' && (
               <form onSubmit={handleExamSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-exTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                     Exam Title
                   </label>
-                  <input type="text" value={exTitle} onChange={(e) => setExTitle(e.target.value)} placeholder="e.g., Econometrics Comprehensive Final" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} autoFocus />
+                  <input id="learning-exTitle" type="text" value={exTitle} onChange={(e) => setExTitle(e.target.value)} placeholder="e.g., Econometrics Comprehensive Final" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} autoFocus />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-exSubject" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Subject
                     </label>
-                    <select value={exSubject} onChange={(e) => setExSubject(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
+                    <select id="learning-exSubject" value={exSubject} onChange={(e) => setExSubject(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
                       <option value="">No subject</option>
                       {subjects.map((s) => (
                         <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
@@ -911,25 +911,25 @@ export const QuickModals: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-exDate" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Exam Date
                     </label>
-                    <input required type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle} />
+                    <input id="learning-exDate" required type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
                 </div>
-                <label>Start time (optional) <input type="time" value={exTime} onChange={e=>setExTime(e.target.value)}/></label>
+                <label className="grid gap-1">Start time (optional) <input className="px-3" type="time" value={exTime} onChange={e=>setExTime(e.target.value)}/></label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-exRoom" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Room / Hall
                     </label>
-                    <input type="text" value={exRoom} onChange={(e) => setExRoom(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
+                    <input id="learning-exRoom" type="text" value={exRoom} onChange={(e) => setExRoom(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
                   <div>
-                    <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-exTarget" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                       Target Grade
                     </label>
-                    <input type="text" value={exTarget} onChange={(e) => setExTarget(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
+                    <input id="learning-exTarget" type="text" value={exTarget} onChange={(e) => setExTarget(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
@@ -1051,10 +1051,14 @@ export const QuickModals: React.FC = () => {
 };
 
 function CreateWindow({kind,children,closeModal}:{kind:string,children:React.ReactNode,closeModal:()=>void}){
-  if(kind==='create_subject'||kind==='create_flashcard') return <WorkDialog label={kind==='create_subject'?'Add Subject':'Add Flashcard'} onDismiss={closeModal}>
-    <div>{children}</div>
-  </WorkDialog>
-  if(kind==='create_task'||kind==='create_goal') return <WorkDialog label={kind==='create_task'?'Create task':'Create study goal'} onDismiss={closeModal}>
+  const labels: Record<string, string> = {
+    create_subject: 'Add Subject',
+    create_flashcard: 'Add Flashcard',
+    create_exam: 'Add Upcoming Exam',
+    create_task: 'Create task',
+    create_goal: 'Create study goal',
+  };
+  if (labels[kind]) return <WorkDialog label={labels[kind]} onDismiss={closeModal}>
     <div>{children}</div>
   </WorkDialog>
   return (

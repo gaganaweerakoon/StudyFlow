@@ -120,3 +120,38 @@
 .practice-option > span:last-child { font-size: .9375rem; line-height: 1.6 }
 .practice-nav button[aria-current] { font-weight: 700 }
 .learning [role=timer] { font-size: .9375rem; padding: 6px 10px; gap: 6px }
+
+.exam-countdown {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  text-align: start;
+  padding: var(--pad);
+  border-radius: 13px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-subtle);
+}
+.exam-countdown:hover { border-color: var(--border-strong) }
+.exam-countdown[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+  border-color: var(--accent);
+}
+.exam-countdown [role=timer] { font-size: .8125rem; color: var(--ink); font-weight: 600; padding: 0 }
+.work .exam-panel { padding: var(--pad); gap: var(--gap); color: var(--text-primary) }
+.exam-panel h2 { font-weight: 650; letter-spacing: -.02em; font-size: 1.0625rem }
+.exam-panel p { color: var(--quiet); font-size: .875rem }
+.exam-edit label { display: grid; gap: 5px; min-width: 0; font-size: .8125rem; color: var(--quiet) }
+.exam-edit :is(input,select) {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: .875rem;
+  min-width: 0;
+  width: 100%;
+}
+.work .exam-calendar button:disabled { opacity: 1; color: var(--quiet) }
+.exam-calendar button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent) }

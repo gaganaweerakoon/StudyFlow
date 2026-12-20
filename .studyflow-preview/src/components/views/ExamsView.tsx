@@ -1,6 +1,11 @@
+import { Button } from '../ui/button';
+import { Card } from '../ui/card';
+import { Progress } from '../ui/progress';
+import { WorkDialog, SubjectTag, tone } from '../work/Controls';
+import '../learning.css';
 import { examWeekdays } from '../../utils/presentationLabels';
 import React, { useState } from 'react';
-import { Plus, Calendar, MapPin, Target, ArrowRight, Sparkles, ClipboardCheck, FileText } from 'lucide-react';
+import { Plus, Calendar, MapPin, Target, Pencil, Trash2, Sparkles, ClipboardCheck, FileText } from 'lucide-react';
 import { useAssistant } from '../../assistant/AssistantContext';
 import { mentionToken, resolveCommandScope } from '../../assistant/commands';
 import { useApp } from '../../context/AppContext';
@@ -15,10 +20,7 @@ export const ExamsView: React.FC = () => {
   const [editingId, setEditingId] = useState<string>();
 
   const selectedExam = exams.find((e) => e.id === selectedExamId) ?? exams[0];
-  const surfaceStyle: React.CSSProperties = {
-    backgroundColor: 'var(--bg-surface)',
-    border: '1px solid var(--border-subtle)',
-  };
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [now,setNow]=useState(()=>new Date());
   React.useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return ()=>clearInterval(t);},[]);
@@ -44,44 +46,24 @@ export const ExamsView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="work learning pb-6">
+      <header className="work-header">
         <div>
-          <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
-            Exams & Assessment Roadmap
-          </h1>
-          <p className="text-[12.5px] text-[var(--text-muted)]">
-            Upcoming finals countdown, syllabus readiness mapping, and mock exam scores
-          </p>
+          <h1>Exams &amp; Assessment Roadmap</h1>
+          <p>Track exam dates, syllabus coverage and mock scores.</p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSyllabusOpen(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-            style={surfaceStyle}
-          >
-            <FileText className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Import Syllabus PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => setRoute('practice')}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            style={surfaceStyle}
-          >
-            Practice Tests <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveModal('create_exam')}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Exam
-          </button>
+        <div className="work-actions">
+          <Button variant="outline" onClick={() => setSyllabusOpen(true)}><FileText />Import Syllabus PDF</Button>
+          <Button variant="outline" onClick={() => setRoute('practice')}><ClipboardCheck />Practice Tests</Button>
+          <Button onClick={() => setActiveModal('create_exam')}><Plus />Add Exam</Button>
         </div>
-      </div>
+      </header>
+      {!exams.length && (
+        <Card className="exam-panel text-center">
+          <h2>No exams scheduled</h2>
+          <p>Add an exam or import your syllabus to see dates and preparation progress.</p>
+        </Card>
+      )}
 
       {/* Upcoming Exam Countdown Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -95,35 +77,26 @@ export const ExamsView: React.FC = () => {
               key={ex.id}
               type="button"
               onClick={() => setSelectedExamId(ex.id)}
-              className="rounded-xl p-4 text-left transition-all space-y-2.5"
-              style={{
-                backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                border: active ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
-              }}
+              aria-pressed={active}
+              className="exam-countdown"
+              style={tone(sub?.color)}
             >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: sub?.color }}>
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: sub?.color }} />
-                  {sub?.code}
-                </span>
-                <span className="font-mono-num text-[12px] font-semibold text-amber-600 dark:text-amber-400">
-                  {days}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SubjectTag subject={sub} />
+                <span role="timer" className="font-mono-num">{days}</span>
               </div>
-              <div className="font-display text-[14px] font-semibold text-[var(--text-primary)] line-clamp-2">
+              <div title={ex.title} className="text-base font-semibold line-clamp-2">
                 {ex.title}
               </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">
-                {ex.date}{ex.weightPercent > 0 && ` · ${ex.weightPercent}% of grade`}
+              <div className="text-[13px] text-[var(--quiet)]">
+                {ex.date}{ex.time && ` · ${ex.time}`}{ex.weightPercent > 0 && ` · ${ex.weightPercent}% of grade`}
               </div>
-              <div>
-                <div className="flex justify-between text-[11px] mb-1">
+              <div className="mt-auto">
+                <div className="flex justify-between text-[13px] mb-1">
                   <span className="text-[var(--text-secondary)]">Prep readiness</span>
                   <span className="font-mono-num font-medium text-[var(--text-primary)]">{ex.prepProgress}%</span>
                 </div>
-                <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface-hover)' }}>
-                  <div className="h-full rounded-full" style={{ width: `${ex.prepProgress}%`, backgroundColor: sub?.color ?? 'var(--accent)' }} />
-                </div>
+                <Progress aria-label={`Prep readiness for ${ex.title}`} value={ex.prepProgress} />
               </div>
             </button>
           );
@@ -133,7 +106,7 @@ export const ExamsView: React.FC = () => {
       {/* Selected Exam Detail + Mini Exam Calendar */}
       {selectedExam && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 rounded-xl p-5 space-y-4" style={surfaceStyle}>
+          <Card className="exam-panel lg:col-span-7">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-[12px] text-[var(--text-muted)]">
@@ -144,26 +117,26 @@ export const ExamsView: React.FC = () => {
                 </h2>
               </div>
               <div className="text-right">
-                <div className="text-[11px] text-[var(--text-muted)]">Target Grade</div>
+                <div className="text-[12px] text-[var(--text-muted)]">Target Grade</div>
                 <div className="font-mono-num text-[14px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1">
-                  <Target className="w-3.5 h-3.5 text-[var(--accent)]" /> {selectedExam.targetGrade}
+                  <Target className="w-3.5 h-3.5 text-[var(--accent)]" /> {selectedExam.targetGrade || '—'}
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-[12.5px] text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center gap-4 text-[13px] text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                {selectedExam.date} · {selectedExam.time}
+                {selectedExam.date}{selectedExam.time && ` · ${selectedExam.time}`}
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              {selectedExam.room && <span className="inline-flex items-center gap-1.5 min-w-0">
                 <MapPin className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 {selectedExam.room}
-              </span>
+              </span>}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-              <button
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <Button size="sm"
                 type="button"
                 onClick={() => {
                   const subject = selectedExam.subjectId ? mentionToken(selectedExam.subjectId) : '';
@@ -183,13 +156,11 @@ export const ExamsView: React.FC = () => {
                     { openFloating: true },
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-opacity hover:opacity-95"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 Build Prep Plan
-              </button>
-              <button
+              </Button>
+              <Button variant="outline" size="sm"
                 type="button"
                 onClick={() => {
                   const sub = subjects.find((s) => s.id === selectedExam.subjectId);
@@ -201,34 +172,37 @@ export const ExamsView: React.FC = () => {
                     { openFloating: true },
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-                style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
               >
                 <ClipboardCheck className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                 Generate Mock Quiz
-              </button>
-              <button
-                type="button"
-                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-                onClick={() => setEditingId(selectedExam.id)}
-              >
-                Edit exam
-              </button>
-              <button
-                type="button"
-                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 font-medium text-red-500 hover:bg-red-500/10 transition-colors"
-                onClick={() => {
-                  if (window.confirm(`Delete “${selectedExam.title}” and its mock exam history?`)) {
-                    deleteExam(selectedExam.id);
-                    setEditingId(undefined);
-                  }
-                }}
-              >
-                Delete exam
-              </button>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setEditingId(selectedExam.id)}>
+                <Pencil />Edit exam
+              </Button>
+              <Button variant="ghost" className="work-danger" size="sm" onClick={() => setConfirmDelete(true)}>
+                <Trash2 />Delete exam
+              </Button>
             </div>
+            {confirmDelete && (
+              <WorkDialog label="Delete exam" onDismiss={() => setConfirmDelete(false)}>
+                <div className="p-5 space-y-4">
+                  <h2>Delete exam?</h2>
+                  <p>Delete “{selectedExam.title}” and its mock exam history?</p>
+                  <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+                    <Button variant="destructive" onClick={() => {
+                      deleteExam(selectedExam.id);
+                      setEditingId(undefined);
+                      setConfirmDelete(false);
+                    }}>Delete</Button>
+                  </div>
+                </div>
+              </WorkDialog>
+            )}
             {editingId === selectedExam.id && (
-              <form key={selectedExam.id} className="grid gap-3 sm:grid-cols-2 [&_label]:grid [&_label]:gap-1 [&_label]:text-sm [&_input]:rounded-lg [&_input]:border [&_input]:border-[var(--border-subtle)] [&_input]:p-2" onSubmit={event => {
+              <form key={selectedExam.id} className="exam-edit grid gap-3 sm:grid-cols-2"
+                onKeyDown={event => { if (event.key === 'Escape') setEditingId(undefined); }}
+                onSubmit={event => {
                 event.preventDefault();
                 const values = new FormData(event.currentTarget);
                 const title = String(values.get('title')).trim();
@@ -255,22 +229,23 @@ export const ExamsView: React.FC = () => {
                 <label>Target grade <input name="grade" defaultValue={selectedExam.targetGrade} /></label>
                 <label>Grade weight (%) <input name="weight" type="number" min="0" max="100" step="any" defaultValue={selectedExam.weightPercent} required /></label>
                 <div className="flex items-end justify-end gap-2">
-                  <button type="button" onClick={() => setEditingId(undefined)} className="px-3 py-2">Cancel</button>
-                  <button type="submit" className="rounded-lg bg-[var(--accent)] px-3 py-2 text-[var(--accent-fg)]">Save exam</button>
+                  <Button variant="ghost" type="button" onClick={() => setEditingId(undefined)}>Cancel</Button>
+                  <Button type="submit">Save exam</Button>
                 </div>
               </form>
             )}
 
             {/* Syllabus Coverage */}
             <div className="pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              <div className="text-[12.5px] font-semibold text-[var(--text-primary)] mb-2">
+              <div className="text-[13px] font-semibold text-[var(--text-primary)] mb-2">
                 Mapped Syllabus Topics
               </div>
+              {!selectedExam.syllabusTopics.length && <p>No syllabus topics linked yet.</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {selectedExam.syllabusTopics.map((topic, idx) => (
                   <div
                     key={topic}
-                    className="px-3 py-2 rounded-lg flex items-center justify-between text-[12.5px]"
+                    className="px-3 py-2 rounded-lg flex items-center justify-between text-[13px]"
                     style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
                   >
                     <span className="text-[var(--text-primary)]">{topic}</span>
@@ -284,15 +259,15 @@ export const ExamsView: React.FC = () => {
 
             {/* Mock Exam History */}
             <div className="pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              <div className="text-[12.5px] font-semibold text-[var(--text-primary)] mb-2">
+              <div className="text-[13px] font-semibold text-[var(--text-primary)] mb-2">
                 Mock Exam History
               </div>
               {selectedExam.mockHistory.length === 0 ? (
-                <div className="text-[12.5px] text-[var(--text-muted)]">No timed mock attempts logged yet.</div>
+                <div className="text-[13px] text-[var(--text-muted)]">No timed mock attempts logged yet.</div>
               ) : (
                 <div className="divide-y divide-[var(--border-subtle)]">
                   {selectedExam.mockHistory.map((m) => (
-                    <div key={m.label} className="py-2 flex items-center justify-between text-[12.5px]">
+                    <div key={m.label} className="py-2 flex items-center justify-between text-[13px]">
                       <div>
                         <span className="font-medium text-[var(--text-primary)]">{m.label}</span>
                         <span className="text-[var(--text-muted)] ml-2">· {m.date}</span>
@@ -305,10 +280,10 @@ export const ExamsView: React.FC = () => {
                 </div>
               )}
             </div>
-          </div>
+          </Card>
 
           {/* Exam Schedule Calendar Strip */}
-          <div className="lg:col-span-5 rounded-xl p-5 space-y-3" style={surfaceStyle}>
+          <Card className="exam-panel exam-calendar lg:col-span-5">
             <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
               {(() => {
                 const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 27);
@@ -320,7 +295,7 @@ export const ExamsView: React.FC = () => {
                 return `Exam Window Calendar · ${range}`;
               })()}
             </h2>
-            <div className="grid grid-cols-7 gap-1.5 text-center text-[11px]">
+            <div className="grid grid-cols-7 gap-1.5 text-center text-[12px]">
               {headings.map(d => (
                 <div key={d.full} title={d.full} className="text-[var(--text-muted)] font-medium py-1">
                   {d.short}
@@ -341,11 +316,12 @@ export const ExamsView: React.FC = () => {
                     disabled={!examOnDay}
                     type="button"
                     onClick={() => examOnDay && setSelectedExamId(examOnDay.id)}
-                    title={examOnDay ? `${sub?.code}: ${examOnDay.title}` : iso}
+                    aria-pressed={examOnDay ? examOnDay.id === selectedExam.id : undefined}
+                    title={examOnDay ? [sub?.code, examOnDay.title].filter(Boolean).join(' · ') : iso}
                     className="h-9 rounded-lg flex flex-col items-center justify-center font-mono-num transition-colors"
                     style={{
                       backgroundColor: examOnDay
-                        ? `${sub?.color ?? '#4F46E5'}24`
+                        ? `color-mix(in srgb, ${sub?.color ?? 'var(--accent)'} 14%, var(--bg-surface))`
                         : isToday
                           ? 'var(--accent-soft)'
                           : 'var(--bg-surface-subtle)',
@@ -357,7 +333,7 @@ export const ExamsView: React.FC = () => {
                   >
                     <span>{dt.getDate()}</span>
                     {examOnDay && (
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: sub?.color }} />
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: sub?.color ?? 'var(--accent)' }} />
                     )}
                   </button>
                 );
@@ -366,7 +342,7 @@ export const ExamsView: React.FC = () => {
             <div className="pt-2 text-[11.5px] text-[var(--text-muted)]">
               Highlighted dates mark scheduled midterms and finals. Click a date to inspect syllabus readiness.
             </div>
-          </div>
+          </Card>
         </div>
       )}
 

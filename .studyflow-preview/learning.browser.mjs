@@ -185,3 +185,34 @@ test('Practice Tests retain answers on navigation and save one attempt', async t
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
 });
+
+test('Exams keep calendar selection, edit details and update Dashboard after reload', async t => {
+  const p = await open(t, 'exams');
+  await button(p, 'Add Exam').click();
+  const dialog = p.getByRole('dialog');
+  await dialog.getByLabel('Exam Title').fill('Revision mock');
+  await dialog.getByLabel('Subject').selectOption({ index: 1 });
+  const date = await p.locator('.exam-calendar button').nth(2).getAttribute('aria-label');
+  await dialog.getByLabel('Exam Date').fill(date.slice(0, 10));
+  await dialog.getByLabel('Start time').fill('10:30');
+  await dialog.getByLabel('Room / Hall').fill('North');
+  await button(dialog, 'Add Exam').click();
+  await button(p, date.slice(0, 10) + ', Revision mock').click();
+  await button(p, 'Edit exam').click();
+  const edit = p.locator('.exam-edit');
+  await edit.getByLabel('Room').fill('South');
+  await edit.getByLabel('Time').fill('11:45');
+  await edit.getByLabel('Date').fill((await p.locator('.exam-calendar button').nth(3).getAttribute('aria-label')).slice(0, 10));
+  await button(p, 'Save exam').click();
+  await p.getByText('South', { exact: true }).waitFor();
+  await button(p, 'Delete exam').click();
+  await p.keyboard.press('Escape');
+  await dialog.waitFor({state: 'hidden'});
+  await p.reload();
+  const mock = p.locator('.exam-countdown').filter({hasText: 'Revision mock'});
+  await mock.click();
+  assert.match(await mock.innerText(), /11:45/);
+  await p.getByText('South', { exact: true }).waitFor();
+  await p.goto(origin + '/#dashboard');
+  await p.locator('.pip-stats dd').filter({hasText: /^3d$/}).waitFor();
+});
