@@ -1,3 +1,10 @@
+import { Button } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
+import { Progress } from '../ui/progress';
+import { Badge } from '../ui/badge';
+import { Card } from '../ui/card';
+import { revealScroll } from '../ui/quietScroll';
+import { Modes, WorkDialog, tone } from '../work/Controls';
 import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
@@ -369,7 +376,7 @@ export const FlashcardsView: React.FC = () => {
     };
 
     return (
-      <div className="max-w-3xl mx-auto space-y-5 py-2 pb-8">
+      <div className="work learning flash-review max-w-3xl mx-auto py-2 pb-8">
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -389,15 +396,8 @@ export const FlashcardsView: React.FC = () => {
         </div>
 
         {/* Progress Bar */}
-        <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface-hover)' }}>
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${sessionDone ? 100 : Math.round((cardIndex / Math.max(1, deckCards.length)) * 100)}%`,
-              backgroundColor: sub?.color ?? 'var(--accent)',
-            }}
-          />
-        </div>
+        <Progress aria-label="Review progress" style={tone(sub?.color)}
+          value={sessionDone ? 100 : Math.round((cardIndex / Math.max(1, deckCards.length)) * 100)} />
 
         {sessionDone || !currentCard ? (
           <div className="rounded-2xl p-10 text-center space-y-4" style={surfaceStyle}>
@@ -463,7 +463,7 @@ export const FlashcardsView: React.FC = () => {
                     <span>Prompt · {deck?.title}</span>
                     <span className="font-mono-num capitalize">{currentCard.mastery}</span>
                   </div>
-                  <div className="font-display text-[19px] font-medium text-[var(--text-primary)] leading-snug text-center px-4 note-markdown">
+                  <div onScroll={revealScroll} className="quiet-scroll overflow-y-auto font-display text-[19px] font-medium text-[var(--text-primary)] leading-snug text-center px-4 note-markdown">
                     <Suspense fallback={<span>{currentCard.front}</span>}>
                       <AssistantMarkdown text={currentCard.front} />
                     </Suspense>
@@ -491,7 +491,7 @@ export const FlashcardsView: React.FC = () => {
                       Current interval: {currentCard.intervalDays}d
                     </span>
                   </div>
-                  <div className="text-[15.5px] text-[var(--text-primary)] leading-relaxed text-center px-4 note-markdown overflow-y-auto max-h-[210px]">
+                  <div onScroll={revealScroll} className="quiet-scroll text-[15.5px] text-[var(--text-primary)] leading-relaxed text-center px-4 note-markdown overflow-y-auto max-h-[210px]">
                     <Suspense fallback={<span>{currentCard.back}</span>}>
                       <AssistantMarkdown text={currentCard.back} />
                     </Suspense>
@@ -539,18 +539,16 @@ export const FlashcardsView: React.FC = () => {
                   setShowHint(false);
                 }} />
                 {currentCard.hint && !flipped && (
-                  <button
+                  <Button variant="outline" size="sm"
                     type="button"
                     onClick={() => setShowHint((h) => !h)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-                    style={surfaceStyle}
                   >
                     <Lightbulb className="w-3.5 h-3.5" /> Hint
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <div key={JSON.stringify([currentCard.id,cardIndex,currentCard.reviewCount])} className="flex items-center gap-2">
+              <div key={JSON.stringify([currentCard.id,cardIndex,currentCard.reviewCount])} className="flash-ratings">
                 {(
                   [
                     { id: 'again', label: 'Again', sub: '1d', color: '#E11D48' },
@@ -559,21 +557,17 @@ export const FlashcardsView: React.FC = () => {
                     { id: 'easy', label: 'Easy', sub: `${currentCard.intervalDays <= 1 ? 5 : Math.round(currentCard.intervalDays * currentCard.easeFactor * 1.3)}d`, color: 'var(--accent)' },
                   ] as const
                 ).map((btn) => (
-                  <button
+                  <Button variant="outline"
                     key={btn.id}
                     type="button"
                     // A second click in the same pointer gesture may land on
                     // the next card after the first rating advances the session.
                     onClick={event => { if (event.detail <= 1) handleRate(btn.id); }}
-                    className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] flex flex-col items-center min-w-[68px]"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      border: `1px solid var(--border-subtle)`,
-                    }}
+                    className="flash-rating"
                   >
                     <span style={{ color: btn.color }}>{btn.label}</span>
                     <span className="font-mono-num text-[10.5px] text-[var(--text-muted)]">{btn.sub}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -601,60 +595,20 @@ export const FlashcardsView: React.FC = () => {
   const microSelectedCount = (pendingMicroReviews ?? []).filter((p) => selectedMicroIds[p.id]).length;
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="work learning pb-6">
+      <header className="work-header">
         <div>
-          <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
-            Flashcards & Active Recall
-          </h1>
-          <p className="text-[12.5px] text-[var(--text-muted)]">
-            {dueTotal} cards due today across {decks.length} decks ·{' '}
-            <span className="font-mono-num">{srsAnalysis.overallRetentionToday}%</span> predicted recall today
+          <h1>Flashcards &amp; Active Recall</h1>
+          <p><b>{dueTotal}</b> cards due today across <b>{decks.length}</b> decks ·{' '}
+            <b>{srsAnalysis.overallRetentionToday}%</b> predicted recall today
             {srsAnalysis.atRisk7Day > 0 ? ` · ${srsAnalysis.atRisk7Day} at risk in 7 days` : ''}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Segmented View Switcher */}
-          <div
-            className="inline-flex items-center p-0.5 rounded-lg text-[12px]"
-            style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}
-          >
-            <button
-              type="button"
-              onClick={() => setViewTab('decks')}
-              className="h-8 px-3 rounded-md font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={{
-                backgroundColor: viewTab === 'decks' ? 'var(--bg-surface)' : 'transparent',
-                color: viewTab === 'decks' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              Decks & Review
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewTab('intelligence')}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={{
-                backgroundColor: viewTab === 'intelligence' ? 'var(--bg-surface)' : 'transparent',
-                color: viewTab === 'intelligence' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <Brain className="w-3.5 h-3.5" />
-              Retention Intelligence
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleOpenAnkiModal}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            style={surfaceStyle}
-          >
-            <Upload className="w-3.5 h-3.5" /> Import flashcards
-          </button>
-
-          <button
+        <div className="work-actions">
+          <Modes label="Flashcard view" value={viewTab} onChange={v => setViewTab(v as typeof viewTab)}
+            choices={[['decks', 'Decks & Review'], ['intelligence', 'Retention Intelligence', Brain]]} />
+          <Button variant="outline" onClick={handleOpenAnkiModal}><Upload />Import flashcards</Button>
+          <Button variant="outline"
             type="button"
             onClick={() =>
               askPip(
@@ -662,22 +616,13 @@ export const FlashcardsView: React.FC = () => {
                 { openFloating: true },
               )
             }
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            style={surfaceStyle}
           >
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            onClick={() => setActiveModal('create_flashcard')}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Flashcard
-          </button>
+          <Button onClick={() => setActiveModal('create_flashcard')}><Plus />Add Flashcard</Button>
         </div>
-      </div>
+      </header>
 
       {viewTab === 'intelligence' ? (
         <div className="space-y-4">
@@ -1024,24 +969,12 @@ export const FlashcardsView: React.FC = () => {
               const isOrganizing = organizingDeckId === deck.id;
 
               return (
-                <article
-                  key={deck.id}
-                  className="rounded-xl p-4 flex flex-col justify-between gap-3.5 transition-colors hover:border-[var(--border-strong)]"
-                  style={surfaceStyle}
-                >
+                <Card key={deck.id} className="learning-resource">
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[12px]">
-                      <span
-                        className="inline-flex items-center gap-1.5 font-medium truncate"
-                        style={{ color: sub?.color ?? 'var(--text-muted)' }}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: sub?.color ?? 'var(--text-muted)' }}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{sub ? `${sub.code} · ${sub.name}` : 'Unassigned'}</span>
-                      </span>
+                    <div className="resource-top">
+                      <Badge className="work-subject min-w-0" style={tone(sub?.color)}>
+                        <span className="truncate" title={sub?.name}>{sub ? `${sub.code} · ${sub.name}` : 'Unassigned'}</span>
+                      </Badge>
                       <span className="text-[var(--text-muted)] shrink-0">
                         {deckSrs ? (
                           <>
@@ -1061,6 +994,7 @@ export const FlashcardsView: React.FC = () => {
                           </>
                         )}
                       </span>
+                      <DeleteStudyItem label={deck.title} detail=" and its cards" onDelete={() => deleteDeck(deck.id)} />
                     </div>
 
                     <div>
@@ -1074,25 +1008,23 @@ export const FlashcardsView: React.FC = () => {
                       )}
                     </div>
 
-                <DeleteStudyItem label={deck.title} detail=" and its cards" onDelete={() => deleteDeck(deck.id)} />
+
                     {/* Clean quiet syllabus assignment bar */}
                     <div className="flex items-center justify-between gap-2 pt-0.5 text-[12px]">
                       <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
                         <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                        <span className="truncate">
+                        <span className="truncate" title={linkLabels.join(' · ')}>
                           {linkLabels.length ? linkLabels.join(' · ') : 'No unit or chapter linked'}
                         </span>
                       </span>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         aria-expanded={isOrganizing}
                         aria-label={`Organize syllabus links for ${deck.title}`}
                         onClick={() => setOrganizingDeckId(isOrganizing ? null : deck.id)}
-                        className="text-[12px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ color: isOrganizing ? 'var(--accent)' : 'var(--text-secondary)' }}
                       >
                         {isOrganizing ? 'Close' : 'Organize'}
-                      </button>
+                      </Button>
                     </div>
 
                     {isOrganizing && (
@@ -1129,35 +1061,29 @@ export const FlashcardsView: React.FC = () => {
                       ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button
+                      <Button variant="outline" size="sm"
                         type="button"
                         onClick={() => exportTextDeck(deck.id, deck.title, 'studyflow')}
                         title="Export exact front, back and hint for StudyFlow. Review history is not included."
-                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ border: '1px solid var(--border-subtle)' }}
                       >
                         <Download className="w-3.5 h-3.5" /> StudyFlow TSV
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="outline" size="sm"
                         type="button"
                         onClick={() => exportTextDeck(deck.id, deck.title, 'anki')}
                         title="Export Anki-compatible text. Line breaks and tabs are flattened."
-                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ border: '1px solid var(--border-subtle)' }}
                       >
                         <Download className="w-3.5 h-3.5" /> Anki TSV
-                      </button>
-                      <button
+                      </Button>
+                      <Button size="sm"
                         type="button"
                         onClick={() => openReviewDeck(deck.id)}
-                        className="h-8 px-3.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                       >
                         Study Deck
-                      </button>
+                      </Button>
                     </div>
                   </div>
-                </article>
+                </Card>
               );
             }}
           />
@@ -1237,16 +1163,8 @@ export const FlashcardsView: React.FC = () => {
 
       {/* Flashcard text import preview */}
       {ankiOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Import Flashcards">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" onClick={closeAnkiModal} />
-          <div
-            className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl overflow-hidden"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              boxShadow: 'var(--shadow-floating)',
-            }}
-          >
+        <WorkDialog label="Import Flashcards" onDismiss={closeAnkiModal}>
+          <div className="flash-import max-h-[88dvh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
               <div>
                 <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)]">
@@ -1266,7 +1184,7 @@ export const FlashcardsView: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4">
+            <div onScroll={revealScroll} className="quiet-scroll p-5 overflow-y-auto space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1 text-[12px]">
                   <span className="text-[var(--text-secondary)] font-medium">Destination Deck</span>
@@ -1409,7 +1327,7 @@ export const FlashcardsView: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="max-h-52 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-lg" style={{ border: '1px solid var(--border-subtle)' }}>
+                  <div onScroll={revealScroll} className="quiet-scroll max-h-52 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-lg" style={{ border: '1px solid var(--border-subtle)' }}>
                     {parsedAnkiCards.map((card, idx) => {
                       const checked = ankiChecked[idx] !== false;
                       return (
@@ -1417,14 +1335,8 @@ export const FlashcardsView: React.FC = () => {
                           key={`${idx}-${card.front.slice(0, 24)}`}
                           className="flex items-start gap-2.5 px-3 py-2 text-[12px] cursor-pointer hover:bg-[var(--bg-surface-hover)]"
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) =>
-                              setAnkiChecked((prev) => ({ ...prev, [idx]: e.target.checked }))
-                            }
-                            className="mt-0.5 accent-[var(--accent)]"
-                          />
+                          <Checkbox checked={checked} aria-label={card.front}
+                            onCheckedChange={value => setAnkiChecked(prev => ({ ...prev, [idx]: value === true }))} />
                           <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">
                             <div className="font-medium text-[var(--text-primary)]">{card.front}</div>
                             <div className="text-[var(--text-secondary)]">{card.back}</div>
@@ -1458,7 +1370,7 @@ export const FlashcardsView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </WorkDialog>
       )}
     </div>
   );

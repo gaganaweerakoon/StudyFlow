@@ -852,32 +852,32 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_flashcard' && (
               <form onSubmit={handleFlashcardSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-fcDeck" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                     Deck
                   </label>
-                  <select value={fcDeck} onChange={(e) => setFcDeck(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
+                  <select id="learning-fcDeck" value={fcDeck} onChange={(e) => setFcDeck(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
                     {decks.map((d) => (
                       <option key={d.id} value={d.id}>{d.title}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-fcFront" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                     Front (Prompt / Concept)
                   </label>
-                  <textarea rows={2} value={fcFront} onChange={(e) => setFcFront(e.target.value)} placeholder="State the key question or formula..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} autoFocus />
+                  <textarea id="learning-fcFront" rows={2} value={fcFront} onChange={(e) => setFcFront(e.target.value)} placeholder="State the key question or formula..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} autoFocus />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-fcBack" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                     Back (Answer / Proof Sketch)
                   </label>
-                  <textarea rows={3} value={fcBack} onChange={(e) => setFcBack(e.target.value)} placeholder="Concise recall answer..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} />
+                  <textarea id="learning-fcBack" rows={3} value={fcBack} onChange={(e) => setFcBack(e.target.value)} placeholder="Concise recall answer..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-fcHint" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
                     Hint (Optional)
                   </label>
-                  <input type="text" value={fcHint} onChange={(e) => setFcHint(e.target.value)} placeholder="Memory cue" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
+                  <input id="learning-fcHint" type="text" value={fcHint} onChange={(e) => setFcHint(e.target.value)} placeholder="Memory cue" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={closeModal} className="px-3.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]">
@@ -1051,7 +1051,7 @@ export const QuickModals: React.FC = () => {
 };
 
 function CreateWindow({kind,children,closeModal}:{kind:string,children:React.ReactNode,closeModal:()=>void}){
-  if(kind==='create_subject') return <WorkDialog label="Add Subject" onDismiss={closeModal}>
+  if(kind==='create_subject'||kind==='create_flashcard') return <WorkDialog label={kind==='create_subject'?'Add Subject':'Add Flashcard'} onDismiss={closeModal}>
     <div>{children}</div>
   </WorkDialog>
   if(kind==='create_task'||kind==='create_goal') return <WorkDialog label={kind==='create_task'?'Create task':'Create study goal'} onDismiss={closeModal}>

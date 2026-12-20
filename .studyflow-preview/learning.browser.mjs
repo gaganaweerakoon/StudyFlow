@@ -118,3 +118,33 @@ test('Notes retain edits across switching and reload, math preview, ribbon and d
   await p.keyboard.press('Escape');
   await checkWidth(p);
 });
+
+test('Flashcards import, filter, export, flip and retain the review after reload', async t => {
+  const p = await open(t, 'flashcards');
+  await tab(p, 'Retention Intelligence').click();
+  await tab(p, 'Decks & Review').click();
+  await tab(p, 'By Syllabus').click();
+  await tab(p, 'All').click();
+  await button(p, 'Import flashcards').click();
+  await p.getByLabel('New Deck Title').fill('Review sample');
+  await p.getByLabel('Flashcard TSV or CSV text').fill('Front\tBack\tHint\nCapital of Japan?\tTokyo\tCity');
+  await button(p, 'Approve & Import (1)').click();
+  await p.getByLabel('Search decks').fill('Review sample');
+  const download = p.waitForEvent('download');
+  await button(p, 'StudyFlow TSV').click();
+  assert.match((await download).suggestedFilename(), /\.tsv$/);
+  await button(p, 'Study Deck').click();
+  await button(p, 'Hint').click();
+  await p.getByText('Hint: City').waitFor();
+  await button(p, 'Flip card to reveal answer').click();
+  await button(p, 'Show card front').waitFor();
+  await p.getByRole('button', { name: /^Good/ }).click();
+  await p.getByText('Revision Complete').waitFor();
+  await p.reload();
+  await p.getByLabel('Search decks').fill('Review sample');
+  await button(p, 'Study Deck').click();
+  await button(p, 'Flip card to reveal answer').click();
+  await p.getByText(/Current interval: [1-9]\d*d/).waitFor();
+  await p.setViewportSize({width: 390, height: 844});
+  await checkWidth(p);
+});

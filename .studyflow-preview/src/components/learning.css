@@ -73,3 +73,30 @@
   .learning [data-slot=tabs-trigger] { padding-inline: 6px }
   .learning [data-slot=tabs-trigger] svg { display: none }
 }
+
+.resource-filter .work-search { min-width: 0; max-width: none }
+.resource-filter .work-choice select { text-overflow: ellipsis }
+.work .learning-resource {
+  padding: var(--pad);
+  gap: var(--gap);
+  justify-content: space-between;
+  color: var(--text-primary);
+}
+.learning-resource h2 { font-size: 1rem; line-height: 1.55; letter-spacing: -.015em }
+.learning-resource p { font-size: .875rem; line-height: 1.6 }
+.resource-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .8125rem }
+.resource-top > .work-subject { margin-right: auto }
+.resource-top > button { color: var(--quiet) }
+.resource-top > button:hover { color: var(--error) }
+.resource-top > div { flex-basis: 100%; color: var(--quiet) }
+.resource-top > div button { padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: 6px }
+.flash-ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px }
+.flash-review [data-slot=button].flash-rating { flex-direction: column; height: 54px; gap: 1px; min-width: 66px }
+.flash-rating span:last-child { font-size: .75rem }
+.work-modal:has(> .flash-import) { width: min(42rem, calc(100vw - 24px)) }
+@media (max-width: 580px) {
+  .flash-review .backface-hidden { padding: 16px }
+  .flash-ratings { width: 100% }
+  .flash-review [data-slot=button].flash-rating { min-width: 0; padding-inline: 4px }
+  .flash-import > div:last-child { flex-wrap: wrap }
+}

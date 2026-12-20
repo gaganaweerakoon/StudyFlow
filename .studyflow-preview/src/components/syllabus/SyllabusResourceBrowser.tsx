@@ -1,14 +1,15 @@
+import { Finder, ChoiceSelect, Modes } from '../work/Controls';
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
+import { revealScroll } from '../ui/quietScroll';
+import '../learning.css';
 import React, { useMemo, useState } from 'react';
 import {
-  ChevronDown,
   ChevronRight,
   FolderTree,
   Layers,
   LayoutGrid,
   Plus,
   RotateCcw,
-  Search,
-  X,
 } from 'lucide-react';
 import type { Subject } from '../../types/studyflow';
 import {
@@ -173,7 +174,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
   };
 
   const renderCards = (items: T[]) => (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+    <div className="learning-resources grid grid-cols-1 md:grid-cols-2 gap-4">
       {[...items].reverse().map((r) => {
         const resSub = subjectById.get(r.subjectId);
         return <React.Fragment key={r.id}>{render(r, resourceTitle(r, resSub, resources))}</React.Fragment>;
@@ -181,12 +182,6 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
     </div>
   );
 
-  const selectClass =
-    'w-full h-9 appearance-none rounded-lg pl-3 pr-8 text-[12.5px] text-[var(--text-primary)] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)] truncate cursor-pointer';
-  const controlStyle: React.CSSProperties = {
-    backgroundColor: 'var(--bg-surface-subtle)',
-    border: '1px solid var(--border-subtle)',
-  };
 
   const createActionText = createLabel ?? `New for chapter`;
 
@@ -212,7 +207,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
     <div className="space-y-4">
       {/* Unified Filter & Syllabus Scope Toolbar */}
       <div
-        className="rounded-xl p-3.5 space-y-3"
+        className="work resource-filter rounded-xl p-3.5 space-y-3"
         style={{
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-subtle)',
@@ -221,96 +216,21 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
       >
         {/* Row 1: Instant Subject Selector + Layout Switch */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div
-            role="tablist"
-            aria-label="Filter by subject"
-            className="flex items-center gap-1.5 overflow-x-auto pb-0.5 max-w-full"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!subjectId}
-              onClick={() => handleSelectSubject('')}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={{
-                backgroundColor: !subjectId ? 'var(--accent-soft)' : 'transparent',
-                color: !subjectId ? 'var(--accent)' : 'var(--text-secondary)',
-                border: !subjectId ? '1px solid var(--accent-border)' : '1px solid transparent',
-              }}
-            >
-              <span>All Subjects</span>
-              <span className="font-mono-num tabular-nums text-[11.5px] opacity-75">
-                {resources.length}
-              </span>
-            </button>
-
-            {subjects.map((sub) => {
-              const active = subjectId === sub.id;
-              const count = subjectCounts.get(sub.id) ?? 0;
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSelectSubject(sub.id)}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--bg-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                    border: active ? '1px solid var(--accent-border)' : '1px solid transparent',
-                  }}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: sub.color }}
-                    aria-hidden="true"
-                  />
-                  <span>{sub.code}</span>
-                  <span className="font-mono-num tabular-nums text-[11.5px] opacity-70">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="learning-tabs quiet-scroll max-w-full" onScroll={revealScroll}>
+            <Tabs value={subjectId || 'all'} onValueChange={id => handleSelectSubject(id === 'all' ? '' : id)}>
+              <TabsList aria-label="Filter by subject">
+                <TabsTrigger value="all">All Subjects <span className="font-mono-num">{resources.length}</span></TabsTrigger>
+                {subjects.map(sub => (
+                  <TabsTrigger key={sub.id} value={sub.id} title={sub.name}>
+                    <span className="size-2 rounded-full" style={{backgroundColor: sub.color}} />
+                    {sub.code} <span className="font-mono-num">{subjectCounts.get(sub.id) ?? 0}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           </div>
-
-          <div
-            className="inline-flex items-center p-0.5 rounded-lg shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-            }}
-            role="group"
-            aria-label="Browse layout"
-          >
-            <button
-              type="button"
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={{
-                backgroundColor: viewMode === 'grid' ? 'var(--bg-surface)' : 'transparent',
-                color: viewMode === 'grid' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              All
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'syllabus'}
-              onClick={() => setViewMode('syllabus')}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[12px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={{
-                backgroundColor: viewMode === 'syllabus' ? 'var(--bg-surface)' : 'transparent',
-                color: viewMode === 'syllabus' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              <FolderTree className="w-3.5 h-3.5" />
-              By Syllabus
-            </button>
-          </div>
+          <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
+            choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
         </div>
 
         {/* Row 2: Unit, Chapter & Search Controls */}
@@ -318,37 +238,11 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2.5"
           style={{ borderTop: '1px solid var(--border-subtle)' }}
         >
-          <div className="md:col-span-4 relative">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              aria-label={`Search ${label}`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search ${label}…`}
-              className="w-full h-9 rounded-lg pl-8 pr-8 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              style={controlStyle}
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="md:col-span-4 min-w-0">
+            <Finder label={`Search ${label}`} placeholder={`Search ${label}…`} value={query} onChange={setQuery} />
           </div>
-
-          <div className="md:col-span-4 relative">
-            <select
-              aria-label="Unit filter"
-              className={selectClass}
-              style={controlStyle}
-              value={subject ? (currentUnit?.unit.id ?? '') : ''}
-              onChange={(e) => handleSelectUnit(e.target.value)}
-            >
+          <ChoiceSelect className="md:col-span-4" label="Unit filter" onChange={handleSelectUnit}
+            value={subject ? (currentUnit?.unit.id ?? '') : ''}>
               <option value="">All units</option>
               {subject
                 ? activeGroups.map((g) => (
@@ -365,18 +259,9 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
                       ))}
                     </optgroup>
                   ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          <div className="md:col-span-4 relative">
-            <select
-              aria-label="Chapter filter"
-              className={selectClass}
-              style={controlStyle}
-              value={subject ? (currentChapter?.id ?? '') : ''}
-              onChange={(e) => handleSelectChapter(e.target.value)}
-            >
+          </ChoiceSelect>
+          <ChoiceSelect className="md:col-span-4" label="Chapter filter" onChange={handleSelectChapter}
+            value={subject ? (currentChapter?.id ?? '') : ''}>
               <option value="">All chapters</option>
               {subject
                 ? availableChaptersForSubject.map((ch) => (
@@ -398,9 +283,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
                       )}
                     </optgroup>
                   ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+          </ChoiceSelect>
         </div>
 
         {/* Quiet status & contextual chapter action row */}
