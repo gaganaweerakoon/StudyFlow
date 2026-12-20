@@ -744,7 +744,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
             <div className="flex items-center gap-1">
               <Popover open={foldersOpen} onOpenChange={setFoldersOpen}>
                 <PopoverTrigger asChild>
-                  <Button className="min-w-0 flex-1 justify-start" variant="ghost" size="sm" aria-label="Browse folders">
+                  <Button className="min-w-0 flex-1 justify-start" variant="outline" size="sm" aria-label="Browse folders">
                     <FolderOpen/><span className="truncate">{folderLabel}</span><ChevronDown className="ml-auto"/>
                   </Button>
                 </PopoverTrigger>
@@ -759,7 +759,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               {(scopeSubject||activeFolderId!=='fld-all')&&<Button size="icon-sm" variant="ghost" aria-label="Clear folder filter"
                 onClick={()=>{setActiveFolderId('fld-all');setNotesSyllabusScope({subjectId:''})}}><X/></Button>}
             </div>
-            {scopeSubject && <select aria-label="Filter notes by chapter" value={notesSyllabusScope.chapterId ?? ''} onChange={e=>setNotesSyllabusScope({...notesSyllabusScope,chapterId:e.target.value || undefined})} className="w-full text-xs rounded px-2 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)]"><option value="">All chapters</option>{groups.filter(({unit})=>!notesSyllabusScope.unitId || unit.id===notesSyllabusScope.unitId).flatMap(({chapters})=>chapters.map(ch=><option key={ch.id} value={ch.id}>{formatChapterTitle(scopeSubject, ch)}</option>))}</select>}
+            {scopeSubject && <select aria-label="Filter notes by chapter" value={notesSyllabusScope.chapterId ?? ''} onChange={e=>setNotesSyllabusScope({...notesSyllabusScope,chapterId:e.target.value || undefined})} className="note-chapters"><option value="">All chapters</option>{groups.filter(({unit})=>!notesSyllabusScope.unitId || unit.id===notesSyllabusScope.unitId).flatMap(({chapters})=>chapters.map(ch=><option key={ch.id} value={ch.id}>{formatChapterTitle(scopeSubject, ch)}</option>))}</select>}
             <NoteFilters library={library}/>
           </div>
           <div onScroll={revealScroll} className="note-list quiet-scroll">
@@ -817,7 +817,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" collisionPadding={12} onScroll={revealScroll}
-                  aria-label="Note Properties" className="work note-popover quiet-scroll w-80 space-y-3 p-3.5"
+                  aria-label="Note Properties" className="work note-popover note-properties quiet-scroll w-96"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',
@@ -825,7 +825,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     }}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-semibold text-[var(--text-primary)]">Note Properties</span>
+                      <span className="text-[12px] font-semibold text-[var(--text-primary)]"><SlidersHorizontal size={16}/>Note properties</span>
                       <button type="button" onClick={() => setPropsPopoverOpen(false)} aria-label="Close properties" className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -874,7 +874,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                       </div>
                       {activeSubject && (
                         <div>
-                          <label className="block text-[11px] text-[var(--text-muted)] mb-1">Syllabus Links</label>
+                          <label className="block text-[11px] text-[var(--text-muted)] mb-1">Syllabus links</label>
                           <SyllabusLinkPicker
                             key={activeNote.id + activeSubject.id}
                             subject={activeSubject}

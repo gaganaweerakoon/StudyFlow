@@ -234,8 +234,8 @@ export function applyNoteEditAction(
       return { content: next, selectionStart: start + 1, selectionEnd: start + 1 + label.length };
     }
     case 'insertTable': {
-      const cols = Math.max(2, Math.min(6, Math.floor(action.cols)));
-      const rows = Math.max(1, Math.min(8, Math.floor(action.rows)));
+      const cols = Math.max(1, Math.min(50, Math.floor(action.cols)));
+      const rows = Math.max(1, Math.min(200, Math.floor(action.rows)));
       const header = `| ${Array.from({ length: cols }, (_, i) => `Column ${i + 1}`).join(' | ')} |`;
       const divider = `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`;
       const body = Array.from(

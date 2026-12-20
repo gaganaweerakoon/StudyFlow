@@ -641,3 +641,17 @@ test('Notes library groups, filters and sorts without redirecting the editor', a
   assert.ok(await list.isHidden());
   await checkWidth(p);
 });
+
+test('Notes insert custom tables beyond the quick grid',async t=>{
+  const p=await open(t,'notes');
+  await button(p,'Create new note').click();
+  await tab(p,'Insert').click();
+  await button(p,'Table').click();
+  const dialog=p.getByRole('dialog',{name:'Insert table'});
+  await dialog.getByLabel('Data rows').fill('12');
+  await dialog.getByLabel('Columns',{exact:true}).fill('9');
+  await button(p,'Insert table').click();
+  const markdown=await p.getByLabel('Note markdown editor').inputValue();
+  assert.match(markdown,/R12C9/);
+  assert.equal(markdown.trim().split('\n').length,14);
+});

@@ -142,7 +142,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
   const [linkUrl, setLinkUrl] = useState('https://');
   const [eqLatex, setEqLatex] = useState('\\int_a^b f(x)\\,dx = F(b) - F(a)');
   const [eqDisplay, setEqDisplay] = useState<'inline' | 'block'>('block');
-  const [tableHover, setTableHover] = useState({ rows: 3, cols: 3 });
+
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   const reading = viewMode === 'preview';
@@ -716,42 +716,10 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
             </form>
           )}
 
-          {openPopover === 'table' && (
-            <div className="flex items-center gap-4">
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Insert {tableHover.rows} × {tableHover.cols} table
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {Array.from({ length: 25 }, (_, i) => {
-                    const r = Math.floor(i / 5) + 1;
-                    const c = (i % 5) + 1;
-                    const active = r <= tableHover.rows && c <= tableHover.cols;
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        onMouseEnter={() => setTableHover({ rows: r, cols: c })}
-                        onClick={() => {
-                          onFormatAction({ type: 'insertTable', rows: r, cols: c });
-                          setOpenPopover(null);
-                        }}
-                        aria-label={`Insert ${r} by ${c} table`}
-                        onFocus={() => setTableHover({rows:r,cols:c})} className="size-8 rounded-sm border cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                          borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-              <button type="button" onClick={() => setOpenPopover(null)} className="text-[11.5px] text-[var(--text-muted)] cursor-pointer">
-                Close
-              </button>
-            </div>
-          )}
+          {openPopover === 'table' && <TablePicker cancel={()=>setOpenPopover(null)} insert={(rows,cols)=>{
+            onFormatAction({type:'insertTable',rows,cols});
+            setOpenPopover(null);
+          }}/>}
 
           {openPopover === 'equation' && (
             <form
@@ -816,3 +784,32 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
     </div>
   );
 };
+
+function TablePicker({insert,cancel}:{insert:(rows:number,cols:number)=>void;cancel:()=>void}) {
+  const [rows,setRows] = useState('3');
+  const [cols,setCols] = useState('3');
+  const [hover,setHover] = useState<number>();
+  const height = hover===undefined?Number(rows):Math.floor(hover/6)+1;
+  const width = hover===undefined?Number(cols):hover%6+1;
+  return <form className="table-picker" onSubmit={event=>{
+    event.preventDefault();
+    insert(Number(rows),Number(cols));
+  }}>
+    <div className="table-grid" onMouseLeave={()=>setHover(undefined)}>
+      {Array.from({length:30},(_,i)=>{
+        const r=Math.floor(i/6)+1, c=i%6+1;
+        return <button key={i} type="button" aria-label={`Insert ${r} by ${c} table`}
+          data-filled={r<=height&&c<=width} onMouseEnter={()=>setHover(i)}
+          onFocus={()=>setHover(i)} onBlur={()=>setHover(undefined)}
+          onClick={()=>insert(r,c)}/>;
+      })}
+      <output>{height} rows × {width} columns</output>
+    </div>
+    <div className="table-fields">
+      <label>Data rows<input required type="number" min={1} max={200} value={rows} onChange={e=>setRows(e.target.value)}/></label>
+      <label>Columns<input required type="number" min={1} max={50} value={cols} onChange={e=>setCols(e.target.value)}/></label>
+      <small>Includes a separate header row.</small>
+    </div>
+    <footer><button type="button" onClick={cancel}>Cancel</button><button type="submit">Insert table</button></footer>
+  </form>;
+}

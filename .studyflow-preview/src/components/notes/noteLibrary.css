@@ -23,13 +23,13 @@ body:has(.pip-launcher-fixed) main.overflow-y-auto > div:first-child:has(.note-w
 .nt-group{width:100%;font-weight:600;font-size:13px;text-align:left;padding:7px 5px;border-radius:7px}
 .nt-group:hover,.note-tile:hover{background:var(--bg-surface-hover)}
 .nt-group svg,.nt-title svg,.nt-meta svg,.nt-document-title svg{flex:none;width:15px;height:15px;color:var(--quiet)}
-.nt-group svg:nth-child(2){color:var(--tone);width:17px;height:17px}
+.nt-group svg:nth-child(2){color:var(--ink);width:17px;height:17px}
 .nt-group span,.nt-links,.nt-meta .nt-tag{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 .nt-group small{margin-left:auto;color:var(--quiet)}
 .note-preview.note-tile{width:100%;gap:7px;align-items:stretch;line-height:1.55;min-width:0}
 .note-list .note-tile{border-radius:9px;border:1px solid var(--border-subtle);margin-top:5px;padding:12px;background:var(--bg-surface)}
 .note-list .note-tile:hover{border-color:var(--border-strong)}
-.note-list .note-tile[aria-current]{border-color:color-mix(in srgb,var(--tone) 46%,var(--border-subtle));background:color-mix(in srgb,var(--tone) 7%,var(--bg-surface))}
+.note-list .note-tile[aria-current]{border-color:var(--accent-border);background:var(--accent-soft)}
 .nt-title strong,.nt-excerpt{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .nt-title strong{flex:1;font-size:14px;font-weight:640}
 .nt-title svg:last-child{color:var(--ink)}
@@ -74,3 +74,25 @@ body:has(.pip-launcher-fixed) main.overflow-y-auto > div:first-child:has(.note-w
  .note-library .note-list{flex:none;overflow:visible}
 }
 .work.note-popover[data-slot=popover-content] {background:var(--bg-elevated,var(--bg-surface));color:var(--text-primary);border:1px solid var(--border-subtle);box-shadow:var(--shadow-floating);opacity:1}
+.note-library-head{background:var(--bg-surface);gap:9px}
+.note-library-head>div:first-child{margin-bottom:4px}
+.note-library-head .note-tabs{justify-content:flex-start;gap:clamp(12px,1.5vw,22px)}
+.note-library-head .note-tabs button{font-weight:600;gap:6px}
+.note-library-head .note-chapters,.note-properties select,.note-popover nav input{
+ width:100%;min-width:0;border:1px solid var(--border-subtle);border-radius:8px;padding:0 10px;height:36px;
+ background:var(--bg-surface);color:var(--text-primary);font-size:13px;cursor:pointer
+}
+.note-library-head button[aria-label="Browse folders"]{height:35px;justify-content:flex-start;color:var(--text-secondary)}
+.note-library-head button[aria-label="Browse folders"] svg:first-child{color:var(--ink);margin-right:4px}
+.note-popover nav form button{padding:5px 10px;border-radius:6px;background:var(--bg-surface-hover)}
+.note-popover nav form button:first-of-type{background:var(--accent);color:var(--accent-fg)}
+.work.note-properties{padding:0;gap:0;display:block}
+.note-properties>div:first-child{background:var(--soft);border-bottom:1px solid var(--border-subtle);padding:13px 16px}
+.note-properties>div:first-child>span{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:650}
+.note-properties>div:first-child>span svg{color:var(--ink)}
+.note-properties>div:first-child button:hover{background:var(--bg-surface-hover);border-radius:6px}
+.note-properties>div:nth-child(2){padding:16px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.note-properties>div:nth-child(2)>div{margin:0}
+.note-properties>div:nth-child(2)>div>label{font-size:13px;font-weight:550;color:var(--text-secondary);margin-bottom:6px}
+.note-properties>div:nth-child(2)>div:last-child{font-size:12px;line-height:1.65;padding-top:12px;color:var(--quiet)}
+.note-properties select:hover,.note-library-head .note-chapters:hover{border-color:var(--border-strong)}

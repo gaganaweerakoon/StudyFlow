@@ -79,3 +79,21 @@
 #note-right-panel[data-upload=true]{height:min(304px,88dvh)}
 #note-right-panel[data-upload=true] button[title^="Upload PDF"]{display:none}
 @media(max-width:540px){#note-right-panel[data-upload=true]{height:min(386px,88dvh)}}
+.note-insert .table-picker{width:100%;grid-template-columns:1.1fr 1fr;gap:20px;align-items:center}
+.table-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.note-insert .table-grid button{height:auto;width:100%;min-width:0;aspect-ratio:1;border-radius:5px;border:1px solid var(--border-strong);background:var(--soft)}
+.table-grid button[data-filled=true]{border-color:var(--accent);background:var(--accent-soft)}
+.table-grid output{grid-column:1/-1;text-align:center;font-size:12px;color:var(--quiet);margin-top:5px}
+.table-fields{display:grid;gap:10px;min-width:0}
+.table-fields input{padding-inline:10px;font-family:var(--font-mono)}
+.table-fields small{color:var(--quiet);font-size:12px}
+.table-picker footer{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;padding-top:15px;border-top:1px solid var(--border-subtle)}
+.table-picker footer button{padding-inline:14px;border-radius:8px;border:1px solid var(--border-subtle)}
+.table-picker footer button:hover{background:var(--bg-surface-hover)}
+@media(max-width:460px){
+ .note-insert .table-picker{grid-template-columns:1fr;gap:12px}
+ .table-grid{width:min(236px,100%);justify-self:center}
+ .table-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .note-insert .table-fields label{grid-column:auto}
+ .table-fields small{grid-column:1/-1}
+}
