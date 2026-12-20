@@ -153,7 +153,7 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   const library = p.getByRole('region', { name: 'Chapter library' });
   assert.equal(await library.locator('.chapter-course').count(), 3);
   await library.getByRole('button', { name: /^Physics 25/ }).click();
-  assert.equal(await library.locator('.syllabus-card').count(), 25);
+  assert.equal(await library.locator('.lesson-card').count(), 25);
   await tab(p, 'Active (25)').waitFor();
   await button(p, 'Collapse all').click();
   await tab(p, 'List').click();
@@ -171,7 +171,17 @@ test('Subjects group chapters by unit and keep filters across grid and list', as
   await tab(p, 'Active (25)').click();
   await p.setViewportSize({width: 350, height: 815});
   await checkWidth(p);
-  await library.locator('.chapter-line > button').first().press('Enter');
+  const entry = library.locator('.chapter-entry').first();
+  await entry.locator('.lesson-title').press('Enter');
+  const topic = entry.getByRole('checkbox').first();
+  const checked = await topic.isChecked();
+  await topic.click();
+  assert.equal(await topic.isChecked(), !checked);
+  await entry.locator('.lesson-rating button').nth(3).click();
+  await button(p, 'Apply').click();
+  await tab(p, 'Grid').click();
+  assert.equal(await entry.locator('.lesson-rating [data-lit=true]').count(), 4);
+  await entry.locator('.lesson-actions > button').click();
   await p.getByRole('progressbar', {name:'Chapter completion'}).waitFor();
 });
 

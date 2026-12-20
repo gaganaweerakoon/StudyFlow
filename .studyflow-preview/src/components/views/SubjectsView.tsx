@@ -6,7 +6,8 @@ import { revealScroll } from '../ui/quietScroll';
 import { Modes, tone, WorkDialog } from '../work/Controls';
 import { CourseInsights } from '../subjects/CourseInsights';
 import { Card } from '../ui/card';
-import { Finder, SubjectTag } from '../work/Controls';
+import { ChapterEntry, chapterStatus } from '../subjects/ChapterEntry';
+import { ChoiceSelect, Finder, SubjectTag } from '../work/Controls';
 import { focusCredits } from '../../utils/focusCredits';
 import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
@@ -105,6 +106,8 @@ export const SubjectsView: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [chapterSubject, setChapterSubject] = useState('');
+  const [status,setStatus] = useState('');
+  const [sort,setSort] = useState('order');
   const [chapterSearch, setChapterSearch] = useState('');
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
@@ -236,6 +239,7 @@ export const SubjectsView: React.FC = () => {
     addChapter(newChapterSubjectId, newChapterTitle.trim(), topics, newChapterUnitId || undefined);
     if (!activeSubject && rootTab === 'chapters') {
       if (chapterSubject) setChapterSubject(newChapterSubjectId);
+      setStatus('');
       setChapterSearch('');
       setArchiveFilter('active');
       setFolded(new Set());
@@ -1984,10 +1988,14 @@ export const SubjectsView: React.FC = () => {
     const included = new Set(pool.filter(row => row.subject.id === subject.id).map(row => row.chapter.id));
     const units = groupedChapters(subject).flatMap(({ unit, number, chapters }) => {
       const title = formatUnitTitle(number, unit.title);
-      const matches = chapters.filter(ch => included.has(ch.id) && (!query ||
+      const available = chapters.filter(ch => included.has(ch.id));
+      const matches = available.filter(ch => (!status || chapterStatus(ch) === status) && (!query ||
         [subject.name, subject.code, title, formatChapterTitle(subject, ch), ...ch.topics.map(t => t.title)]
           .some(text => text.toLocaleLowerCase().includes(query))));
-      return matches.length ? [{ unit, title, chapters: matches, key: JSON.stringify([subject.id, unit.id]) }] : [];
+      if (sort === 'name') matches.sort((a,b) => a.title.localeCompare(b.title));
+      if (sort === 'progress') matches.sort((a,b) => getChapterStats(a).percent - getChapterStats(b).percent);
+      if (sort === 'rating') matches.sort((a,b) => getChapterStats(a).avgConfidence - getChapterStats(b).avgConfidence);
+      return matches.length ? [{ unit, title, available, number, chapters: matches, key: JSON.stringify([subject.id, unit.id]) }] : [];
     });
     return units.length ? [{ subject, units }] : [];
   });
@@ -2169,13 +2177,27 @@ export const SubjectsView: React.FC = () => {
             <Finder label="Search chapters" placeholder="Search units, chapters or topics"
               value={chapterSearch} onChange={value => { setChapterSearch(value); setFolded(new Set()); }} />
           </div>
+          <div className="lesson-filters">
+            <ChoiceSelect label="Chapter status" value={status} onChange={v=>{setStatus(v);setFolded(new Set())}}>
+              <option value="">All statuses</option>
+              {['Not started','In progress','Completed','Needs revision'].map(name=><option key={name}>{name}</option>)}
+            </ChoiceSelect>
+            <ChoiceSelect label="Sort chapters within units" value={sort} onChange={setSort}>
+              <option value="order">Syllabus order</option><option value="name">Chapter title</option>
+              <option value="progress">Least progress</option><option value="rating">Lowest confidence</option>
+            </ChoiceSelect>
+            {keys.length > 0 && <Button variant="ghost" size="sm"
+              onClick={() => setFolded(new Set(allFolded ? [] : keys))}>
+              {allFolded ? 'Expand all' : 'Collapse all'}
+            </Button>}
+          </div>
           {!groups.length && <Card className="chapter-empty">
-            <h2>{query ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
-            {query ? <Button variant="outline" onClick={() => setChapterSearch('')}>Clear search</Button>
+            <h2>{query || status ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
+            {query || status ? <Button variant="outline" onClick={() => {setChapterSearch('');setStatus('')}}>{status ? 'Clear filters' : 'Clear search'}</Button>
               : archiveFilter === 'active' && subjects.length > 0 &&
                 <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />Add Chapter</Button>}
           </Card>}
-          {groups.map(({subject, units}, index) => {
+          {groups.map(({subject, units}) => {
             const Icon = SUBJECT_ICONS[subject.icon] ?? Code2;
             const count = units.reduce((n, u) => n + u.chapters.length, 0);
             return <section className="chapter-course" key={subject.id} style={tone(subject.color)}>
@@ -2183,50 +2205,38 @@ export const SubjectsView: React.FC = () => {
                 <span className="syllabus-icon"><Icon className="size-5" /></span>
                 <h2>{subject.name}</h2>
                 <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
-                {index === 0 && <Button variant="outline" size="sm"
-                  onClick={() => setFolded(new Set(allFolded ? [] : keys))}>
-                  {allFolded ? 'Expand all' : 'Collapse all'}
-                </Button>}
               </header>
-              {units.map(({unit, key, title, chapters}) => {
-                const stats = calculateSubjectProgress(chapters);
+              {viewMode === 'list' && <div className="lesson-head"><span>Chapter</span><span>Topics</span><span>Progress</span><span>Confidence</span><span>Actions</span></div>}
+              {units.map(({unit, key, title, number, available, chapters}) => {
+                const stats = calculateSubjectProgress(available);
                 const expanded = !folded.has(key);
-                return <Card key={key} className="chapter-unit">
+                return <section key={key} className="chapter-unit">
                   <div className="unit-bar">
                     <button type="button" aria-expanded={expanded} onClick={() => {
                       const copy = new Set(folded);
                       if (expanded) copy.add(key); else copy.delete(key);
                       setFolded(copy);
                     }}>
-                      <ChevronRight /><strong>{title}</strong>
+                      <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b><strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
                       <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>
-                      <span>{stats.completed}/{stats.total} topics</span>
+                      <span className="unit-meter" title={`${stats.completed}/${stats.total} topics`}><Progress value={stats.percent} aria-label={title}/>{stats.percent}%</span>
                     </button>
                     {archiveFilter === 'active' && <Button size="icon-sm" variant="ghost"
                       aria-label={`Add chapter to ${title}`} title="Add chapter to this unit"
                       onClick={() => openAddChapterModal(subject.id, unit.id)}><Plus /></Button>}
                   </div>
-                  {expanded && (viewMode === 'grid' ?
-                    <div className="syllabus-grid">{chapters.map(ch => renderChapterCard(subject, ch, true))}</div>
-                    : chapters.map(ch => {
-                      const progress = getChapterStats(ch);
-                      const name = formatChapterTitle(subject, ch);
-                      return <div key={ch.id} className="chapter-line">
-                        <button type="button" onClick={() => {
-                          document.querySelector('main')?.scrollTo(0, 0);
-                          setSelectedSubjectId(subject.id);
-                          setActiveTab('chapters');
-                          setSelectedChapterId(ch.id);
-                        }}>{name}</button>
-                        <span>{progress.completed}/{progress.total} topics</span>
-                        <div><Progress value={progress.percent} aria-label={name} /><b>{progress.percent}%</b></div>
-                        <SyllabusActions title={name} archived={ch.archived}
-                          onEdit={() => openEditChapterModal(subject.id, ch)}
-                          onArchive={() => toggleArchiveChapter(subject.id, ch.id)}
-                          onDelete={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />
-                      </div>;
-                    }))}
-                </Card>;
+                  {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
+                    {chapters.map(ch => <ChapterEntry key={ch.id} sub={subject} ch={ch} grid={viewMode === 'grid'}
+                      open={() => {
+                        document.querySelector('main')?.scrollTo(0, 0);
+                        setSelectedSubjectId(subject.id);
+                        setActiveTab('chapters');
+                        setSelectedChapterId(ch.id);
+                      }}
+                      edit={() => openEditChapterModal(subject.id, ch)}
+                      remove={() => setDeleteTarget({ kind: 'chapter', subjectId: subject.id, chapter: ch })} />)}
+                  </div>}
+                </section>;
               })}
             </section>;
           })}

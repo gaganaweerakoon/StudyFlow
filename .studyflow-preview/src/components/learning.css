@@ -372,43 +372,110 @@ body:has(.pip-launcher-fixed) main:has(.course-home) { margin-bottom: 76px }
 .chapter-course h2, .chapter-empty h2 { font-size: 1.0625rem; font-weight: 650; color: var(--text-primary); letter-spacing: -.02em }
 .chapter-course header button { margin-left: auto }
 .work .chapter-empty { padding: 36px 12px; align-items: center; gap: 12px }
-.unit-bar { padding: 5px 12px; border-radius: 12px; background: var(--soft); gap: 4px }
-.unit-bar:has(+ *) { border-radius: 12px 12px 0 0 }
-.unit-bar > button:first-child { min-width: 0; flex: 1; text-align: start; min-height: 36px }
-.unit-bar [aria-expanded] svg { width: 16px; flex: none; transition: transform .16s }
-.unit-bar [aria-expanded=true] svg { transform: rotate(90deg) }
-.unit-bar strong, .chapter-line > button, .chapter-unit .syllabus-heading h2 {
-  color: var(--text-primary); font-weight: 570; font-size: .9375rem;
-  line-height: 1.75; overflow-wrap: anywhere; white-space: normal;
+
+.chapter-library {container-type:inline-size}
+.lesson-filters,.unit-bar,.lesson-actions,.lesson-count,.lesson-state,.lesson-title,.lesson-rating,.rating,.apply-rating,.lesson-topic,.lesson-topic label,.lesson-progress,.unit-meter {display:flex;align-items:center;gap:8px}
+.lesson-filters {flex-wrap:wrap}
+.lesson-filters button {margin-left:auto}
+.lesson-filters .work-choice {max-width:100%}
+.chapter-course {--shade:color-mix(in srgb,var(--tone) 68%,var(--text-primary));--cols:minmax(0,1fr) 30px 74px 15% 100px 120px;gap:6px}
+.chapter-course header {margin-block:4px}
+.unit-bar {border-top:1px solid var(--border-subtle);padding:6px 0}
+.unit-bar > button:first-child {flex:1;text-align:left;min-width:0;min-height:36px}
+.unit-bar svg,.twist {width:15px;height:15px;flex:none;transition:transform .2s}
+.unit-bar [aria-expanded=true] svg,[aria-expanded=true] .twist {transform:rotate(90deg)}
+.unit-bar b,.lesson-title [data-slot=badge] {font:600 .78rem var(--font-mono);padding:4px 7px;border-radius:6px;border:none;color:var(--shade);background:color-mix(in srgb,var(--tone) 11%,var(--bg-surface));white-space:nowrap}
+.unit-bar strong,.lesson-title strong,.lesson-topic label {color:var(--text-primary);line-height:1.7;font-family:var(--font-body),"Noto Sans Sinhala","Iskoola Pota",sans-serif}
+.unit-bar strong {flex:1;font-size:1rem;font-weight:650}
+.unit-meter {width:130px;justify-content:flex-end}
+.unit-meter [data-slot=progress],.lesson-progress [data-slot=progress]{flex:1;height:4px}
+.lesson-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-bottom:8px}
+.chapter-entry {min-width:0}
+.chapter-entry [data-status] {--state:var(--quiet)}
+.chapter-entry [data-status="Completed"] {--state:light-dark(#047857,#34d399)}
+.dark .chapter-entry [data-status="Completed"] {--state:#34d399}
+.chapter-entry [data-status="In progress"] {--state:var(--ink)}
+.chapter-entry [data-status="Needs revision"] {--state:#c47b15}
+.lesson-state {color:var(--state);font-weight:600;font-size:.78rem;gap:5px}
+.lesson-state svg,.lesson-count svg {width:15px;height:15px}
+.work .lesson-card {display:grid;position:relative;grid-template-columns:1fr auto;grid-template-rows:30px 1fr 34px;gap:6px;padding:12px 15px;height:12.5rem;transition:box-shadow .2s,transform .2s,border-color .2s;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--tone) 9%,transparent),transparent 56%),var(--bg-surface)}
+.lesson-card:is(:hover,:focus-within) {transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 42%,var(--border-subtle));box-shadow:0 5px 15px #0001}
+.lesson-title {min-width:0;text-align:left}
+.lesson-title strong {font-weight:570;font-size:.92rem;overflow-wrap:anywhere}
+.lesson-card .lesson-title {grid-column:1/-1;grid-row:1/3;display:grid;grid-template-columns:auto 1fr;grid-template-rows:30px 1fr;gap:6px;padding-right:54px}
+.lesson-card .lesson-title strong {grid-column:1/-1;align-self:start;font-size:1rem;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lesson-card .lesson-title .twist {order:1;grid-column:2;grid-row:1}
+.lesson-card .lesson-title::after {content:'';position:absolute;inset:0}
+.lesson-card .lesson-state {position:absolute;top:18px;left:100px;pointer-events:none}
+.lesson-card .lesson-progress {position:absolute;right:14px;top:59px;width:46px;height:46px;justify-content:center;pointer-events:none}
+.lesson-progress svg {position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:var(--bg-surface-hover);stroke-width:3.5}
+.lesson-progress circle+circle {stroke:var(--tone);stroke-linecap:round;transition:stroke-dashoffset .45s}
+.lesson-progress b {color:var(--text-primary);font-size:.76rem;min-width:4ch;text-align:right}
+.lesson-card .lesson-progress b {text-align:center;font-size:.7rem}
+.lesson-card .lesson-count {grid-row:3;color:var(--quiet)}
+.lesson-card .lesson-rating {grid-row:3;grid-column:2;position:relative;gap:5px;color:var(--quiet)}
+.rating {gap:0}
+.rating button {width:17px;height:28px;display:grid;place-items:center}
+.rating button::before {content:'';width:14px;height:6px;background:var(--border-strong);border-radius:3px}
+.rating button[data-lit=true]::before,.rating button:hover::before {background:var(--tone)}
+.lesson-actions {justify-content:flex-end;gap:2px}
+.lesson-card .lesson-actions {position:absolute;right:8px;top:10px}
+.work .lesson-actions > button {font-size:.75rem;padding:0 6px;color:var(--shade)}
+.lesson-actions > button svg {width:12px}
+@media(hover:hover){
+ .lesson-actions > button {opacity:0}
+ .chapter-entry:is(:hover,:focus-within) .lesson-actions > button {opacity:1}
+ .lesson-card:is(:hover,:focus-within) .lesson-state {opacity:0}
 }
-.unit-bar strong { flex: 1; font-weight: 650 }
-.unit-bar button:hover strong { color: var(--ink) }
-.unit-bar span { min-width: 82px; text-align: right }
-.chapter-line {
-  display: grid; position: relative; align-items: center;
-  grid-template-columns: minmax(0,1fr) 90px 19% 30px;
-  padding: 10px 12px 10px 38px; gap: 16px;
-  border-top: 1px solid var(--border-subtle);
+.lesson-list {border-left:1px solid var(--border-subtle);margin-left:7px}
+.lesson-head,.chapter-line {display:grid;grid-template-columns:var(--cols);align-items:center;gap:12px;padding:7px 6px 7px 14px}
+.lesson-head {font-size:.78rem;padding-left:22px}
+.lesson-head span:first-child {grid-column:span 2}
+.lesson-head span:last-child {text-align:right}
+.chapter-line {min-height:48px;border-radius:8px}
+.chapter-line:hover,.chapter-entry[data-state=open] .chapter-line {background:var(--soft)}
+.chapter-line .lesson-count {white-space:nowrap}
+.lesson-topics {padding:6px 12px;background:var(--soft);border-radius:9px;overflow:hidden}
+.lesson-topic,.apply-rating {justify-content:space-between;padding:6px 0;flex-wrap:wrap}
+.lesson-topic label {flex:1;min-width:min(135px,100%);cursor:pointer}
+.lesson-topic label [data-slot=checkbox] {flex:none}
+.lesson-topic+.lesson-topic {border-top:1px solid var(--border-subtle)}
+@media(prefers-reduced-motion:no-preference){
+ .lesson-grid,.lesson-list,.lesson-topics {animation:lesson-in .2s ease-out}
+ .lesson-card circle+circle {animation:ring-in .55s ease-out}
+ @keyframes ring-in {from{stroke-dashoffset:100}}
+ @keyframes lesson-in {from{opacity:0;transform:translateY(-4px)}}
 }
-.chapter-line > button { text-align: start }
-.chapter-line > button::after { content: ''; position: absolute; inset: 0 }
-.chapter-line:hover { background: color-mix(in srgb,var(--tone) 4%,var(--bg-surface)) }
-.chapter-line b { min-width: 4ch; color: var(--text-primary); text-align: end }
-.chapter-line [data-slot=progress] { flex: 1 }
-.chapter-library .syllabus-grid { padding: 12px; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,285px),1fr)) }
-.chapter-unit .syllabus-card { padding: 14px 14px 0; gap: 12px; box-shadow: none }
-.chapter-unit .syllabus-heading { display: grid; grid-template-columns: 1fr auto auto; align-items: center }
-.chapter-unit .syllabus-heading .syllabus-icon { display: none }
-.chapter-unit .syllabus-heading > div:first-of-type { display: contents }
-.chapter-unit .syllabus-heading h2 { grid-column: 1/-1; grid-row: 2; margin: 0 }
-@media(max-width: 760px) {
-  .chapter-tools .work-search { max-width: none }
-  .chapter-line { grid-template-columns: auto minmax(0,1fr) 30px; gap: 5px 10px; padding: 10px 12px }
-  .chapter-line > button { grid-column: 1/3 }
-  .chapter-line .gl-menu { grid-row: 1; grid-column: 3 }
-  .chapter-line > div:not(.gl-menu) { grid-column: 2/4 }
-  .unit-bar > button:first-child { display: grid; grid-template-columns: 16px auto 1fr; gap: 3px 8px }
-  .unit-bar strong { grid-column: 2/4 }
-  .unit-bar span { text-align: start; min-width: 0 }
-  .unit-bar span:first-of-type { grid-column: 2 }
+@container (max-width:930px){
+ .lesson-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .chapter-course {--cols:minmax(0,1fr) 18px 54px 13% 86px 105px}
+ .chapter-line,.lesson-head {gap:6px}
+ .chapter-line .lesson-count svg {display:none}
 }
+@container (max-width:740px){
+ .lesson-head {display:none}
+ .chapter-line {grid-template-columns:1fr auto auto;gap:4px 10px;padding:10px}
+ .chapter-line .lesson-title {grid-column:1/3}
+ .chapter-line .lesson-actions {grid-column:3;grid-row:1}
+ .chapter-line .lesson-state {display:none}
+ .chapter-line .lesson-progress {grid-row:2;grid-column:1}
+ .chapter-line .lesson-rating {justify-content:end}
+ .chapter-line .lesson-actions > button {opacity:1}
+ .unit-meter {width:auto}
+ .unit-meter [data-slot] {display:none}
+}
+@container (max-width:610px){
+ .lesson-grid {grid-template-columns:1fr}
+ .unit-bar > button:first-child {flex-wrap:wrap;gap:5px 8px}
+ .unit-bar strong {flex-basis:100%;order:4}
+ .lesson-card .lesson-state {font-size:0}
+ .lesson-card .lesson-actions > button {opacity:1}
+ .chapter-line .lesson-title {grid-column:1/-1}
+ .chapter-line .lesson-actions {grid-row:3;grid-column:2/4}
+ .chapter-line .lesson-rating {grid-column:1;grid-row:3;justify-content:start}
+ .chapter-line .lesson-progress {grid-column:2/4}
+ .lesson-card .lesson-rating > span {display:none}
+ .chapter-tools .work-search {max-width:none}
+ .chapter-tools .work-search {flex-basis:100%}
+}
+@media(hover:none){.lesson-card .lesson-state {font-size:0}}
