@@ -47,6 +47,15 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.ok(await button(p, 'Edit Chemistry').evaluate(el => document.activeElement === el));
   await tab(p, 'Grid').click();
+  const actions = button(p, 'Actions for Chemistry');
+  for (const name of ['Edit', 'Delete']) {
+    await actions.press('Enter');
+    await p.getByRole('menuitem', { name }).press('Enter');
+    await p.getByRole('dialog').waitFor();
+    await p.keyboard.press('Escape');
+    await p.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert.ok(await actions.evaluate(el => document.activeElement === el));
+  }
   await button(p, 'Actions for Chemistry').click();
   await p.getByRole('menuitem', { name: 'Archive' }).click();
   await tab(p, 'Archived (1)').click();
@@ -144,7 +153,7 @@ test('Flashcards import, filter, export, flip and retain the review after reload
   await p.getByLabel('Search decks').fill('Review sample');
   await button(p, 'Study Deck').click();
   await button(p, 'Flip card to reveal answer').click();
-  await p.getByText(/Current interval: [1-9]\d*d/).waitFor();
+  await p.getByText(/Current interval: 3d/).waitFor();
   await p.setViewportSize({width: 390, height: 844});
   await checkWidth(p);
 });

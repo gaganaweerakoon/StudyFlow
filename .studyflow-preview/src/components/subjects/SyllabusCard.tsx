@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import { useRef, type ComponentType, type ReactNode } from 'react';
 import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { Button } from '../ui/button';
@@ -28,6 +28,13 @@ export function SyllabusCard({
   icon: Icon, title, meta, color, value, label, quantity, percent, footer,
   archived, onOpen, onEdit, onArchive, onDelete,
 }: Props) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  function openDialog(open: () => void) {
+    // Let the native dialog restore focus to a button that survives menu dismissal.
+    trigger.current?.focus({ preventScroll: true });
+    open();
+  }
+
   return (
     <Card className="syllabus-card" style={tone(color)}>
       <div className="syllabus-heading">
@@ -40,15 +47,15 @@ export function SyllabusCard({
         <div className="gl-menu">
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${title}`}><MoreHorizontal /></Button>
+              <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={`Actions for ${title}`}><MoreHorizontal /></Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} aria-label={title}>
-              <DropdownMenu.Item onSelect={onEdit}><Pencil />Edit</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => openDialog(onEdit)}><Pencil />Edit</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={onArchive}>
                 {archived ? <><ArchiveRestore />Restore</> : <><Archive />Archive</>}
               </DropdownMenu.Item>
               <DropdownMenu.Separator />
-              <DropdownMenu.Item className="work-danger" onSelect={onDelete}><Trash2 />Delete</DropdownMenu.Item>
+              <DropdownMenu.Item className="work-danger" onSelect={() => openDialog(onDelete)}><Trash2 />Delete</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         </div>
