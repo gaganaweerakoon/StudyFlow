@@ -11,10 +11,10 @@ import { Finder, SubjectTag } from '../work/Controls';
 import { focusCredits } from '../../utils/focusCredits';
 import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
-import { SyllabusImport } from '../../notes/SyllabusImport';
 import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
+const SyllabusWorkspace=React.lazy(()=>import('../subjects/SyllabusWorkspace').then(m=>({default:m.SyllabusWorkspace})));
 import {
   PanelRight, ArrowUpDown, Funnel, ListChecks,
   LayoutGrid,
@@ -88,13 +88,7 @@ export const SubjectsView: React.FC = () => {
 
   const [chapterSubject, setChapterSubject] = useState('');
   const [statsOpen,setStatsOpen] = useState(false);
-  const [compact,setCompact] = useState(()=>window.matchMedia('(max-width: 1100px)').matches);
-  useEffect(()=>{
-    const media=window.matchMedia('(max-width: 1100px)');
-    const sync=()=>setCompact(media.matches);
-    media.addEventListener('change',sync);
-    return ()=>media.removeEventListener('change',sync);
-  },[]);
+  const [newUnitTarget,setNewUnitTarget] = useState<{id:string}|null>(null);
   const [status,setStatus] = useState('');
   const [sort,setSort] = useState('order');
   const [descending,setDescending] = useState(false);
@@ -116,7 +110,6 @@ export const SubjectsView: React.FC = () => {
     try { localStorage.setItem(layoutKey,mode); } catch { /* Keep the in-memory preference. */ }
   }
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('active');
-  const [chapterArchiveFilter, setChapterArchiveFilter] = useState<ArchiveFilter>('active');
   const [activeTab, setActiveTab] = useState<DetailTab>(()=>detailTab(selectedSubjectId));
   const [chapterDialog, showChapter] = useState<{subjectId:string; id:string; rating?:number} | null>(null);
 
@@ -149,9 +142,6 @@ export const SubjectsView: React.FC = () => {
   const [newChapterSubjectId, setNewChapterSubjectId] = useState<string>('');
   const [newChapterUnitId, setNewChapterUnitId] = useState('');
   const [editChapterUnitId, setEditChapterUnitId] = useState('');
-  const [unitDraft, setUnitDraft] = useState<{ subjectId: string; unitId?: string; title: string } | null>(null);
-  const [unitOverrides, setUnitOverrides] = useState<Set<string>>(() => new Set());
-  const [openUnitMenuId, setOpenUnitMenuId] = useState<string | null>(null);
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [newChapterTopics, setNewChapterTopics] = useState('');
 
@@ -199,10 +189,8 @@ export const SubjectsView: React.FC = () => {
 
   // Reset chapter archive filter when switching subjects
   useEffect(() => {
-    setChapterArchiveFilter('active');
     setStatus('');
     setChapterSearch('');
-    setUnitOverrides(new Set());
   }, [selectedSubjectId]);
   const surfaceStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-surface)',
@@ -261,7 +249,7 @@ export const SubjectsView: React.FC = () => {
       .filter(Boolean);
     addChapter(newChapterSubjectId, newChapterTitle.trim(), topics, newChapterUnitId || undefined);
     if (activeSubject) {
-      setStatus(''); setChapterSearch(''); setUnitOverrides(new Set([newChapterSubjectId+':'+newChapterUnitId]));
+      setNewUnitTarget({id:newChapterUnitId});
     }
     if (!activeSubject && rootTab === 'chapters') {
       if (chapterSubject) setChapterSubject(newChapterSubjectId);
@@ -679,7 +667,7 @@ export const SubjectsView: React.FC = () => {
     <>
       {chapterOwner && dialogChapter && <ChapterDialog sub={chapterOwner} ch={dialogChapter}
         initialRating={chapterDialog?.rating} dismiss={()=>showChapter(null)}
-        canMove={!!activeSubject && sort==='order' && !chapterSearch.trim() && !status}/>}
+        canMove={!!activeSubject}/>}
       {addChapterModal}
       {editSubjectModal}
       {editChapterModal}
@@ -757,7 +745,6 @@ export const SubjectsView: React.FC = () => {
   function filterStatus(value:string) {
     setStatus(value);
     setLibraryOverrides(new Set());
-    setUnitOverrides(new Set());
   }
   // LEVEL 2: SUBJECT DETAIL VIEW (SYLLABUS AND RESOURCES)
   // =========================================================================
@@ -772,10 +759,10 @@ export const SubjectsView: React.FC = () => {
     const subCards = flashcards.filter((c) => subDecks.some((d) => d.id === c.deckId));
     const nextExam = upcomingExam(activeSubject.id);
     const daysToExam = examDaysRemaining(nextExam?.date);
-    const summary = statsOpen && <aside className="study-rail" id="study-stats" aria-label="Study stats" style={tone(activeSubject.color)}>
+    const summary = statsOpen && <WorkDialog sheet label="Study stats" onDismiss={()=>setStatsOpen(false)}><aside className="study-rail" id="study-stats" aria-label="Study stats" style={tone(activeSubject.color)}>
       <header><h2>Study stats</h2><Button variant="ghost" size="icon-sm" aria-label="Close study stats" onClick={()=>setStatsOpen(false)}><X/></Button></header>
       <SyllabusSummary sub={activeSubject} progress={prog} weekly={weeklyProgress(activeSubject.id)}/>
-    </aside>;
+    </aside></WorkDialog>;
     const changeTab = (tab:DetailTab) => navigateSubject(activeSubject.id,tab);
 
     return (
@@ -802,7 +789,8 @@ export const SubjectsView: React.FC = () => {
               <p>{[activeSubject.archived && 'Archived',activeSubject.instructor,
                 activeSubject.currentGrade && 'Grade '+activeSubject.currentGrade,activeSubject.targetGrade && 'Target '+activeSubject.targetGrade,
                 nextExam && (daysToExam===0 ? 'Exam today' : 'Next exam in '+daysToExam+(daysToExam===1?' day':' days')),
-                prog.completed+' of '+prog.total+' topics complete'].filter(Boolean).join(' · ')}</p>
+                prog.completed+'/'+prog.total+' topics',prog.percent+'% complete'].filter(Boolean).join(' · ')}</p>
+              <Progress value={prog.percent} aria-label="Overall syllabus completion"/>
             </div>
           </div>
           <div className="work-actions">
@@ -824,262 +812,17 @@ export const SubjectsView: React.FC = () => {
             )}
           </Tabs.List>
         </Tabs.Root>
-        {/* CHAPTERS TAB (Cards styled identically to Subject Cards) */}
-        {activeTab === 'chapters' && (
-          <div className="syllabus-layout">
-          <div className="chapter-library">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Modes label="Chapter archive filter" value={chapterArchiveFilter}
-                onChange={v => setChapterArchiveFilter(v as ArchiveFilter)}
-                choices={[['active', `Active (${activeChapters.length})`], ['archived', `Archived (${archivedChapters.length})`, Archive]]} />
-              <Finder label="Search chapters" placeholder="Search syllabus…" value={chapterSearch}
-                onChange={v=>{setChapterSearch(v);setUnitOverrides(new Set())}} />
-              <div className="work-actions">
-                <SyllabusImport key={activeSubject.id} subject={activeSubject.id} />
-                {layoutControl}
-                <Button variant="outline" onClick={()=>setUnitDraft({subjectId:activeSubject.id,title:''})}><Plus/>Add Unit</Button>
-                <Button variant="outline" onClick={()=>openAddChapterModal(activeSubject.id)}><Plus/>Add Chapter</Button>
-              </div>
-            </div>
-
-            {(() => {
-              const visibleUnitGroups = groupedChapters(activeSubject).filter(({ unit, chapters }) =>
-                chapterArchiveFilter === 'active'
-                  ? !unit.archived
-                  : Boolean(unit.archived) || chapters.some((ch) => ch.archived),
-              );
-              const results = visibleUnitGroups.map(({unit,number,chapters}) => matching(activeSubject,
-                formatUnitTitle(number,unit.title), chapters.filter(ch=>isChapterArchived(activeSubject,ch) === (chapterArchiveFilter==='archived'))));
-              const visibleKeys = visibleUnitGroups.filter((_,i)=>!(query || status) || results[i].length).map(({ unit }) => `${activeSubject.id}:${unit.id}`);
-              const allCollapsed =
-                visibleKeys.length > 0 && visibleKeys.every((k) => defaultOpen === unitOverrides.has(k));
-
-              return (
-                <>
-                  {unitDraft?.subjectId === activeSubject.id && (
-                    <form
-                      className="flex flex-wrap sm:flex-nowrap gap-2 items-center p-3 rounded-xl"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        border: '1px solid var(--accent-border)',
-                        boxShadow: 'var(--shadow-subtle)',
-                      }}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!unitDraft.title.trim()) return;
-                        if (unitDraft.unitId)
-                          updateUnit(activeSubject.id, unitDraft.unitId, { title: unitDraft.title });
-                        else addUnit(activeSubject.id, unitDraft.title);
-                        setUnitDraft(null);
-                      }}
-                    >
-                      <input
-                        aria-label="Unit title"
-                        onKeyDown={e => { if (e.key === 'Escape') setUnitDraft(null); }}
-                        autoFocus
-                        required
-                        value={unitDraft.title}
-                        onChange={(e) => setUnitDraft({ ...unitDraft, title: e.target.value })}
-                        placeholder="e.g., Core Foundations"
-                        className="flex-1 min-w-[200px] h-9 px-3 rounded-lg text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={inputStyle}
-                      />
-                      <button
-                        type="submit"
-                        className="h-9 px-3.5 rounded-lg text-[12.5px] font-medium whitespace-nowrap"
-                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                      >
-                        {unitDraft.unitId ? 'Save Unit' : 'Create Unit'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUnitDraft(null)}
-                        className="h-9 px-3 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-                      >
-                        Cancel
-                      </button>
-                    </form>
-                  )}
-                  <div className="chapter-course" style={tone(activeSubject.color)}>
-                  {unitHeader(visibleKeys.length,allCollapsed,()=>setUnitOverrides(toggleAll(visibleKeys,allCollapsed)))}
-                  {!visibleKeys.length && <p className="p-4">No matching units or chapters</p>}
-                  {visibleUnitGroups.map(({ unit, number, chapters }, unitIdx) => {
-                    const shown = results[unitIdx];
-                    if (!shown.length && (query || status)) return null;
-                    const key = `${activeSubject.id}:${unit.id}`;
-                    const expanded = defaultOpen !== unitOverrides.has(key);
-                    const menuOpen = openUnitMenuId === key;
-
-                    const unitTopicsTotal = shown.reduce(
-                      (sum, ch) => sum + ch.topics.length,
-                      0,
-                    );
-                    const unitTopicsDone = shown.reduce(
-                      (sum, ch) => sum + ch.topics.filter((t) => t.completed).length,
-                      0,
-                    );
-                    const unitPercent =
-                      unitTopicsTotal === 0
-                        ? 0
-                        : Math.round((unitTopicsDone / unitTopicsTotal) * 100);
-                    const unitNoteCount = notes.filter(
-                      (n) =>
-                        n.subjectId === activeSubject.id &&
-                        (n.syllabusLinks?.unitIds?.includes(unit.id) ||
-                          shown.some((ch) =>
-                            n.syllabusLinks?.chapterIds?.includes(ch.id) || ch.topics.some(t => n.syllabusLinks?.topicIds?.includes(t.id)),
-                          )),
-                    ).length;
-
-                    const canMoveUnitUp = unitIdx > 0;
-                    const canMoveUnitDown = unitIdx < visibleUnitGroups.length - 1;
-
-                    return (
-                      <section className="chapter-unit" key={unit.id}>
-                        <div className="unit-bar">
-                          <button type="button" aria-expanded={expanded} onClick={() => {
-                            const copy = new Set(unitOverrides);
-                            if (copy.has(key)) copy.delete(key); else copy.add(key);
-                            setUnitOverrides(copy);
-                          }}>
-                            <ChevronRight /><b>Unit {String(number).padStart(2,'0')}</b>
-                            <strong>{stripSyllabusNumberPrefix(unit.title)}</strong>
-                            <span>{shown.length} {shown.length === 1 ? 'chapter' : 'chapters'}</span>
-                            <span className="unit-meter" title={`${unitTopicsDone}/${unitTopicsTotal} topics`}>
-                              <Progress value={unitPercent} aria-label="Unit completion"/>{unitPercent}%
-                            </span>
-                          </button>
-                          {!unit.archived && chapterArchiveFilter === 'active' &&
-                            <Button variant="ghost" size="icon-sm" aria-label={`Add chapter to ${unit.title}`}
-                              onClick={()=>openAddChapterModal(activeSubject.id,unit.id)}><Plus /></Button>}
-                              <div className="gl-menu">
-                                <DropdownMenu.Root modal={false} open={menuOpen}
-                                  onOpenChange={open => setOpenUnitMenuId(open ? key : null)}>
-                                  <DropdownMenu.Trigger asChild>
-                                    <Button variant="ghost" size="icon-sm" aria-label={`Unit actions for ${stripSyllabusNumberPrefix(unit.title)}`}>
-                                      <MoreHorizontal />
-                                    </Button>
-                                  </DropdownMenu.Trigger>
-                                  <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={10}
-                                    onCloseAutoFocus={event => { if (unitDraft) event.preventDefault(); }}>
-                                    <DropdownMenu.Item
-                                      onSelect={() => {
-                                        setNotesSyllabusScope({
-                                          subjectId: activeSubject.id,
-                                          unitId: unit.id,
-                                        });
-                                        location.hash='notes';
-                                      }}
-                                    >
-                                      <span className="inline-flex items-center gap-2">
-                                        <FileText className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                        View unit notes
-                                      </span>
-                                      {unitNoteCount > 0 && (
-                                        <span className="font-mono-num tabular-nums text-[11.5px] text-[var(--text-muted)]">
-                                          {unitNoteCount}
-                                        </span>
-                                      )}
-                                    </DropdownMenu.Item>
-                                    <DropdownMenu.Item
-                                      onSelect={() => {
-                                        createNote(activeSubject.id, 'fld-all', {
-                                          title: stripSyllabusNumberPrefix(unit.title),
-                                          syllabusLinks: { unitIds: [unit.id] },
-                                        });
-                                        setNotesSyllabusScope({
-                                          subjectId: activeSubject.id,
-                                          unitId: unit.id,
-                                        });
-                                        location.hash='notes';
-                                      }}
-                                    >
-                                      <FilePlus className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                      New note in unit
-                                    </DropdownMenu.Item>
-
-                                    <DropdownMenu.Separator />
-
-                                    <DropdownMenu.Item
-                                      onSelect={() => {
-                                        setUnitDraft({
-                                          subjectId: activeSubject.id,
-                                          unitId: unit.id,
-                                          title: stripSyllabusNumberPrefix(unit.title),
-                                        });
-                                      }}
-                                    >
-                                      <Pencil className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                      Rename unit
-                                    </DropdownMenu.Item>
-
-                                    {visibleUnitGroups.length > 1 && (
-                                      <>
-                                        <DropdownMenu.Item
-                                          disabled={!canMoveUnitUp}
-                                          onSelect={() => {
-                                            reorderUnit(activeSubject.id, unit.id, -1);
-                                          }}
-                                        >
-                                          <ArrowUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                          Move unit up
-                                        </DropdownMenu.Item>
-                                        <DropdownMenu.Item
-                                          disabled={!canMoveUnitDown}
-                                          onSelect={() => {
-                                            reorderUnit(activeSubject.id, unit.id, 1);
-                                          }}
-                                        >
-                                          <ArrowDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                          Move unit down
-                                        </DropdownMenu.Item>
-                                      </>
-                                    )}
-
-                                    <DropdownMenu.Separator />
-
-                                    <DropdownMenu.Item
-                                      onSelect={() => {
-                                        updateUnit(activeSubject.id, unit.id, {
-                                          archived: !unit.archived,
-                                        });
-                                      }}
-                                    >
-                                      {unit.archived ? (
-                                        <>
-                                          <ArchiveRestore className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                          Restore unit
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Archive className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                                          Archive unit
-                                        </>
-                                      )}
-                                    </DropdownMenu.Item>
-                                  </DropdownMenu.Content>
-                                </DropdownMenu.Root>
-                              </div>
-                        </div>
-                        {expanded && <div className={viewMode === 'grid' ? 'lesson-grid' : 'lesson-list'}>
-                          {!shown.length && <p className="p-3">No chapters yet</p>}
-                          {shown.map((ch) => <ChapterEntry key={ch.id} sub={activeSubject} ch={ch}
-                            grid={viewMode === 'grid'} open={rating=>showChapter({subjectId:activeSubject.id,id:ch.id,rating})}
-                            edit={() => openEditChapterModal(activeSubject.id,ch)}
-                            remove={() => setDeleteTarget({kind:'chapter',subjectId:activeSubject.id,chapter:ch})} />)}
-                        </div>}
-                      </section>
-                    );
-                  })}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-          {summary && (compact ? <WorkDialog sheet label="Study stats" onDismiss={()=>setStatsOpen(false)}>{summary}</WorkDialog> : summary)}
-          </div>
-        )}
-
+        {activeTab==='chapters' && <>
+          <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading syllabus">{Array.from({length:6},(_,i)=><div key={i}/>)}</div>}>
+          <SyllabusWorkspace key={activeSubject.id} sub={activeSubject} layout={viewMode} setLayout={setViewMode}
+            target={newUnitTarget} clearTarget={()=>setNewUnitTarget(null)}
+            add={unit=>openAddChapterModal(activeSubject.id,unit)}
+            open={id=>showChapter({subjectId:activeSubject.id,id})}
+            edit={ch=>openEditChapterModal(activeSubject.id,ch)}
+            remove={ch=>setDeleteTarget({kind:'chapter',subjectId:activeSubject.id,chapter:ch})}/>
+          </React.Suspense>
+          {summary}
+        </>}
         {activeTab==='tasks' && <TasksView subjectScope={activeSubject.id} key={activeSubject.id}/>}
         {activeTab==='notes' && <SubjectNotes key={activeSubject.id} sub={activeSubject} notes={subNotes}/>}
         {activeTab==='flashcards' && <SubjectCards key={activeSubject.id} decks={subDecks} cards={subCards}/>}

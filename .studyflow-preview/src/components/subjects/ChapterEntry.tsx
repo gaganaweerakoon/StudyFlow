@@ -90,7 +90,7 @@ export function ChapterDialog({sub,ch,initialRating,dismiss,canMove}: {
           <div><b>{completed}/{total} topics</b><span>{percent}%</span>
             <Progress value={percent} aria-label="Chapter completion" />
           </div>
-          <div><span>Confidence</span><b>{total ? avgConfidence+'/5' : '—'}</b>
+          <div><span>Confidence</span><b>{avgConfidence ? avgConfidence+'/5' : 'Unrated'}</b>
             {!!total && <Rating label={name} value={rating || avgConfidence} change={setRating}/>}
           </div>
         </div>
@@ -113,7 +113,7 @@ export function ChapterDialog({sub,ch,initialRating,dismiss,canMove}: {
       {ch.topics.map(t=><div className="lesson-topic" key={t.id}>
         <label><Checkbox aria-label={'Toggle completion for '+t.title} checked={t.completed} onCheckedChange={()=>toggleTopicCompletion(sub.id,ch.id,t.id)} />
           <span>{t.title}<small>{t.difficulty} · {t.completed ? 'Completed' : t.revisionStatus.replaceAll('_',' ')}</small></span></label>
-        <Rating label={t.title} value={t.confidence} change={n=>{setRating(0);updateTopicConfidence(sub.id,ch.id,t.id,n)}}/>
+        <Rating label={t.title} value={t.confidenceSet===false?0:t.confidence} change={n=>{setRating(0);updateTopicConfidence(sub.id,ch.id,t.id,n)}}/>
         <Button variant="ghost" size="icon-xs" aria-label={'Delete topic '+t.title} onClick={()=>deleteTopic(sub.id,ch.id,t.id)}><Trash2/></Button>
       </div>)}
       <form className="topic-add" onSubmit={e=>{

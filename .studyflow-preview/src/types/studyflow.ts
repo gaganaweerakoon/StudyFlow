@@ -52,6 +52,7 @@ export interface TopicItem {
   completed: boolean;
   difficulty: 'easy' | 'medium' | 'hard';
   confidence: number; // 1-5
+  confidenceSet?: boolean;
   revisionStatus: 'not_started' | 'in_review' | 'mastered';
 }
 

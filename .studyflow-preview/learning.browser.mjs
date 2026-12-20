@@ -77,10 +77,12 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.getByRole('menuitem', { name: 'Restore' }).click();
   await tab(p, 'Active (3)').click();
   await button(p, 'Chemistry').click();
-  await button(p, 'Import Syllabus').click();
+  await button(p, 'Syllabus actions').click();
+  await p.getByRole('menuitem',{name:'Import Syllabus'}).click();
   await p.getByRole('dialog').waitFor();
   await p.keyboard.press('Escape');
-  await button(p, 'Add Unit').click();
+  await button(p, 'More creation options').click();
+  await p.getByRole('menuitem',{name:'Add Unit'}).click();
   await p.getByLabel('Unit title').fill('Test unit');
   await p.getByLabel('Unit title').press('Enter');
   await button(p, 'Unit actions for Test unit').waitFor();
@@ -95,11 +97,10 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   await p.getByLabel('New topic title').press('Enter');
   await p.getByRole('checkbox', { name: 'Toggle completion for Test topic' }).check();
   await p.locator('.lesson-topic .rating button').nth(3).click();
-  assert.equal(await p.getByRole('progressbar', { name: 'Chapter completion' }).getAttribute('aria-valuenow'), '100');
+  assert.equal(await p.getByRole('progressbar', { name: 'Chapter completion', exact:true }).getAttribute('aria-valuenow'), '100');
   await p.setViewportSize({ width: 390, height: 844 });
   await checkWidth(p);
   await p.reload();
-  await button(p,'Expand all').click();
   await button(p, 'පරීක්ෂණ Test chapter').click();
   assert.equal(await p.locator('.lesson-topic .rating button').nth(3).getAttribute('aria-pressed'), 'true');
   await p.keyboard.press('Escape');
@@ -131,7 +132,7 @@ test('Subjects compare time ranges, switch progress units and open the next chap
   const first = panel.locator('.resume-row').first();
   const title = await first.locator('.resume-title').innerText();
   await first.click();
-  await p.getByRole('progressbar', { name: 'Chapter completion' }).waitFor();
+  await p.getByRole('progressbar', { name: 'Chapter completion', exact:true }).waitFor();
   assert.ok(title.includes(await p.getByRole('dialog').locator('h2').innerText()));
   await p.keyboard.press('Escape');
   await panel.waitFor();
@@ -344,21 +345,21 @@ test('Subjects share chapter details between grid and list and preserve tab navi
   await button(p,'Expand all').waitFor();
   assert.equal(await tab(p,'Overview').count(),0);
   assert.equal(await p.locator('.lesson-card').count(),0);
-  const group = p.locator('.chapter-unit').first();
-  await group.locator('.unit-bar button').first().press('Enter');
-  await group.locator('.lesson-title').first().click();
+  const group = p.locator('.sy-pack').first();
+  await group.locator('.sy-chevron').first().press('Enter');
+  await group.locator('.sy-title').first().click();
   const dialog = p.locator('dialog:has(.chapter-sheet)');
   const name = await dialog.locator('h2').innerText();
   const dimensions = await dialog.boundingBox();
   await button(p,'Close chapter').click();
-  assert.equal(await group.locator('.unit-bar button').first().getAttribute('aria-expanded'),'true');
+  assert.equal(await group.locator('.sy-chevron').first().getAttribute('aria-expanded'),'true');
   await button(p,'Switch subject').click();
   await p.getByRole('menuitem',{name:'Physics'}).click();
   await p.locator('.subject-heading h1').filter({hasText:'Physics'}).waitFor();
   assert.equal(await tab(p,'Syllabus (25)').getAttribute('aria-selected'),'true');
   await p.goBack();
   await p.locator('.subject-heading h1').filter({hasText:'Chemistry'}).waitFor();
-  await button(p,'Expand all').click();
+  await p.locator('.sy-title').first().waitFor();
   for (const mode of ['Grid','List']) {
     await tab(p,mode).click();
     await button(p,name).press('Enter');
@@ -435,25 +436,39 @@ test('Subjects support note and deck links, answer disclosure and practice histo
   await p.locator('main h1').filter({ hasText:'Practice' }).waitFor();
 });
 
-test('Subjects sort within units and filter from the chapter heading',async t=>{
-  const p=await open(t,'subjects');
-  await button(p,'Chemistry').click();
-  await button(p,'Expand all').click();
-  const group=p.locator('.chapter-unit').nth(2);
-  const values=()=>group.locator('.lesson-count').evaluateAll(items=>items.map(el=>Number(el.textContent.split('/')[1].trim())));
-  const original=await values();
-  await button(p,'Sort by topics within units, ascending').click();
-  assert.deepEqual(await values(),original.slice().sort((a,b)=>a-b));
-  await button(p,'Sort by topics within units, descending').click();
-  assert.deepEqual(await values(),original.slice().sort((a,b)=>b-a));
-  await button(p,'Restore syllabus order').click();
-  assert.deepEqual(await values(),original);
-  await button(p,'Filter by chapter status').click();
-  await p.getByRole('menuitemradio',{name:'In progress'}).click();
-  await p.locator('.chapter-line[data-status="In progress"]').first().waitFor();
-  assert.equal(await p.locator('.chapter-line:not([data-status="In progress"])').count(),0);
-  await button(p,'Clear status filter').click();
-  await button(p,'Expand all').waitFor();
+test('Full-height scrolling and syllabus alignment across screen sizes', async t=>{
+ const p=await open(t,'subjects');
+ for(const hash of ['tasks','goals','subjects','subjects/al27-chemistry/chapters']){
+  await p.evaluate(hash=>location.hash=hash,hash);
+  await p.waitForTimeout(300);
+  assert.equal(await p.locator('main').evaluate(el=>Math.round(el.getBoundingClientRect().bottom)-innerHeight),0,hash);
+ }
+ await button(p,'Expand all').click();
+ await p.locator('.sy-chapter .sy-chevron').first().click();
+ for(const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080],[350,815]]){
+  await p.setViewportSize({width,height});
+  await p.waitForTimeout(250);
+  await checkWidth(p);
+  const cols=await p.locator('.sy-table tbody tr').evaluateAll(rs=>rs.slice(0,3).map(r=>Array.from(r.cells,c=>c.getBoundingClientRect().left)));
+  assert.deepEqual(cols[0],cols[1]);assert.deepEqual(cols[0],cols[2]);
+  assert.ok(await p.locator('.sy-frame').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+ const box=p.locator('.sy-topic [role=checkbox]').first();
+ const done=await box.isChecked();
+ await box.click();
+ assert.equal(await box.isChecked(),!done);
+ await box.click();
+ await p.setViewportSize({width:1366,height:768});
+ await p.locator('.sy-chapter .sy-actions button').first().click();
+ await p.getByLabel('New topic title').fill('Inline test topic');
+ await p.getByLabel('New topic title').press('Enter');
+ await button(p,'Inline test topic').click();
+ await p.locator('.sy-entry input').fill('Edited inline topic');
+ await p.locator('.sy-entry input').press('Enter');
+ await button(p,'Edited inline topic').waitFor();
+ await p.locator('main').evaluate(el=>el.scrollTop=el.scrollHeight);
+ await p.waitForTimeout(350);
+ assert.ok(await p.locator('.sy-table').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60));
 });
 
 test('Subjects verify every status and both directions of each heading with distinct values', async t=>{
@@ -481,7 +496,7 @@ test('Subjects verify every status and both directions of each heading with dist
   });
   await p.goto(origin+'/#subjects',{timeout:60000});
   await button(p,'Chemistry').click();
-  const titles=()=>p.locator('.lesson-title strong').allTextContents();
+  const titles=()=>p.locator('.sy-title strong').allTextContents();
   const original=['Zulu','Bravo','Alpha','Delta'];
   for(const [key,expected] of Object.entries({
     chapter:['Alpha','Bravo','Delta','Zulu'],
@@ -489,24 +504,31 @@ test('Subjects verify every status and both directions of each heading with dist
     progress:['Alpha','Bravo','Delta','Zulu'],
     confidence:['Delta','Zulu','Alpha','Bravo']
   })){
-    await button(p,'Sort by '+key+' within units, ascending').click();
+    const heading=p.locator('.sy-sort').filter({hasText:new RegExp('^'+key+'$','i')});
+    await heading.click();
     assert.deepEqual(await titles(),expected,key);
-    await button(p,'Sort by '+key+' within units, descending').click();
+    await heading.click();
     assert.deepEqual(await titles(),expected.slice().reverse(),key);
-    await button(p,'Restore syllabus order').click();
+    await heading.click();
     assert.deepEqual(await titles(),original);
   }
-  for(const [index,status] of ['Completed','In progress','Not started','Needs revision'].entries()){
-    await button(p,'Filter by chapter status').click();
-    await p.getByRole('menuitemradio',{name:status,exact:true}).click();
-    assert.deepEqual(await titles(),[original[index]],status);
-    await p.getByText('1 chapter',{exact:true}).waitFor();
+  for(const [label,options] of Object.entries({
+    Status:{Completed:[0],'In progress':[1],'Not started':[2],'Needs revision':[3]},
+    Confidence:{Unrated:[],'Very weak':[3],Weak:[0],Moderate:[2],Confident:[],Mastered:[1]},
+    Completion:{Incomplete:[1,2,3],Complete:[0],'No topics':[]},
+    Revision:{'Needs revision':[0,3],'No revision needed':[1,2]}
+  })){
+    await button(p,'Filters').click();
+    const select=p.locator('.sy-filter').getByLabel(label,{exact:true});
+    for(const [value,indices] of Object.entries(options)){
+      await select.selectOption(value);
+      assert.deepEqual(await titles(),indices.map(i=>original[i]),label+' '+value);
+    }
+    await select.selectOption('');
+    await p.keyboard.press('Escape');
+    assert.deepEqual(await titles(),original);
   }
   await tab(p,'Grid').click();
-  assert.deepEqual(await titles(),['Delta']);
-  await button(p,'Filter by chapter status').click();
-  await p.getByRole('menuitemradio',{name:'All statuses'}).click();
-  await button(p,'Expand all').click();
   assert.deepEqual(await titles(),original);
   await p.getByLabel('Search chapters',{exact:true}).fill('Lesson 1-3');
   assert.deepEqual(await titles(),['Bravo']);

@@ -285,12 +285,13 @@
   .resume-subject, .resume-title { grid-column: 1/-1 }
   .resume-meter, .resume-row button { grid-row: 3; grid-column: auto }
 }
-/* Keep a clear lane for the floating launcher while the course list scrolls. */
-body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin-bottom: 76px }
+/* Keep the scrollport full height. Clearance belongs after the last item. */
+body:has(.pip-launcher-fixed) main.overflow-y-auto > div:first-child {padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+body:has(.pip-launcher-above-timer) main.overflow-y-auto > div:first-child {padding-bottom:155px}
 @media (max-width: 1023px) {
   body:has(.course-home,.subject-workspace) .pip-launcher-fixed:not([style]) { top: 6px; bottom: auto; width: 42px; height: 42px }
   body:has(.course-home,.subject-workspace) .pip-launcher-fixed:not([style]) .pip-pet { transform: scale(.76) }
-  body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin-bottom: 0; margin-top: 54px; padding-top: 4px }
+  body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { padding-top: 56px }
 }
 
 @media (min-width: 1111px) and (max-height: 860px) {
@@ -592,15 +593,6 @@ body:has(.pip-launcher-fixed) main:has(.course-home,.subject-workspace) { margin
 }
 
 .subject-task-actions .tk-finish {width:138px}
-@media (min-width:1024px) {
- body:has(.pip-launcher-fixed) main:has(.subject-workspace .work-tasks) {
-   margin-bottom:0;
- }
- body:has(.pip-launcher-fixed) .subject-workspace .work-tasks {
-   margin-right:76px;
- }
-}
-
 main:has(.subject-workspace) {scrollbar-gutter:stable}
 .subject-tabs [role=tablist] {display:flex;flex-wrap:wrap;gap:0 8px;width:100%}
 .subject-tabs [role=tab] {display:inline-flex;align-items:center;gap:8px;padding:0 9px 9px;height:38px;font-size:13px;font-weight:550;color:var(--quiet);position:relative}
@@ -687,4 +679,9 @@ main:has(.subject-workspace) {scrollbar-gutter:stable}
  .unit-tools.lesson-head>span {display:block}
  .unit-tools.lesson-head .unit-heading {flex-basis:auto;gap:4px}
  .unit-tools.lesson-head .unit-heading button {font-size:12px;padding-inline:4px}
+}
+.sy-loading div{height:46px;margin-bottom:6px;background:var(--soft);border-radius:8px;animation:sy-pulse 1s ease-in-out infinite alternate}
+@keyframes sy-pulse{to{opacity:.5}}
+@media(min-width:1024px){
+ body:has(.pip-launcher-fixed:not([style])) .subject-workspace :is(.sy-work,.sy-loading){margin-right:clamp(0px,calc(70px - max(0px,(100vw - 1700px)/2)),70px)}
 }

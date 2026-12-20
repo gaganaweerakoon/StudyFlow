@@ -309,6 +309,7 @@ interface AppContextValue {
   subjects: Subject[];
   appendChapters: (id: string, chapters: IncomingChapter[]) => void;
   addSubject: (s: Omit<Subject, 'id' | 'chapters'>) => void;
+  editSyllabus: (id:string, change:(subject:Subject)=>Subject) => void;
   updateSubject: (subjectId: string, patch: Partial<Omit<Subject, 'id' | 'chapters'>>) => void;
   deleteSubject: (subjectId: string) => void;
   toggleArchiveSubject: (subjectId: string) => void;
@@ -2652,7 +2653,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
               if (ch.id !== chapterId) return ch;
               return {
                 ...ch,
-                topics: ch.topics.map((tp) => (tp.id === topicId ? { ...tp, confidence } : tp)),
+                topics: ch.topics.map((tp) => (tp.id === topicId ? { ...tp, confidence, confidenceSet:true } : tp)),
               };
             }),
           };
@@ -2733,7 +2734,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           title: t,
           completed: false,
           difficulty: 'medium' as const,
-          confidence: 3,
+          confidence: 3, confidenceSet:false,
           revisionStatus: 'not_started' as const,
         }));
       const newChapter = {
@@ -2764,7 +2765,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         title: cleanTitle,
         completed: false,
         difficulty,
-        confidence: 3,
+        confidence: 3, confidenceSet:false,
         revisionStatus: 'not_started',
       };
       setSubjects((prev) =>
@@ -4333,6 +4334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         subjects,
         appendChapters: (id, chapters) => setSubjects(prev => prev.map(subject => subject.id === id ? mergeImportedChapters(subject, chapters) : subject)),
         addSubject,
+        editSyllabus:(id,change)=>setSubjects(previous=>previous.map(s=>s.id===id ? change(normalizeSyllabus(s)) : s)),
         updateSubject,
         deleteSubject,
         toggleArchiveSubject,

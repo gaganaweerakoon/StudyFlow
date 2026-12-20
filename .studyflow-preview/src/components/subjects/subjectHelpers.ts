@@ -26,10 +26,11 @@ export function getChapterStats(chapter: ChapterItem) {
   const total = chapter.topics.length;
   const completed = chapter.topics.filter((t) => t.completed).length;
   const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+  const rated = chapter.topics.filter(t => t.confidenceSet !== false && t.confidence > 0);
   const avgConfidence =
-    total === 0
+    rated.length === 0
       ? 0
-      : Number((chapter.topics.reduce((acc, t) => acc + t.confidence, 0) / total).toFixed(1));
+      : Number((rated.reduce((acc, t) => acc + t.confidence, 0) / rated.length).toFixed(1));
   const remaining = total - completed;
   return { total, completed, remaining, percent, avgConfidence };
 }
