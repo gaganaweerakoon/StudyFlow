@@ -159,3 +159,21 @@
  .sy-topic .sy-name>[role=checkbox]{grid-column:1;grid-row:1/3}
  .sy-topic .sy-text{grid-column:2}
 }
+
+.sy-subject tr:first-child{cursor:pointer;background:var(--bg-surface);height:64px}
+.sy-subject tr[data-open=true] td:first-child{box-shadow:inset 3px 0 var(--tone)}
+.sy-subject-name{display:flex;align-items:center;gap:11px}
+.sy-subject-name .syllabus-icon{width:34px;height:34px;flex:none}
+.sy-subject-name svg{width:18px;height:18px}
+.sy-subject-name strong,.sy-subject-name small{display:block;overflow-wrap:anywhere}
+.sy-subject-name strong{font-size:15px;color:var(--text-primary);font-weight:650}
+.sy-subject-name small{font-size:12px;margin-top:2px}
+.sy-table .sy-subject+tbody:not(.sy-subject)::before{height:3px}
+.sy-table tbody:not(.sy-subject)+.sy-subject::before{height:16px}
+.sy-table tbody[data-selecting=true] .sy-select{opacity:1}
+.sy-subject .sy-info{margin:3px 8px}
+@container sy (max-width:560px){
+ .sy-subject-name{gap:6px}
+ .sy-subject-name .syllabus-icon{width:24px;height:28px}
+ .sy-subject-name strong{font-size:14px}
+}

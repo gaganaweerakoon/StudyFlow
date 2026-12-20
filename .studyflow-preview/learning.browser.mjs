@@ -155,6 +155,34 @@ test('Subjects count each study record once, split overnight plans and exclude f
   assert.deepEqual(totals, [[1, 0.75], [1, 0]]);
 });
 
+test('Chapters list uses one header and independently collapsed subjects', async t=>{
+  const p=await open(t,'subjects');
+  await tab(p,'Chapters (102)').click();
+  await tab(p,'List').click();
+  const table=p.locator('.chapter-library .sy-table');
+  await table.waitFor();
+  assert.equal(await table.locator('thead').count(),1);
+  assert.equal(await table.locator('.sy-subject').count(),3);
+  assert.equal(await table.locator('.sy-unit').count(),0);
+  await button(p,'Expand Chemistry').press('Enter');
+  assert.equal(await table.locator('.sy-unit').count(),14);
+  await button(p,'Expand Physics').click();
+  assert.equal(await table.locator('.sy-unit').count(),25);
+  assert.equal(await table.locator('thead').count(),1);
+  await button(p,'Collapse Chemistry').click();
+  assert.equal(await table.locator('.sy-unit').count(),11);
+  await button(p,'Collapse all').click();
+  assert.equal(await table.locator('.sy-unit').count(),0);
+  await p.getByLabel('Search chapters',{exact:true}).fill('Chemistry');
+  assert.equal(await table.locator('.sy-chapter').count(),31);
+  await button(p,'Clear search chapters').click();
+  assert.equal(await table.locator('.sy-unit').count(),0);
+  await button(p,'Expand all').click();
+  assert.equal(await table.locator('.sy-chapter').count(),102);
+  await button(p,'Collapse all').click();
+  assert.equal(await table.locator('.sy-unit').count(),0);
+});
+
 test('Subjects group chapters by unit and keep filters across grid and list', async t => {
   const p = await open(t, 'subjects');
   await tab(p, 'Chapters (102)').click();

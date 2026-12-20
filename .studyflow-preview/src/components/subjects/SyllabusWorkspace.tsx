@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef,type ReactNode} from 'react';
-import {getCoreRowModel,getExpandedRowModel,useReactTable,type ColumnDef,type ExpandedState,type VisibilityState} from '@tanstack/react-table';
+import {getCoreRowModel,getExpandedRowModel,useReactTable,type Table as TableModel,type ColumnDef,type ExpandedState,type VisibilityState} from '@tanstack/react-table';
 import {AlertDialog,DropdownMenu as Menu} from 'radix-ui';
 import {ArrowDown,ArrowUp,ArrowUpDown,BookOpen,Check,ChevronDown,ChevronRight,FoldVertical,UnfoldVertical,Circle,CircleCheck,CircleDashed,Download,FileUp,Funnel,GripVertical,Archive,ArchiveRestore,Copy,FilePlus2,Files,ListPlus,NotebookPen,Pencil,SquarePen,Trash2,Play,CheckSquare,MoreHorizontal,Plus,RotateCcw,Search,SlidersHorizontal,X} from 'lucide-react';
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '../ui/table';
@@ -7,7 +7,9 @@ import {Button} from '../ui/button';
 import {Checkbox} from '../ui/checkbox';
 import {Progress} from '../ui/progress';
 import {Popover,PopoverContent,PopoverTrigger} from '../ui/popover';
-import {WorkDialog} from '../work/Controls';
+import {createPortal} from 'react-dom';
+import {SUBJECT_ICONS} from './subjectHelpers';
+import {WorkDialog,tone} from '../work/Controls';
 import {useApp} from '../../context/AppContext';
 import type {Subject,ChapterItem,TopicItem,UnitItem} from '../../types/studyflow';
 import {groupedChapters,stripSyllabusNumberPrefix as clean} from '../../utils/syllabusHierarchy';
@@ -18,11 +20,12 @@ import '@fontsource/noto-sans-sinhala/sinhala-600.css';
 import './syllabus.css';
 
 type LibraryScope={
+ subjectOpen:boolean;toggleSubject:()=>void;
  order:Map<string,number>; archived:boolean; filtered:boolean;
  sort:string; descending:boolean; onSort:(key:Sort,desc:boolean)=>void;
  unitOpen:(id:string)=>boolean; toggleUnit:(id:string)=>void;
 };
-type Props={sub:Subject;library?:LibraryScope;target?:{id:string}|null;clearTarget?:()=>void;
+type Props={widthOverride?:number;sub:Subject;library?:LibraryScope;target?:{id:string}|null;clearTarget?:()=>void;
   add:(unit?:string)=>void;open:(id:string)=>void;edit:(ch:ChapterItem)=>void;remove:(ch:ChapterItem)=>void};
 type Node={id:string;unit:UnitItem;ch?:ChapterItem;topic?:TopicItem;name:string;number:string;children:Node[];topics:TopicItem[];last?:boolean};
 const headings={expand:'',name:'Units & chapters',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
@@ -66,7 +69,57 @@ function field(label:string,options:string[],value:string,change:(v:string)=>voi
  return <label key={label}>{label}<select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">All</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>;
 }
 
-export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,remove}:Props){
+ const visibleColumns=(width:number)=>({status:width>=725,chapters:width>=1080,topics:width>=600,rating:width>=885,progress:width>=465});
+
+function useTableWidth(override?:number){
+ const [width,resize]=useState(1000);
+ const wrap=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!wrap.current)return;
+  const obs=new ResizeObserver(([e])=>resize(e.contentRect.width));
+  obs.observe(wrap.current);
+  return ()=>obs.disconnect();
+ },[]);
+ return {width:override??width,wrap};
+}
+
+function TableFrame({table,width,sort,desc,sortBy,library,children}:{
+ table:TableModel<Node>;width:number;sort:string;desc:boolean;sortBy:(next:Sort,desc?:boolean)=>void;library?:boolean;children:ReactNode;
+}){
+ const sizing=table.getState().columnSizing;
+ const cols=table.getVisibleLeafColumns();
+ const secondary=cols.filter(c=>c.id!=='name').reduce((sum,c)=>sum+c.getSize(),0);
+ function header(k:Key){
+  const sortable=k in sorts;
+  const Icon=sort===k?desc?ArrowDown:ArrowUp:ArrowUpDown;
+  return sortable?<button className="sy-sort" data-active={sort===k} title="Sort chapters within units"
+    onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{library&&k==="name"?"Subjects & chapters":headings[k]}<Icon/></button>:headings[k];
+ }
+ return <div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?130:190,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
+  <colgroup>{cols.map(c=><col key={c.id} style={{width:c.id==='name'?undefined:c.getSize()}}/>)}</colgroup>
+  <TableHeader><TableRow>{table.getFlatHeaders().map(h=><TableHead key={h.id} data-col={h.id}
+    aria-sort={sort===h.id?desc?'descending':'ascending':undefined}>
+    {header(h.id as Key)}
+    {h.column.getCanResize()&&<span className="sy-resize" title="Drag to resize, double click to reset" onMouseDown={h.getResizeHandler()} onTouchStart={h.getResizeHandler()} onDoubleClick={()=>h.column.resetSize()}/>}
+  </TableHead>)}</TableRow></TableHeader>
+  {children}
+ </Table></div>;
+}
+
+// One column model and one sticky header for every subject in the library.
+export function ChapterLibraryTable({courses}:{courses:(Props & {library:LibraryScope})[]}){
+ const {width,wrap}=useTableWidth();
+ const table=useReactTable({data:[],columns,getCoreRowModel:getCoreRowModel(),columnResizeMode:'onChange',
+  state:{columnVisibility:visibleColumns(width)}});
+ const scope=courses[0].library;
+ return <div ref={wrap} className="sy-work">
+  <TableFrame library table={table} width={width} sort={scope.sort} desc={scope.descending} sortBy={(key,down)=>scope.onSort(key,!!down)}>
+   {courses.map(course=><SyllabusWorkspace {...course} key={course.sub.id} widthOverride={width}/>)}
+  </TableFrame>
+ </div>;
+}
+
+export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,add,open,edit,remove}:Props){
  const app=useApp();
  const [localArchived,archive]=useState(false);
  const archived=library?.archived??localArchived;
@@ -82,8 +135,7 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
  const [danger,confirm]=useState<Node|null>(null);
  const [selected,select]=useState<string[]>([]);
  const [drag,dragging]=useState<Node|null>(null);
- const [width,resize]=useState(1000);
- const wrap=useRef<HTMLDivElement>(null);
+ const {width,wrap}=useTableWidth(widthOverride);
  const [sizing,setSizing]=useState<Record<string,number>>({});
  const key=(library?'library.topics.':'syllabus.expansion.')+sub.id;
  const [expanded,expand]=useState<ExpandedState>(()=>saved(key));
@@ -138,13 +190,11 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(expanded))}catch{}},[expanded,key]);
  useEffect(()=>{setFilteredOpen(Object.fromEntries(groups.map(g=>['u'+g.unit.id,true])));select([])},[query,filters,archived]);
  useEffect(()=>{if(target){archive(false);clear();expand(old=>({...old===true?{}:old,['u'+target.id]:true}));clearTarget?.()}},[target]);
- useEffect(()=>{const obs=new ResizeObserver(([e])=>resize(e.contentRect.width));obs.observe(wrap.current!);return ()=>obs.disconnect()},[]);
- const auto={status:width>=725,chapters:width>=1080,topics:width>=600,rating:width>=885,progress:width>=465};
+ const auto=visibleColumns(width);
  const table=useReactTable({data:tree,columns,getRowId:n=>n.id,getSubRows:n=>n.children,getCoreRowModel:getCoreRowModel(),
   getExpandedRowModel:getExpandedRowModel(),autoResetPageIndex:false,autoResetExpanded:false,columnResizeMode:'onChange',
   state:{expanded:state,columnVisibility:{...auto,...visible},columnSizing:sizing},onColumnSizingChange:setSizing,onExpandedChange:change});
  const cols=table.getVisibleLeafColumns();
- const secondary=cols.filter(c=>c.id!=='name').reduce((sum,c)=>sum+c.getSize(),0);
  function updateTopics(n:Node,fn:(topics:TopicItem[])=>TopicItem[]){
   app.editSyllabus(sub.id,s=>({...s,chapters:s.chapters.map(c=>c.id===n.ch?.id?{...c,topics:fn(c.topics)}:c)}));
  }
@@ -285,26 +335,13 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
  function handle(n:Node){
   return !searching&&sort==='order'&&<span className="sy-drag" title="Drag to reorder within this group" draggable onDragStart={e=>{e.dataTransfer.setData('text/plain',n.name);dragging(n)}} onDragEnd={()=>dragging(null)}><GripVertical/></span>;
  }
- function header(k:Key){
-  const sortable=k in sorts;
-  const Icon=sort===k?desc?ArrowDown:ArrowUp:ArrowUpDown;
-  return sortable?<button className="sy-sort" data-active={sort===k} title="Sort chapters within units"
-    onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{headings[k]}<Icon/></button>:headings[k];
- }
  const rows=table.getRowModel().rows;
  const units: (typeof rows)[]=[];
  for(const row of rows){
   if(!row.depth)units.push([]);
   units[units.length-1].push(row);
  }
- const list=<div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?130:190,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
-  <colgroup>{cols.map(c=><col key={c.id} style={{width:c.id==='name'?undefined:c.getSize()}}/>)}</colgroup>
-  <TableHeader><TableRow>{table.getFlatHeaders().map(h=><TableHead key={h.id} data-col={h.id}
-    aria-sort={sort===h.id?desc?'descending':'ascending':undefined}>
-    {header(h.id as Key)}
-    {h.column.getCanResize()&&<span className="sy-resize" title="Drag to resize, double click to reset" onMouseDown={h.getResizeHandler()} onTouchStart={h.getResizeHandler()} onDoubleClick={()=>h.column.resetSize()}/>}
-  </TableHead>)}</TableRow></TableHeader>
-  {units.map(group=><TableBody key={group[0].id}>{group.map(r=>{
+ const bodies=units.map(group=><TableBody style={tone(sub.color)} data-selecting={!!chosen.length} key={group[0].id}>{group.map(r=>{
    const n=r.original;
    return <TableRow key={n.id} {...rowProps(n)} onKeyDown={e=>{
      if(e.target!==e.currentTarget)return;
@@ -322,8 +359,8 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
       {c.column.id==='expand'&&handle(n)}{cell(n,c.column.id as Key)}
     </TableCell>)}
    </TableRow>
-  })}</TableBody>)}
- </Table></div>;
+  })}</TableBody>);
+ const list=<TableFrame table={table} width={width} sort={sort} desc={desc} sortBy={sortBy}>{bodies}</TableFrame>;
  const options=<ActionMenu label="View options" trigger={<Button aria-label="View options" variant="outline" size="sm"><SlidersHorizontal/>View<ChevronDown/></Button>}>
   <Menu.Label>Sort chapters within units</Menu.Label>
   <Menu.RadioGroup value={sort} onValueChange={v=>sortBy(v as Sort)}>
@@ -337,6 +374,59 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
     onCheckedChange={v=>visibility(old=>({...old,[k]:v}))}>{headings[k]}<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.CheckboxItem>)}
    <Menu.Item onSelect={()=>{visibility({});setSizing({})}}>Reset columns</Menu.Item></>}
  </ActionMenu>;
+ const bulk=!!chosen.length&&<div className="sy-info">{chosen.length} selected
+   <button onClick={()=>{chosen.forEach(n=>{if(!n.unit.archived)app.toggleArchiveChapter(sub.id,n.ch!.id)});select([])}} disabled={!!library&&!!sub.archived||chosen.some(n=>n.unit.archived)}>{archived?'Restore':'Archive'} selected</button>
+   <button onClick={()=>select([])}>Clear selection</button>
+  </div>;
+ const dialogs=<>
+  {draft?.kind==='card'&&draft.node&&<WorkDialog label="Create flashcard" onDismiss={()=>setDraft(null)}>
+    <form className="sy-cardform" onSubmit={e=>{
+     e.preventDefault();const data=new FormData(e.currentTarget),n=draft.node!;
+     const front=String(data.get('front')).trim(),back=String(data.get('back')).trim();
+     if(!front||!back)return;
+     const deck=app.decks.find(d=>d.subjectId===sub.id&&d.syllabusLinks?.topicIds?.includes(n.topic!.id))?.id??
+      app.addDeck({title:n.name,description:'',subjectId:sub.id,syllabusLinks:{topicIds:[n.topic!.id]}});
+     app.addFlashcard({deckId:deck,front,back});setDraft(null);
+    }}><h2>Create flashcard</h2><label>Question<input required name="front" defaultValue={draft.node.name}/></label>
+     <label>Answer<textarea required name="back"/></label><Button type="submit">Create flashcard</Button><Button type="button" variant="ghost" onClick={()=>setDraft(null)}>Cancel</Button></form>
+  </WorkDialog>}
+  {danger&&<AlertDialog.Root open onOpenChange={v=>{if(!v)confirm(null)}}><AlertDialog.Portal>
+   <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/40"/>
+   <AlertDialog.Content className="work sy-delete">
+    <AlertDialog.Title>Delete topic?</AlertDialog.Title><AlertDialog.Description>{danger.name} will be permanently removed.</AlertDialog.Description>
+    <AlertDialog.Cancel asChild><Button variant="outline">Cancel</Button></AlertDialog.Cancel>
+    <AlertDialog.Action asChild><Button variant="destructive" onClick={()=>app.deleteTopic(sub.id,danger.ch!.id,danger.topic!.id)}>Delete</Button></AlertDialog.Action>
+   </AlertDialog.Content></AlertDialog.Portal></AlertDialog.Root>}
+ </>;
+ if(library){
+  const Icon=SUBJECT_ICONS[sub.icon]??BookOpen;
+  const topics=tree.flatMap(u=>u.topics);
+  const m=measure(topics);
+  const status=m.total&&m.done===m.total?'Completed':m.done?'In progress':m.revision?'Needs revision':'Not started';
+  const StateIcon=statuses[status];
+  const label=(library.subjectOpen?'Collapse ':'Expand ')+sub.name;
+  return <>
+   <TableBody className="sy-subject" style={tone(sub.color)}>
+    <TableRow data-open={library.subjectOpen} onClick={library.toggleSubject}>
+     {cols.map(col=><TableCell key={col.id} data-col={col.id}>
+      {col.id==='expand'&&<div className="sy-row-controls"><button className="sy-chevron" aria-label={label} aria-expanded={library.subjectOpen}><ChevronRight/></button></div>}
+      {col.id==='name'&&<div className="sy-subject-name"><span className="syllabus-icon"><Icon/></span>
+       <div><strong>{sub.name}</strong><small>{tree.length} {tree.length===1?'unit':'units'} · {all.length} {all.length===1?'chapter':'chapters'}{width<465?' · '+m.progress+'%':''}</small></div>
+      </div>}
+      {col.id==='status'&&<span className="sy-state" data-state={status}><StateIcon/>{status}</span>}
+      {col.id==='chapters'&&all.length}
+      {col.id==='topics'&&<span className="sy-count">{m.done}/{m.total}</span>}
+      {col.id==='progress'&&<div className="sy-meter" data-complete={m.progress===100}><Progress value={m.progress} aria-label={sub.name+' completion'}/><span>{m.progress}%</span></div>}
+      {col.id==='rating'&&<Scale value={m.rating}/>}
+      {col.id==='actions'&&!archived&&<Button variant="ghost" size="icon-sm" aria-label={'New chapter in '+sub.name} title="Add chapter" onClick={e=>{e.stopPropagation();add()}}><Plus/></Button>}
+     </TableCell>)}
+    </TableRow>
+    {library.subjectOpen&&bulk&&<TableRow><TableCell colSpan={cols.length}>{bulk}</TableCell></TableRow>}
+   </TableBody>
+   {library.subjectOpen&&bodies}
+   {(danger||draft?.kind==='card')&&createPortal(dialogs,document.body)}
+  </>;
+ }
  return <div ref={wrap} className="sy-work" data-dense={dense} data-selecting={!!chosen.length}>
   {!library&&<div className="sy-bar">
     <label className="sy-search"><Search/><input type="search" aria-label="Search chapters" placeholder="Search syllabus" value={query} onChange={e=>search(e.target.value)}/></label>
@@ -366,31 +456,11 @@ export function SyllabusWorkspace({sub,library,target,clearTarget,add,open,edit,
   {!library&&searching&&<div className="sy-info">{all.length} chapters
    {searching&&<button onClick={clear}>Clear search and filters <X/></button>}
   </div>}
-  {!!chosen.length&&<div className="sy-info">{chosen.length} selected
-   <button onClick={()=>{chosen.forEach(n=>{if(!n.unit.archived)app.toggleArchiveChapter(sub.id,n.ch!.id)});select([])}} disabled={!!library&&!!sub.archived||chosen.some(n=>n.unit.archived)}>{archived?'Restore':'Archive'} selected</button>
-   <button onClick={()=>select([])}>Clear selection</button>
-  </div>}
+  {bulk}
   {draft?.kind==='unit'&&entryForm()}
   {!tree.length?<div className="sy-empty"><BookOpen/><strong>{searching?'No chapters match':archived?'No archived units or chapters':'No units yet'}</strong>
     {searching?<Button variant="outline" onClick={clear}>Clear filters</Button>:!archived&&<Button onClick={()=>setDraft({kind:'unit'})}>Create first unit</Button>}</div>:list}
-  {draft?.kind==='card'&&draft.node&&<WorkDialog label="Create flashcard" onDismiss={()=>setDraft(null)}>
-    <form className="sy-cardform" onSubmit={e=>{
-     e.preventDefault();const data=new FormData(e.currentTarget),n=draft.node!;
-     const front=String(data.get('front')).trim(),back=String(data.get('back')).trim();
-     if(!front||!back)return;
-     const deck=app.decks.find(d=>d.subjectId===sub.id&&d.syllabusLinks?.topicIds?.includes(n.topic!.id))?.id??
-      app.addDeck({title:n.name,description:'',subjectId:sub.id,syllabusLinks:{topicIds:[n.topic!.id]}});
-     app.addFlashcard({deckId:deck,front,back});setDraft(null);
-    }}><h2>Create flashcard</h2><label>Question<input required name="front" defaultValue={draft.node.name}/></label>
-     <label>Answer<textarea required name="back"/></label><Button type="submit">Create flashcard</Button><Button type="button" variant="ghost" onClick={()=>setDraft(null)}>Cancel</Button></form>
-  </WorkDialog>}
-  {danger&&<AlertDialog.Root open onOpenChange={v=>{if(!v)confirm(null)}}><AlertDialog.Portal>
-   <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/40"/>
-   <AlertDialog.Content className="work sy-delete">
-    <AlertDialog.Title>Delete topic?</AlertDialog.Title><AlertDialog.Description>{danger.name} will be permanently removed.</AlertDialog.Description>
-    <AlertDialog.Cancel asChild><Button variant="outline">Cancel</Button></AlertDialog.Cancel>
-    <AlertDialog.Action asChild><Button variant="destructive" onClick={()=>app.deleteTopic(sub.id,danger.ch!.id,danger.topic!.id)}>Delete</Button></AlertDialog.Action>
-   </AlertDialog.Content></AlertDialog.Portal></AlertDialog.Root>}
+  {dialogs}
   {!library&&<SyllabusDeepImportModal open={importing} onClose={()=>showImport(false)} defaultSubjectId={sub.id}/>}
  </div>
 }

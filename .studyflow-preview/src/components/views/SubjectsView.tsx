@@ -14,6 +14,7 @@ import '../learning.css';
 import { localDay } from '../../domain/dateTime';
 import { studyChart } from '../../utils/workspaceMetrics';
 import React, { useEffect, useMemo, useState } from 'react';
+const ChapterLibraryTable=React.lazy(()=>import('../subjects/SyllabusWorkspace').then(m=>({default:m.ChapterLibraryTable})));
 const SyllabusWorkspace=React.lazy(()=>import('../subjects/SyllabusWorkspace').then(m=>({default:m.SyllabusWorkspace})));
 import {
   ChartNoAxesColumn, ArrowUpDown, Funnel, ListChecks,
@@ -93,6 +94,7 @@ export const SubjectsView: React.FC = () => {
   const [sort,setSort] = useState('order');
   const [descending,setDescending] = useState(false);
   const [chapterSearch, setChapterSearch] = useState('');
+  const [subjectOverrides,setSubjectOverrides]=useState<Set<string>>(new Set());
   const [libraryOverrides, setLibraryOverrides] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
   const layoutKey = 'studyflow.layout.' + (selectedSubjectId ? 'syllabus.' + selectedSubjectId : rootTab);
@@ -256,6 +258,7 @@ export const SubjectsView: React.FC = () => {
       setStatus('');
       setChapterSearch('');
       setArchiveFilter('active');
+      setSubjectOverrides(new Set([newChapterSubjectId]));
       setLibraryOverrides(new Set([JSON.stringify([newChapterSubjectId,newChapterUnitId])]));
     }
     setChapterModalOpen(false);
@@ -740,7 +743,7 @@ export const SubjectsView: React.FC = () => {
   );
   function filterStatus(value:string) {
     setStatus(value);
-    setLibraryOverrides(new Set());
+    setLibraryOverrides(new Set());setSubjectOverrides(new Set());
   }
   // LEVEL 2: SUBJECT DETAIL VIEW (SYLLABUS AND RESOURCES)
   // =========================================================================
@@ -867,7 +870,14 @@ export const SubjectsView: React.FC = () => {
     if(next.has(key)) next.delete(key); else next.add(key);
     return next;
   });
-  const allFolded = keys.length > 0 && keys.every(key => defaultOpen === libraryOverrides.has(key));
+  const subjectOpen=(id:string)=>defaultOpen!==subjectOverrides.has(id);
+  const allFolded=viewMode==='list'
+    ? groups.every(g=>!subjectOpen(g.subject.id))
+    : keys.every(key=>defaultOpen===libraryOverrides.has(key));
+  function expandLibrary(open:boolean){
+    setLibraryOverrides(toggleAll(keys,open));
+    if(viewMode==='list')setSubjectOverrides(toggleAll(groups.map(g=>g.subject.id),open));
+  }
 
   const today = localDay();
   const lastStudy = new Map<string, string>();
@@ -1037,10 +1047,10 @@ export const SubjectsView: React.FC = () => {
               })}
             </div>
             <Finder label="Search chapters" placeholder="Search units, chapters or topics"
-              value={chapterSearch} onChange={value => { setChapterSearch(value); setLibraryOverrides(new Set()); }} />
+              value={chapterSearch} onChange={value => { setChapterSearch(value); setLibraryOverrides(new Set());setSubjectOverrides(new Set()); }} />
           </div>
           <div className="chapter-course">
-            {unitHeader(keys.length,allFolded,()=>setLibraryOverrides(toggleAll(keys,allFolded)))}
+            {unitHeader(keys.length,allFolded,()=>expandLibrary(allFolded))}
           </div>
           {!groups.length && <Card className="chapter-empty">
             <h2>{query || status ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
@@ -1048,7 +1058,33 @@ export const SubjectsView: React.FC = () => {
               : archiveFilter === 'active' && subjects.length > 0 &&
                 <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />Add Chapter</Button>}
           </Card>}
-          {groups.map(({subject, units}) => {
+          {viewMode==='list' ? !!groups.length&&(
+            <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading chapters"><div/><div/></div>}>
+              <ChapterLibraryTable courses={groups.map(({subject,units})=>({
+                sub:subject,
+                library:{
+                  subjectOpen:subjectOpen(subject.id),
+                  toggleSubject:()=>setSubjectOverrides(previous=>{
+                    const next=new Set(previous);
+                    if(next.has(subject.id))next.delete(subject.id);else next.add(subject.id);
+                    return next;
+                  }),
+                  order:new Map(units.flatMap(u=>u.chapters).map((ch,i)=>[ch.id,i])),
+                  archived:archiveFilter==='archived',filtered:defaultOpen,sort,descending,
+                  unitOpen:id=>defaultOpen!==libraryOverrides.has(JSON.stringify([subject.id,id])),
+                  toggleUnit:id=>toggleLibraryUnit(JSON.stringify([subject.id,id])),
+                  onSort:(next,desc)=>{
+                    setSort(next);setDescending(desc);
+                    if(allFolded&&next!=='order')expandLibrary(true);
+                  }
+                },
+                add:unit=>openAddChapterModal(subject.id,unit),
+                open:id=>showChapter({subjectId:subject.id,id}),
+                edit:ch=>openEditChapterModal(subject.id,ch),
+                remove:chapter=>setDeleteTarget({kind:'chapter',subjectId:subject.id,chapter})
+              }))}/>
+            </React.Suspense>
+          ) : groups.map(({subject, units}) => {
             const Icon = SUBJECT_ICONS[subject.icon] ?? Code2;
             const count = units.reduce((n, u) => n + u.chapters.length, 0);
             return <section className="chapter-course" key={subject.id} style={tone(subject.color)}>
@@ -1057,25 +1093,7 @@ export const SubjectsView: React.FC = () => {
                 <h2>{subject.name}</h2>
                 <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
               </header>
-              {viewMode==='list' ? (
-                <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading chapters"><div/><div/></div>}>
-                  <SyllabusWorkspace sub={subject}
-                    library={{
-                      order:new Map(units.flatMap(u=>u.chapters).map((ch,i)=>[ch.id,i])),
-                      archived:archiveFilter==='archived',filtered:defaultOpen,sort,descending,
-                      unitOpen:id=>defaultOpen!==libraryOverrides.has(JSON.stringify([subject.id,id])),
-                      toggleUnit:id=>toggleLibraryUnit(JSON.stringify([subject.id,id])),
-                      onSort:(next,desc)=>{
-                        setSort(next);setDescending(desc);
-                        if(allFolded&&next!=='order')setLibraryOverrides(toggleAll(keys,true));
-                      }
-                    }}
-                    add={unit=>openAddChapterModal(subject.id,unit)}
-                    open={id=>showChapter({subjectId:subject.id,id})}
-                    edit={ch=>openEditChapterModal(subject.id,ch)}
-                    remove={chapter=>setDeleteTarget({kind:'chapter',subjectId:subject.id,chapter})}/>
-                </React.Suspense>
-              ) : units.map(({unit, key, title, number, chapters}) => {
+              {units.map(({unit, key, title, number, chapters}) => {
                 const stats = calculateSubjectProgress(chapters);
                 const expanded = defaultOpen !== libraryOverrides.has(key);
                 return <section key={key} className="chapter-unit">
