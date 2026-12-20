@@ -1,11 +1,14 @@
-import { DropdownMenu } from 'radix-ui';
+import { AlertDialog, DropdownMenu } from 'radix-ui';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Progress } from '../ui/progress';
 import { revealScroll } from '../ui/quietScroll';
 import { Modes, tone, WorkDialog } from '../work/Controls';
 import { CourseInsights } from '../subjects/CourseInsights';
-import { SyllabusCard } from '../subjects/SyllabusCard';
+import { Card } from '../ui/card';
+import { SubjectTag } from '../work/Controls';
+import { focusCredits } from '../../utils/focusCredits';
+import { SyllabusCard, SyllabusActions } from '../subjects/SyllabusCard';
 import '../learning.css';
 import { formatChartValue } from '../../utils/chartValue';
 import { SyllabusImport } from '../../notes/SyllabusImport';
@@ -132,11 +135,17 @@ export const SubjectsView: React.FC = () => {
   const [editChapterTitle, setEditChapterTitle] = useState('');
 
   // Delete confirmation popup state
-  const [deleteTarget, setDeleteTarget] = useState<
+  const [deleteTarget, updateDeleteTarget] = useState<
     | { kind: 'subject'; subject: Subject }
     | { kind: 'chapter'; subjectId: string; chapter: ChapterItem }
     | null
   >(null);
+
+  const deleteTrigger = React.useRef<HTMLElement | null>(null);
+  function setDeleteTarget(target: typeof deleteTarget) {
+    if (target && document.activeElement instanceof HTMLElement) deleteTrigger.current = document.activeElement;
+    updateDeleteTarget(target);
+  }
 
   // Inline Add Topic state inside Chapter view
   const [newTopicTitle, setNewTopicTitle] = useState('');
@@ -640,41 +649,28 @@ export const SubjectsView: React.FC = () => {
   ) : null;
 
   const deleteConfirmModal = deleteTarget ? (
-    <WorkDialog label="Confirm deletion" onDismiss={() => setDeleteTarget(null)}>
-      <div>
-        <div className="p-5 space-y-3">
-          <h2
-            id="delete-confirm-modal-title"
-            className="font-display font-semibold text-[15px] text-[var(--text-primary)]"
-          >
+    <AlertDialog.Root open onOpenChange={open => { if (!open) setDeleteTarget(null); }}>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="fixed inset-0 z-[100] bg-black/50" />
+        <AlertDialog.Content className="work syllabus-alert" onCloseAutoFocus={event => {
+          event.preventDefault();
+          deleteTrigger.current?.focus({ preventScroll: true });
+        }}>
+          <AlertDialog.Title className="text-base font-semibold">
+            {deleteTarget.kind === 'subject' ? `Delete ${deleteTarget.subject.name}?` : 'Delete chapter?'}
+          </AlertDialog.Title>
+          <AlertDialog.Description className="my-4 text-sm leading-relaxed text-[var(--text-secondary)]">
             {deleteTarget.kind === 'subject'
-              ? `Delete ${deleteTarget.subject.code}?`
-              : 'Delete chapter?'}
-          </h2>
-          <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
-            {deleteTarget.kind === 'subject'
-              ? `"${deleteTarget.subject.name}" and its ${deleteTarget.subject.chapters.length} chapter${deleteTarget.subject.chapters.length === 1 ? '' : 's'} will be permanently removed. Linked tasks, sessions, notes, goals, tests and other records will be kept as unassigned. You can archive it instead to keep the syllabus and its progress.`
-              : `"${deleteTarget.chapter.title}" and its ${deleteTarget.chapter.topics.length} topic${deleteTarget.chapter.topics.length === 1 ? '' : 's'} will be permanently removed. Linked notes will be kept; only this chapter association is cleared.`}
-          </p>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setDeleteTarget(null)}
-              className="px-3.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmDelete}
-              className="px-4 py-1.5 rounded-lg text-[13px] font-medium bg-rose-600 text-white hover:bg-rose-700 transition-colors"
-            >
-              Delete
-            </button>
+              ? `This permanently removes the subject and its ${deleteTarget.subject.chapters.length} chapter${deleteTarget.subject.chapters.length === 1 ? '' : 's'}. Linked tasks, sessions, notes, goals, tests and other records will be kept as unassigned. Archive the subject to keep its syllabus and progress.`
+              : `"${deleteTarget.chapter.title}" and its ${deleteTarget.chapter.topics.length} topic${deleteTarget.chapter.topics.length === 1 ? '' : 's'} will be permanently removed. Linked notes will be kept and the chapter link will be cleared.`}
+          </AlertDialog.Description>
+          <div className="flex justify-end gap-2">
+            <AlertDialog.Cancel asChild><Button variant="outline">Cancel</Button></AlertDialog.Cancel>
+            <AlertDialog.Action asChild><Button variant="destructive" onClick={handleConfirmDelete}>Delete</Button></AlertDialog.Action>
           </div>
-        </div>
-      </div>
-    </WorkDialog>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   ) : null;
 
   const allModals = (
@@ -1972,6 +1968,19 @@ export const SubjectsView: React.FC = () => {
   const visibleAllChapters =
     archiveFilter === 'active' ? activeChaptersAll : archivedChaptersAll;
 
+  const today = localDay();
+  const lastStudy = new Map<string, string>();
+  if (viewMode === 'list' && rootTab === 'subjects') {
+    for (const entry of focusHistory) {
+      if (!entry.subjectId) continue;
+      for (const { day, seconds } of focusCredits(entry)) {
+        if (seconds > 0 && day <= today && day > (lastStudy.get(entry.subjectId) ?? '')) {
+          lastStudy.set(entry.subjectId, day);
+        }
+      }
+    }
+  }
+
   const showInsights = rootTab === 'subjects' && archiveFilter === 'active' && activeSubjectsList.length > 0;
   return (
     <div className="work learning course-home pb-6">
@@ -2064,96 +2073,44 @@ export const SubjectsView: React.FC = () => {
             })}
           </div>
         ) : (
-          <div className="rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
-            {visibleSubjects.map((sub) => {
-              const prog = weeklyProgress(sub.id);
-              const activeChCount = sub.chapters.filter((c) => !isChapterArchived(sub, c)).length;
-              const isArchived = Boolean(sub.archived);
+          <Card className="subject-list">
+            {visibleSubjects.map(sub => {
+              const Icon = SUBJECT_ICONS[sub.icon] ?? Code2;
+              const count = sub.chapters.filter(ch => !isChapterArchived(sub, ch)).length;
+              const { percent } = weeklyProgress(sub.id);
+              const last = lastStudy.get(sub.id);
+              const date = last === today ? 'Today' : last
+                ? new Date(last + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'medium' })
+                : sub.lastStudied?.trim();
               return (
-                <div
-                  key={sub.id}
-                  onClick={() => {
-                    setSelectedChapterId(null);
-                    setSelectedSubjectId(sub.id);
-                    setActiveTab('chapters');
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
+                <div className="subject-line" key={sub.id} style={tone(sub.color)}>
+                  <span className="syllabus-icon"><Icon className="size-5" /></span>
+                  <div className="subject-info">
+                    <div><button type="button" onClick={() => {
                       setSelectedChapterId(null);
                       setSelectedSubjectId(sub.id);
                       setActiveTab('chapters');
-                    }
-                  }}
-                  className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[var(--bg-surface-hover)] text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: sub.color }}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] break-words">
-                        {sub.code} — {sub.name}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)]">
-                        {sub.instructor} · {activeChCount} chapter{activeChCount === 1 ? '' : 's'} ·
-                        Last studied {sub.lastStudied}
-                      </div>
-                    </div>
+                    }}>{sub.name}</button>
+                    {sub.code && <SubjectTag subject={sub} />}</div>
+                    <span>{[sub.instructor?.trim(), `${count} chapter${count === 1 ? '' : 's'}`,
+                      studyTime(sub.totalHours)].filter(Boolean).join(' · ')}</span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 text-[12px] font-mono-num tabular-nums">
-                    <span className="text-[var(--text-secondary)] mr-2">{sub.totalHours}h</span>
-                    <span className="w-10 text-right font-semibold text-[var(--text-primary)] mr-1">
-                      {prog.percent}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditSubjectModal(sub);
-                      }}
-                      aria-label={`Edit ${sub.name}`}
-                      title="Edit subject"
-                      className={fadedIconBtnClass}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleArchiveSubject(sub.id);
-                      }}
-                      aria-label={isArchived ? `Restore ${sub.name}` : `Archive ${sub.name}`}
-                      title={isArchived ? 'Restore subject' : 'Archive subject'}
-                      className={fadedIconBtnClass}
-                    >
-                      {isArchived ? (
-                        <ArchiveRestore className="w-3.5 h-3.5" />
-                      ) : (
-                        <Archive className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteTarget({ kind: 'subject', subject: sub });
-                      }}
-                      aria-label={`Delete ${sub.name}`}
-                      title="Delete subject"
-                      className={fadedTrashBtnClass}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="subject-date">
+                    <span>Last studied</span>
+                    <b>{date && !/^(never|—|-)$/i.test(date) ? date : 'No sessions yet'}</b>
                   </div>
+                  <div className="subject-week">
+                    <span>This week <b>{percent}%</b></span>
+                    <Progress value={percent} aria-label={`${sub.name} weekly progress`} />
+                  </div>
+                  <SyllabusActions title={sub.name} archived={sub.archived}
+                    onEdit={() => openEditSubjectModal(sub)}
+                    onArchive={() => toggleArchiveSubject(sub.id)}
+                    onDelete={() => setDeleteTarget({kind: 'subject', subject: sub})} />
                 </div>
               );
             })}
-          </div>
+          </Card>
         )
       )}
 

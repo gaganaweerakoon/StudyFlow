@@ -44,19 +44,30 @@ test('Subjects preserve keyboard controls, filtering, units, topics and progress
   assert.match(await p.locator('#learning-exSubject option:checked').innerText(), /Physics/);
   await p.keyboard.press('Escape');
   await tab(p, 'List').click();
-  await button(p, 'Edit Chemistry').press('Enter');
+  const menu = button(p, 'Actions for Chemistry');
+  await p.locator('.subject-date b').first().waitFor();
+  assert.ok((await p.locator('.subject-date b').first().innerText()).length);
+  await menu.press('Enter');
+  await p.getByRole('menuitem', { name: 'Delete' }).click();
+  await p.getByRole('alertdialog').waitFor();
+  await button(p, 'Cancel').click();
+  await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Chemistry');
+  await menu.press('Enter');
+  await p.getByRole('menuitem', { name: 'Edit' }).press('Enter');
   await p.getByLabel('Current Grade').fill('B');
   await p.keyboard.press('Escape');
   await p.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.ok(await button(p, 'Edit Chemistry').evaluate(el => document.activeElement === el));
+  assert.ok(await menu.evaluate(el => document.activeElement === el));
   await tab(p, 'Grid').click();
   const actions = button(p, 'Actions for Chemistry');
   for (const name of ['Edit', 'Delete']) {
     await actions.press('Enter');
     await p.getByRole('menuitem', { name }).press('Enter');
-    await p.getByRole('dialog').waitFor();
+    const dialog = p.getByRole(name === 'Edit' ? 'dialog' : 'alertdialog');
+    await dialog.waitFor();
     await p.keyboard.press('Escape');
-    await p.getByRole('dialog').waitFor({ state: 'hidden' });
+    await dialog.waitFor({ state: 'hidden' });
+    await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Chemistry');
     assert.ok(await actions.evaluate(el => document.activeElement === el));
   }
   await button(p, 'Actions for Chemistry').click();

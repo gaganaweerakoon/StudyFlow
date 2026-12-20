@@ -29,13 +29,6 @@ export function SyllabusCard({
   course, icon: Icon, title, meta, color, value, label, quantity, percent, footer,
   archived, onOpen, onEdit, onArchive, onDelete,
 }: Props) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  function openDialog(open: () => void) {
-    // Let the native dialog restore focus to a button that survives menu dismissal.
-    trigger.current?.focus({ preventScroll: true });
-    open();
-  }
-
   return (
     <Card className={course ? 'syllabus-card subject-tile' : 'syllabus-card'} style={tone(color)}>
       <div className="syllabus-heading">
@@ -45,21 +38,7 @@ export function SyllabusCard({
           <h2><button type="button" onClick={onOpen} title={title}>{title}</button></h2>
         </div>
         {value && <Badge className="work-subject font-mono-num">{value}</Badge>}
-        <div className="gl-menu">
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger asChild>
-              <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={`Actions for ${title}`}><MoreHorizontal /></Button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} aria-label={title}>
-              <DropdownMenu.Item onSelect={() => openDialog(onEdit)}><Pencil />Edit</DropdownMenu.Item>
-              <DropdownMenu.Item onSelect={onArchive}>
-                {archived ? <><ArchiveRestore />Restore</> : <><Archive />Archive</>}
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item className="work-danger" onSelect={() => openDialog(onDelete)}><Trash2 />Delete</DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        </div>
+        <SyllabusActions {...{title, archived, onEdit, onArchive, onDelete}} />
       </div>
       <div className="syllabus-meter">
         <div><span>{label}</span><strong>{quantity}</strong></div>
@@ -70,5 +49,33 @@ export function SyllabusCard({
       </div>
       <footer>{footer}</footer>
     </Card>
+  );
+}
+
+export function SyllabusActions({title, archived, onEdit, onArchive, onDelete}:
+  Pick<Props, 'title' | 'archived' | 'onEdit' | 'onArchive' | 'onDelete'>) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  function openDialog(open: () => void) {
+    // Let the native dialog restore focus to a button that survives menu dismissal.
+    trigger.current?.focus({ preventScroll: true });
+    open();
+  }
+
+  return (
+    <div className="gl-menu">
+      <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Trigger asChild>
+          <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={`Actions for ${title}`}><MoreHorizontal /></Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} aria-label={title}>
+          <DropdownMenu.Item onSelect={() => openDialog(onEdit)}><Pencil />Edit</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={onArchive}>
+            {archived ? <><ArchiveRestore />Restore</> : <><Archive />Archive</>}
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item className="work-danger" onSelect={() => openDialog(onDelete)}><Trash2 />Delete</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    </div>
   );
 }
