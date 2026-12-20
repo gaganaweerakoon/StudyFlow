@@ -1,0 +1,84 @@
+.fc-library{--muted-line:1px solid var(--border-subtle)}
+.fc-library .work-header{padding-right:46px}
+.fc-library .work-header p{font-size:13px}
+.fc-library .learning-resources{grid-template-columns:minmax(0,1fr);gap:9px}
+.fc-library .fc-deck{position:relative;display:block;overflow:hidden}
+.fc-deck>details>summary{padding:14px 158px 14px 14px;min-height:86px}
+.fc-deck>details[open]>summary,.fc-info,.fc-deck .card-question[open] summary{background:var(--soft)}
+.fc-deck .fc-name{display:grid;gap:5px}
+.fc-name strong{font-size:15px;line-height:1.6;font-weight:640}
+.fc-name>span,.fc-info,.fc-info span,.fc-buttons{display:flex;align-items:center;gap:8px}
+.fc-name>span,.fc-info,.fc-recall{font-size:12.5px;color:var(--quiet);font-weight:500;flex-wrap:wrap}
+.fc-deck summary .fc-recall:not([data-slot]){flex:0 0 108px}
+.fc-recall b{font:600 13px var(--font-mono);color:var(--text-primary)}
+.fc-deck .fc-recall [data-slot=progress]{width:100%;margin-top:5px}
+.fc-buttons{position:absolute;top:26px;right:12px;gap:5px}
+.fc-info{padding:0 18px 12px 40px;gap:6px 18px}
+.fc-info p{width:100%;line-height:1.7}
+.fc-deck .card-question{border-top:var(--muted-line)}
+.fc-deck .card-question p{margin-top:8px}
+.work.fc-menu{background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:12px;box-shadow:var(--shadow-floating);padding:6px;width:214px;color:var(--text-primary);gap:2px;overflow-wrap:anywhere}
+.fc-menu [data-slot=button]{justify-content:flex-start;width:100%}
+.fc-menu .resource-top{border-top:1px solid var(--border-subtle);padding:5px}
+.fc-menu .resource-top>button{display:flex;align-items:center;gap:9px;color:var(--error);width:100%}
+.fc-menu .resource-top>button:after{content:'Delete deck'}
+.fc-tools section>button{padding:8px 12px}
+.fc-tools section>button>div:first-child>div:last-child>div:last-child{display:none}
+.fc-library .resource-filter{padding:10px 13px}
+.fc-library .resource-filter>div:first-child{margin-bottom:8px}
+.fc-library .resource-filter>div:nth-child(2){padding-top:0;border:none!important;margin-bottom:0}
+.fc-library .resource-filter>div:last-child{margin-top:6px}
+.fc-library .resource-filter .learning-tabs [data-slot=tabs-list],.fc-library>[data-slot=tabs] [data-slot=tabs-list]{background:none;padding:0;gap:12px;border:0;box-shadow:none}
+.fc-library .resource-filter .learning-tabs [data-slot=tabs-trigger],.fc-library>[data-slot=tabs] [data-slot=tabs-trigger]{background:none;box-shadow:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding-inline:4px}
+.fc-library .resource-filter .learning-tabs [data-state=active],.fc-library>[data-slot=tabs] [data-state=active]{border-bottom:2px solid var(--accent);color:var(--ink)}
+.fc-library .learning-tabs .font-mono-num{background:var(--bg-surface-hover);padding:1px 5px;border-radius:5px;font-size:12px}
+.fc-library .learning-tabs [data-state=active] .font-mono-num{background:var(--accent-soft)}
+.flash-review .backface-hidden{gap:14px}
+.flash-review .backface-hidden>div:first-child{gap:12px;align-items:flex-start}
+.flash-review .backface-hidden>div:first-child span:first-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.65}
+.flash-review .backface-hidden>div:last-child{max-height:25%;overflow-y:auto;flex:none}
+.flash-review .backface-hidden .quiet-scroll{line-height:1.8}
+@media(max-width:1023px){
+ main.overflow-y-auto:has(.fc-library,.flash-review){margin-top:56px;padding-top:0}
+ .fc-library .work-header{padding-right:0}
+}
+@media(min-width:1024px) and (max-width:1150px){.flash-review>div:first-child{padding-right:48px}}
+@media(max-width:767px){
+ .fc-library .resource-filter>div:nth-child(2){grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .fc-library .resource-filter>div:nth-child(2)>div:first-child{grid-column:1/-1}
+ .fc-library .work-header .work-actions{gap:5px}
+ .fc-library .work-actions [data-slot=button]{padding-inline:9px}
+ .fc-deck>details>summary{padding:12px 12px 48px;align-items:flex-start;gap:6px}
+ .fc-deck>details>summary .fc-recall{position:absolute;left:33px;width:95px}
+ .fc-deck>details{display:grid;grid-template-columns:minmax(0,1fr)}
+ .fc-deck>details>summary{position:relative}
+ .fc-deck>details>summary .fc-recall{bottom:13px;transform:none}
+ .fc-deck .fc-buttons{top:10px;right:6px}
+ .fc-deck .fc-name{padding-top:37px}
+ .fc-name>span{position:absolute;top:16px;left:12px;right:121px;gap:5px;flex-wrap:nowrap}
+ .fc-name>span [data-slot]{min-width:0;overflow:hidden}
+ .fc-name>span>span:not([data-slot]){font-size:11px;white-space:nowrap}
+ .fc-deck>details>summary>.twist{margin-top:41px}
+ .fc-info{padding-left:14px}
+}
+
+.flash-review .backface-hidden>div:first-child span:last-child{white-space:nowrap;flex:none}
+.flash-review .backface-hidden>div:first-child .capitalize,.fc-deck [data-mastery]{border-radius:6px;background:var(--accent-soft);padding:3px 7px;color:var(--ink)}
+.fc-deck [data-mastery=new]{background:var(--bg-surface-hover);color:var(--quiet)}
+.fc-deck [data-mastery=mature]{background:color-mix(in srgb,#12a877 12%,transparent);color:color-mix(in srgb,#12a877 72%,var(--text-primary))}
+.fc-library .fc-deck .card-question summary{line-height:1.8}
+.fc-library .fc-deck .card-question p{overflow-wrap:anywhere}
+.fc-library .fc-deck .card-question summary small{white-space:nowrap}
+@media(max-width:600px){
+ .fc-library .fc-deck .card-question summary{display:grid;grid-template-columns:auto 1fr auto;gap:6px 9px}
+ .fc-library .fc-deck .card-question summary>span:not([data-slot]){grid-column:2/-1}
+ .fc-library .fc-deck .card-question summary [data-slot]{grid-column:2;justify-self:start}
+ .flash-review .backface-hidden .quiet-scroll{padding-inline:4px}
+}
+.fc-library .resource-filter .learning-tabs{overflow-x:auto;min-width:0;max-width:100%}
+.fc-library .learning-tabs [data-slot=tabs-list]{min-width:max-content;justify-content:flex-start}
+@media(max-width:480px){
+ .fc-library .resource-filter .learning-tabs [data-slot=tabs-list]{gap:5px}
+ .fc-library .resource-filter .learning-tabs [data-slot=tabs-trigger]{font-size:12px;gap:4px;padding-inline:2px}
+ .fc-library .resource-filter .learning-tabs .font-mono-num{font-size:11px;padding-inline:3px}
+}

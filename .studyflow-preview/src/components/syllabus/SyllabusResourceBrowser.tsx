@@ -27,7 +27,8 @@ import {
 interface SyllabusResourceBrowserProps<T extends SyllabusResource> {
   subjects: Subject[];
   resources: T[];
-  render: (item: T, title: string) => React.ReactNode;
+  matchesContent?: (item:T,query:string)=>boolean;
+  render: (item: T, title: string, query:string) => React.ReactNode;
   label: string;
   createLabel?: string;
   onCreate?: (subject: Subject, chapterId: string) => void;
@@ -36,7 +37,7 @@ interface SyllabusResourceBrowserProps<T extends SyllabusResource> {
 export function SyllabusResourceBrowser<T extends SyllabusResource>({
   subjects,
   resources,
-  render,
+  render, matchesContent,
   label,
   createLabel,
   onCreate,
@@ -102,9 +103,9 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
         if (!matchesScope) return false;
         if (!trimmedQuery) return true;
         const displayTitle = resourceTitle(r, resSub, resources).toLowerCase();
-        return displayTitle.includes(trimmedQuery) || r.title.toLowerCase().includes(trimmedQuery);
+        return displayTitle.includes(trimmedQuery) || r.title.toLowerCase().includes(trimmedQuery) || matchesContent?.(r,trimmedQuery);
       }),
-    [resources, subjectById, subject, currentUnit, currentChapter, trimmedQuery],
+    [resources, subjectById, subject, currentUnit, currentChapter, trimmedQuery,matchesContent],
   );
 
   const hasActiveFilters = Boolean(subjectId || unitId || chapterId || trimmedQuery);
@@ -177,7 +178,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
     <div className="learning-resources grid grid-cols-1 md:grid-cols-2 gap-4">
       {[...items].reverse().map((r) => {
         const resSub = subjectById.get(r.subjectId);
-        return <React.Fragment key={r.id}>{render(r, resourceTitle(r, resSub, resources))}</React.Fragment>;
+        return <React.Fragment key={r.id}>{render(r, resourceTitle(r, resSub, resources),trimmedQuery)}</React.Fragment>;
       })}
     </div>
   );
@@ -239,7 +240,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           style={{ borderTop: '1px solid var(--border-subtle)' }}
         >
           <div className="md:col-span-4 min-w-0">
-            <Finder label={`Search ${label}`} placeholder={`Search ${label}…`} value={query} onChange={setQuery} />
+            <Finder label={`Search ${label}`} placeholder={matchesContent?'Search decks and cards':`Search ${label}…`} value={query} onChange={setQuery} />
           </div>
           <ChoiceSelect className="md:col-span-4" label="Unit filter" onChange={handleSelectUnit}
             value={subject ? (currentUnit?.unit.id ?? '') : ''}>

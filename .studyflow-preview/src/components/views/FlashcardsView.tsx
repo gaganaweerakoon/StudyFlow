@@ -1,3 +1,7 @@
+import { CardQuestions } from '../subjects/SubjectPanels';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Ellipsis, Play, FolderTree } from 'lucide-react';
+import './flashcards.css';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Progress } from '../ui/progress';
@@ -118,17 +122,18 @@ export const FlashcardsView: React.FC = () => {
   const { askPip } = useAssistant();
 
   const [viewTab, setViewTab] = useState<'decks' | 'intelligence'>('decks');
-  const [reviewSession, setReviewSession] = useState<{ deckId: string; epoch: number | undefined } | null>(null);
+  const [reviewSession, setReviewSession] = useState<{ deckId: string; ids?:string[]; epoch: number | undefined } | null>(null);
   const activeDeckId = reviewSession?.deckId;
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [sessionDone, setSessionDone] = useState(false);
   const [reviewedInSession, setReviewedInSession] = useState(0);
+  const [menu,setMenu] = useState('');
   const [organizingDeckId, setOrganizingDeckId] = useState<string | null>(null);
 
-  const openReviewDeck = React.useCallback((deckId: string) => {
-    setReviewSession({ deckId, epoch:getTaskWorkspaceEpoch() });
+  const openReviewDeck = React.useCallback((deckId: string, ids?:string[]) => {
+    setReviewSession({ deckId, ids, epoch:getTaskWorkspaceEpoch() });
     setCardIndex(0);
     setFlipped(false);
     setShowHint(false);
@@ -142,8 +147,8 @@ export const FlashcardsView: React.FC = () => {
     setStudyResourceToOpen(null);
   }, [decks, studyResourceToOpen, setStudyResourceToOpen, openReviewDeck]);
 
-  const deckCards = useMemo(() => activeDeckId ? flashcards.filter(c => c.deckId === activeDeckId) : [],
-    [flashcards, activeDeckId]);
+  const deckCards = useMemo(() => activeDeckId ? flashcards.filter(c => c.deckId === activeDeckId && (!reviewSession?.ids || reviewSession.ids.includes(c.id))) : [],
+    [flashcards, activeDeckId,reviewSession]);
   const currentCard = deckCards[cardIndex];
   const reviewOffer = useMemo(() => reviewSession && currentCard && !sessionDone
     ? { session: reviewSession, card: currentCard, index: cardIndex } : null,
@@ -460,7 +465,7 @@ export const FlashcardsView: React.FC = () => {
                   }}
                 >
                   <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                    <span>Prompt · {deck?.title}</span>
+                    <span>Question · {deck?.title}</span>
                     <span className="font-mono-num capitalize">{currentCard.mastery}</span>
                   </div>
                   <div onScroll={revealScroll} className="quiet-scroll overflow-y-auto font-display text-[19px] font-medium text-[var(--text-primary)] leading-snug text-center px-4 note-markdown">
@@ -469,7 +474,7 @@ export const FlashcardsView: React.FC = () => {
                     </Suspense>
                   </div>
                   <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                    <span>{showHint && currentCard.hint ? `Hint: ${currentCard.hint}` : 'Click card to flip'}</span>
+                    <span>{showHint && currentCard.hint ? `Hint: ${currentCard.hint}` : 'Tap to reveal the answer'}</span>
                     <span className="inline-flex items-center gap-1">
                       <RotateCw className="w-3.5 h-3.5" /> Flip
                     </span>
@@ -595,19 +600,17 @@ export const FlashcardsView: React.FC = () => {
   const microSelectedCount = (pendingMicroReviews ?? []).filter((p) => selectedMicroIds[p.id]).length;
 
   return (
-    <div className="work learning pb-6">
+    <div className="work learning fc-library pb-6">
       <header className="work-header">
         <div>
-          <h1>Flashcards &amp; Active Recall</h1>
+          <h1>Flashcards</h1>
           <p><b>{dueTotal}</b> cards due today across <b>{decks.length}</b> decks ·{' '}
             <b>{srsAnalysis.overallRetentionToday}%</b> predicted recall today
             {srsAnalysis.atRisk7Day > 0 ? ` · ${srsAnalysis.atRisk7Day} at risk in 7 days` : ''}
           </p>
         </div>
         <div className="work-actions">
-          <Modes label="Flashcard view" value={viewTab} onChange={v => setViewTab(v as typeof viewTab)}
-            choices={[['decks', 'Decks & Review'], ['intelligence', 'Retention Intelligence', Brain]]} />
-          <Button variant="outline" onClick={handleOpenAnkiModal}><Upload />Import flashcards</Button>
+          <Button variant="outline" aria-label="Import flashcards"  onClick={handleOpenAnkiModal}><Upload />Import</Button>
           <Button variant="outline"
             type="button"
             onClick={() =>
@@ -620,10 +623,12 @@ export const FlashcardsView: React.FC = () => {
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip
           </Button>
 
-          <Button onClick={() => setActiveModal('create_flashcard')}><Plus />Add Flashcard</Button>
+          <Button onClick={() => setActiveModal('create_flashcard')}><Plus />Add card</Button>
         </div>
       </header>
 
+          <Modes label="Flashcard view" value={viewTab} onChange={v => setViewTab(v as typeof viewTab)}
+            choices={[['decks', 'Decks & Review'], ['intelligence', 'Retention Intelligence', Brain]]} />
       {viewTab === 'intelligence' ? (
         <div className="space-y-4">
           {/* KPI Strip */}
@@ -939,10 +944,12 @@ export const FlashcardsView: React.FC = () => {
         </div>
       ) : (
         <>
+          <div className="fc-tools">
           <StudyGeneration
             onDeckSaved={openReviewDeck}
           />
 
+          </div>
           {/* Deck Library */}
           <SyllabusResourceBrowser
             subjects={subjects}
@@ -960,7 +967,8 @@ export const FlashcardsView: React.FC = () => {
                 });
               }
             }}
-            render={(deck, displayTitle) => {
+            matchesContent={(deck,q)=>flashcards.some(c=>c.deckId===deck.id && [c.front,c.back,c.hint].some(v=>v?.toLowerCase().includes(q)))}
+            render={(deck, displayTitle,query) => {
               const sub = subjects.find((s) => s.id === deck.subjectId);
               const cards = flashcards.filter((c) => c.deckId === deck.id);
               const due = cards.filter((c) => c.dueToday).length;
@@ -968,66 +976,47 @@ export const FlashcardsView: React.FC = () => {
               const linkLabels = syllabusLinkLabels(sub, deck.syllabusLinks);
               const isOrganizing = organizingDeckId === deck.id;
 
+              const matches = query && ![deck.title,displayTitle].some(v=>v.toLowerCase().includes(query))
+                ? cards.filter(c=>[c.front,c.back,c.hint].some(v=>v?.toLowerCase().includes(query))) : cards;
+              const recall = !cards.length?undefined:deckSrs?.avgRetentionToday ?? (legacyCalendar?undefined:deck.retentionRate);
               return (
-                <Card key={deck.id} className="learning-resource">
-                  <div className="space-y-2">
-                    <div className="resource-top">
-                      <Badge className="work-subject min-w-0" style={tone(sub?.color)}>
-                        <span className="truncate" title={sub?.name}>{sub ? `${sub.code} · ${sub.name}` : 'Unassigned'}</span>
-                      </Badge>
-                      <span className="text-[var(--text-muted)] shrink-0">
-                        {deckSrs ? (
-                          <>
-                            <span className="font-mono-num tabular-nums font-medium text-[var(--text-secondary)]">
-                              {deckSrs.avgRetentionToday}%
-                            </span>{' '}
-                            recall
-                          </>
-                        ) : legacyCalendar ? (
-                          '—'
-                        ) : (
-                          <>
-                            <span className="font-mono-num tabular-nums font-medium text-[var(--text-secondary)]">
-                              {deck.retentionRate}%
-                            </span>{' '}
-                            retention
-                          </>
-                        )}
-                      </span>
-                      <DeleteStudyItem label={deck.title} detail=" and its cards" onDelete={() => deleteDeck(deck.id)} />
-                    </div>
-
-                    <div>
-                      <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug">
-                        {displayTitle}
-                      </h2>
-                      {deck.description && (
-                        <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                          {deck.description}
-                        </p>
-                      )}
-                    </div>
-
-
-                    {/* Clean quiet syllabus assignment bar */}
-                    <div className="flex items-center justify-between gap-2 pt-0.5 text-[12px]">
-                      <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
-                        <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                        <span className="truncate" title={linkLabels.join(' · ')}>
-                          {linkLabels.length ? linkLabels.join(' · ') : 'No unit or chapter linked'}
+                <Card className="subject-panel fc-deck">
+                  <details key={query} open={!!query}>
+                    <summary>
+                      <ChevronRight className="twist"/>
+                      <span className="fc-name">
+                        <strong dir="auto">{displayTitle}</strong>
+                        <span><Badge className="work-subject" style={tone(sub?.color)}>{sub?.code||'Unassigned'}</Badge>
+                          <span>{matches.length!==cards.length?matches.length+' of ':''}{cards.length} cards · {due} due</span>
                         </span>
                       </span>
-                      <Button variant="ghost" size="sm"
-                        type="button"
-                        aria-expanded={isOrganizing}
-                        aria-label={`Organize syllabus links for ${deck.title}`}
-                        onClick={() => setOrganizingDeckId(isOrganizing ? null : deck.id)}
-                      >
-                        {isOrganizing ? 'Close' : 'Organize'}
-                      </Button>
+                      <span className="fc-recall"><b>{recall==null?'—':recall+'%'}</b> recall
+                        <Progress value={recall??0} aria-label="Predicted recall"/>
+                      </span>
+                    </summary>
+                    <div className="fc-info">
+                      {deck.description&&<p>{deck.description}</p>}
+                      <span><Layers size={14}/>{linkLabels.join(' · ')||'No syllabus links'}</span>
+                      {!!deckSrs?.atRisk7Day&&<span>{deckSrs.atRisk7Day} at risk in 7 days</span>}
+                      {!cards.length&&<span>No cards yet</span>}
                     </div>
-
-                    {isOrganizing && (
+                    <CardQuestions visible={matches}/>
+                  </details>
+                  <div className="fc-buttons">
+                    <Button size="sm" disabled={!cards.length} aria-label="Study Deck" onClick={()=>openReviewDeck(deck.id)}><Play/>Study</Button>
+                    <Popover open={menu===deck.id} onOpenChange={v=>setMenu(v?deck.id:'')}>
+                      <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={'Actions for '+deck.title}><Ellipsis/></Button></PopoverTrigger>
+                      <PopoverContent align="end" className="work fc-menu">
+                        {!!due&&<Button variant="ghost" onClick={()=>{setMenu('');openReviewDeck(deck.id,cards.filter(c=>c.dueToday).map(c=>c.id))}}><Clock/>Study due ({due})</Button>}
+                        <Button variant="ghost" onClick={()=>{setMenu('');setOrganizingDeckId(deck.id)}}><FolderTree/>Organize syllabus</Button>
+                        <Button variant="ghost" disabled={!cards.length} onClick={()=>{exportTextDeck(deck.id,deck.title,'studyflow');setMenu('')}}><Download/>StudyFlow TSV</Button>
+                        <Button variant="ghost" disabled={!cards.length} onClick={()=>{exportTextDeck(deck.id,deck.title,'anki');setMenu('')}}><Download/>Anki TSV</Button>
+                        <div className="resource-top"><DeleteStudyItem label={deck.title} detail=" and its cards" onDelete={()=>deleteDeck(deck.id)}/></div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  {isOrganizing && <WorkDialog label="Organize syllabus" onDismiss={()=>setOrganizingDeckId(null)}>
+                    <div className="p-4"><h2 className="mb-3">Organize syllabus</h2>
                       <SyllabusLinkPicker
                         embedded
                         subjects={subjects}
@@ -1039,50 +1028,8 @@ export const FlashcardsView: React.FC = () => {
                         onChange={(links) => updateDeckLinks(deck.id, deck.subjectId, links)}
                         onDone={() => setOrganizingDeckId(null)}
                       />
-                    )}
-                  </div>
-
-                  <div
-                    className="pt-3 flex flex-wrap items-center justify-between gap-2"
-                    style={{ borderTop: '1px solid var(--border-subtle)' }}
-                  >
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      <span className="font-mono-num tabular-nums font-semibold text-[var(--text-primary)]">
-                        {due}
-                      </span>{' '}
-                      due ·{' '}
-                      <span className="font-mono-num tabular-nums">{cards.length}</span>{' '}
-                      {cards.length === 1 ? 'card' : 'cards'}
-                      {deckSrs && deckSrs.atRisk7Day > 0 ? (
-                        <span className="ml-1.5 text-rose-600 dark:text-rose-400">
-                          · <span className="font-mono-num tabular-nums">{deckSrs.atRisk7Day}</span>{' '}
-                          at-risk
-                        </span>
-                      ) : null}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button variant="outline" size="sm"
-                        type="button"
-                        onClick={() => exportTextDeck(deck.id, deck.title, 'studyflow')}
-                        title="Export exact front, back and hint for StudyFlow. Review history is not included."
-                      >
-                        <Download className="w-3.5 h-3.5" /> StudyFlow TSV
-                      </Button>
-                      <Button variant="outline" size="sm"
-                        type="button"
-                        onClick={() => exportTextDeck(deck.id, deck.title, 'anki')}
-                        title="Export Anki-compatible text. Line breaks and tabs are flattened."
-                      >
-                        <Download className="w-3.5 h-3.5" /> Anki TSV
-                      </Button>
-                      <Button size="sm"
-                        type="button"
-                        onClick={() => openReviewDeck(deck.id)}
-                      >
-                        Study Deck
-                      </Button>
-                    </div>
-                  </div>
+                  </WorkDialog>}
                 </Card>
               );
             }}

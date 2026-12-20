@@ -287,8 +287,13 @@ test('Flashcards import, filter, export, flip and retain the review after reload
   await p.getByLabel('New Deck Title').fill('Review sample');
   await p.getByLabel('Flashcard TSV or CSV text').fill('Front\tBack\tHint\nCapital of Japan?\tTokyo\tCity');
   await button(p, 'Approve & Import (1)').click();
-  await p.getByLabel('Search decks').fill('Review sample');
+  await p.getByLabel('Search decks',{exact:true}).fill('Capital of Japan?');
+  const match = p.locator('.fc-deck .card-question').filter({hasText:'Capital of Japan?'});
+  await match.locator('summary').click();
+  await match.getByText('Tokyo',{exact:true}).waitFor();
+  await p.getByLabel('Search decks',{exact:true}).fill('Review sample');
   const download = p.waitForEvent('download');
+  await button(p,'Actions for Review sample').click();
   await button(p, 'StudyFlow TSV').click();
   assert.match((await download).suggestedFilename(), /\.tsv$/);
   await button(p, 'Study Deck').click();
@@ -299,7 +304,7 @@ test('Flashcards import, filter, export, flip and retain the review after reload
   await p.getByRole('button', { name: /^Good/ }).click();
   await p.getByText('Revision Complete').waitFor();
   await p.reload();
-  await p.getByLabel('Search decks').fill('Review sample');
+  await p.getByLabel('Search decks',{exact:true}).fill('Review sample');
   await button(p, 'Study Deck').click();
   await button(p, 'Flip card to reveal answer').click();
   await p.getByText(/Current interval: 3d/).waitFor();

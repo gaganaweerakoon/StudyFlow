@@ -83,7 +83,7 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
   const [filter,setFilter] = useState('');
   const groups = decks.map(deck=>{
     const all = cards.filter(c=>c.deckId===deck.id);
-    const visible = all.filter(c=>matches(query,deck.title,c.front,c.back) &&
+    const visible = all.filter(c=>matches(query,deck.title,c.front,c.back,c.hint||'') &&
       (!filter || (filter==='due' ? c.dueToday : c.mastery===filter)));
     return {deck,all,visible};
   }).filter(g=>g.visible.length || (!filter && !query));
@@ -107,12 +107,7 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
         }}><Play/>Study deck</Button>
       </header>
       {!all.length && <p>No cards in this deck.</p>}
-      {visible.map(c=><details className="card-question" key={c.id}>
-        <summary><ChevronRight className="twist"/><span>{c.front}</span>
-          <Badge className="work-subject" data-mastery={c.mastery}>{c.mastery}</Badge><small>Interval {c.intervalDays}d</small>
-        </summary>
-        <p>{c.back}</p>
-      </details>)}
+      <CardQuestions visible={visible}/>
     </Card>)}
   </>;
 }
@@ -153,5 +148,16 @@ export function SubjectPerformance({sub,quizzes}:{sub:Subject;quizzes:PracticeQu
         <span>{a.title}</span><small>{shortDate(a.at)}</small><Progress value={a.score} aria-label={a.title}/><b>{a.score}%</b>
       </div>)}
     </Card>
+  </>;
+}
+
+export function CardQuestions({visible}:{visible:FlashcardItem[]}) {
+  return <>
+      {visible.map(c=><details className="card-question" key={c.id}>
+        <summary><ChevronRight className="twist"/><span dir="auto">{c.front}</span>
+          <Badge className="work-subject" data-mastery={c.mastery}>{c.mastery}</Badge><small>Interval {c.intervalDays}d</small>
+        </summary>
+        <p dir="auto">{c.back}</p>
+      </details>)}
   </>;
 }
