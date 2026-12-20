@@ -1,63 +1,72 @@
-# StudyFlow · Learning handoff
+# StudyFlow Learning · agent handoff
 
-**Start here.** Work on branch `preview/shadcn-learning` in `.studyflow-preview/`. This is an isolated browser copy of the Workspace redesign. The repository root is the original app. The user wants the next UI review on the existing private ChatGPT Site. Keep production, main, releases, signed updates, SQLite, Tauri and the Android client untouched. Do not open a PR, merge, generate an installer, or change Site access as part of this handoff.
+## Start here
 
-## First hour
+Use the GitHub branch `preview/shadcn-learning` and work in `.studyflow-preview/`. The Learning redesign covers all five pages. The next step is owner review of the existing private Site and follow-up on annotations. No production rollout was requested.
 
-1. Read root `AGENTS.md`, this file and `.studyflow-preview/README.md`. Check for newer branch and private Site changes before writing. The private Site identifier and URL travel in the owner's transfer message, outside this public repository.
-2. Run the browser copy. Use **Learning → Subjects** in the sidebar. Document current interactions before restyling. Start with subject overview and detail, including syllabus controls. Continue through Notes, Flashcards, Practice Tests and Exams in that order unless the owner redirects.
-3. Preserve each view's structure and user actions. Iterate the UI with working interactions. For each completed change run checks, commit separately and push to the review branch. Review in the existing private Site. Report the link, what changed, tests and outstanding gaps. Wait for explicit approval before any production work.
+- GitHub code checkpoint [a4082f8](https://github.com/gaganaweerakoon/StudyFlow/commit/a4082f8b20fcbfffea61607f6e420fd74400f424) includes 16 updates after `083ba81`. The handoff is a separate documentation commit. Check the current branch tip before starting.
+- Private review checkpoint is version 28. The code checkpoint has 536 preview files and tree `9f6c7a3c41a2e1cda73a674959ec86d35bed98f1`. At handoff all shared files matched. GitHub has its own ignore rules and excludes the Site hosting manifest. The owner has the project identifier and link separately.
+- Read root `AGENTS.md` and the latest owner instructions. This checkpoint was explicitly authorized for GitHub. The owner prefers subsequent design iterations on the same private Site and previously paused GitHub pushes between reviews. Keep that workflow unless the owner directs otherwise.
+- Keep the root application, main, desktop storage, Android, installers and release workflows unchanged. The browser copy is isolated. No merge, pull request or installer is part of this checkpoint.
 
-### Baseline and local launch
+## Run and verify
 
-- Desktop reference and branch parent — `66d382eb1c19b76509c9049a9903342b9a56915c`.
-- Sanitized browser checkpoint — `7a2b52c1b5915d71b46c7e7cd8b5c3bb78b376af`. The 519 tracked preview files form Git tree `96a5763daf6bcc84b1cff4c7578c80c4d66578c7`.
-- Private review baseline — version 18. The public copy omits hosting metadata, substitutes a generic sample name and has its own README and ignore rules. Preserve these differences in both directions. Never copy browser data, profiles, credentials, hosting manifests or private links into GitHub.
-
-Run in a fresh working directory with Node 24 and npm 11. The preview has its own package lock and Vite config. These commands assume a normal development machine with npm registry access.
+Use Node 24 and npm 11. In a fresh checkout run the following.
 
 ```sh
 git clone --branch preview/shadcn-learning --single-branch https://github.com/gaganaweerakoon/StudyFlow.git studyflow-learning
 cd studyflow-learning
 git status --short --branch
-git rev-parse HEAD
-git rev-parse HEAD:.studyflow-preview
+git rev-parse HEAD HEAD:.studyflow-preview
 cd .studyflow-preview
 npm ci
 npm run check
 node --test dashboard.test.mjs
 npm run build
-npm run dev -- --host 127.0.0.1
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open the URL Vite prints. Use the sidebar for Learning. Only `#planner`, `#focus`, `#tasks` and `#goals` are handled by `PreviewEntry` in `src/main.tsx` at this checkpoint. Dashboard is the default. To provide Learning deep links, add an explicit allowlist for the five route IDs below and test cold loads, hash changes and browser back. Do not advertise a hash until it works.
+Open the Vite URL and append `#subjects`, `#notes`, `#flashcards`, `#practice` or `#exams`. Subject detail accepts `#subjects/<encoded subject ID>`. The entry point is `src/main.tsx`. Preserve the Vite Sites mode and offline edition flag.
 
-In a restricted ChatGPT environment, use the connected GitHub tools for branch reads and writes if cloning is unavailable. The existing Site source checkout also contains the working browser project. Do not try to run the desktop repository's root scripts as a substitute for the preview.
+In another terminal in the same preview directory, run the browser suite against the running server. Playwright is external to the preview lockfile. Skip the first two commands if Playwright and Chromium are provided by the environment. For a system browser set `CHROMIUM_PATH` to its executable.
 
-## Project map
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+PREVIEW_PORT=5173 node --test --test-reporter=tap learning.browser.mjs
+```
 
-Paths below are relative to `.studyflow-preview/` in GitHub and to the **root** of the separate Sites source checkout.
+Each test uses disposable browser storage. Never clear the owner's profile. `src/siteMode.ts` stores the workspace in IndexedDB database `studyflow-sites-workspace`, store `snapshots`, key `workspace`. `src/sample.ts` seeds a fresh profile. The local and hosted origins can have different records.
 
-- `src/main.tsx` mounts the original providers and shell with browser persistence and onboarding disabled. `vite.config.ts` selects the offline edition. The npm scripts pass `--mode sites`. Preserve both flags.
-- `src/siteMode.ts` uses IndexedDB database `studyflow-sites-workspace`, store `snapshots`, key `workspace`. `src/sample.ts` seeds only a new workspace and aligns sample goal links. Changes persist per browser origin. A fresh profile and a deployed preview can show different data. Test on disposable data. Never clear the owner's storage or replace existing snapshots with demo rows.
-- `src/components/shell/StudyFlowShell.tsx` switches routes. `Sidebar.tsx`, `sidebar.css`, `QuickModals.tsx` and `CommandPalette.tsx` handle navigation and shared entry points. Preserve deep links from other views and keyboard shortcuts.
-- `src/context/AppContext.tsx` owns app state and mutations. Check `src/types/studyflow.ts`, `src/domain/workspaceTypes.ts`, `src/utils/studyLogic.ts` and `src/utils/syllabusHierarchy.ts` before changing UI. Keep existing IDs, relationships, scheduling, grading, persistence and history. Avoid parallel data stores.
-- React 19, TypeScript, Vite 7, Tailwind 4, shadcn/ui, Radix, Lucide and Recharts. Reuse `src/components/ui/` for Button, Card, Badge, Checkbox, Progress, Popover, Tabs and Chart. Check `components.json` and `src/lib/utils.ts`. `src/components/work/Controls.tsx` provides WorkHeader, Modes, Finder, ChoiceSelect, SubjectTag and WorkDialog. Inspect `work.css` for the scoped styles. Use a native modal or a correctly scoped portal for overlays inside a dialog. Restore focus on dismissal.
-- Theme and density tokens live in `src/index.css`. Use the active accent and surface variables, tabular or monospace numbers, restrained typography and consistent focus rings. Keep Sinhala and English labels readable, allow wrapping or provide full accessible titles. Avoid decorative banners, colored card caps, background imagery, excessive borders and blank space. Use `quiet-scroll` plus `revealScroll` from `src/components/ui/quietScroll.ts` for stable, auto-hiding scrollbars.
+## What changed and where
 
-## Learning work queue
+All source paths in this section are under `.studyflow-preview/src/`. Views live in `components/views/`.
 
-These views already exist and still need the Learning redesign. Inventory every menu, form, empty state and shortcut in the source. Use the checklist to drive parity testing.
+| Area | Checkpoint | Details to preserve |
+| --- | --- | --- |
+| Subjects and Chapters | `e940219` | `SubjectsView.tsx` and `components/subjects/SyllabusWorkspace.tsx` share the hierarchical table. One heading row, subjects and units collapsed initially, inline expansion, numbered topics, status, confidence, filters and sorting. Keep the main grid choice separate from syllabus detail. Stats open on the right. |
+| Notes | `f1dbbb1` | `NotesView.tsx` and `components/notes/NoteLibrary.tsx` share previews and filters with subject notes. Filtering leaves the open editor intact. Mobile separates library and document. Long notes open in Read. Files and insertion forms use dialogs. `NoteRibbon.tsx` and `noteEditorLogic.ts` support up to 200 data rows and 50 columns plus a header. |
+| Flashcards | `3fd1d50` | `FlashcardsView.tsx` has expandable decks, question disclosure shared with `components/subjects/SubjectPanels.tsx`, due-only study, export and organization menus, note generation and stats drawers. Preserve scheduling, grading and import/export semantics. |
+| Practice Tests | `a4082f8` | `PracticeTestsView.tsx` has searchable test rows, generation and attempt history drawers. Expiry stops the timer and leaves submission to the student. Score-only attempts may lack a review. |
+| Exams | `a4082f8` | `ExamsView.tsx` has filtered agenda rows, exam details and a four-week calendar with navigation and a jump to the selected exam. Multiple exams on the same day cycle on repeated clicks. Topic position is not evidence of review. |
 
-| Route and view under src/components/views | Behaviors to retain and test |
-| --- | --- |
-| `subjects` · SubjectsView.tsx | Grid/list, active and archived filters, subject identity and grades, details and tabs, units, chapters, topics, difficulty and completion, edit/archive/restore, syllabus import and progress. Check linked resources and totals after changes. |
-| `notes` · NotesView.tsx | Folder tree, selection, search, editing and preview modes, ribbon, distraction-free view, autosave, Markdown/math, drawing and ink, PDF/resources side panel, attachments, imports, syllabus links and assistant entry points. Check NoteFolderTree, components/notes, src/notes and desktop capability guards. Test reload and switching notes during edits. |
-| `flashcards` · FlashcardsView.tsx | Deck organization, syllabus filters, study and intelligence tabs, due counts, hints, flip, ratings, review progress, session completion, imports with preview, TSV export and micro-reviews. Verify rating changes survive reload. |
-| `practice` · PracticeTestsView.tsx | Quiz organization and syllabus links, generation entry, navigation, answer types, countdown and expiry, submit confirmation, grading/error recovery, results, previous attempts and deletion. Ensure one submit creates one attempt. |
-| `exams` · ExamsView.tsx | Add/edit and selection, dates, times, venues, countdown, syllabus import, preparation progress and assistant actions. Verify Dashboard exam summaries after edits. |
+## Shared UI and data
 
-Shared surfaces include `src/components/syllabus/SyllabusLinkPicker.tsx`, `SyllabusResourceBrowser.tsx`, `src/notes/SyllabusImport.tsx`, `SyllabusDeepImportModal.tsx`, `StudyGeneration.tsx`, `src/components/DeleteStudyItem.tsx` and the creation forms in `QuickModals.tsx`. Check cross-view effects before modifying them. Keep unsupported native or online features honest. The Site does not validate Windows file APIs, SQLite, native PDF workflows, signed updates, floating windows, real online AI or account sync. Keep existing guards. Do not introduce cloud requirements, authentication or keys.
+- Reuse the full-name subject buttons, colored Lucide icons, monospace counts and right-aligned search in `ResourceSubjects` in `components/syllabus/SyllabusResourceBrowser.tsx`. Flashcards, Practice Tests and Exams use it. At narrow widths subjects scroll horizontally beside search. The Chapters reference uses `.chapter-tools`. Avoid abbreviated subject tabs here.
+- Use shadcn/ui, Radix, `components/work/Controls.tsx`, `work.css` and `components/learning.css`. Check `views/flashcards.css` for shared library and drawer styles and `views/assessments.css` for assessment layouts. Check the Pip launcher and scroll area at the top and bottom of each page.
+- Preserve theme accents, opaque menus, readable Sinhala and English titles, compact controls and keyboard focus. `src/numericLabels.ts` handles standalone numbers. The preview lockfile includes TanStack Table and Noto Sans Sinhala.
+- Use `context/AppContext.tsx` for mutations and `utils/syllabusHierarchy.ts` for links. Keep IDs and history stable. Check `confidenceSet` before treating a default confidence value as an assessment.
+
+## Review and deployment
+
+1. Compare GitHub HEAD and the current private Site source with the checkpoint. Reconcile any later edits before copying files. The Site root corresponds to GitHub's preview directory. Each has its own Git history.
+2. For a Site update use the current Sites skill, check the existing project and owner-only audience, and mirror only reviewed files. Keep `.openai/hosting.json`, credentials, private links, local data and build output out of GitHub. Keep its hosting target `dist` on the Site.
+3. Run the checks above, inspect representative desktop and phone layouts, and verify the new deployment and access settings. A GitHub push alone does not deploy the Site. For authorized pushes, stage named paths, inspect the staged diff and push only the preview branch without force.
+4. Check light and dark themes, long Sinhala titles, empty lists, Escape and keyboard focus, reloads, imported documents, multiple exams on one day and narrow screens. The browser suite does not validate native PDF processing, live AI generation, sync, Windows behavior, SQLite, signing or updates.
+
+## Verification at handoff
+
+A clean npm install, TypeScript check, Vite build, 4 dashboard tests and 20 Chromium browser tests passed. The suite covered navigation, progress, sorting, full-height scrolling, editing and reloads, flashcard imports and ratings, quiz timing and submission, and exam changes. Vite warned about chunks above 500 kB. The largest bundle was about 2.92 MB minified. Native and live service checks remain open.
 
 ## Workspace decisions to preserve
 
@@ -66,37 +75,3 @@ Shared surfaces include `src/components/syllabus/SyllabusLinkPicker.tsx`, `Sylla
 - Focus Timer retains Scheduled, Pomodoro and Custom. New Custom defaults to one hour and zero minutes. The activity field clears on focus, retains its fallback when blank, and keeps linked tasks. Preserve Up next, history and break controls.
 - Tasks retains selection checkboxes, List/Board/Calendar, bulk actions, drawer, equal-height calendar cards and three-line titles. Complete task opens a confirmation with Enter and Escape. Creation permits unassigned subjects, blank estimates, optional links and subtasks, plus a custom date popup. Browser resourceUrl support is not evidence of desktop backup compatibility.
 - Goals retains compact equal-height cards per row, no colored top bars, separated list rows, milestones, Analytics jump, and a searchable multi-select task picker. Keep the sidebar's search shortcut, group order, counts, active indicator, collapse, weekly plan, account controls and mobile drawer.
-
-## Updating the existing private ChatGPT Site
-
-GitHub and Sites have separate Git histories. GitHub pushes do **not** deploy the Site. Use the current Sites integration instructions in the agent's environment, including its current helper paths. Do the following only for an authorized review update.
-
-1. Use the project ID from the private handoff. Check Sites capabilities and call `get_site`. Verify title, current URL, version, ownership and audience. Preserve the existing owner-only audience. If the project is newer than v18, compare the live source before applying patches. If access is missing, keep working on the branch and report the access gap. Do not create an unrelated Site or broaden access.
-2. Request a fresh `create_source_repository_write_credential` for that project. Open with `node <plugin-root>/scripts/site-workflow.mjs --project-id <project_id>` from a clean Site directory. Use a TTY, wait for the hidden JSON prompt, and send the credential object via stdin only. Opening takes `{"credential": <returned object>}` without an archive path. Retain the complete opening result in memory and work from its returned checkout path. Never log credentials or reuse another agent's session.
-3. Reconcile against the checkpoint. Apply only reviewed relative paths from GitHub's `.studyflow-preview/` to the Site root, or mirror only the intended Site edits back to that branch directory. For concurrent changes, use a three-way comparison with the checkpoint. Preserve the Site's own `.openai/hosting.json` and `dist` output setting. Do not copy enclosing folders, Git metadata, runtime files, generated builds, private sample identity or secrets. Do not run a destructive directory sync.
-4. If dependencies are missing or inputs changed in the Site checkout, use `node <plugin-root>/scripts/install-dependencies.mjs` there. In managed environments with browser QA available, run `sites-preview start <absolute-site-root> --project-id <project_id>`, inspect the reported local URL, then `sites-preview stop`. Use the current environment's documented preview method if it differs. A localhost URL is only for testing.
-5. Run the source helper again from the returned checkout. Provide a fresh valid credential, the complete opening result as `source`, remaining ordered checks and an absolute archive path outside the checkout. The following is a **shape example**. Substitute objects in memory and resolve paths before sending it through stdin.
-
-```json
-{
-  "credential": "<credential object>",
-  "source": "<complete opening result>",
-  "commands": [
-    ["npm", "run", "check"],
-    ["node", "--test", "dashboard.test.mjs"],
-    ["node", "<plugin-root>/scripts/build-site.mjs"]
-  ],
-  "archivePath": "<absolute-output-directory>/studyflow-learning.tar.gz"
-}
-```
-
-6. The helper prepares Git, runs checks, builds, commits, pushes the Sites source and packages the archive. Wait for completion and retain all output chunks for the final result. For confirmed owner-private access, pass the helper's returned `project_id`, `commit_sha` and unchanged `archive` to `save_version_and_deploy_private`. If unavailable, use `save_site_version` then `deploy_private_site_version` with the saved version. For any access discrepancy, resolve it with the owner before publishing. Poll `get_deployment_status` only while pending, building or publishing. Record successful URL and version privately. A private sign-in wall in another browser is expected. Do not share credentials or make it public.
-7. Return the actual private preview URL, exact GitHub branch commit, checks performed and unresolved limitations. A failed deployment should be reported as such. Keep the previous working version available. Roll back only when requested, using the existing project's private version controls.
-
-## Acceptance and Git checklist
-
-- Run the commands above and add targeted tests for each Learning flow. The existing four tests cover dashboard widget continuity, timer wiring, browser entry and hourly splitting. They do not establish Learning parity.
-- Exercise light/dark, keyboard-only operation, Escape, Enter, Tab focus, large text, mixed Sinhala/English, long titles, empty lists, errors, cancel paths, 1366×768, 1300×909, narrow widths, expanded and collapsed sidebar. Verify persistence after reload and cross-links from subject to resources. Test local behavior with the network disconnected after loading. Do not promise cold-start offline support from static hosting alone.
-- Protect the existing views. Smoke-test time tracking, planner scroll, task confirmation and goal linking. Check bundle sizes before adding packages. The checkpoint build warns about large chunks, including the main bundle around 2.93 MB minified.
-- At the repository root, review `git status --short --branch`, `git diff --check` and the staged diff. Stage named files only. Keep the root app, lockfiles and workflows outside the preview unchanged. Commit each completed update and push to `origin preview/shadcn-learning` without force. With the connector, read branch HEAD, base the new tree on it, create a child commit and update only this branch with an expected-head lease. Reconcile any mismatch before retrying.
-- The checkpoint passed type checking, four tests and Vite build with the Site's installed lockfile-matched dependencies. A clean offline npm install lacked a cached dependency. Recheck a fresh install in an environment with registry access. Desktop parity and full Learning QA remain open.
