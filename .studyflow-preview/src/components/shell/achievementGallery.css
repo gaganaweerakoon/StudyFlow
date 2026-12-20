@@ -1,0 +1,284 @@
+.ac {
+  color: var(--text-primary);
+  font-size: 13px;
+  container-type: inline-size;
+}
+.ac h1,
+.ac h2,
+.ac h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.ac h1 {
+  font-size: 24px;
+  letter-spacing: -0.03em;
+}
+.ac h2 {
+  font-size: 19px;
+}
+.ac h3 {
+  font-size: 15px;
+}
+.ac p {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin: 5px 0;
+}
+.ac small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.ac button {
+  cursor: pointer;
+}
+.ac button:disabled {
+  cursor: default;
+}
+.ac button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.ac-line,
+.ac-control,
+.ac-next {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.ac-control {
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-weight: 600;
+  font-size: 12px;
+}
+.ac-control[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.ac-control:disabled {
+  opacity: 0.62;
+}
+.ac-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
+  align-content: start;
+}
+.ac-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  padding: 17px;
+  border-radius: 16px;
+  text-align: left;
+}
+.ac nav,
+.ac-hero,
+.ac-grid {
+  margin: 16px 0;
+}
+.ac-hero {
+  padding: 18px 22px;
+  gap: 16px;
+}
+.ac-hero small {
+  margin-bottom: 5px;
+}
+.ac progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  margin: 10px 0;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.ac progress::-webkit-progress-bar {
+  background: var(--bg-surface-subtle);
+}
+.ac progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 9px;
+}
+.ac-shelf {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 12px 0 6px;
+}
+.ac-medal {
+  display: grid;
+  justify-items: center;
+  font-size: 11px;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  border-radius: 9px;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.ac-medal:hover:enabled,
+.ac-control:not([aria-pressed='true']):hover:enabled {
+  background: var(--bg-surface-hover);
+}
+.ac-next {
+  color: var(--text-secondary);
+  font-size: 12px;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}
+.ac-next:hover {
+  color: var(--accent);
+}
+.ac-detail {
+  margin: auto;
+  border-radius: 18px;
+  width: min(410px, 94vw);
+  padding: 24px;
+  background: var(--bg-elevated);
+  text-align: center;
+  box-shadow: var(--shadow-floating);
+}
+.ac-detail::backdrop {
+  background: #0b112966;
+}
+.ac-detail > * {
+  margin: 10px auto;
+  justify-content: center;
+}
+.ac-detail strong {
+  display: block;
+}
+.ac-close {
+  position: absolute;
+  top: 5px;
+  right: 14px;
+  padding: 8px;
+}
+.ac-tabs {
+  width: fit-content;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  gap: 3px;
+}
+.ac-tabs .ac-control { border: none; gap: 6px; }
+.ac-locked {
+  display: grid;
+  width: fit-content;
+  position: relative;
+}
+.ac-locked > span {
+  position: absolute;
+  display: grid;
+  right: 0;
+  bottom: 2%;
+  padding: 4px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+.ac-gear {
+  display: grid;
+  grid-template-columns: minmax(230px, 26%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ac-gear .ac-grid { margin: 10px 0 24px; }
+.ac-pip {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+  gap: 6px;
+  padding-bottom: 24px;
+  background: radial-gradient(circle at 50% 25%, var(--accent-soft), transparent 62%), var(--bg-surface);
+}
+.ac-portrait { display: grid; place-items: center; height: 172px; padding-top: 25px; }
+.ac-portrait .pip-pet { transform: scale(3.5); }
+.ac-reward {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px;
+}
+.ac-reward p { font-size: 12px; margin: 3px 0 10px; }
+.ac-reward .ac-control { padding: 5px 9px; }
+.ac-requirement { display: inline-flex; align-items: center; color: var(--accent-text); font-size: 12px; }
+.ac-requirement:hover { text-decoration: underline; }
+.ac-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  min-height: 62dvh;
+}
+.ac-empty .ac-box {
+  width: min(100%, 450px);
+  text-align: center;
+  padding: 36px 28px;
+  background: radial-gradient(ellipse at top, var(--accent-soft), transparent 68%), var(--bg-surface);
+}
+.ac-empty p { margin: 10px auto 20px; max-width: 37ch; }
+.ac-empty button { margin: auto; background: var(--accent); color: var(--accent-fg); }
+.ac-empty button.ac-control:hover:enabled { background: var(--accent); text-decoration: underline; }
+.ac-sample { display: flex; align-items: center; justify-content: center; margin: 0 auto 18px; }
+.ac-sample img:first-child { transform: rotate(-14deg) translateY(10px); }
+.ac-sample img:last-child { transform: rotate(14deg) translateY(10px); }
+@container (max-width: 420px) {
+  .ac-tabs .ac-control { padding-inline: 7px; }
+  .ac-tabs svg { display: none; }
+  .ac-shelf { grid-auto-flow: row; grid-template-columns: repeat(auto-fit,minmax(65px, 1fr)); }
+  .ac-empty .ac-box { padding-inline: 12px; }
+}
+.ac-toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 25px;
+  z-index: 48;
+  width: min(390px, 90vw);
+  box-shadow: var(--shadow-floating);
+}
+@container (max-width:680px) {
+  .ac-gear {
+    grid-template-columns: 1fr;
+  }
+  .ac-pip { position: static; }
+  .ac-hero {
+    justify-content: center;
+  }
+  .ac-hero > img {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac[data-motion='on'] .ac-medal:hover:enabled img {
+    transform: translateY(-3px);
+  }
+  .ac[data-motion='on'] img {
+    transition: transform 0.18s;
+  }
+  .ac-toast[data-motion='on'] img {
+    animation: ac-reveal 0.35s ease-out;
+  }
+}
+@keyframes ac-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.8) translateY(5px);
+  }
+}

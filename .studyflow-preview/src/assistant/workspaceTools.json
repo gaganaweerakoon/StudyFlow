@@ -1,0 +1,1357 @@
+[
+  {
+    "name": "create_event",
+    "description": "Schedule a new study session, class, sleep block, or free block on the StudyFlow calendar.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Title of the calendar event or study block."
+        },
+        "date": {
+          "type": "string",
+          "description": "Local start date in YYYY-MM-DD format."
+        },
+        "startHour": {
+          "type": "number",
+          "description": "Start time as 24-hour decimal (e.g., 9.5 for 09:30, 14 for 14:00, 19.25 for 19:15)."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Optional alternative start time in HH:MM 24-hour format (e.g., '14:30')."
+        },
+        "durationHours": {
+          "type": "number",
+          "description": "Duration in hours (e.g., 1, 1.5, 2). Defaults to 1 if omitted."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional matching subject ID or subject code from workspace context."
+        },
+        "blockType": {
+          "type": "string",
+          "enum": [
+            "study",
+            "sleep",
+            "free"
+          ],
+          "description": "Block category. Defaults to 'study'."
+        },
+        "location": {
+          "type": "string",
+          "description": "Optional room or location."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional session agenda or study notes."
+        },
+        "weekdays": {
+          "type": "array",
+          "description": "Optional repeating weekdays using Monday=0 through Sunday=6. Include all 7 for daily recurrence.",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "date"
+      ]
+    }
+  },
+  {
+    "name": "update_event",
+    "description": "Update an existing calendar session or recurring series.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing session ID from workspace context."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "occurrence",
+            "series"
+          ],
+          "description": "Required when editing a recurring event."
+        },
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "startHour": {
+          "type": "number"
+        },
+        "startTime": {
+          "type": "string",
+          "description": "HH:MM"
+        },
+        "durationHours": {
+          "type": "number"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "blockType": {
+          "type": "string",
+          "enum": [
+            "study",
+            "sleep",
+            "free"
+          ]
+        },
+        "weekdays": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "delete_event",
+    "description": "Delete a single existing calendar event by ID or by title (with optional date/time). StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing session ID from workspace context."
+        },
+        "title": {
+          "type": "string",
+          "description": "Event title if ID is not known."
+        },
+        "date": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD date to disambiguate matching events."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Optional HH:MM 24-hour start time to disambiguate matching events."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "occurrence"
+          ],
+          "description": "For recurring events, removes this occurrence only."
+        }
+      }
+    }
+  },
+  {
+    "name": "delete_events",
+    "description": "Delete multiple calendar events at once (e.g. clear a whole day or remove all events matching a keyword or list of IDs). StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional list of specific session IDs to delete."
+        },
+        "date": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD date to delete all matching events on that day."
+        },
+        "titleContains": {
+          "type": "string",
+          "description": "Optional case-insensitive title keyword to filter events to delete."
+        },
+        "blockType": {
+          "type": "string",
+          "enum": [
+            "study",
+            "sleep",
+            "free"
+          ],
+          "description": "Optional block category filter."
+        }
+      }
+    }
+  },
+  {
+    "name": "create_task",
+    "description": "Create a new study task or assignment in StudyFlow.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Task title."
+        },
+        "date": {
+          "type": "string",
+          "description": "Optional due date in YYYY-MM-DD format."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "description": "Optional estimated time in minutes."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional task details."
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  {
+    "name": "update_task",
+    "description": "Update an existing task's title, due date, priority, or status.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing task ID."
+        },
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "in_progress",
+            "done"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "complete_tasks",
+    "description": "Mark one or more existing tasks complete (StudyFlow will ask for confirmation when bulk-completing).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ids"
+      ]
+    }
+  },
+  {
+    "name": "delete_tasks",
+    "description": "Delete specific existing tasks by ID or title. StudyFlow will ask the student to confirm. To clear completed tasks, tell the student to use the local request \"Clear completed tasks in @Subject\" instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Existing task IDs to delete."
+        },
+        "titles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional task titles to match if IDs are not known."
+        },
+        "completedOnly": {
+          "type": "boolean",
+          "description": "Leave false or omit; the provider cannot clear a completed batch."
+        }
+      }
+    }
+  },
+  {
+    "name": "create_exam",
+    "description": "Add a new exam or assessment to StudyFlow Exams.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "Exam date in YYYY-MM-DD format."
+        },
+        "time": {
+          "type": "string",
+          "description": "Optional exam time in HH:MM 24-hour format."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "room": {
+          "type": "string"
+        },
+        "targetGrade": {
+          "type": "string"
+        },
+        "weightPercent": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "title",
+        "date"
+      ]
+    }
+  },
+  {
+    "name": "update_exam",
+    "description": "Update an existing exam's details or prep progress.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        },
+        "targetGrade": {
+          "type": "string"
+        },
+        "weightPercent": {
+          "type": "number"
+        },
+        "prepProgress": {
+          "type": "number",
+          "description": "0 to 100."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "delete_exam",
+    "description": "Delete an existing exam by ID or title. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing exam ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Exam title if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "create_goal",
+    "description": "Create a study goal, with optional milestones. Use milestoneSteps for one request with separate dates and titles. To link existing tasks, pass taskIds (actual IDs or unambiguous exact titles); never create plain milestones for those tasks.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "target": {
+          "type": "number",
+          "description": "Numeric target value (e.g., 10, 100). Defaults to 100."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Unit such as 'hours', 'chapters', 'cards', '%', or 'problems'."
+        },
+        "deadline": {
+          "type": "string",
+          "description": "Optional deadline in YYYY-MM-DD or short label."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "daily",
+            "weekly",
+            "subject",
+            "tasks",
+            "syllabus",
+            "revision"
+          ]
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "milestones": {
+          "type": "array",
+          "description": "Optional milestone step titles for this goal.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "milestoneSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          }
+        },
+        "taskIds": {
+          "type": "array",
+          "description": "Existing task IDs or exact titles to link. Use these instead of plain milestoneSteps for existing tasks.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  {
+    "name": "link_task_to_goal",
+    "description": "Link one existing task to a goal, without creating a task.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "description": "Existing goal ID or unambiguous exact title."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Existing task ID or unambiguous exact title."
+        }
+      },
+      "required": [
+        "goalId",
+        "taskId"
+      ]
+    }
+  },
+  {
+    "name": "bulk_link_tasks_to_goal",
+    "description": "Link multiple existing tasks to one goal without duplicating them.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "description": "Existing goal ID or unambiguous exact title."
+        },
+        "taskIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "goalId",
+        "taskIds"
+      ]
+    }
+  },
+  {
+    "name": "unlink_task_from_goal",
+    "description": "Remove an existing task link from a goal without deleting the task. Requires approval.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "description": "Existing goal ID or unambiguous exact title."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Existing task ID or unambiguous exact title."
+        }
+      },
+      "required": [
+        "goalId",
+        "taskId"
+      ]
+    }
+  },
+  {
+    "name": "add_goal_milestone",
+    "description": "Add a milestone step to an existing goal.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "description": "Existing goal ID or goal title."
+        },
+        "title": {
+          "type": "string",
+          "description": "Milestone title."
+        },
+        "date": {
+          "type": "string",
+          "description": "Due date in YYYY-MM-DD."
+        }
+      },
+      "required": [
+        "goalId",
+        "title"
+      ]
+    }
+  },
+  {
+    "name": "update_goal",
+    "description": "Rename or reschedule an existing study goal. Preserve progress and milestones.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "update_goal_milestone",
+    "description": "Rename or reschedule an existing milestone within a goal. Preserve completion.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goalId",
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "delete_goal",
+    "description": "Delete an existing study goal and its milestones by ID or title. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing goal ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Goal title if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "delete_goal_milestone",
+    "description": "Delete a milestone from an existing study goal. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "goalId": {
+          "type": "string",
+          "description": "Existing goal ID or goal title."
+        },
+        "id": {
+          "type": "string",
+          "description": "Milestone ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Milestone label if ID is not known."
+        }
+      },
+      "required": [
+        "goalId"
+      ]
+    }
+  },
+  {
+    "name": "create_note",
+    "description": "Create a new Markdown study note in StudyFlow Notes.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "syllabusLinks": {
+          "type": "object",
+          "description": "Stable IDs of selected subject units and chapters. Multiple links are allowed; omit to preserve existing links.",
+          "properties": {
+            "unitIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "chapterIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string",
+          "description": "Well-structured Markdown note content."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "title",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "update_note",
+    "description": "Update an existing Markdown note's content or title.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "syllabusLinks": {
+          "type": "object",
+          "description": "Stable IDs of selected subject units and chapters. Multiple links are allowed; omit to preserve existing links.",
+          "properties": {
+            "unitIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "chapterIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "delete_note",
+    "description": "Delete an existing note by ID or title. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing note ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Note title if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "create_deck",
+    "description": "Create a new flashcard deck in StudyFlow Flashcards.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "syllabusLinks": {
+          "type": "object",
+          "description": "Optional validated syllabus references using actual IDs from workspace context. Omit to inherit source note links; do not invent IDs.",
+          "properties": {
+            "unitIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "chapterIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "title"
+      ]
+    }
+  },
+  {
+    "name": "delete_deck",
+    "description": "Delete an existing flashcard deck and all cards inside it by ID or title. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing deck ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Deck title if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "create_flashcards",
+    "description": "Create flashcards from an explicit source note or topic. Use deckId only to add to an existing deck; deckTitle creates a new deck.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "description": "Optional source note ID or note title from workspace context."
+        },
+        "deckId": {
+          "type": "string",
+          "description": "Existing deck ID to add cards to."
+        },
+        "deckTitle": {
+          "type": "string",
+          "description": "Title of a new deck; no automatic title-based overwrite."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or code if creating a new deck."
+        },
+        "cards": {
+          "type": "array",
+          "description": "Array of flashcards with front (question/prompt) and back (concise answer).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "front": {
+                "type": "string"
+              },
+              "back": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "front",
+              "back"
+            ]
+          }
+        },
+        "syllabusLinks": {
+          "type": "object",
+          "description": "Optional validated syllabus references using actual IDs from workspace context. Omit to inherit source note links; do not invent IDs.",
+          "properties": {
+            "unitIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "chapterIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "cards"
+      ]
+    }
+  },
+  {
+    "name": "create_practice_test",
+    "description": "Create an interactive timed practice test (MCQ, multi-select, and/or short answer) grounded in the student's notes or topic.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "description": "Optional source note ID or title from workspace context."
+        },
+        "title": {
+          "type": "string",
+          "description": "Practice test title."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": [
+            "Standard",
+            "Challenge",
+            "Exam Level"
+          ]
+        },
+        "sourceSection": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mcq",
+                  "multi",
+                  "short"
+                ]
+              },
+              "topic": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "answer": {
+                "type": "string",
+                "description": "Exact option text for mcq, newline-separated exact options for multi, or expected concise answer for short."
+              },
+              "explanation": {
+                "type": "string"
+              },
+              "rubric": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "prompt",
+              "answer",
+              "explanation"
+            ]
+          }
+        },
+        "syllabusLinks": {
+          "type": "object",
+          "description": "Optional validated syllabus references using actual IDs from workspace context. Omit to inherit source note links; do not invent IDs.",
+          "properties": {
+            "unitIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "chapterIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "questions"
+      ]
+    }
+  },
+  {
+    "name": "delete_practice_test",
+    "description": "Delete an existing practice test/quiz by ID or title. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing practice test ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Practice test title if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "delete_subject",
+    "description": "Delete an existing subject and its syllabus chapters/topics by ID, code, or name. StudyFlow will ask the student to confirm before deleting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Existing subject ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Subject code or name if ID is not known."
+        }
+      }
+    }
+  },
+  {
+    "name": "start_focus_session",
+    "description": "Start the timer only on an explicit Start request for this turn. Copy the requested mode and duration; never convert to another mode.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "taskTitle": {
+          "type": "string",
+          "description": "What the student will focus on."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Optional subject ID or subject code."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "Pomodoro",
+            "Countdown",
+            "Stopwatch",
+            "Custom"
+          ]
+        },
+        "minutes": {
+          "type": "integer",
+          "description": "Copy the whole-minute duration explicitly requested, otherwise omit. Stopwatch never accepts a duration; Pomodoro always uses the saved preference."
+        },
+        "autoStart": {
+          "type": "boolean",
+          "description": "Omit or use true for an explicit Start. This action does not configure a stopped timer."
+        }
+      },
+      "required": [
+        "taskTitle",
+        "mode"
+      ]
+    }
+  },
+  {
+    "name": "navigate_to_view",
+    "description": "Open a specific page inside StudyFlow when the user asks to go there.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "type": "string",
+          "enum": [
+            "dashboard",
+            "planner",
+            "subjects",
+            "tasks",
+            "focus",
+            "notes",
+            "flashcards",
+            "practice",
+            "exams",
+            "goals",
+            "analytics",
+            "settings"
+          ]
+        },
+        "noteId": {
+          "type": "string",
+          "description": "Optional note ID to select when opening notes."
+        }
+      },
+      "required": [
+        "route"
+      ]
+    }
+  },
+  {
+    "name": "insert_note_diagram",
+    "description": "Append a sanitized custom SVG diagram directly into an existing StudyFlow note.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "description": "Target note ID or note title from workspace context."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short heading for the diagram section."
+        },
+        "svg": {
+          "type": "string",
+          "description": "Complete self-contained <svg ...>...</svg> diagram markup."
+        }
+      },
+      "required": [
+        "svg"
+      ]
+    }
+  },
+  {
+    "name": "create_events",
+    "description": "Propose multiple study sessions or calendar blocks at once. StudyFlow will always present a checklist for the student to review and approve before adding.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "description": "List of calendar sessions to propose.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startHour": {
+                "type": "number"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "durationHours": {
+                "type": "number"
+              },
+              "subjectId": {
+                "type": "string"
+              },
+              "blockType": {
+                "type": "string",
+                "enum": [
+                  "study",
+                  "sleep",
+                  "free"
+                ]
+              },
+              "location": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "date"
+            ]
+          }
+        }
+      },
+      "required": [
+        "events"
+      ]
+    }
+  },
+  {
+    "name": "create_tasks",
+    "description": "Propose multiple study tasks or assignments at once. StudyFlow will always present a checklist for the student to review and approve before adding.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "description": "List of tasks to propose.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "Optional due date YYYY-MM-DD"
+              },
+              "subjectId": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "estimatedMinutes": {
+                "type": "integer"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ]
+    }
+  },
+  {
+    "name": "schedule_micro_reviews",
+    "description": "Analyze flashcard forgetting curves and upcoming exams to propose targeted spaced-repetition micro-review blocks in open calendar slots. StudyFlow always asks the student to review and approve proposed sessions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "deckId": {
+          "type": "string",
+          "description": "Optional specific deck ID or title to focus on."
+        },
+        "maxBlocks": {
+          "type": "integer",
+          "description": "Maximum number of micro-review blocks to propose (1 to 8, default 4)."
+        }
+      }
+    }
+  },
+  {
+    "name": "import_syllabus_bundle",
+    "description": "Propose a structured course syllabus bundle containing exams with weights, assignment tasks with deadlines, syllabus chapters/topics, and study goals. StudyFlow always displays a checklist for the student to review and approve before importing.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subjectId": {
+          "type": "string",
+          "description": "Optional matching subject ID or code."
+        },
+        "courseTitle": {
+          "type": "string",
+          "description": "Course title extracted from the syllabus."
+        },
+        "exams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string"
+              },
+              "room": {
+                "type": "string"
+              },
+              "weightPercent": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "title",
+              "date"
+            ]
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "estimatedMinutes": {
+                "type": "integer"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          }
+        },
+        "chapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "unitTitle": {
+                "type": "string",
+                "description": "Parent unit name; resolved within the selected subject during import."
+              },
+              "topics": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "milestones": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "title"
+            ]
+          }
+        }
+      }
+    }
+  }
+]

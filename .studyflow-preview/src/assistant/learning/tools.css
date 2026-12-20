@@ -1,0 +1,178 @@
+dialog.pip-study {
+  width: min(820px, 96vw);
+  height: min(840px, 92dvh);
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  box-shadow: var(--shadow-floating);
+  overflow: hidden;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pip-study[open] {
+  display: flex;
+  flex-direction: column;
+}
+.pip-study::backdrop {
+  background: rgba(12, 22, 40, 0.45);
+}
+.pip-study header,
+.pip-study nav {
+  padding: 12px 22px;
+}
+.pip-study header {
+  justify-content: space-between;
+}
+.pip-study nav {
+  padding-top: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.pip-study :is(h2, h3) {
+  font-weight: 650;
+  line-height: 1.4;
+}
+.pip-study h2 {
+  font-size: 20px;
+}
+.pip-study h3 {
+  font-size: 16px;
+}
+.pip-study .st-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px 22px 32px;
+}
+.pip-study .st-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pip-study .st-stack,
+.pip-study section,
+.pip-study details[open] {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pip-study .st-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 14px;
+}
+.pip-study section,
+.pip-study details {
+  border: 1px solid var(--border-subtle);
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+}
+.pip-study summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pip-study :is(small, p, blockquote, label) {
+  color: var(--text-secondary);
+}
+.pip-study small {
+  font-size: 12px;
+}
+.pip-study label {
+  font-size: 13px;
+  display: block;
+  min-width: 0;
+}
+.pip-study :is(select, textarea, input:not([type='radio'], [type='checkbox']), button) {
+  padding: 8px 11px;
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  font: inherit;
+  max-width: 100%;
+}
+.pip-study label :is(select, textarea, input:not([type='radio'], [type='checkbox'])) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.pip-study :is([type='radio'], [type='checkbox']) {
+  margin-right: 8px;
+}
+.pip-study input {
+  accent-color: var(--accent);
+}
+.pip-study button {
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pip-study button:hover:enabled,
+.pip-study button[aria-pressed='true'] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.pip-study button.st-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.pip-study button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pip-study :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pip-study .st-plot {
+  width: 100%;
+  border-radius: 12px;
+  display: block;
+  user-select: none;
+}
+.pip-study .st-excerpts,
+.pip-study pre {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+.pip-study .st-excerpts label,
+.pip-study fieldset fieldset label {
+  padding: 7px;
+  cursor: pointer;
+}
+.pip-study fieldset {
+  min-width: 0;
+}
+.pip-study blockquote,
+.pip-study [role='status'] {
+  padding: 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  margin-bottom: 10px;
+}
+.pip-study [hidden] {
+  display: none;
+}
+@media (max-width: 560px) {
+  .pip-study .st-content,
+  .pip-study header,
+  .pip-study nav {
+    padding: 10px;
+  }
+  .pip-study button {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .pip-study .st-line {
+    gap: 5px;
+  }
+}

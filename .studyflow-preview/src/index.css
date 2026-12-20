@@ -1,0 +1,584 @@
+@import "tailwindcss";
+@import "@fontsource-variable/dm-sans/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "@fontsource-variable/lora/index.css";
+@import "@fontsource-variable/plus-jakarta-sans/index.css";
+@import "@fontsource-variable/roboto-mono/index.css";
+@import "@fontsource-variable/source-code-pro/index.css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --font-display: 'Plus Jakarta Sans Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'DM Sans Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
+
+  /* Default Light Theme */
+  --bg-canvas: #F8F9FB;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F2F4F7;
+  --bg-surface-hover: #EBEEF3;
+  --bg-sidebar: #F4F5F8;
+  --bg-elevated: #FFFFFF;
+
+  --border-subtle: #E4E7EE;
+  --border-strong: #CFD5E2;
+
+  --text-primary: #111827;
+  --text-secondary: #4B5565;
+  --text-muted: #737E91;
+
+  --accent: #4F46E5;
+  --accent-hover: #4338CA;
+  --accent-soft: rgba(79, 70, 229, 0.10);
+  --accent-border: rgba(79, 70, 229, 0.28);
+  --accent-fg: #FFFFFF;
+
+  --chart-grid: rgba(17, 24, 39, 0.06);
+  --chart-planned: #94A3B8;
+
+  --shadow-subtle: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-floating: 0 12px 32px -8px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+
+  --density-pad: 16px;
+  --density-gap: 14px;
+  --density-row: 40px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0D0F14;
+  --bg-surface: #14171F;
+  --bg-surface-subtle: #1A1E28;
+  --bg-surface-hover: #212633;
+  --bg-sidebar: #10131A;
+  --bg-elevated: #181C26;
+
+  --border-subtle: #232836;
+  --border-strong: #32394C;
+
+  --text-primary: #F1F3F8;
+  --text-secondary: #A9B2C5;
+  --text-muted: #737D93;
+
+  --chart-grid: rgba(241, 243, 248, 0.07);
+  --chart-planned: #64748B;
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-floating: 0 16px 40px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg-canvas: #060913;
+  --bg-surface: #0C1222;
+  --bg-surface-subtle: #111A2E;
+  --bg-surface-hover: #17233D;
+  --bg-sidebar: #080D19;
+  --bg-elevated: #10182B;
+
+  --border-subtle: #1B2742;
+  --border-strong: #2A3B63;
+
+  --text-primary: #EEF2FF;
+  --text-secondary: #A4B3D4;
+  --text-muted: #6C7DA3;
+
+  --chart-grid: rgba(199, 210, 254, 0.07);
+  --chart-planned: #637399;
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-floating: 0 18px 44px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.08);
+}
+
+[data-theme="ocean"] {
+  color-scheme: dark;
+  --bg-canvas: #07131B;
+  --bg-surface: #0D1E2A;
+  --bg-surface-subtle: #132838;
+  --bg-surface-hover: #1A3548;
+  --bg-sidebar: #091721;
+  --bg-elevated: #112534;
+
+  --border-subtle: #1B374B;
+  --border-strong: #29506B;
+
+  --text-primary: #EBF6FC;
+  --text-secondary: #9EC0D4;
+  --text-muted: #6890A8;
+
+  --chart-grid: rgba(186, 230, 253, 0.07);
+  --chart-planned: #5C839B;
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-floating: 0 18px 44px -8px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="forest"] {
+  color-scheme: dark;
+  --bg-canvas: #09120E;
+  --bg-surface: #0F1D17;
+  --bg-surface-subtle: #15271F;
+  --bg-surface-hover: #1D342A;
+  --bg-sidebar: #0B1611;
+  --bg-elevated: #13241C;
+
+  --border-subtle: #1F382C;
+  --border-strong: #2F5241;
+
+  --text-primary: #ECF7F1;
+  --text-secondary: #A1C2B0;
+  --text-muted: #6B8F7C;
+
+  --chart-grid: rgba(209, 250, 229, 0.07);
+  --chart-planned: #618573;
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-floating: 0 18px 44px -8px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="warm"] {
+  color-scheme: light;
+  --bg-canvas: #F6F4EF;
+  --bg-surface: #FDFCF9;
+  --bg-surface-subtle: #EFECE5;
+  --bg-surface-hover: #E6E2D8;
+  --bg-sidebar: #F1EFE9;
+  --bg-elevated: #FFFFFF;
+
+  --border-subtle: #E2DDD3;
+  --border-strong: #CFC8BA;
+
+  --text-primary: #1F1C18;
+  --text-secondary: #575148;
+  --text-muted: #847C70;
+
+  --chart-grid: rgba(31, 28, 24, 0.06);
+  --chart-planned: #9C9486;
+
+  --shadow-subtle: 0 1px 2px rgba(31, 28, 24, 0.04);
+  --shadow-floating: 0 12px 32px -8px rgba(31, 28, 24, 0.14);
+}
+
+[data-theme="mist"] {
+  color-scheme: light;
+  --bg-canvas: #EDF5F5;
+  --bg-surface: #F9FDFD;
+  --bg-surface-subtle: #E4F0F0;
+  --bg-surface-hover: #D8E9EA;
+  --bg-sidebar: #E6F1F2;
+  --bg-elevated: #FFFFFF;
+  --border-subtle: #CDDEDF;
+  --border-strong: #AFC9CB;
+  --text-primary: #142E33;
+  --text-secondary: #395B62;
+  --text-muted: #506E75;
+  --chart-planned: #74979D;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+[data-theme="plum"] {
+  color-scheme: dark;
+  --bg-canvas: #17121E;
+  --bg-surface: #211B2B;
+  --bg-surface-subtle: #2B2337;
+  --bg-surface-hover: #382D47;
+  --bg-sidebar: #1B1624;
+  --bg-elevated: #2D253A;
+  --border-subtle: #392E48;
+  --border-strong: #554366;
+  --text-primary: #F7F0FF;
+  --text-secondary: #C8BAD8;
+  --text-muted: #A797BA;
+  --chart-planned: #A28DBA;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-floating: 0 16px 40px -8px rgb(0 0 0 / 55%);
+}
+
+[data-theme="espresso"] {
+  color-scheme: dark;
+  --bg-canvas: #191412;
+  --bg-surface: #241D1A;
+  --bg-surface-subtle: #302723;
+  --bg-surface-hover: #40332C;
+  --bg-sidebar: #1E1816;
+  --bg-elevated: #332925;
+  --border-subtle: #41342E;
+  --border-strong: #5C483F;
+  --text-primary: #FFF4E9;
+  --text-secondary: #D7C1AF;
+  --text-muted: #B39A88;
+  --chart-planned: #AC8E7B;
+  --chart-grid: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-floating: 0 16px 40px -8px rgb(0 0 0 / 55%);
+}
+
+[data-density="compact"] {
+  --density-pad: 12px;
+  --density-gap: 10px;
+  --density-row: 36px;
+}
+
+[data-density="comfortable"] {
+  --density-pad: 18px;
+  --density-gap: 16px;
+  --density-row: 44px;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek desktop scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* 3D Flashcard Flip */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Focus visible accessibility ring */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+select,
+select option {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Rich Notes Markdown Typography — inherits original/Unicode font family cleanly */
+.note-markdown {
+  font-family: var(--note-font-family, var(--font-body));
+  color: var(--text-primary);
+  line-height: 1.72;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+
+.note-markdown > * + * {
+  margin-top: 0.9em;
+}
+
+.note-markdown h1,
+.note-markdown h2,
+.note-markdown h3,
+.note-markdown h4 {
+  font-family: inherit;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.32;
+  text-wrap: balance;
+}
+
+.note-markdown h1 {
+  font-size: 1.55em;
+  margin-top: 1.4em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.note-markdown h2 {
+  font-size: 1.28em;
+  margin-top: 1.35em;
+}
+
+.note-markdown h3 {
+  font-size: 1.1em;
+  margin-top: 1.15em;
+}
+
+.note-markdown h4 {
+  font-size: 1em;
+  color: var(--text-secondary);
+}
+
+.note-markdown > :first-child {
+  margin-top: 0;
+}
+
+.note-markdown p {
+  margin: 0;
+}
+
+.note-markdown strong {
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.note-markdown ul {
+  list-style: disc;
+  padding-inline-start: 1.45em;
+}
+
+.note-markdown ol {
+  list-style: decimal;
+  padding-inline-start: 1.55em;
+}
+
+.note-markdown li + li {
+  margin-top: 0.3em;
+}
+
+.note-markdown li > input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-inline-end: 0.45em;
+  vertical-align: middle;
+}
+
+.note-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.4em 0;
+}
+
+.note-markdown blockquote {
+  margin: 1em 0;
+  padding: 0.75em 1em;
+  border-radius: 10px;
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.note-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 0.12em 0.38em;
+}
+
+.note-markdown pre {
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+
+.note-markdown pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.note-markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.note-markdown .note-table-wrap,
+.pip-markdown .note-table-wrap {
+  margin: 1em 0;
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background-color: var(--bg-surface);
+}
+
+.note-markdown table,
+.pip-markdown table {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+  font-size: 0.91em;
+  line-height: 1.5;
+}
+
+.note-markdown thead,
+.pip-markdown thead {
+  background-color: var(--bg-surface-subtle);
+}
+
+.note-markdown th,
+.note-markdown td,
+.pip-markdown th,
+.pip-markdown td {
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding: 0.55em 0.85em;
+  text-align: start;
+  vertical-align: top;
+}
+
+.note-markdown th:last-child,
+.note-markdown td:last-child,
+.pip-markdown th:last-child,
+.pip-markdown td:last-child {
+  border-right: 0;
+}
+
+.note-markdown tbody tr:last-child td,
+.pip-markdown tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.note-markdown tbody tr:nth-child(even),
+.pip-markdown tbody tr:nth-child(even) {
+  background-color: color-mix(in srgb, var(--bg-surface-subtle) 45%, transparent);
+}
+
+.note-markdown th,
+.pip-markdown th {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.note-markdown .katex,
+.pip-markdown .katex {
+  font-size: 1.03em;
+}
+
+.note-markdown .katex-display,
+.pip-markdown .katex-display {
+  margin: 0.9em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.45em 0.25em;
+}
+
+.sf-workspace[data-contrast="true"] {
+  --text-secondary: var(--text-primary);
+  --text-muted: color-mix(in srgb, var(--text-primary) 86%, var(--bg-canvas));
+}
+.sf-workspace[data-motion="reduced"] * {
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+.sf-workspace[data-corners="straight"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 3px; }
+.sf-workspace[data-corners="round"] :is(.rounded-lg,.rounded-xl,.rounded-2xl) { border-radius: 18px; }
+.sf-workspace :is(.font-mono, .font-mono-num, code, pre) { font-family: var(--font-mono); }
+.sf-workspace :is(button, a)[style*="background-color: var(--accent)"] {
+  color: var(--accent-fg) !important;
+}
+.sf-workspace[data-smart] .text-\[var\(--accent\)\] {
+  color: color-mix(in srgb, var(--accent) 58%, var(--text-primary));
+}
+
+/* Keep small active labels legible even with dark or saturated subject colors. */
+.sf-workspace {
+  --accent-text: color-mix(in srgb, var(--accent) 32%, var(--text-primary));
+}
+
+/* Recharts otherwise uses series fills as inline text colors, including muted bars. */
+.sf-workspace .recharts-default-tooltip {
+  color: var(--text-primary);
+  box-shadow: var(--shadow-floating);
+  max-width: min(260px, 70vw);
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.sf-workspace .recharts-tooltip-item {
+  color: var(--text-primary) !important;
+  font-variant-numeric: tabular-nums;
+}
+.sf-workspace .recharts-tooltip-item-name { color: var(--text-secondary); }
+.sf-workspace .recharts-tooltip-item-value { font-weight: 600; }
+
+/* Keep Settings in view on shorter laptops with large interface text. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .sf-primary-nav { padding-block: 6px; }
+  .sf-primary-nav > div:not(:last-child) { margin-block-end: 6px; }
+  .sf-primary-nav button { padding-block: 4px; min-height: 30px; }
+}
+
+/* Keep the gutter stable while the thumb appears. */
+.quiet-scroll,.gl-card .gl-step-list.quiet-scroll{
+  --thumb:transparent;
+  scrollbar-width:thin;
+  scrollbar-color:var(--thumb) transparent;
+}
+:is(.quiet-scroll,.gl-card .gl-step-list.quiet-scroll):is(:hover,:focus-visible,:has(:focus-visible),[data-scrolling]){
+  --thumb:color-mix(in srgb,var(--text-secondary) 48%,transparent);
+}
+@supports selector(::-webkit-scrollbar){
+  .quiet-scroll,.gl-card .gl-step-list.quiet-scroll{scrollbar-width:auto;scrollbar-color:auto}
+  .quiet-scroll::-webkit-scrollbar{width:7px;height:7px;background:transparent}
+  .quiet-scroll::-webkit-scrollbar-button{display:none;width:0;height:0}
+  .quiet-scroll::-webkit-scrollbar-track{background:transparent}
+  .quiet-scroll::-webkit-scrollbar-thumb{background:var(--thumb);background-clip:padding-box;border:1px solid transparent;border-radius:20px}
+  .quiet-scroll::-webkit-scrollbar-thumb:hover{background-color:var(--text-secondary)}
+}

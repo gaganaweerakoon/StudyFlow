@@ -1,0 +1,91 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { formatHoursMinutesCompact } from '../utils/focusTimerLogic';
+import { scopeReferences, resolveCommandScope, visibleSubjects, type CommandPart } from './commands';
+import { useAssistant } from './AssistantContext';
+import { progressSummary, progressReviewAreas, type ProgressReviewArea } from './progressSummary';
+import { requestClock } from './workspaceContext';
+
+const hours = (value: number) => value > 0 ? formatHoursMinutesCompact(Math.round(value * 60) * 60) : '0m';
+
+function Completion({ label, value, total, text }: { label: string; value: number; total: number; text?: string }) {
+  return <div className="pip-progress-track">
+    <div><span>{label}</span><span>{text ?? `${value} of ${total}`}</span></div>
+    {total > 0 && <progress aria-label={label} aria-valuetext={text ?? `${value} of ${total}`}
+      max={total} value={Math.min(value, total)} />}
+  </div>;
+}
+
+export function ProgressCard({ initial }: { initial: CommandPart }) {
+  const app = useApp();
+  const assistant = useAssistant();
+  const subjects = visibleSubjects(app.subjects);
+  const saved = resolveCommandScope(initial, app.subjects);
+  const [choice, setChoice] = useState<string>();
+  const selectedId = choice ?? saved.subject?.id ?? '';
+  const subject = subjects.find(item => item.id === selectedId);
+  const scope = choice === undefined && saved.scope ? saved.scope : { subjectId: subject?.id ?? '' };
+  const today = requestClock(assistant.settings.timezone).date;
+  const summary = useMemo(() => progressSummary(app, scope, today),
+    [app.subjects, app.tasks, app.sessions, app.focusHistory, scope.subjectId, scope.unitId, scope.chapterId, today]);
+  const [area, setArea] = useState<ProgressReviewArea>('Overview');
+  const [review, setReview] = useState<{ key: string; text?: string; error?: string }>();
+  const [request, setRequest] = useState<AbortController>();
+  useEffect(() => () => request?.abort(), [request]);
+  const title = (choice === undefined ? saved.chapterPath : undefined) ?? subject?.name ?? 'All subjects';
+  const key = JSON.stringify([scopeReferences(scope), area, today, summary]);
+  const pending = request !== undefined;
+
+  async function reviewProgress() {
+    const control = new AbortController();
+    setRequest(control);
+    setReview(undefined);
+    try {
+      const text = await assistant.reviewProgress(summary, area, title, subject?.name, initial.instructions, control);
+      if (!control.signal.aborted) setReview({ key, text });
+    } catch (error) {
+      if (!control.signal.aborted) setReview({ key, error: error instanceof Error ? error.message : 'Could not generate a review.' });
+    } finally {
+      setRequest(current => current === control ? undefined : current);
+    }
+  }
+
+  return <section className="pip-progress" aria-label="Study progress">
+    <header>
+      <div><strong>Study progress</strong>{saved.chapterPath && choice === undefined && <p>{saved.chapterPath}</p>}</div>
+      <select aria-label="Progress subject" value={subject?.id ?? ''} onChange={event => {
+        request?.abort();
+        setRequest(undefined);
+        setChoice(event.target.value);
+      }}>
+        <option value="">All subjects</option>
+        {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </header>
+    <dl className="pip-progress-hours">
+      <div><dt>Total logged</dt><dd>{hours(summary.totalHours)}</dd></div>
+      <div><dt>Scheduled this week</dt><dd>{hours(summary.scheduledHours)}</dd></div>
+      <div><dt>Logged this week</dt><dd>{hours(summary.recordedHours)}</dd></div>
+    </dl>
+    <Completion label="Study time this week" value={summary.recordedHours} total={summary.scheduledHours}
+      text={summary.scheduledHours ? `${hours(summary.recordedHours)} of ${hours(summary.scheduledHours)}` : 'No study time scheduled'} />
+    <Completion label="Syllabus topics" value={summary.completedTopics} total={summary.totalTopics} />
+    <Completion label={scope.unitId ? 'Tasks in this subject' : 'Tasks'} value={summary.completedTasks} total={summary.totalTasks} />
+    {summary.overdue > 0 && <p className="pip-progress-overdue">{summary.overdue} overdue {summary.overdue === 1 ? 'task' : 'tasks'}</p>}
+    <footer>
+      <label>AI review
+        <select aria-label="AI review focus" value={area} disabled={pending}
+          onChange={event => setArea(event.target.value as ProgressReviewArea)}>
+          {progressReviewAreas.map(item => <option key={item}>{item}</option>)}
+        </select>
+      </label>
+      <button type="button" onClick={() => void reviewProgress()} disabled={pending || assistant.busy ||
+        !assistant.online || !assistant.configured.includes('gemini')}>
+        {pending ? 'Reviewing…' : 'Generate review'}
+      </button>
+    </footer>
+    {review?.key === key && (review.error
+      ? <p role="alert">{review.error}</p>
+      : <p className="pip-progress-review" role="status">{review.text}</p>)}
+  </section>;
+}
