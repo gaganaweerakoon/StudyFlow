@@ -1,3 +1,4 @@
+import { CalendarSync } from 'lucide-react';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useApp } from '../../context/AppContext';
@@ -7,10 +8,10 @@ import { evidence, kind, taskLinks, type Kind } from './lessons';
 
 const eventName = 'studyflow:pip-recover';
 
-export function RecoveryButton() {
-  return <button type="button" className="pip-reuse-btn self-start" aria-haspopup="dialog"
+export function RecoveryButton({compact=false}:{compact?:boolean}) {
+  return <button type="button" className={compact?"pip-trigger-btn pip-recovery-btn":"pip-reuse-btn self-start"} title="Recover a missed lesson" aria-label="Recover a missed lesson" aria-haspopup="dialog"
     onClick={() => window.dispatchEvent(new CustomEvent('studyflow:open-recovery'))}>
-    Recover a missed lesson
+    {compact?<CalendarSync size={16}/>:"Recover a missed lesson"}
   </button>;
 }
 

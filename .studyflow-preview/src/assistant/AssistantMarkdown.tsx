@@ -1,3 +1,4 @@
+import { StudyCode, StudyTable } from './StudyBlocks';
 import { Children, createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -182,6 +183,9 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
         );
       }
     }
+    if (messageId && !noteDiagrams) {
+      return <StudyCode language={cls} source={child.props.children.replace(/\n$/, '')} />;
+    }
   }
   return <pre>{children}</pre>;
 }
@@ -303,7 +307,7 @@ export default memo(function AssistantMarkdown({
           },
           li: ({ children }) => <li {...dirProp}>{enhanceRichChildren(children)}</li>,
           blockquote: ({ children }) => <blockquote {...dirProp}>{enhanceRichChildren(children)}</blockquote>,
-          table: ({ children }) => (
+          table: ({ children, node }) => messageId && !noteDiagrams ? <StudyTable node={node}>{children}</StudyTable> : (
             <div className="note-table-wrap">
               <table>{children}</table>
             </div>

@@ -1,0 +1,186 @@
+.pip-chat {
+  --pip-ink:color-mix(in srgb,var(--accent) 72%,var(--text-primary));
+  --pip-faint:color-mix(in srgb,var(--bg-canvas) 65%,var(--bg-surface));
+}
+.dark .pip-chat{--pip-ink:color-mix(in srgb,var(--accent) 52%,var(--text-primary))}
+.pip-chat .pip-messages{background:var(--pip-faint);padding-block:22px}
+.pip-chat .pip-messages-inner{gap:20px}
+.pip-chat .pip-message[data-slot=card]{display:block;gap:0;color:var(--text-primary);box-shadow:var(--shadow-subtle);line-height:1.55;min-width:0}
+.pip-chat .pip-row{gap:10px}
+.pip-chat .pip-user:not(:has(form,.pip-message-files)){background:var(--accent);border-color:var(--accent);color:var(--accent-fg);padding:9px 15px;border-radius:17px 5px 17px 17px}
+.pip-chat .pip-user-text{font-size:15px;color:inherit;line-height:1.55}
+.pip-chat .pip-user-text :is(mark,span){color:inherit;background:color-mix(in srgb,currentColor 13%,transparent)}
+.pip-chat .pip-user-column{position:relative;gap:0}
+.pip-chat .pip-user-column:has(form){width:100%}
+.pip-chat .pip-user:has(form){width:100%}
+.pip-chat .pip-user-actions{position:absolute;inset-inline-end:calc(100% + 5px);top:5px}
+.pip-chat .pip-avatar{width:35px;height:35px;flex-basis:35px}
+.pip-chat .pip-avatar-assistant{border-radius:11px}
+.pip-chat .pip-assistant-batch{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.pip-chat .pip-assistant[data-slot=card]{padding:16px 18px 10px;border-radius:5px 17px 17px;max-width:100%;width:fit-content;min-width:min(310px,100%);background:var(--bg-surface);border:1px solid var(--border-subtle)}
+.pip-chat .pip-assistant:has(.pip-agenda,.pip-progress,.pip-data,.pip-snippet,.pip-scroll-table,.pip-interactive,.pip-diagram){width:100%}
+.pip-chat .pip-assistant:has(.pip-agenda){max-width:635px}
+.pip-chat .pip-message-header{justify-content:flex-start;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.pip-chat .pip-message-name{font-size:15px;font-weight:670;color:var(--text-primary)}
+.pip-chat .pip-origin{border-radius:6px;gap:4px;font-size:11.5px;font-weight:540;padding:2px 7px;color:var(--text-secondary);background:var(--bg-surface-subtle);border-color:var(--border-subtle)}
+.pip-chat .pip-origin svg{width:13px;height:13px;color:var(--pip-ink)}
+.pip-chat .pip-markdown,.pip-chat .pip-command-result,.pip-chat .pip-companion-bubble{font-size:15px;line-height:1.65}
+.pip-chat .pip-markdown :is(h1,h2){font-size:19px;letter-spacing:-.03em;line-height:1.35}
+.pip-chat .pip-markdown h3{font-size:16px}
+.pip-chat .pip-markdown .katex{font-size:1.08em}
+.pip-chat .pip-markdown .katex-display{border-radius:10px;background:var(--pip-faint);padding:14px 10px}
+.pip-chat .pip-markdown blockquote{margin-block:13px 0;padding:10px 14px;border-radius:0 9px 9px 0;background:var(--accent-soft);border-inline-start:3px solid var(--accent);color:var(--text-primary);font-size:14px}
+.pip-chat .pip-message-meta{margin-top:14px;padding-top:8px;border-color:var(--border-subtle);gap:4px}
+.pip-chat .pip-copy-btn{font-size:12.5px;min-height:31px;gap:6px;padding:5px 8px}
+.pip-chat .pip-copy-btn svg{width:14px;height:14px}
+.pip-chat .pip-result-heading{font-weight:640;font-size:16px;margin-bottom:8px}
+.pip-chat .pip-result-row{padding:4px 0}
+.pip-chat .pip-result-meta{font-size:13px}
+.pip-chat .pip-result-link{color:var(--pip-ink);text-decoration:none;font-weight:580}
+.pip-chat .pip-result-link:hover{text-decoration:underline}
+.pip-agenda-title,.pip-agenda-label,.pip-agenda-row,.pip-rich-head,.pip-week-key,.pip-week-key span,.pip-view-switch{display:flex;align-items:center;gap:9px}
+.pip-agenda-title{font-size:18px;letter-spacing:-.025em;font-weight:650;line-height:1.35}
+.pip-agenda-title svg{color:var(--pip-ink);width:19px;flex-shrink:0}
+.pip-agenda-label{font-size:13px;font-weight:560;color:var(--text-secondary);margin:16px 0 7px;gap:7px}
+.pip-agenda-label svg,.pip-agenda-row svg{width:15px;height:15px;flex-shrink:0}
+.pip-agenda-label span{font-size:12px;line-height:20px;min-width:21px;padding-inline:5px;text-align:center;font-variant-numeric:tabular-nums;background:var(--bg-surface-hover);border-radius:6px}
+.pip-agenda-row{position:relative;padding:10px 12px;gap:13px;margin-top:6px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--pip-faint)}
+.pip-agenda-row time{flex-shrink:0;color:var(--pip-ink);font:600 13px/1.6 var(--font-mono);border-inline-end:1px solid var(--border-strong);padding-right:12px}
+.pip-agenda-row small,.pip-agenda-row svg{margin-left:auto;color:var(--text-secondary)}
+.pip-chat .pip-agenda-row a{color:var(--text-primary);font-size:14px;line-height:1.55;font-weight:560}
+.pip-chat .pip-agenda-row a:after{content:"";position:absolute;inset:0}
+.pip-chat .pip-agenda-row:has(a):hover{border-color:var(--accent-border);background:var(--accent-soft)}
+.pip-chat .pip-agenda-row a:hover{text-decoration:none}
+.pip-chat .pip-progress{padding:0;background:none;border:0;grid-template-columns:minmax(0,1fr);font-size:14px}
+.pip-chat .pip-progress header strong{font-size:18px;letter-spacing:-.03em}
+.pip-chat .pip-progress-hours>div{background:var(--pip-faint);border:1px solid var(--border-subtle);padding:11px;border-radius:10px}
+.pip-chat .pip-progress-hours dt{font-size:12.5px}
+.pip-chat .pip-progress-hours dd{font-size:20px;letter-spacing:-.025em}
+.pip-week-key{font-size:12px;color:var(--text-secondary);gap:15px;justify-content:flex-end}
+.pip-week-key span:before{content:"";width:9px;height:9px;border-radius:3px;background:var(--chart-planned)}
+.pip-week-key span+span:before{background:var(--accent)}
+.pip-chat .pip-progress-track progress{appearance:none;border-radius:20px;overflow:hidden;background:var(--bg-surface-hover)}
+.pip-chat .pip-progress-track progress::-webkit-progress-bar{background:var(--bg-surface-hover)}
+.pip-chat .pip-progress-track progress::-webkit-progress-value{background:var(--accent);border-radius:20px}
+.pip-chat .pip-progress :is(select,button){min-height:34px;border-radius:8px;font-size:13px;max-width:100%}
+.pip-snippet,.pip-data,.pip-scroll-table{border:1px solid var(--border-subtle);border-radius:12px;overflow:hidden;min-width:0;max-width:100%;background:var(--bg-surface)}
+.pip-rich-head.work{padding:6px 10px 6px 14px;background:var(--bg-surface-subtle);border-bottom:1px solid var(--border-subtle);color:var(--text-secondary);gap:6px}
+.pip-rich-head strong{margin-right:auto;font-size:13px;font-weight:590;min-width:0;line-height:1.35}
+.pip-snippet .pip-rich-head strong{text-transform:capitalize}
+.pip-view-switch{gap:3px}
+.pip-rich-head.work [aria-pressed=true]{color:var(--ink);background:var(--accent-soft)}
+.pip-chat .pip-snippet pre{white-space:pre;overflow:auto;max-height:360px;margin:0;padding:14px 16px;border-radius:0;border:0;background:var(--pip-faint);line-height:1.6;tab-size:4}
+.pip-chat .pip-snippet pre[data-wrap=true]{white-space:pre-wrap;overflow-wrap:anywhere}
+.pip-chat .pip-snippet pre code{padding:0;font:13.5px/1.7 var(--font-mono);background:transparent}
+.pip-syntax-kw{color:var(--pip-ink);font-weight:600}
+.pip-syntax-str{color:#03724f}.pip-syntax-num{color:#ac4810}.pip-syntax-comment{color:var(--text-muted)}
+.dark .pip-syntax-str{color:#50d9ab}.dark .pip-syntax-num{color:#ffb970}
+.pip-chat .pip-study-plot{height:192px;width:100%;aspect-ratio:auto;margin-top:8px}
+.pip-chat .pip-study-plot text.recharts-cartesian-axis-tick-value{fill:var(--text-secondary);font-size:12px}
+.pip-chat .pip-week .pip-study-plot{height:152px}
+.pip-chat .pip-scroll-table{overflow:auto;max-height:345px}
+.pip-chat .pip-data .pip-scroll-table{border:none;border-radius:0}
+.pip-chat .pip-scroll-table table{width:100%;display:table;font-size:13.5px;font-variant-numeric:tabular-nums;border-collapse:collapse}
+.pip-chat .pip-scroll-table :is(th,td){border:0;border-bottom:1px solid var(--border-subtle);text-align:left;padding:9px 14px}
+.pip-chat .pip-scroll-table th{position:sticky;top:0;color:var(--text-secondary);font-size:13px;background:var(--bg-surface-subtle)}
+.pip-chat .pip-scroll-table tr:last-child td{border:0}
+.pip-chat .pip-scroll-table tr:hover{background:var(--pip-faint)}
+
+.pip-chat .pip-composer{padding:10px 18px 17px;border:0;background:var(--pip-faint)}
+.pip-chat .pip-input,.pip-chat .pip-companion-form>div{padding:12px;border:1px solid var(--border-strong);background:var(--bg-surface);border-radius:16px;box-shadow:0 3px 12px rgb(16 24 40 / 5%)}
+.pip-chat .pip-input:focus-within,.pip-chat .pip-companion-form>div:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.pip-chat .pip-input textarea,.pip-chat .pip-companion-form textarea{min-width:0;font-size:15px;padding:3px 5px 9px;line-height:1.5;min-height:42px}
+.pip-chat .pip-input textarea::placeholder{color:var(--text-muted);opacity:1}
+.pip-chat .pip-input-bar{border:0;padding:6px 0 0;gap:6px}
+.pip-chat .pip-input-bar>.pip-actions{gap:4px}
+.pip-chat .pip-input-bar :is(.pip-attach-btn,.pip-trigger-btn,.pip-privacy-btn){display:inline-flex;align-items:center;justify-content:center;border-radius:9px;width:33px;height:33px;padding:0;color:var(--text-secondary);cursor:pointer;flex-shrink:0}
+.pip-chat .pip-input-bar :is(.pip-attach-btn,.pip-trigger-btn,.pip-privacy-btn) svg{width:17px;height:17px}
+.pip-chat .pip-input-bar .pip-tools-btn{width:auto;gap:7px;font-size:13px;padding-inline:11px;color:var(--text-primary);font-weight:570;background:var(--bg-surface-subtle);border:1px solid var(--border-subtle);box-shadow:none}
+.pip-chat .pip-input-bar :is(.pip-attach-btn,.pip-trigger-btn,.pip-privacy-btn):is(:hover:enabled,[aria-expanded=true]){background:var(--accent-soft);color:var(--pip-ink)}
+.pip-chat .pip-input-bar button:disabled{cursor:default}
+.pip-chat .pip-input-bar .pip-local-label{color:var(--text-secondary);font-size:12px;padding:3px 9px;gap:6px;border-radius:12px;background:var(--bg-surface-subtle)}
+.pip-chat .pip-input-bar .pip-send{height:36px;width:36px;border-radius:12px}
+.pip-chat .pip-send:disabled{opacity:1;color:var(--text-muted);background:var(--bg-surface-hover)}
+.pip-chat .pip-command-popover{max-height:min(320px,45dvh);border-radius:13px}
+.pip-chat .pip-popover-title{font-size:14px}
+.pip-chat .pip-popover-option{padding:8px 12px;border-radius:9px}
+.pip-chat .pip-popover-option-label,.pip-chat .pip-popover-option-detail{font-size:13px}
+.pip-chat .pip-popover-option-detail{color:var(--text-secondary)}
+.pip-chat .pip-popover-option[data-active=true]{background:var(--accent-soft)}
+.pip-preferences.pip-context-details{position:relative;inset:auto;max-height:min(450px,var(--radix-popover-content-available-height));width:min(350px,calc(100vw - 24px));font-size:13px;line-height:1.55;border-radius:13px;padding:16px;z-index:99}
+.pip-preferences.pip-context-details strong{font-size:15px}
+.pip-preferences .pip-privacy-row{padding-block:6px;gap:10px;cursor:pointer}
+.pip-preferences .pip-privacy-row input{width:16px;height:16px;accent-color:var(--accent)}
+.pip-chat .pip-companion-form>div{background:var(--bg-surface)!important;border-color:var(--border-strong)!important;padding-block:9px}
+.pip-chat .pip-companion-form textarea{min-height:32px;padding-bottom:4px}
+@container pip (max-width:660px){
+ .pip-chat .pip-input-bar .pip-local-label,.pip-chat .pip-input-bar .pip-attach-btn span{display:none}
+ .pip-chat .pip-input-bar .pip-tools-btn{padding:0;width:33px}
+ .pip-chat .pip-send-cluster{gap:3px}
+ .pip-chat .pip-model-select{max-width:110px}
+ .pip-chat .pip-input-bar:has(select){flex-wrap:wrap}
+ .pip-chat .pip-input-bar:has(select) .pip-send-cluster{margin-left:auto}
+ .pip-chat .pip-composer{padding:6px 10px 12px}
+ .pip-chat .pip-messages{padding:14px 12px}
+ .pip-chat .pip-avatar{width:28px;height:28px;flex-basis:28px}
+ .pip-chat .pip-row{gap:7px}
+ .pip-chat .pip-user-actions{opacity:1}
+ .pip-chat .pip-user-actions span{display:none}
+ .pip-chat .pip-assistant[data-slot=card]{padding:13px 13px 8px;min-width:0}
+ .pip-chat .pip-copy-btn{gap:4px;padding-inline:5px;font-size:12px}
+ .pip-chat .pip-progress-hours dt{font-size:12px}
+ .pip-chat .pip-progress-hours{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .pip-chat .pip-progress-hours>div{padding:8px}
+ .pip-chat .pip-progress-hours dd{font-size:16px}
+ .pip-chat .pip-input{padding:9px}
+}
+@container pip (max-width:450px){
+ .pip-chat .pip-row-assistant .pip-avatar{display:none}
+ .pip-chat .pip-row-assistant .pip-message-name{color:var(--pip-ink)}
+ .pip-chat .pip-input-bar>.pip-actions{gap:1px}
+ .pip-chat .pip-input-bar :is(.pip-trigger-btn,.pip-privacy-btn,.pip-attach-btn){width:31px;height:33px}
+ .pip-chat .pip-agenda-row{gap:8px;padding:10px}
+ .pip-chat .pip-agenda-row time{padding-right:7px}
+ .pip-chat .pip-agenda-title{font-size:16px}
+ .pip-chat .pip-input textarea{font-size:14px}
+ .pip-chat .pip-user-column{max-width:calc(100% - 70px)}
+ .pip-chat .pip-input-bar .pip-send{width:33px;height:33px}
+ .pip-chat .pip-markdown,.pip-chat .pip-command-result{font-size:14px}
+ .pip-chat .pip-assistant .pip-message-meta{justify-content:flex-start;gap:1px}
+ .pip-chat .pip-snippet pre code{font-size:12.5px}
+ .pip-chat .pip-progress-track>div{font-size:13px}
+}
+@container pip (max-width:335px){
+ .pip-chat .pip-input-bar :is(.pip-trigger-btn,.pip-privacy-btn,.pip-attach-btn){width:27px}
+ .pip-chat .pip-input-bar .pip-send{height:29px;width:29px}
+ .pip-chat .pip-input-bar,.pip-chat .pip-send-cluster{gap:2px}
+ .pip-chat .pip-progress-hours{grid-template-columns:1fr}
+ .pip-chat .pip-progress-hours>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+}
+
+.pip-chat .pip-input textarea:focus-visible{outline:none;box-shadow:none}
+.pip-chat .pip-study-plot .recharts-cartesian-axis-tick text,.pip-chat .pip-study-plot .recharts-cartesian-axis-tick tspan{fill:var(--text-secondary)!important}
+.pip-chat .pip-popover-head{padding:11px 14px}
+.pip-chat .pip-popover-list{overscroll-behavior:contain}
+.pip-chat .pip-popover-footer{font-size:12px}
+.pip-chat .pip-user:not(:has(form,.pip-message-files)) .pip-user-text{color:var(--accent-fg)}
+.pip-chat .pip-input textarea{max-height:min(168px,22dvh)}
+.pip-chat .pip-row-user .pip-user-actions:focus-within{opacity:1}
+@media (hover:none){
+ .pip-chat .pip-user-actions{opacity:1}
+}
+/* The launcher can be much narrower than the surrounding dashboard. */
+.pip-chat-floating{container:mini / inline-size}
+.pip-chat-floating .pip-header{flex-wrap:wrap;gap:7px;padding:9px 12px}
+.pip-chat-floating .pip-header-id{flex-basis:100%}
+.pip-chat-floating .pip-header .pip-actions{width:100%;gap:5px;justify-content:space-between}
+.pip-chat-floating .pip-header .pip-actions .pip-icon{display:inline-flex;flex-shrink:0}
+.pip-chat-floating .pip-header .pip-toggle-btn{font-size:12px;padding-inline:7px}
+.pip-chat-floating .pip-header .pip-muted{font-size:11px}
+.pip-chat-floating .pip-header-id .pip-pet{transform:scale(.8)}
+.pip-chat-floating .pip-header-id h2{font-size:14px}
+.pip-chat-floating .pip-input textarea{font-size:13px}
+@container mini (max-width:315px){
+ .pip-chat-floating .pip-header .pip-actions{flex-wrap:wrap;gap:3px}
+ .pip-chat-floating .pip-header .pip-actions .pip-icon{width:25px}
+}

@@ -221,7 +221,7 @@ export function CompanionInbox({
                     className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                   >
                     <div
-                      className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed transition-shadow ${
+                      className={`pip-companion-bubble max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed transition-shadow ${
                         isHighlighted ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg-surface)]' : ''
                       }`}
                       style={
@@ -256,7 +256,7 @@ export function CompanionInbox({
                       ) : (
                         <Suspense fallback={<div className="whitespace-pre-wrap break-words">{msg.text}</div>}>
                           <div className="pip-companion-markdown">
-                            <AssistantMarkdown text={msg.text} dirAuto />
+                            <AssistantMarkdown text={msg.text} messageId={msg.id} dirAuto />
                           </div>
                         </Suspense>
                       )}
@@ -491,7 +491,7 @@ export function CompanionInbox({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="px-4 py-3 shrink-0"
+        className="pip-companion-form px-4 py-3 shrink-0"
         style={{ borderTop: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
       >
         <div

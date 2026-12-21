@@ -12,6 +12,7 @@ export const commands = {
   find: { kind: 'read', description: 'Find notes, tasks, decks, and practice tests by title.', scope: true },
   agenda: { kind: 'read', description: 'Show sessions and deadlines for a date, optionally filtered by subject.', scope: true },
   progress: { kind: 'read', description: 'Open a progress card with study time, tasks, and syllabus completion.', scope: true },
+  example: { kind: 'read', description: 'Explore a worked physics example with a graph and Python code.', scope: false },
   remember: { kind: 'memory', description: 'Save a preference. Use /remember field: preference.', scope: false },
   forget: { kind: 'memory', description: 'Remove a saved preference. Use /forget field.', scope: false },
   recall: { kind: 'read', description: 'Find matching passages in your saved chats.', scope: false },
@@ -210,6 +211,8 @@ export function executeReadCommand(
   ].filter(({ item }) => matchesSyllabusScope(item, subject, scope));
 
   switch (name) {
+    case 'example':
+      return { text: "## Distance under constant acceleration\nA cart starts from rest and accelerates at **2 m/s²**. How far does it travel in four seconds?\n\nWith zero initial speed, $s = \\tfrac{1}{2}at^2$. Substituting $a=2$ gives $s=t^2$.\n\n| Time (s) | Distance (m) |\n| ---: | ---: |\n| 0 | 0 |\n| 1 | 1 |\n| 2 | 4 |\n| 3 | 9 |\n| 4 | 16 |\n\nThe cart travels **16 m** in four seconds. The graph gets steeper as the cart speeds up.\n\n```python\ndef distance(t, acceleration=2):\n    return 0.5 * acceleration * t**2\n\nfor t in range(5):\n    print(t, distance(t))\n```\n\n> Try it yourself. If you double the travel time, how does the distance change?" };
     case 'help':
       return { text: Object.entries(commands).map(([key, value]) => '/' + key + ' — ' + value.description).join('\n') +
         '\n\nType @ to choose a subject, then optionally choose a unit and chapter. Press Tab to finish choosing.' };

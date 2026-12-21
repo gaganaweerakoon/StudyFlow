@@ -1,9 +1,12 @@
+import { ChartContainer } from '../components/ui/chart';
+import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
+import { useCalendarZone } from '../study/calendarZone';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatHoursMinutesCompact } from '../utils/focusTimerLogic';
 import { scopeReferences, resolveCommandScope, visibleSubjects, type CommandPart } from './commands';
 import { useAssistant } from './AssistantContext';
-import { progressSummary, progressReviewAreas, type ProgressReviewArea } from './progressSummary';
+import { progressSnapshot, progressReviewAreas, type ProgressReviewArea } from './progressSummary';
 import { requestClock } from './workspaceContext';
 
 const hours = (value: number) => value > 0 ? formatHoursMinutesCompact(Math.round(value * 60) * 60) : '0m';
@@ -26,8 +29,9 @@ export function ProgressCard({ initial }: { initial: CommandPart }) {
   const subject = subjects.find(item => item.id === selectedId);
   const scope = choice === undefined && saved.scope ? saved.scope : { subjectId: subject?.id ?? '' };
   const today = requestClock(assistant.settings.timezone).date;
-  const summary = useMemo(() => progressSummary(app, scope, today),
-    [app.subjects, app.tasks, app.sessions, app.focusHistory, scope.subjectId, scope.unitId, scope.chapterId, today]);
+  const {zone} = useCalendarZone();
+  const {summary,week} = useMemo(() => progressSnapshot(app, scope, today,zone),
+    [app.subjects, app.tasks, app.sessions, app.focusHistory, scope.subjectId, scope.unitId, scope.chapterId, today,zone]);
   const [area, setArea] = useState<ProgressReviewArea>('Overview');
   const [review, setReview] = useState<{ key: string; text?: string; error?: string }>();
   const [request, setRequest] = useState<AbortController>();
@@ -67,7 +71,21 @@ export function ProgressCard({ initial }: { initial: CommandPart }) {
       <div><dt>Scheduled this week</dt><dd>{hours(summary.scheduledHours)}</dd></div>
       <div><dt>Logged this week</dt><dd>{hours(summary.recordedHours)}</dd></div>
     </dl>
-    <Completion label="Study time this week" value={summary.recordedHours} total={summary.scheduledHours}
+    {(summary.recordedHours>0||summary.scheduledHours>0)&&<section className="pip-week" aria-label="Weekly study time">
+      <div className="pip-week-key"><span>Planned</span><span>Logged</span></div>
+      <ChartContainer className="pip-study-plot" config={{planned:{label:'Planned'},actual:{label:'Logged'}}}>
+        <BarChart data={week} maxBarSize={24} margin={{top:5,right:6,bottom:0,left:-20}}>
+          <CartesianGrid vertical={false} stroke="var(--border-subtle)" strokeDasharray="3 4"/>
+          <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={3}/>
+          <YAxis unit="h" tickLine={false} axisLine={false}/>
+          <Tooltip formatter={v=>hours(Number(v))} cursor={{fill:'var(--bg-surface-hover)'}}
+            contentStyle={{background:'var(--bg-elevated)',border:'1px solid var(--border-subtle)',borderRadius:9}}/>
+          <Bar dataKey="planned" name="Planned" fill="var(--chart-planned)" radius={[4,4,0,0]} isAnimationActive={false}/>
+          <Bar dataKey="actual" name="Logged" fill="var(--accent)" radius={[4,4,0,0]} isAnimationActive={false}/>
+        </BarChart>
+      </ChartContainer>
+    </section>}
+    <Completion label="Study time this week"  value={summary.recordedHours} total={summary.scheduledHours}
       text={summary.scheduledHours ? `${hours(summary.recordedHours)} of ${hours(summary.scheduledHours)}` : 'No study time scheduled'} />
     <Completion label="Syllabus topics" value={summary.completedTopics} total={summary.totalTopics} />
     <Completion label={scope.unitId ? 'Tasks in this subject' : 'Tasks'} value={summary.completedTasks} total={summary.totalTasks} />

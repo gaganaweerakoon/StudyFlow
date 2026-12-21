@@ -1,3 +1,6 @@
+import { ChatBubble, BubbleHeader, ScheduleReply } from './ChatBubble';
+import { SquareSlash } from 'lucide-react';
+import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/popover';
 import { ChartNoAxesCombined, ListChecks, CircleHelp, Settings2 as SetupIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { readProfile } from './portrait/profile';
@@ -83,7 +86,7 @@ import {
 import { isImeComposingEvent } from './pipComposerLogic';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
-import { useAssistant, type ChatMessage } from './AssistantContext';
+import { useAssistant, type ChatMessage, type Conversation } from './AssistantContext';
 import type { WorkspaceEdit } from './workspaceEdit';
 import {
   formatAttachmentMeta,
@@ -115,8 +118,20 @@ import {
   UserChatAvatar,
 } from './components/PipChatPrimitives';
 import './assistant.css';
+import './chat.css';
 
 export { PetFace, pipState };
+
+// Derive a meaningful label for saved local threads without renaming a user's chats.
+function displayTitle(chat:Conversation) {
+  if(chat.title!=='New chat'||chat.titleSource==='manual'||chat.titleSource==='ai')return chat.title;
+  const command=chat.messages[1]?.readScope?.name;
+  const labels:Partial<Record<keyof typeof commands,string>>={
+    agenda:'Study agenda',due:'Upcoming deadlines',tasks:'Task list',example:'Motion under constant acceleration',
+    progress:'Study progress',syllabus:'Syllabus',help:'Pip commands',find:'Workspace search',
+  };
+  return command?labels[command]??chat.title:chat.title;
+}
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
@@ -203,7 +218,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     if (!q) return assistant.conversations;
     return assistant.conversations.filter(
       (chat) =>
-        chat.title.toLowerCase().includes(q) ||
+        displayTitle(chat).toLowerCase().includes(q) ||
         chat.messages.some((m) => m.text.toLowerCase().includes(q)),
     );
   }, [assistant.conversations, historyQuery]);
@@ -477,11 +492,13 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const nextPicker = nextScope && nextScope.chatId === assistant.active.id && nextScope.caret <= cursorIndex &&
     assistant.draft.trim() && !/[@#\n]/.test(assistant.draft.slice(nextScope.caret, cursorIndex))
     ? nextScope : undefined;
+  const [browse,setBrowse]=useState(false);
+  useEffect(()=>setBrowse(false),[assistant.draft,assistant.activeId,assistant.pipTab]);
   const popover = useMemo(
     () =>
       buildComposerPopover({
-        draft: assistant.draft,
-        cursorIndex,
+        draft: browse?'/':assistant.draft,
+        cursorIndex:browse?1:cursorIndex,
         subjects: app.subjects,
         resolved: canonicalDraft.resolved,
         channelCounts,
@@ -489,10 +506,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         nextScope: nextPicker?.mode,
         nextScopeStart: nextPicker?.caret,
       }),
-    [assistant.draft, cursorIndex, app.subjects, canonicalDraft.resolved, channelCounts, forceSubjectPicker, nextPicker],
+    [browse,assistant.draft, cursorIndex, app.subjects, canonicalDraft.resolved, channelCounts, forceSubjectPicker, nextPicker],
   );
   const popoverKey = popover ? `${popover.mode}:${popover.replaceStart}:${popover.query}` : '';
   const showPopover = Boolean(popover && dismissedPopoverKey !== popoverKey);
+  useEffect(()=>{
+    if (!showPopover) return;
+    function close(e:PointerEvent){
+      if(e.target instanceof Node && !popoverRef.current?.contains(e.target) && !input.current?.contains(e.target)
+        && !(e.target instanceof Element && e.target.closest('.pip-trigger-btn'))){setDismissedPopoverKey(popoverKey);setBrowse(false)}
+    }
+    document.addEventListener('pointerdown',close);
+    return ()=>document.removeEventListener('pointerdown',close);
+  },[showPopover,popoverKey]);
   const activeMenuIndex =
     popover && popover.items.length > 0
       ? menuCursor.key === popoverKey
@@ -745,7 +771,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         if (entry) before = removeMentionTokenFromText(before, 'title' in entry ? entry.title : entry.name, entry.id);
       }
     }
-    const after = currentDraft.slice(item.replaceEnd);
+    const end=browse && item.mode==='command' ? (currentDraft.match(/^\/[a-z]*(?=\s|$)/i)?.[0].length??0) : item.replaceEnd;
+    setBrowse(false);
+    const after = currentDraft.slice(end);
     const needsLeadingSpace =
       before.length > 0 && !/\s$/.test(before) && !item.insertText.startsWith('/');
     const spacer = needsLeadingSpace ? ' ' : '';
@@ -782,6 +810,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   }
 
   function insertTriggerChar(char: '@' | '#') {
+    setBrowse(false);
     const el = input.current;
     const start = el?.selectionStart ?? assistant.draft.length;
     const end = el?.selectionEnd ?? assistant.draft.length;
@@ -927,18 +956,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const petName = readProfile(app.preferences.pipProfile).name;
   const headerTitle =
     assistant.active.messages.length > 0 && assistant.active.title
-      ? assistant.active.title
+      ? displayTitle(assistant.active)
       : petName;
 
   const isCompanionTab = assistant.pipTab === 'companion';
-  const localStart = !floating && editionCaps.directGeminiKey && (!configured || !assistant.online);
+  const localComposer = editionCaps.directGeminiKey && (!configured || !assistant.online);
+  const localStart = !floating && localComposer;
   const shortcuts = [
     {icon:CalendarClock, title:"Today's agenda", command:'/agenda'},
     {icon:ListChecks, title:'Upcoming deadlines', command:'/due this week'},
     {icon:ChartNoAxesCombined, title:'Study progress', command:'/progress'},
     {icon:BookOpen, title:'Browse syllabus', command:'/syllabus'},
   ];
-  const canRead = assistant.includeContext;
+  const canRead = assistant.includeContext && assistant.pipPrivacy.study;
 
 
   return (
@@ -1195,13 +1225,13 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         className="pip-history-thread"
                         aria-current={chat.id === assistant.activeId ? 'true' : undefined}
                         disabled={assistant.busy}
-                        title={chat.title}
+                        title={displayTitle(chat)}
                         onClick={() => {
                           assistant.switchChat(chat.id);
                           if (floating) setHistoryOpen(false);
                         }}
                       >
-                        <span className="pip-history-title">{chat.title}</span>
+                        <span className="pip-history-title">{displayTitle(chat)}</span>
                         {chat.messages.length > 0 && (
                           <span className="pip-history-count tabular-nums">
                             {Math.ceil(chat.messages.length / 2)}{' '}
@@ -1215,12 +1245,12 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                             type="button"
                             className="pip-icon"
                             disabled={assistant.busy}
-                            aria-label={`Rename ${chat.title}`}
+                            aria-label={`Rename ${displayTitle(chat)}`}
                             title="Rename chat"
                             onClick={() => {
                               setConfirmDeleteId(null);
                               setRenamingId(chat.id);
-                              setRenameDraft(chat.title);
+                              setRenameDraft(displayTitle(chat));
                             }}
                           >
                             <Pencil size={12} />
@@ -1229,7 +1259,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                             type="button"
                             className="pip-icon"
                             disabled={assistant.busy}
-                            aria-label={`Delete ${chat.title}`}
+                            aria-label={`Delete ${displayTitle(chat)}`}
                             title="Delete chat"
                             onClick={() => {
                               setRenamingId(null);
@@ -1481,7 +1511,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   return (
                     <div key={message.id} className="pip-row pip-row-user">
                       <div className="pip-user-column">
-                        <article className="pip-message pip-user" aria-label={userDisplayName}>
+                        <ChatBubble side="user" label={userDisplayName}>
                           {msgAttachments.length > 0 && (
                             <div className="pip-message-files">
                               {msgAttachments.map((file, idx) => (
@@ -1546,7 +1576,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                             </p>
                           )}
 
-                        </article>
+                        </ChatBubble>
 
                         {!isEditingThisUser && !assistant.busy && (
                           <div className="pip-user-actions">
@@ -1574,30 +1604,20 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 }
 
                 const bubbles = message.state === 'complete' ? replyBubbles(message.text) : [message.text];
-                const result = message.localCommand ? commandResultLines(message.text, message.commandLinks ?? []) : undefined;
+                const result = message.localCommand && message.readScope?.name!=='example' ? commandResultLines(message.text, message.commandLinks ?? []) : undefined;
                 const resultLinks = result?.remaining ?? message.commandLinks ?? [];
                 return (
                   <div key={message.id} className="pip-row pip-row-assistant">
                     <PipChatAvatar working={message.state === 'streaming'} />
 
                     <div className="pip-assistant-batch">
-                    <article className="pip-message pip-assistant" aria-label={petName}>
-                      <div className="pip-message-header">
-                        <span className="pip-message-name">
-                          {petName}
-                          {message.pipRoute === 'local'
-                            ? ' · Local only'
-                            : message.pipRoute === 'gemini'
-                              ? ' · Gemini online'
-                              : ''}
-                        </span>
-                        {message.state === 'streaming' && (
-                          <span className="pip-streaming-hint">Thinking…</span>
-                        )}
-                      </div>
-
+                    <ChatBubble side="assistant" label={petName}>
+                      <BubbleHeader name={petName} route={message.pipRoute} streaming={message.state==='streaming'} />
                       {message.readScope?.name === 'progress' ? (
-                        <ProgressCard initial={message.readScope} />
+                        canRead ? <ProgressCard initial={message.readScope} /> :
+                          <p role="status">Study data access is paused. Enable it to see current progress.</p>
+                      ) : result && message.readScope?.name==='agenda' ? (
+                        <ScheduleReply lines={result.lines} renderLink={commandLink}/>
                       ) : result ? (
                         <div className="pip-command-result">
                           {result.lines.map((line, index) => (
@@ -1849,8 +1869,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           </button>
                         </div>
                       )}
-                    </article>
-                    {bubbles.slice(1).map((bubble, index) => <div key={index} className="pip-message pip-assistant pip-follow-up">
+                    </ChatBubble>
+                    {bubbles.slice(1).map((bubble, index) => <ChatBubble key={index} side="assistant" label={petName} follow>
                       <div className="pip-markdown">
                         <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
                           <AssistantMarkdown
@@ -1870,7 +1890,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           />
                         </Suspense>
                       </div>
-                    </div>)}
+                    </ChatBubble>)}
                     </div>
                   </div>
                 );
@@ -1897,7 +1917,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           {/* Docked Composer + Dismissible Failed-Attempt Tray */}
           <form className="pip-composer" onSubmit={submit}>
             <div className="pip-composer-inner">
-              {editionCaps.localBackupImport && <RecoveryButton />}
+
               {/* Dismissible Failed Messages Tray (never saved in chat history) */}
               {activeFailedAttempts.length > 0 && (
                 <div className="pip-failed-tray" aria-live="polite" aria-label="Failed messages">
@@ -2079,7 +2099,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               )}
 
               {/* Elevated Studio Composer Card */}
-              <div className="pip-input">
+              <div className="pip-input" role="group" aria-label="Message composer">
                 {showPopover && popover && (
                   <div
                     ref={popoverRef}
@@ -2089,7 +2109,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       <div className="min-w-0">
                         <div className="pip-popover-title" title={popover.title}>{popover.title}</div>
                         {popover.subtitle && (
-                          <div className="pip-popover-subtitle">{popover.subtitle}</div>
+                          <div className="pip-popover-subtitle">{browse&&assistant.draft?"Choose a command for your draft":popover.subtitle}</div>
                         )}
                       </div>
                       <div className="pip-popover-head-actions">
@@ -2111,7 +2131,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           className="pip-icon"
                           aria-label="Close picker"
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => { setNextScope(undefined); setDismissedPopoverKey(popoverKey); }}
+                          onClick={() => { setNextScope(undefined); setDismissedPopoverKey(popoverKey); setBrowse(false); }}
                         >
                           <X size={13} />
                         </button>
@@ -2187,13 +2207,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : localStart ? 'Type / for commands, @ for subjects or # for tools…' : `Ask ${petName} anything, type / for commands, @ for subjects, # for #tasks / #goals…`
+                      : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
                   }
                   rows={1}
                   value={assistant.draft}
                   onChange={(event) => {
-                    const value = event.target.value;
-                    const caret = event.target.selectionStart ?? value.length;
+                    const prefix=browse && !assistant.draft && /^[a-z]/i.test(event.target.value) ? '/' : '';
+                    const value = prefix + event.target.value;
+                    const caret = prefix.length + (event.target.selectionStart ?? event.target.value.length);
                     if (!nextPicker || value.slice(0, nextPicker.caret) !== assistant.draft.slice(0, nextPicker.caret)) {
                       setNextScope(undefined);
                       const beforeCaret = value.slice(0, caret);
@@ -2227,7 +2248,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         }
                         setNextScope(undefined);
                         setDismissedPopoverKey(popoverKey);
-                        if (popover.query === '' && assistant.draft.slice(popover.replaceStart, popover.replaceEnd) === '@') {
+                        setBrowse(false);
+                        if (!browse && popover.query === '' && assistant.draft.slice(popover.replaceStart, popover.replaceEnd) === '@') {
                           assistant.setDraft(assistant.draft.slice(0, popover.replaceStart) + assistant.draft.slice(popover.replaceEnd));
                           setCursorIndex(popover.replaceStart);
                           requestAnimationFrame(() => input.current?.setSelectionRange(popover.replaceStart, popover.replaceStart));
@@ -2282,10 +2304,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 )}
                 <div className="pip-input-bar">
                   <div className="pip-actions">
-                    <button type="button" className="pip-attach-btn" aria-haspopup="dialog"
+                    <Button variant="outline" size="sm" type="button" className="pip-attach-btn pip-tools-btn"  aria-haspopup="dialog"
                       aria-label="Study Tools" title="Study Tools" onClick={() => setStudyOpen({ chat: assistant.activeId })}>
                       <BookOpen size={15} />{!floating && <span>Study Tools</span>}
-                    </button>
+                    </Button>
                     <input
                       ref={picker}
                       type="file"
@@ -2300,15 +2322,32 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <button
                       type="button"
                       className="pip-attach-btn"
-                      title="Attach PDF, Word doc, PowerPoint, Markdown, CSV, TXT, code, or image"
+                      title={configured?'Attach a document or image':'Set up Gemini to attach a file'}
                       aria-label="Attach PDF, document, or image"
                       disabled={!configured || assistant.busy || processing || !assistant.available}
                       onClick={() => picker.current?.click()}
                     >
                       <Paperclip size={15} />
-                      {!floating && <span>Attach</span>}
+
                     </button>
 
+                    <Button type="button" size="icon-sm" variant="ghost" className="pip-trigger-btn"
+                      aria-label="Browse commands" title="Browse commands (/)"
+                      aria-expanded={showPopover && popover?.mode==='command'}
+                      onMouseDown={e=>e.preventDefault()}
+                      onClick={()=>{
+                        if(showPopover&&popover?.mode==='command'){
+                          setDismissedPopoverKey(popoverKey);
+                          setBrowse(false);
+                          return;
+                        }
+                        setNextScope(undefined);
+                        setForceSubjectPicker(false);
+                        setDismissedPopoverKey('');
+                        setMenuCursor({key:'',index:0});
+                        setBrowse(true);
+                        input.current?.focus();
+                      }}><SquareSlash size={16}/></Button>
                     <button
                       type="button"
                       className="pip-trigger-btn"
@@ -2331,6 +2370,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       <Hash size={14} />
                     </button>
 
+                    {editionCaps.localBackupImport && <RecoveryButton compact/>}
                     {hasImage && (
                       <select
                         aria-label="Image detail"
@@ -2345,7 +2385,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       </select>
                     )}
 
-                    {localStart ? <span className="pip-local-label" role="status">Local commands</span> : editionCaps.directGeminiKey ? (
+                    {localComposer ? <span className="pip-local-label" role="status" title="Workspace commands run on this device">Local</span> : editionCaps.directGeminiKey ? (
                       <>
                         <span role="status"  className="pip-muted" title={pipGuidance}>
                           {pipStatus}
@@ -2391,11 +2431,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
                   {/* Right Cluster: Compact Model Selector beside Send/Stop */}
                   <div className="pip-send-cluster">
-                    <details key={assistant.active.id} className="pip-context-popover">
-                      <summary title="Context & privacy controls" aria-label="Context and privacy controls">
+                    <Popover key={assistant.active.id}>
+                      <PopoverTrigger asChild><Button type="button" variant="ghost" size="icon-sm" className="pip-privacy-btn" title="Context & privacy controls" aria-label="Context and privacy controls">
                         <ShieldCheck size={15} />
-                      </summary>
-                      <div className="pip-context-details">
+                      </Button></PopoverTrigger>
+                      <PopoverContent side="top" align="end" collisionPadding={12} sideOffset={10} className="pip-context-details pip-preferences" aria-label="Context and privacy">
                         <strong>Context &amp; privacy</strong>
                         <p>
                           {editionCaps.pipContextReview
@@ -2451,8 +2491,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                             <pre>{assistant.context.text}</pre>
                           </details>
                         )}
-                      </div>
-                    </details>
+                      </PopoverContent>
+                    </Popover>
                     {configured && (
                       <select
                         aria-label="Select Gemini chat model"
