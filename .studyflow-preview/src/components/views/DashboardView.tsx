@@ -1,3 +1,5 @@
+import { usePhone } from '../shell/usePhone';
+import { ListChecks } from 'lucide-react';
 import {dailyTimeline} from '../../utils/workspaceMetrics';
 import {Button} from '../ui/button'
 import {Tabs,TabsList,TabsTrigger} from '../ui/tabs'
@@ -75,6 +77,8 @@ export const DashboardView: React.FC = () => {
     toggleTaskStatus,
   } = useApp();
 
+  const phone = usePhone();
+  const [showProgress,setShowProgress] = useState(false);
   const [chartRange, setChartRange] = useState<RangeKey>('weekly');
 
 
@@ -300,10 +304,10 @@ export const DashboardView: React.FC = () => {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  <CalendarDays aria-hidden="true"/>Today&apos;s Study Schedule
+                  <CalendarDays aria-hidden="true"/> {phone ? 'Schedule' : "Today’s Study Schedule"}
                 </h2>
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  {wallDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {todaySessions.length} {todaySessions.length === 1 ? 'session' : 'sessions'} remaining
+                  {!phone && wallDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })+' · '}{todaySessions.length} {todaySessions.length === 1 ? 'session' : 'sessions'} remaining
                 </p>
               </div>
               <Button variant="ghost" size="sm" data-link="panel"
@@ -608,6 +612,9 @@ export const DashboardView: React.FC = () => {
   const orderedIds = dashboardWidgets.map((w) => w.id);
   const fullWidthIds = new Set(['kpi_strip', 'planned_actual_chart']);
 
+  const progressIds = new Set([...fullWidthIds, 'subject_progress', 'ai_insight']);
+  const shownIds = phone ? orderedIds.filter(id=>progressIds.has(id)===showProgress) : orderedIds;
+
   return (
     <div className="sf-dashboard space-y-4 pb-24">
       {/* Greeting Header */}
@@ -615,7 +622,7 @@ export const DashboardView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
             <Calendar className="w-3.5 h-3.5" />
-            <span>{wallDate.toLocaleDateString(undefined, { dateStyle: 'full' })}</span>
+            <span>{wallDate.toLocaleDateString(undefined, phone ? {weekday:'short', month:'short', day:'numeric'} : { dateStyle: 'full' })}</span>
           </div>
           <h1 className="font-display text-[22px] font-semibold tracking-tight text-[var(--text-primary)] mt-0.5">
             {getTimeOfDayGreeting()}, {extractFirstName(preferences.name)}
@@ -628,6 +635,23 @@ export const DashboardView: React.FC = () => {
         </div>
       </div>
 
+      {phone && <>
+        <section className="phone-day" aria-label="Today at a glance">
+          <button type="button" onClick={()=>setRoute('focus')}>
+            <Timer/>Focus today<strong>{Math.floor(dailyStudyMinutes/60)}h {dailyStudyMinutes%60}m</strong>
+          </button>
+          <button type="button" onClick={()=>setRoute('tasks')}>
+            <ListChecks/>Open tasks<strong>{pendingTasks}</strong>
+          </button>
+          <button type="button" onClick={()=>setRoute('planner')}>
+            <CalendarDays/>Blocks left<strong>{todaySessions.length}</strong>
+          </button>
+        </section>
+        <div className="phone-switch" role="group" aria-label="Dashboard view">
+          <button type="button" aria-pressed={!showProgress} onClick={()=>setShowProgress(false)}>Today</button>
+          <button type="button" aria-pressed={showProgress} onClick={()=>setShowProgress(true)}>Progress</button>
+        </div>
+      </>}
       {(preferences.onboarding==='complete' || preferences.googleAccount) && (!subjects.length || !sessions.length || !notes.length) && <section className="rounded-xl p-4 space-y-2" style={surfaceStyle}>
         <h2 className="font-semibold">Set up your workspace</h2>
         <div className="flex flex-wrap gap-4">{([
@@ -636,14 +660,16 @@ export const DashboardView: React.FC = () => {
       </section>}
       {/* Render full-width sections and paired grid sections cleanly following user widget order */}
       <div className="space-y-4">
+        {phone && !shownIds.some(isVisible) && dashboardWidgets.some(w=>w.visible) &&
+          <p className="text-sm">Use Customize to add widgets to this view.</p>}
         {!dashboardWidgets.some(w=>w.visible)&&<Button variant="outline" onClick={resetDashboardWidgets}>Restore dashboard widgets</Button>}
-        {orderedIds
+        {shownIds
           .filter((id) => fullWidthIds.has(id))
           .sort((a, b) => widgetOrder(a) - widgetOrder(b))
           .map((id) => renderSection(id))}
 
         <div className="lower-widgets grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {orderedIds
+          {shownIds
             .filter((id) => !fullWidthIds.has(id))
             .sort((a, b) => widgetOrder(a) - widgetOrder(b))
             .map((id) => renderSection(id))}

@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { revealScroll } from '../ui/quietScroll';
 import { DropdownMenu } from 'radix-ui';
 import { Button } from '../ui/button';
@@ -108,6 +109,8 @@ export const GoalsView: React.FC = () => {
     [],
   );
 
+  const phone = usePhone();
+  const [filtersOpen,setFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<GoalViewMode>(initialPrefs.viewMode);
   const [categoryFilter, setCategoryFilter] = useState<string>(initialPrefs.categoryFilter);
   const [subjectFilter, setSubjectFilter] = useState<string>(initialPrefs.subjectFilter);
@@ -820,13 +823,16 @@ export const GoalsView: React.FC = () => {
         </div>
       </section>
     </WorkDialog>}
-    <WorkHeader title="Goals & Targets" summary={<><b>{goals.length-achievedHistory.length}</b> active <span>·</span> <b>{achievedHistory.length}</b> completed</>}
+    <WorkHeader kind="goals" title="Goals & Targets" summary={<><b>{goals.length-achievedHistory.length}</b> active <span>·</span> <b>{achievedHistory.length}</b> completed</>}
       action="New goal" onCreate={()=>setActiveModal('create_goal')}>
       <Modes label="Goals view mode" choices={[['cards','Cards',LayoutGrid],['list','List',List]]}
         value={viewMode} onChange={v=>setViewMode(v as GoalViewMode)}/>
       <Button variant="outline" onClick={showAnalytics} aria-controls="goal-analytics"><ChartColumn/>Analytics</Button>
     </WorkHeader>
-    <div className="work-filter">
+    {phone && <Button className="phone-filter" variant="outline" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>
+      {filtersOpen?'Hide filters':hasActiveFilters?'Edit active filters':'Search and filter'} · {filteredGoals.length} of {goals.length} goals
+    </Button>}
+    {(!phone || filtersOpen) && <div className="work-filter">
       <div className="work-scope">
         <div role="group" aria-label="Filter goals by status">
           {STATUS_TABS.map(tab=><Button key={tab.id} variant="ghost" aria-pressed={statusFilter===tab.id}
@@ -855,7 +861,7 @@ export const GoalsView: React.FC = () => {
         </ChoiceSelect>
         {hasActiveFilters&&<Button size="sm" variant="ghost" onClick={clearAllFilters}><X/>Clear filters</Button>}
       </div>
-    </div>
+    </div>}
     {!filteredGoals.length?<Card className="work-empty">
       <Trophy/><strong>{goals.length?'No goals match your filters':'No goals yet'}</strong>
       <p>{goals.length?'Try another subject or category.':'Create a study target and add milestones or linked tasks.'}</p>

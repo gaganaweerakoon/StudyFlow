@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import {Popover,PopoverContent,PopoverTrigger} from '../ui/popover';
 import {Ellipsis,X} from 'lucide-react';
 import {ExamSubjects,Topics,examFields,linked,labelFor} from './ExamFields';
@@ -69,10 +70,10 @@ export const ExamsView: React.FC = () => {
   return (
     <div className="work learning fc-library exam-library pb-6">
       <header className="work-header">
-        <div>
+        <PhoneIntro kind="exams">
           <h1>Exams</h1>
           <p><b>{visible.length}</b> {visible.length===1?'exam':'exams'} · Schedule and preparation</p>
-        </div>
+        </PhoneIntro>
         <div className="work-actions">
           <Button variant="outline" onClick={() => setSyllabusOpen(true)}><FileText />Import syllabus</Button>
           <Button variant="outline" onClick={() => setRoute('practice')}><ClipboardCheck />Practice Tests</Button>

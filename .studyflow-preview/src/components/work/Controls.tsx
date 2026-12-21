@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import React, {useLayoutEffect, useRef} from 'react'
 import { Plus, Search, ChevronDown, X, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/button'
@@ -14,11 +15,11 @@ export function Modes({label,choices,value,onChange}:{label:string,choices:Choic
   </Tabs>
 }
 
-export function WorkHeader({title,summary,children,action,onCreate}:{
-  title:string,summary:React.ReactNode,children:React.ReactNode,action:string,onCreate:()=>void
+export function WorkHeader({kind,title,summary,children,action,onCreate}:{
+  kind:'tasks'|'goals',title:string,summary:React.ReactNode,children:React.ReactNode,action:string,onCreate:()=>void
 }){
   return <header className="work-header">
-    <div><h1>{title}</h1><p>{summary}</p></div>
+    <PhoneIntro kind={kind}><h1>{title}</h1><p>{summary}</p></PhoneIntro>
     <div className="work-actions">{children}<Button onClick={onCreate}><Plus/>{action}</Button></div>
   </header>
 }

@@ -1,3 +1,5 @@
+import { isPhone, usePhone } from '../shell/usePhone';
+import { PhoneIntro } from '../shell/PhoneIntro';
 import {PlannerNavigator} from '../planner/PlannerNavigator'
 import {PlannerSubjects} from '../planner/PlannerSubjects'
 import {Button} from '../ui/button'
@@ -68,7 +70,7 @@ import {
 
 function initialMode(): PlannerMode {
   const tab=location.hash.split('/')[1]
-  return tab==='day'||tab==='month'||tab==='agenda'?tab:'week'
+  return tab==='day'||tab==='week'||tab==='month'||tab==='agenda'?tab:isPhone()?'day':'week'
 }
 
 export const PlannerView: React.FC = () => {
@@ -309,16 +311,17 @@ export const PlannerView: React.FC = () => {
     observer.observe(header);
     return () => observer.disconnect();
   }, [viewMode]);
+  const phone = usePhone();
   const [scale, setScale] = useState(1);
-  const hourHeight = (fitHeight || DEFAULT_HOUR_HEIGHT) * scale;
+  const hourHeight = Math.max(phone && viewMode==='day' ? 48 : 0,(fitHeight || DEFAULT_HOUR_HEIGHT) * scale);
   const anchor = useRef<{hour:number, y:number} | null>(null);
   React.useLayoutEffect(() => {
     const el = gridScrollRef.current;
     if (!el) return;
-    if (scale === 1) el.scrollTop = 0;
+    if (scale === 1) el.scrollTop = phone && viewMode==='day' ? Math.max(0, Math.floor(currentHourFloat)-3)*hourHeight : 0;
     else if (anchor.current) el.scrollTop = anchor.current.hour * hourHeight - anchor.current.y;
     anchor.current = null;
-  }, [hourHeight, scale, viewMode]);
+  }, [hourHeight, scale, viewMode, phone]);
 
   React.useLayoutEffect(() => {
     const el = gridScrollRef.current;
@@ -803,10 +806,10 @@ export const PlannerView: React.FC = () => {
   return (
     <div className="planner" data-reduced-motion={reduceMotion}>
       <div className="planner-toolbar">
-        <div className="pl-title">
+        <PhoneIntro kind="planner" className="pl-title">
           <h1>Study Planner</h1>
           <p><b>{weekSummary.totalStudyHours}h</b> planned this week · <b>{weekSummary.completedCount}</b> completed</p>
-        </div>
+        </PhoneIntro>
         <div className="pl-tools">
           <div className="pl-step">
             <Button variant="ghost" size="icon-sm" aria-label={`Previous ${viewMode}`} onClick={()=>handleStep(-1)}><ChevronLeft/></Button>

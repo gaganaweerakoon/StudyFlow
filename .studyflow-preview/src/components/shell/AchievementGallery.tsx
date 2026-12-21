@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { Button } from '../ui/button';
 import { Finder, ChoiceSelect } from '../work/Controls';
 import { Filter, Timer, SearchX } from 'lucide-react';
@@ -194,12 +195,12 @@ export function AchievementGallery() {
       data-motion={preferences.reducedMotion ? 'off' : 'on'}
     >
       <header className="work-header">
-        <div>
+        <PhoneIntro kind="achievements">
           <h1>Achievements</h1>
           <p>
             <b>{medals}/29</b> medals · <b>{c.recent.length - medals}/2</b> trophies · <b>{c.gifts.size}/10</b> rewards
           </p>
-        </div>
+        </PhoneIntro>
         <Button variant="outline" aria-pressed={!c.display.muted} onClick={() => c.customize({ muted: !c.display.muted })}>
           {c.display.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} Sound {c.display.muted ? 'off' : 'on'}
         </Button>

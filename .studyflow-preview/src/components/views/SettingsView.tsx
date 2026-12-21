@@ -1,3 +1,5 @@
+import { usePhone } from '../shell/usePhone';
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -240,6 +242,7 @@ export const SettingsView: React.FC = () => {
     const timer=setTimeout(()=>target.classList.remove('pref-located'),1450);
     return ()=>{clearTimeout(timer);target.classList.remove('pref-located')};
   },[destination]);
+  const phone = usePhone();
   const chosen=SECTIONS.find(s=>s.id===section)!;
   const [hex,setHex]=useState(accentColor);
   useEffect(()=>setHex(accentColor),[accentColor]);
@@ -247,16 +250,20 @@ export const SettingsView: React.FC = () => {
   return (
     <div className="work sf-prefs" ref={root}>
       <header className="work-header">
-        <div><h1>Settings</h1><p>Personalize your StudyFlow workspace.</p></div>
+        <PhoneIntro kind="settings"><h1>Settings</h1><p>Personalize your StudyFlow workspace.</p></PhoneIntro>
         <SettingsSearch navigate={go}/>
       </header>
       <div className="pref-grid">
-        <nav aria-label="Settings categories">
+        {phone ? <label className="phone-category">
+          <chosen.icon/><select aria-label="Settings categories" value={section} onChange={e=>go(e.target.value as SettingsSection)}>
+            {SECTIONS.map(({id,label})=><option key={id} value={id}>{label}{id==='updates'&&update.availableUpdate?' · New':''}</option>)}
+          </select>
+        </label> : <nav aria-label="Settings categories">
           {SECTIONS.map(({id,label,icon:Icon})=>
             <Button key={id} variant="ghost" aria-current={section===id?'page':undefined} onClick={()=>go(id)}>
               <Icon/>{label}{id==='updates'&&update.availableUpdate&&<span>New</span>}
             </Button>)}
-        </nav>
+        </nav>}
         <div className="pref-panel" key={section} role="region" aria-label={chosen.label+' settings'}>
           {section==='general'&&<>
             <PrefCard id="profile" icon={UserRound} title="Workspace profile">

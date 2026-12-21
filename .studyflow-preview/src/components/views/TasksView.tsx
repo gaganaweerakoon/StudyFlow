@@ -1,4 +1,4 @@
-import { usePhone } from '../shell/PhoneNavigation';
+import { usePhone } from '../shell/usePhone';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
@@ -335,7 +335,7 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
     <div className="work work-tasks">
       {!subjectScope && desktopSession?.sync && <SharedStudy client={desktopSession.sync.study}/>}
       {deletionNotice && <p role="status">{deletionNotice}</p>}
-      <WorkHeader title="Tasks" action="New task" onCreate={()=>setActiveModal('create_task')}
+      <WorkHeader kind="tasks" title="Tasks" action="New task" onCreate={()=>setActiveModal('create_task')}
         summary={<><b>{tasks.length-completed}</b> open <span>·</span> <b>{completed}</b> completed</>}>
         <Modes label="Task view mode" value={layout} onChange={v=>setLayout(v as TasksLayout)}
           choices={[['list','List',List],['kanban','Board',Columns3],['calendar','Calendar',CalendarDays]]}/>

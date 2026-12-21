@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { formatChartValue } from '../../utils/chartValue';
 import { focusCredits } from '../../utils/focusCredits';
 import { DailyTimeline } from './DailyTimeline';
@@ -187,7 +188,7 @@ export const AnalyticsView: React.FC = () => {
   return (
     <div className="work insights">
       <header className="work-header">
-        <div><h1>Analytics</h1><p>{subjectFilter==='all'?'All subjects':subjects.find(s=>s.id===subjectFilter)?.name} · {view==='Results'?'Recall and exam scores':allDates?'All dates':view==='History'?'Session history':view==='Patterns'?'Study patterns':'Study overview'}</p></div>
+        <PhoneIntro kind="analytics"><h1>Analytics</h1><p>{subjectFilter==='all'?'All subjects':subjects.find(s=>s.id===subjectFilter)?.name} · {view==='Results'?'Recall and exam scores':allDates?'All dates':view==='History'?'Session history':view==='Patterns'?'Study patterns':'Study overview'}</p></PhoneIntro>
         <div className="work-actions">
           {view!=='Results'&&!allDates&&<Modes label="Reporting period" choices={[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']]} value={dateRange} onChange={v=>setDateRange(v as typeof dateRange)}/>}
           <ChoiceSelect icon={BookOpen} label="Filter analytics by subject" value={subjectFilter} onChange={setSubjectFilter}>

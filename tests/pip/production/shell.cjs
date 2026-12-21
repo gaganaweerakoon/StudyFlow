@@ -120,7 +120,7 @@ module.exports = async ({page,click,read,assert}) => {
     const nav = page.getByRole('navigation',{name:'StudyFlow'});
     assert.equal(await nav.getByRole('button').count(),5);
     assert.ok(await nav.getByRole('button').evaluateAll(buttons=>buttons.every(b=>b.offsetHeight>=44 && b.offsetWidth>=44)));
-    assert.ok(await page.locator('.phone-quick button').evaluateAll(buttons=>buttons.length===4 && buttons.every(b=>b.offsetHeight>=44)));
+    assert.ok(await page.locator('.phone-quick button').evaluateAll(buttons=>buttons.length===4 && buttons.every(b=>b.offsetHeight>=44 && b.offsetHeight<=54)));
     assert.ok(await page.locator('.pip-messages').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     assert.ok(await page.locator('.pip-input').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
@@ -165,11 +165,49 @@ module.exports = async ({page,click,read,assert}) => {
   await tab('Home');
   await page.locator('.dash-heading').waitFor();
   await capture('home-phone');
+  await page.locator('.phone-switch').getByText('Progress').click();
+  await page.locator('.sf-dashboard .metrics').waitFor();
+  await page.locator('.phone-switch').getByText('Today').click();
   await tab('Open navigation menu');
   await capture('more-phone');
   await page.getByRole('dialog',{name:'More in StudyFlow'}).getByText('Notes',{exact:true}).click();
   await page.locator('.sf-workspace[data-screen=notes]').waitFor();
   await capture('notes-phone');
+  const destinations = [
+    ['Planner','planner'],['Subjects','subjects'],['Flashcards','flashcards'],['Practice tests','practice'],
+    ['Exams','exams'],['Goals','goals'],['Analytics','analytics'],['Study lab','lab'],
+    ['Achievements','achievements'],['Settings','settings']
+  ];
+  for (const [label,screen] of destinations) {
+    await tab('Open navigation menu');
+    const option=page.getByRole('dialog',{name:'More in StudyFlow'}).getByText(label,{exact:true});
+    await option.click();
+    const header=page.locator('.sf-workspace[data-screen="'+screen+'"] .phone-intro');
+    await header.waitFor();
+    assert.ok(await header.evaluate(el=>el.offsetHeight<150),label+' title fits');
+    assert.ok(await page.locator('.sf-workspace > div > main').evaluate(el=>el.scrollWidth<=el.clientWidth+1),label+' fits');
+    await capture(screen+'-phone');
+    if(screen==='planner') await page.getByRole('tabpanel',{name:'day calendar'}).waitFor();
+    if(screen==='goals') {
+      await page.locator('.phone-filter').click();
+      await page.getByLabel('Search goals by name').fill('Reading');
+    }
+    if(screen==='flashcards'||screen==='practice'||screen==='exams') {
+      await page.locator('.phone-refine').click();
+      await page.locator('.resource-picker').first().waitFor();
+      await page.locator('.phone-refine').click();
+    }
+    if(screen==='lab') {
+      await tap('Whiteboard');
+      await page.getByRole('toolbar',{name:'Whiteboard tools'}).waitFor();
+      await capture('whiteboard-phone');
+    }
+    if(screen==='settings') {
+      await page.getByLabel('Settings categories').selectOption('appearance');
+      await page.getByRole('region',{name:'Appearance settings'}).waitFor();
+    }
+  }
+  console.log('PASS mobile routes, planner, dashboard, filters, whiteboard and settings');
   await tab('Pip');
   await input.waitFor();
   console.log('PASS mobile tabs, touch targets, tools, Today, progress, task filters and offline read without a key');

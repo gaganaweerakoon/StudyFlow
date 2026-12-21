@@ -1,4 +1,5 @@
-import { PhoneNavigation, usePhone } from './PhoneNavigation';
+import { PhoneNavigation } from './PhoneNavigation';
+import { usePhone } from './usePhone';
 import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
 import {lazy,Suspense} from 'react';

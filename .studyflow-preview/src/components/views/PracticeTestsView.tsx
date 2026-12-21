@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover';
 import { Plus, ChevronDown, Ellipsis, FolderTree, ChartNoAxesCombined, X, FileText } from 'lucide-react';
 import './assessments.css';
@@ -568,10 +569,10 @@ export const PracticeTestsView: React.FC = () => {
   return (
     <div className="work learning fc-library practice-library pb-6">
       <header className="work-header">
-        <div>
+        <PhoneIntro kind="practice">
           <h1>Practice Tests</h1>
           <p><b>{visible.length}</b> {visible.length===1?'test':'tests'} · <b>{history.length}</b> {history.length===1?'attempt':'attempts'} {average!==null&&<>· <b>{average}%</b> average score</>}</p>
-        </div>
+        </PhoneIntro>
         <div className="work-actions">
           <Button variant="ghost" size="icon-sm" aria-label="Study stats" title="Study stats" onClick={()=>setPanel('stats')}><ChartNoAxesCombined/></Button>
           <Popover open={creating} onOpenChange={setCreating}>

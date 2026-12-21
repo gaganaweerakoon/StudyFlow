@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { Ellipsis } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -110,7 +111,8 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
 
   const [activeFolderId, setActiveFolderId] = useState<string>('fld-all');
   const [libraryHidden,setLibraryHidden] = useState(false);
-  const [mobileLibrary,setMobileLibrary] = useState(false);
+  const phone = usePhone();
+  const [mobileLibrary,setMobileLibrary] = useState(()=>phone && !selectedNoteId);
   const [foldersOpen,setFoldersOpen] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<EditorViewMode>('edit');
@@ -747,7 +749,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
         <aside aria-label="Note library" className="note-library">
           <div className="note-library-head">
             <div className="flex items-center justify-between gap-2">
-              <h1>Notes</h1>
+              <h1>Notes{phone && <small className="phone-count">{library.visible.length}</small>}</h1>
               <Button size="sm" onClick={createScopedNote} aria-label="Create new note"><Plus/>New note</Button>
               {activeNote&&<Button className="mobile-library-close" size="icon-sm" variant="ghost"
                 aria-label="Return to editor" onClick={()=>setMobileLibrary(false)}><X/></Button>}

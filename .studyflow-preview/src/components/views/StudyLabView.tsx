@@ -1,3 +1,5 @@
+import { usePhone } from '../shell/usePhone';
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Code2, PenTool } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -7,6 +9,7 @@ import { WhiteboardStudio } from '../../lab/WhiteboardStudio';
 
 export function StudyLabView() {
   const app = useApp();
+  const phone = usePhone();
   const [activeTab, setActiveTab] = useState<'playground' | 'whiteboard'>('playground');
   const [launchSnapshot, setLaunchSnapshot] = useState<StudyLabLaunchState | null>(null);
 
@@ -32,14 +35,14 @@ export function StudyLabView() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+        <PhoneIntro kind="lab" className="min-w-0">
           <h2 className="font-display text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
             Study Lab
           </h2>
           <p className="text-[12.5px] text-[var(--text-muted)]">
-            Interactive Math &amp; Code Playground and SVG Whiteboard Studio connected to Notes, Practice Tests, and Pip.
+            {phone ? 'Explore math, code and diagrams' : 'Interactive Math & Code Playground and SVG Whiteboard Studio connected to Notes, Practice Tests, and Pip.'}
           </p>
-        </div>
+        </PhoneIntro>
 
         <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <button
@@ -52,7 +55,7 @@ export function StudyLabView() {
             }`}
           >
             <Code2 size={14} />
-            <span>Math &amp; Code Playground</span>
+            <span>{phone?'Math & Code':'Math & Code Playground'}</span>
           </button>
           <button
             type="button"
@@ -64,7 +67,7 @@ export function StudyLabView() {
             }`}
           >
             <PenTool size={14} />
-            <span>Whiteboard &amp; SVG Studio</span>
+            <span>{phone?'Whiteboard':'Whiteboard & SVG Studio'}</span>
           </button>
         </div>
       </div>

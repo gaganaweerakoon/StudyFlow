@@ -1,18 +1,10 @@
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Award, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck, Ellipsis,
   FileText, FlaskConical, GraduationCap, House, Layers, ListChecks, Search, Settings, Target, Timer, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../../assistant/AssistantContext';
 import type { NavRoute } from '../../types/studyflow';
 import './phone.css';
-
-const query = '(max-width: 600px)';
-function subscribe(onChange: () => void) {
-  const media = window.matchMedia(query);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
-}
-export const usePhone = () => useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 
 export function PhoneSheet({title, close, children}:{ title:string; close:()=>void; children:ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);

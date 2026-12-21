@@ -9,6 +9,7 @@ Markdown is the active issue fallback for work/pip-production. No new issue was 
 | C | High | B | Local follow-ups, scope, urgent tasks and evidence verification, 43edd8c, b9e9873, 72045be | Review |
 | D | High | C | Cancellable streams and mobile composer, 921b48a and 5da4d8d, [checks](TEST-RESULTS.md) | Review |
 | D1 | High | D | Phone navigation, Pip start screen, touch controls and compact filters. See [mobile checks](HANDOFF.md#phone-layout) | Review |
+| D2 | Medium | D1 | Compact Pip controls and phone layouts for the dashboard, timer, planner, study libraries, lab, analytics, achievements and settings. [Mobile verification](HANDOFF.md#phone-layout) | Review |
 | E | High | D | Device restart, backup rotation, low disk, WebView and credential lifecycle on disposable Windows profiles | Release gate open |
 | F | Critical | B | Interrupted or partial material saves, appointment conflicts, reviewed practice corrections and erasure, 75f23f6 and 5e27e35 | Review |
 | G | High | C,D | Live availability, bilingual tutoring, source fidelity and independent scoring. Two red synthetic runs | Release gate open |

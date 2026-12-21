@@ -121,7 +121,8 @@ import {
 import './assistant.css';
 import './chat.css';
 import { Clock3, Ellipsis, CalendarSync, MessageSquarePlus, MessagesSquare, SlidersHorizontal } from 'lucide-react';
-import { PhoneSheet, PipMark, usePhone } from '../components/shell/PhoneNavigation';
+import { PhoneSheet, PipMark } from '../components/shell/PhoneNavigation';
+import { usePhone } from '../components/shell/usePhone';
 import { PhoneStart } from './PhoneStart';
 import './phone.css';
 

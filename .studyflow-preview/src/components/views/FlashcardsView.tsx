@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { CardQuestions } from '../subjects/SubjectPanels';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Ellipsis, Play, FolderTree, FileText } from 'lucide-react';
@@ -622,13 +623,13 @@ export const FlashcardsView: React.FC = () => {
   return (
     <div className="work learning fc-library pb-6">
       <header className="work-header">
-        <div>
+        <PhoneIntro kind="flashcards">
           <h1>Flashcards</h1>
           <p><b>{dueTotal}</b> {dueTotal===1?'card':'cards'} due today across <b>{decks.length}</b> {decks.length===1?'deck':'decks'} ·{' '}
             <b>{srsAnalysis.overallRetentionToday}%</b> predicted recall today
             {srsAnalysis.atRisk7Day > 0 ? ` · ${srsAnalysis.atRisk7Day} at risk in 7 days` : ''}
           </p>
-        </div>
+        </PhoneIntro>
         <div className="work-actions">
           <Button variant="ghost" size="icon-sm" title="Study stats" aria-label="Study stats" aria-expanded={drawer==='stats'} onClick={()=>setDrawer('stats')}><ChartNoAxesCombined/></Button>
           <Popover open={menu==='more'} onOpenChange={open=>setMenu(open?'more':'')}><PopoverTrigger asChild data-slot="button"><Button variant="outline" aria-label="More flashcard actions"><Ellipsis/>More</Button></PopoverTrigger>

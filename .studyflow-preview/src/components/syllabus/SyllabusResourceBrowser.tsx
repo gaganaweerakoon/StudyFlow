@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Button } from '../ui/button';
 import { SUBJECT_ICONS } from '../subjects/subjectHelpers';
@@ -727,6 +728,8 @@ export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubje
     media.addEventListener('change',resize);
     return ()=>media.removeEventListener('change',resize)
   },[]);
+  const phone=usePhone();
+  const [refine,setRefine]=useState(false);
   const picker=compact||small;
   const selected=subjects.find(s=>s.id===subjectId);
   const Icon=selected?SUBJECT_ICONS[selected.icon]??Layers:Layers;
@@ -748,12 +751,16 @@ export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubje
     {!picker&&<div className="work-scope resource-subjects">{choices}</div>}
     <div className="work-controls resource-controls">
       <Finder label={'Search '+label} placeholder={label==='decks'?'Search decks and cards':label==='exams'?'Search exams and rooms':'Search tests and topics'} value={query} onChange={setQuery}/>
+      {phone && <Button variant="outline" className="phone-refine" aria-expanded={refine}
+        onClick={()=>setRefine(!refine)}><SlidersHorizontal/>{refine?'Hide':'Filter'}{subjectId?' •':''}</Button>}
+      {(!phone || refine) && <>
       {picker&&<Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild data-slot="button"><Button variant="outline" className="resource-picker"><span style={{color:selected?.color}}><Icon/></span>
           <span className="truncate">{selected?.name||(subjectId?'Unassigned':'All subjects')}</span><ChevronDown/></Button></PopoverTrigger>
         <PopoverContent align="start" className="work fc-menu subject-picker">{choices}</PopoverContent>
       </Popover>}
       {children}
+      </>}
     </div>
   </>
   );

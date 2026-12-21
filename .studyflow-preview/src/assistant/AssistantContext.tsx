@@ -1,3 +1,4 @@
+import { isPhone } from '../components/shell/usePhone';
 import { EvidenceDialog } from './intelligence/evidence/EvidencePanel';
 import { asksForEvidence, emptyReview, choice, identity, type Material, type Review } from './intelligence/evidence';
 import type { startTurn } from './intelligence/controller/index.ts';
@@ -4696,7 +4697,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const openCompanionMessage = useCallback(
     (messageId?: string, options?: { inFloating?: boolean }) => {
       setPipTab('companion');
-      if (options?.inFloating && currentApp.current.route !== 'assistant') {
+      if (options?.inFloating && !isPhone() && currentApp.current.route !== 'assistant') {
         setPetOpen(true);
       } else {
         setPetOpen(false);
@@ -5567,7 +5568,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     (prompt: string, options?: { openFullPage?: boolean; openFloating?: boolean; draftOnly?: boolean; excerptOnly?: boolean; sourceNoteId?: string; practiceQuizId?: string }) => {
       const clean = prompt.trim();
       if (!clean) return;
-      if (options?.openFullPage) {
+      if (options?.openFullPage || (options?.openFloating !== false && isPhone())) {
+        if (isPhone()) setPipTab('study');
         setPetOpen(false);
         currentApp.current.setRoute('assistant');
       } else if (options?.openFloating !== false && currentApp.current.route !== 'assistant') {

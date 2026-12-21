@@ -443,9 +443,9 @@ export const FocusTimerView: React.FC = () => {
          <span>·</span>{todaySessions.length} planned {todaySessions.length===1?'block':'blocks'}</p>
       </div>
       <div className="ft-tools">
-        <Button variant="outline" size="sm" onClick={()=>setTimerPrefsOpen(true)}><SlidersHorizontal/>Timer settings</Button>
-        <Button variant="outline" size="sm" onClick={openMini}><PictureInPicture2/>{isTauri() ? (focusOverlayOpen?'Hide floating timer':'Show floating timer'):'Mini-timer'}</Button>
-        <Button variant="outline" size="sm" onClick={()=>setFullScreenMode(true)}><Maximize2/>Full screen</Button>
+        <Button variant="outline" size="sm" onClick={()=>setTimerPrefsOpen(true)}><SlidersHorizontal/><span>Timer settings</span></Button>
+        <Button variant="outline" size="sm" onClick={openMini}><PictureInPicture2/><span>{isTauri() ? (focusOverlayOpen?'Hide floating timer':'Show floating timer'):'Mini-timer'}</span></Button>
+        <Button variant="outline" size="sm" onClick={()=>setFullScreenMode(true)}><Maximize2/><span>Full screen</span></Button>
       </div>
     </header>
     <div className="ft-layout">

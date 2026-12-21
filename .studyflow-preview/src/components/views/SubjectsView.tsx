@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { AlertDialog, DropdownMenu, Tabs } from 'radix-ui';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
@@ -902,12 +903,12 @@ export const SubjectsView: React.FC = () => {
   return (
     <div className="work learning course-home pb-6">
       <header className="work-header">
-        <div>
+        <PhoneIntro kind="subjects">
           <h1>Subjects &amp; Courses</h1>
-          <p><b>{activeSubjectsList.length}</b> active subjects · <b>{activeChaptersAll.length}</b> active chapters
+          <p><b>{activeSubjectsList.length}</b> {activeSubjectsList.length===1?'active subject':'active subjects'} · <b>{activeChaptersAll.length}</b> {activeChaptersAll.length===1?'active chapter':'active chapters'}
             {archivedSubjectsList.length > 0 && <> · <b>{archivedSubjectsList.length}</b> archived subjects</>}
           </p>
-        </div>
+        </PhoneIntro>
         <div className="work-actions">
           {layoutControl}
           {rootTab === 'chapters' ? (
