@@ -1,3 +1,4 @@
+import { commitAction, feedback, previewAction, type StudyAction } from '../assistant/intelligence/actions';
 import { commitRecovery, project as projectPractice, readRecovery,
   type Approval as PracticeApproval, type Operation as PracticeOperation } from '../assistant/intelligence/recovery';
 import {siteRecovery,isSitesBuild} from '../siteMode';
@@ -218,6 +219,9 @@ interface AppContextValue {
     rollback: WorkspaceSnapshot['pipRecovery'];
     progress: ReturnType<typeof projectPractice>;
   };
+  previewPipAction?: (input: StudyAction, turn: PracticeApproval['turn'], expiresAt: number) => ReturnType<typeof previewAction>;
+  commitPipAction?: (input: StudyAction, approval: PracticeApproval) => Promise<PipWriteReceipt>;
+  pipFeedback?: (subject: string, turn: PracticeApproval['turn']) => ReturnType<typeof feedback>;
   commitPipPractice?: (operation: PracticeOperation, approval: PracticeApproval) => Promise<number>;
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   confirmCompanionSnapshot: () => Promise<void>;
@@ -3709,15 +3713,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return { revision: practiceWriter.getRevision(), ledger, rollback: readRecovery(current.previousWorkspace?.pipRecovery),
       progress: projectPractice(ledger).filter(row => live.has(row.subject)) };
   });
-  const commitPipPractice = practiceWriter && ((input: PracticeOperation, approval: PracticeApproval) => {
-    const operation = structuredClone(input);
+  // Both reviewed flows share one offline lane and the same sign-out barrier.
+  const reviewedWrite = <T,>(practiceWriter: ExactDesktopWorkspaceWriter, approval: PracticeApproval,
+    write: (current: () => boolean, owns: () => boolean) => Promise<T>) => {
     const epoch = taskWorkspaceEpochRef.current;
     const owns = () => mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
       exactWriterRef.current === practiceWriter && taskWorkspaceEpochRef.current === epoch &&
       !taskWorkspaceReplacingRef.current;
     return queueExclusiveWorkspaceWrite(async () => {
       if (!owns() || workspaceReplacementRef.current || reviewedAttempt.current || practiceWriter.isFenced?.())
-        throw Error('Practice workspace unavailable.');
+        throw Error('Study workspace unavailable.');
       let finish!: () => void;
       let fail!: (error: unknown) => void;
       const closing = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
@@ -3728,30 +3733,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         await practiceWriter.save.flushOrdinary!();
         const base = latestSnapshotRef.current;
         const current = () => owns() && base === latestSnapshotRef.current && base === savedSnapshot.current;
-        const result = await commitRecovery(practiceWriter, operation, approval, current);
-        if (result.kind === 'committed') {
-          if (!owns()) {
-            practiceWriter.fence?.('Reload the saved practice result.');
-            throw Error('Workspace changed during practice save.');
-          }
-          flushSync(() => {
-            setPipRecovery(result.snapshot.pipRecovery);
-            if (operation.change.kind === 'erase') setPreviousWorkspace(result.snapshot.previousWorkspace);
-          });
-          const after = latestSnapshotRef.current;
-          if (after.pipRecovery !== result.snapshot.pipRecovery ||
-              (operation.change.kind === 'erase' && after.previousWorkspace !== result.snapshot.previousWorkspace)) {
-            practiceWriter.fence?.('Reload the saved practice result.');
-            throw Error('Unable to publish saved practice.');
-          }
-          savedSnapshot.current = canonicalJsonSha256(after) !== canonicalJsonSha256(result.snapshot)
-            ? result.snapshot : after;
-        }
+        const receipt = await write(current, owns);
         approval.turn.check();
-        return result.receipt.revision;
+        return receipt;
       } finally {
         if (!owns() || practiceWriter.isFenced?.()) {
-          const message = 'Practice save needs verification. Reload the workspace before editing.';
+          const message = 'Study save needs verification. Reload the workspace before editing.';
           if (owns()) setSaveError(message);
           fail(Error(message));
         } else {
@@ -3765,6 +3752,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           }
         }
       }
+    });
+  };
+  const commitPipPractice = practiceWriter && ((input: PracticeOperation, approval: PracticeApproval) => {
+    const operation = structuredClone(input);
+    return reviewedWrite(practiceWriter, approval, async (current, owns) => {
+      const result = await commitRecovery(practiceWriter, operation, approval, current);
+      if (result.kind === 'committed') {
+        if (!owns()) {
+          practiceWriter.fence?.('Reload the saved practice result.');
+          throw Error('Workspace changed during practice save.');
+        }
+        flushSync(() => {
+          setPipRecovery(result.snapshot.pipRecovery);
+          if (operation.change.kind === 'erase') setPreviousWorkspace(result.snapshot.previousWorkspace);
+        });
+        const after = latestSnapshotRef.current;
+        if (after.pipRecovery !== result.snapshot.pipRecovery ||
+            (operation.change.kind === 'erase' && after.previousWorkspace !== result.snapshot.previousWorkspace)) {
+          practiceWriter.fence?.('Reload the saved practice result.');
+          throw Error('Unable to publish saved practice.');
+        }
+        savedSnapshot.current = canonicalJsonSha256(after) !== canonicalJsonSha256(result.snapshot)
+          ? result.snapshot : after;
+      }
+      return result.receipt.revision;
+    });
+  });
+  const pipFeedback = practiceWriter && ((subject: string, turn: PracticeApproval['turn']) => {
+    turn.check();
+    if (!turn.allowed.study || exactWriterRef.current !== practiceWriter ||
+        turn.scope.workspaceRevision !== String(practiceWriter.getRevision())) throw Error('Refresh study context.');
+    return feedback(latestSnapshotRef.current, turn.scope.profile, subject);
+  });
+  const previewPipAction = practiceWriter && ((input: StudyAction, turn: PracticeApproval['turn'], expiresAt: number) => {
+    turn.check();
+    if (practiceWriter !== exactWriterRef.current || practiceWriter.isFenced?.() ||
+        input.expectedRevision !== practiceWriter.getRevision() || input.profile !== turn.scope.profile ||
+        turn.scope.workspaceRevision !== String(input.expectedRevision) || !turn.allowed.study ||
+        (input.change.kind === 'note' && !turn.allowed.notes)) throw Error('Refresh study context.');
+    const proposal = previewAction(latestSnapshotRef.current, input, expiresAt);
+    turn.parseDecision({ kind: 'review', proposal });
+    return proposal;
+  });
+  const commitPipAction = practiceWriter && ((input: StudyAction, approval: PracticeApproval) => {
+    const operation = structuredClone(input);
+    return reviewedWrite(practiceWriter, approval, async current => {
+      const result = await commitAction(practiceWriter, operation, approval, current);
+      if (result.kind === 'duplicate') return result.receipt;
+      const saved = result.snapshot;
+      try {
+        if (!current()) throw Error('Workspace changed during study save.');
+        flushSync(() => {
+          switch (operation.change.kind) {
+            case 'note': setNotes(saved.notes); break;
+            case 'card': setFlashcards(saved.flashcards); break;
+            case 'practice': setQuizzes(saved.quizzes); break;
+            case 'schedule': setTasks(saved.tasks); break;
+          }
+          setPipWriteReceipts(saved.pipWriteReceipts!);
+        });
+        const after = latestSnapshotRef.current;
+        const collection = { note: 'notes', card: 'flashcards', practice: 'quizzes', schedule: 'tasks' } as const;
+        const key = collection[operation.change.kind];
+        if (after[key] !== saved[key] || after.pipWriteReceipts !== saved.pipWriteReceipts)
+          throw Error('Verify saved study action.');
+        // Reopening may normalize unrelated fields such as the Focus clock.
+        // Leave those changes dirty for the ordinary save, as in practice recovery.
+        savedSnapshot.current = canonicalJsonSha256(after) === canonicalJsonSha256(saved) ? after : saved;
+      } catch (error) {
+        practiceWriter.fence?.('Reload the saved study action.');
+        throw error;
+      }
+      return result.receipt;
     });
   });
 
@@ -4388,7 +4448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
-        readPipPractice, commitPipPractice,
+        readPipPractice, commitPipPractice, previewPipAction, commitPipAction, pipFeedback,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,
