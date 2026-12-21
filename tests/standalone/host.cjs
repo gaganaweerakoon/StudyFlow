@@ -89,8 +89,24 @@ async function test() {
     await field(/^Goal/).selectOption({ label: 'Atomic structure' });
     await tap('Save task');
     assert.equal(await field('Search').inputValue(), 'Read');
+    await tap('Focus');
+    await field('Session name').fill('Custom study');
+    await tap('Start focus');
+    await p.waitForTimeout(1800);
+    await tap('Finish & save');
+    await tap(/^Focus history/);
+    await tap(/^Custom study/);
+    await field('Focused seconds').fill('1800');
+    await tap('Save');
+    await p.locator('main:visible').getByText(/30m/).waitFor();
     await tap('More');
     await tap(/^Settings/);
+    await field('Restore phone backup').setInputFiles({
+      name: 'unrecognized.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{}'),
+    });
+    await p.getByText(/left intact/).waitFor();
     await tap('Updates & About');
     await tap('Check for updates');
     await p.getByText(/No Android release source/).waitFor();
@@ -102,6 +118,17 @@ async function test() {
     await tap('Review in Google Play');
     assert.equal(await p.evaluate(() => window.storeCount), 1);
     assert.deepEqual(external, [origin + '/android/preview.json']);
+    const restricted = await browser.newPage();
+    await restricted.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        get() {
+          throw new Error('Denied');
+        },
+      });
+    });
+    await restricted.goto('http://127.0.0.1:4174/');
+    await restricted.getByRole('alert').getByText('Retry').waitFor({ timeout: 5000 });
+    console.log('Storage denied, malformed restore, custom focus and history editing passed');
     console.log(
       'Back, edit guard, filters, recurring tasks, milestones, exams and Android update UI fixtures passed',
     );

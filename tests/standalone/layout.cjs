@@ -28,6 +28,9 @@ async function test() {
     await tap('Save task');
     let total = 0;
     const check = async (name) => {
+      if (name === 'Notes') await button('New note').waitFor();
+      await p.evaluate(() => document.fonts.ready);
+
       for (const [width, height] of [
         [320, 640],
         [360, 800],
