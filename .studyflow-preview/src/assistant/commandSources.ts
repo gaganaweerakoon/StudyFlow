@@ -1,3 +1,4 @@
+import { choice, emptyReview, type Review } from './intelligence/evidence';
 import type { NoteItem } from '../types/studyflow';
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
 import type { CommandName, CommandScope } from './commands';
@@ -12,9 +13,23 @@ export const tutorInstructions: Partial<Record<CommandName, string>> = {
   plan: 'Use the current calendar and outstanding tasks to propose specific study sessions using the authorized tool. Avoid overlaps and respect the requested time bounds.',
 };
 
+function scopedNotes(notes: NoteItem[], selection: CommandScope, explicitNoteId?: string) {
+  const subject = selection.scope?.subjectId;
+  return notes.filter(note => (!explicitNoteId || note.id === explicitNoteId) &&
+    (subject ? matchesSyllabusScope(note, selection.subject, selection.scope) : !!explicitNoteId));
+}
+
+// Never carry unrelated pins into a command with a narrower selection.
+export function commandReview(notes: NoteItem[], selection: CommandScope, explicitNoteId: string | undefined,
+  previous: Review): Review {
+  const documents = scopedNotes(notes, selection, explicitNoteId).map(choice);
+  const keep = previous.documents.every(old =>
+    documents.some(d => d.id === old.id && d.revision === old.revision));
+  return { ...(keep ? previous : emptyReview()), documents };
+}
+
 export function commandSources(notes: NoteItem[], selection: CommandScope, explicitNoteId?: string, limit = 16_000) {
-  const selected = explicitNoteId ? notes.filter(note => note.id === explicitNoteId)
-    : selection.scope.subjectId ? notes.filter(note => matchesSyllabusScope(note, selection.subject, selection.scope)) : [];
+  const selected = scopedNotes(notes, selection, explicitNoteId);
   const used: { id: string; title: string; text: string; pages: number; partial: boolean }[] = [];
   let remaining = limit;
   for (const note of selected) {
@@ -36,3 +51,7 @@ export function commandSources(notes: NoteItem[], selection: CommandScope, expli
   }
   return { used, omitted: selected.length - used.length };
 }
+
+// The offline evidence command and Study Tools share the same immutable page
+// identities. Only user pins cross into the lesson preview. Suggestions stay local.
+export { selectEvidence as commandEvidence } from './intelligence/evidence';

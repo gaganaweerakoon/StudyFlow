@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { EvidencePanel } from '../intelligence/evidence/EvidencePanel';
 import { useAssistant } from '../AssistantContext';
 import { useApp } from '../../context/AppContext';
 import { GEMINI_CHAT_MODELS } from '../protocol';
@@ -15,7 +16,6 @@ import {
   levels,
   preferences,
   defaults,
-  rank,
   requestFor,
   partialSteps,
   offlineLesson,
@@ -50,8 +50,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const [label, setLabel] = useState(initial ? 'Pip reply' : '');
   const [references, setReferences] = useState<Source[]>([]);
   const [history, setHistory] = useState(false);
-  const [docs, setDocs] = useState<Source[]>([]);
-  const [selected, setSelected] = useState<number[]>([]);
+  const { evidence } = pip;
   const [lesson, setLesson] = useState<Lesson>();
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -84,7 +83,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const top = useRef<HTMLDivElement>(null);
   const now = useUsageClock();
   const model = chooseModel(prefs, pip.usage, pip.settings.geminiLimits, now);
-  const pages = useMemo(() => rank(docs, topic), [docs, topic]);
+  const result = evidence.reviewPassages(topic);
   const prior = useMemo(
     () =>
       history && policy.history
@@ -98,7 +97,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const sources = [
     ...(text.trim() ? [{ label: label || 'Pasted material', text }] : []),
     ...references,
-    ...pages.filter((s) => selected.includes(s.i)),
+    ...result.pins.map(page => ({ label: result.label(page.key), text: page.text.slice(0, 3000) })),
   ];
   const draft = requestFor(topic, prefs, sources, prior);
   const ready = pip.configured.includes('gemini') && pip.online && !pip.cooldown && model && !pip.busy;
@@ -114,27 +113,20 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       return;
     }
     if (
-      (lesson || text || docs.length || references.length) &&
+      (lesson || text || references.length) &&
       !window.confirm('Close Study Tools? Unsaved material and exam progress will be discarded.')
     )
       return;
     close();
   }
-  function addPages(name: string, content: string[]) {
-    const list = content.flatMap((text, i) =>
-      text.trim()
-        ? [{ label: name + ' · ' + (content.length === 1 ? 'excerpt' : 'page ' + (i + 1)), text }]
-        : [],
-    );
-    if (!list.length) throw Error('No readable text found. Paste a transcription for scanned pages.');
+  function addPages(name: string, pages: { text: string; unreliableText?: boolean; fontFamily?: string }[]) {
     setPreview(false);
-    setDocs(list);
-    setSelected(
-      rank(list, topic)
-        .slice(0, 3)
-        .map((s) => s.i),
-    );
-    setNotice('');
+    pip.evidence.openEvidenceFile({
+      id: 'local-' + crypto.randomUUID(), updatedAt: new Date().toISOString(), title: name,
+      content: '', pdf: { name, data: '', marks: [], pages: pages.map(({ text, unreliableText, fontFamily }) =>
+        ({ text, unreliableText, fontFamily })) },
+    }, topic);
+    setNotice('Pin readable passages to include them. Opening a file replaces the previous selection.');
   }
   async function loadFile(file: File) {
     setLoading(true);
@@ -152,7 +144,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           );
           addPages(
             file.name,
-            pages.map((page) => page.text),
+            pages,
           );
           const empty = pages.filter((p) => !p.text.trim()).length;
           if (empty)
@@ -164,7 +156,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       }
       const { convertUploadedFileToMarkdown } = await import('../../notes/fileToMarkdown');
       const doc = await convertUploadedFileToMarkdown(file, setNotice);
-      addPages(file.name, doc.pdfSource?.pages?.map((p) => p.text) ?? [doc.markdown]);
+      addPages(file.name, doc.pdfSource?.pages ?? [{ text: doc.markdown }]);
     } catch (e) {
       setNotice(String(e));
     } finally {
@@ -314,7 +306,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   value={topic}
                   placeholder="What would you like to learn?"
                   maxLength={180}
-                  onChange={(e) => setTopic(e.target.value)}
+                  onChange={(e) => { setPreview(false); setTopic(e.target.value); }}
                 />
               </label>
               <div className="st-grid">
@@ -451,7 +443,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
               ))}
               {policy.files && (
                 <label>
-                  Read a file locally
+                  Read a file locally (replaces selected sources)
                   <input
                     type="file"
                     accept=".pdf,.docx,.doc,.md,.txt"
@@ -463,63 +455,14 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   />
                 </label>
               )}
-              {policy.notes && app.notes.length > 0 && (
-                <label>
-                  From Notes
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const n = app.notes.find((n) => n.id === e.target.value);
-                      if (n)
-                        try {
-                          addPages(n.title, n.pdf?.pages?.map((p) => p.text) ?? [n.content]);
-                        } catch (err) {
-                          setNotice(String(err));
-                        }
-                    }}
-                  >
-                    <option value="">Choose a note</option>
-                    {app.notes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {!!pages.length && (
-                <section>
-                  <strong>Ranked excerpts · choose up to 5</strong>
-                  <small>Up to 3,000 characters per page</small>
-                  <div className="st-excerpts">
-                    {pages.map((p) => (
-                      <label key={p.i}>
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(p.i)}
-                          disabled={!selected.includes(p.i) && selected.length >= 5}
-                          onChange={(e) =>
-                            setSelected(
-                              e.target.checked ? [...selected, p.i] : selected.filter((i) => i !== p.i),
-                            )
-                          }
-                        />
-                        {p.label} · {p.text.slice(0, 100)}
-                        {p.text.length > 100 ? '…' : ''}
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    onClick={() => {
-                      setDocs([]);
-                      setSelected([]);
-                      setPreview(false);
-                    }}
-                  >
-                    Remove document
-                  </button>
-                </section>
-              )}
+              {(policy.notes || policy.files) && <>
+                <EvidencePanel {...evidence} topic={topic} result={result} change={next => {
+                  setPreview(false);
+                  evidence.change(next);
+                }} />
+                <small>Only pinned passages enter the lesson preview, up to 3,000 characters each.
+                  Review mode applies to the offline evidence above. Lessons also use your pasted material.</small>
+              </>}
               {policy.history && (
                 <label>
                   <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />

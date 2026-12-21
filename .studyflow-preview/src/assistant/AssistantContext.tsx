@@ -1,3 +1,5 @@
+import { EvidenceDialog } from './intelligence/evidence/EvidencePanel';
+import { emptyReview, choice, identity, type Material, type Review } from './intelligence/evidence';
 import type { startTurn } from './intelligence/controller/index.ts';
 type IntelligenceTurn = ReturnType<typeof startTurn> | null;
 import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
@@ -18,7 +20,7 @@ import {
 } from './seriesSubjectProposal';
 import type { SyllabusScope } from '../utils/syllabusHierarchy';
 import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
-import { commandSources, tutorInstructions } from './commandSources';
+import { commandSources, commandEvidence, commandReview, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, isolateMalformedInteractiveFence, repairInteractiveReply } from './interactiveReply';
 import { isExplicitMemoryInstruction, replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
@@ -878,6 +880,44 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     return { payload, signal, guard, check };
   }
 
+  // Only these transient source identities and local file text bridge the two
+  // review surfaces. Nothing enters the transcript or workspace automatically.
+  const [evidenceReview, setEvidenceReview] = useState(emptyReview);
+  const [evidenceFile, setEvidenceFile] = useState<Material>();
+  const [chatTopic, setChatTopic] = useState<string>();
+  const evidencePolicy = permittedSources(pipPrivacy, includeContext, dismissedChannels);
+  useLayoutEffect(() => {
+    setChatTopic(undefined);
+    setEvidenceFile(undefined);
+    setEvidenceReview(emptyReview());
+  }, [lifetime, evidencePolicy.notes, evidencePolicy.files]);
+  const materials: Material[] = [
+    ...(evidencePolicy.notes ? app.notes : []),
+    ...(evidencePolicy.files && evidenceFile ? [evidenceFile] : []),
+  ];
+  function reviewPassages(topic: string) {
+    if (!currentTurn()) return commandEvidence(browserScope, [], emptyReview(), topic, () => {});
+    return commandEvidence(browserScope, materials, evidenceReview, topic, checkIdentity);
+  }
+  function changeEvidence(next: Review) {
+    if (!currentTurn()) return;
+    if (!next.documents.some(d => d.id === evidenceFile?.id)) setEvidenceFile(undefined);
+    setEvidenceReview(next);
+  }
+  function openEvidenceFile(file: Material, topic: string) {
+    if (!currentTurn() || !evidencePolicy.files) return;
+    const next = { ...emptyReview(), documents: [choice(file)] };
+    const { suggestions, label } = commandEvidence(browserScope, [file], next, topic, checkIdentity);
+    if (suggestions.length && window.confirm('Pin these matching passages for review? Cancel to choose manually.\n' +
+        suggestions.map(p => label(p.key) + ' · ' + p.text.slice(0, 100)).join('\n'))) {
+      next.pins = suggestions.map(page => identity(page.key));
+    }
+    if (!currentTurn()) return;
+    setEvidenceFile(file);
+    setEvidenceReview(next);
+  }
+  const evidence = { materials, review: evidenceReview, change: changeEvidence, openEvidenceFile, reviewPassages };
+
   const cooldownUntil = cooldowns.current[settings.provider] ?? 0;
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - cooldownTick) / 1000));
   useEffect(() => {
@@ -1515,6 +1555,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ) {
     try { checkIdentity(); } catch { setNotice('This turn is no longer available.'); return; }
     const typed = (overridePrompt ?? draft).trim();
+    if (/^\/evidence(?:\s|$)/i.test(typed)) {
+      if (options?.turnContext || attachments.length || options?.overrideAttachments?.length) {
+        setNotice('Remove attachments and open the desired source in the evidence review.');
+        return;
+      }
+      setChatTopic(typed.slice('/evidence'.length).trim());
+      setNotice('');
+      return;
+    }
     const editionCaps = getEditionCapabilities();
     if (editionCaps.pipTodayBrief) {
       const localToday = todayIntent(typed);
@@ -2005,6 +2054,17 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         finishCommand({ text: 'Review the note from the previous reply. Destination · ' +
           (selection.chapterPath ?? selection.subject?.name ?? 'Unclassified'), commandReview: { raw: [raw], scope: bound } });
       }
+      return;
+    }
+    if ((command?.name === 'explain' || command?.name === 'summarize') && selection &&
+        (options?.sourceNoteId || selection.scope.subjectId) && !currentAttachments.length &&
+        !options?.regenerating && !options?.turnContext) {
+      if (!notesAllowed) { setNotice(NOTES_OFF); return; }
+      const next = commandReview(localWorkspace.notes, selection, options?.sourceNoteId, evidenceReview);
+      if (!next.documents.length) { setNotice('No readable source in this selection.'); return; }
+      changeEvidence(next);
+      setChatTopic(command.instructions.trim());
+      setNotice('');
       return;
     }
     if (localOnly) {
@@ -6051,6 +6111,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   return {
+    evidence, chatTopic, setChatTopic,
     saveWorkspaceFromView: () => currentApp.current.saveWorkspace(),
     async retryWorkspaceSave(id: string) {
       if (retrySaveLockRef.current || sendEntryLockRef.current || busy || activeRequest.current) return;
@@ -6644,7 +6705,12 @@ type AssistantProviderProps = {
 
 function MountedAssistantProvider({ children, desktopUsage, desktopHistory, browserScope, intelligence }: AssistantProviderProps) {
   const assistant = useAssistantController(desktopUsage, desktopHistory, browserScope, intelligence);
-  return <AssistantContext.Provider value={assistant}>{children}</AssistantContext.Provider>;
+  const { evidence, chatTopic, setChatTopic } = assistant;
+  return <AssistantContext.Provider value={assistant}>
+    {children}
+    {chatTopic !== undefined && <EvidenceDialog {...evidence} topic={chatTopic}
+      result={evidence.reviewPassages(chatTopic)} edit={setChatTopic} close={() => setChatTopic(undefined)} />}
+  </AssistantContext.Provider>;
 }
 
 function BoundDesktopAssistantProvider(
