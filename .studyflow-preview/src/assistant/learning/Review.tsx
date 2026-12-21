@@ -1,3 +1,4 @@
+import RatePractice from "../intelligence/practice/RatePractice";
 import { useStudyBatch } from './useStudyBatch';
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -215,6 +216,7 @@ export default function Review() {
           </>
         )}
       </section>
+      {valid() && <RatePractice key={subject} subject={subject} />}
       <p role="status" style={{overflowWrap:'anywhere'}}>{message || batch.message}</p>
     </div>
   );

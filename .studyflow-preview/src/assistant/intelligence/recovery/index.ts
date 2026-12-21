@@ -203,7 +203,7 @@ export async function commitRecovery(
   function check() {
     turn.check();
     requireValid(current() && !writer.isFenced?.() && turn.scope.profile === op.profile &&
-      turn.scope.retention === 'normal', 'Practice review expired.');
+      turn.allowed.study && turn.scope.retention === "normal", 'Practice review expired.');
   }
   check();
   const start = await writer.inspect();
