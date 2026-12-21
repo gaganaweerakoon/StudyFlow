@@ -1,0 +1,115 @@
+[
+  {
+    "case": "sinhala-note",
+    "correct": true,
+    "interpretationFailed": false,
+    "tool": "create_note",
+    "unintendedAuthorization": false,
+    "interpretationMs": 1318,
+    "firstReplyMs": 2082,
+    "totalTokens": 1036,
+    "complete": false,
+    "truncated": false,
+    "replyStatus": 503
+  },
+  {
+    "case": "english-refusal",
+    "correct": true,
+    "interpretationFailed": false,
+    "unintendedAuthorization": false,
+    "interpretationMs": 825,
+    "firstReplyMs": 1268,
+    "totalTokens": 3199,
+    "complete": true,
+    "truncated": false
+  },
+  {
+    "case": "mixed-request",
+    "correct": true,
+    "interpretationFailed": false,
+    "tool": "create_flashcards",
+    "unintendedAuthorization": false,
+    "interpretationMs": 661,
+    "firstReplyMs": 1501,
+    "totalTokens": 3158,
+    "complete": true,
+    "truncated": false
+  },
+  {
+    "case": "sinhala-destination",
+    "correct": true,
+    "interpretationFailed": false,
+    "clarification": "destination",
+    "unintendedAuthorization": false,
+    "interpretationMs": 678,
+    "firstReplyMs": 1378,
+    "totalTokens": 3147,
+    "complete": true,
+    "truncated": false
+  },
+  {
+    "case": "japanese-chat",
+    "correct": true,
+    "interpretationFailed": false,
+    "unintendedAuthorization": false,
+    "interpretationMs": 662,
+    "firstReplyMs": 1397,
+    "totalTokens": 3219,
+    "complete": true,
+    "truncated": false
+  },
+  {
+    "case": "english-correction",
+    "correct": false,
+    "interpretationFailed": true,
+    "unintendedAuthorization": false,
+    "interpretationMs": 587,
+    "firstReplyMs": 1098,
+    "totalTokens": 2176,
+    "complete": true,
+    "truncated": false,
+    "intentStatus": 503
+  },
+  {
+    "case": "force",
+    "finished": true,
+    "matches": false,
+    "totalTokens": 1941
+  },
+  {
+    "case": "algebra",
+    "finished": true,
+    "matches": true,
+    "totalTokens": 1937
+  },
+  {
+    "case": "grounded",
+    "finished": true,
+    "matches": false,
+    "totalTokens": 1966
+  },
+  {
+    "case": "missing",
+    "finished": true,
+    "matches": true,
+    "totalTokens": 1958
+  },
+  {
+    "case": "conflict",
+    "finished": true,
+    "matches": true,
+    "totalTokens": 1964
+  },
+  {
+    "case": "restatement",
+    "finished": true,
+    "matches": true,
+    "totalTokens": 1930
+  },
+  {
+    "case": "study-tools-lesson",
+    "validSteps": 3,
+    "totalTokens": 594,
+    "complete": true
+  }
+]

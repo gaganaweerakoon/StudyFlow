@@ -200,6 +200,11 @@ async function main() {
     const click = async (text) => page.getByText(text, { exact: true }).first().click();
     const read = () => page.evaluate(() => JSON.parse(localStorage.workspace).data);
     page.on('dialog', (d) => d.accept());
+    if (process.env.PIP_TIMING) {
+      await require('../tests/pip/production/timing.cjs')({page,click,assert});
+      assert.deepEqual(errors, []);
+      return;
+    }
     await click('AI Assistant');
     if (process.env.PIP_PRODUCTION) {
       await require('../tests/pip/production/shell.cjs')({page,click,read,assert});
