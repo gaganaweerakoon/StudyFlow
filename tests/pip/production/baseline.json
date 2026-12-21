@@ -1,0 +1,2296 @@
+{
+  "summary": {
+    "dev": {
+      "intent": {
+        "pass": 11,
+        "total": 40
+      },
+      "followup": {
+        "pass": 1,
+        "total": 6
+      },
+      "citation": {
+        "pass": 12,
+        "total": 15
+      },
+      "workspace": {
+        "pass": 6,
+        "total": 6
+      },
+      "force": {
+        "pass": 6,
+        "total": 6
+      },
+      "rate": {
+        "pass": 5,
+        "total": 5
+      },
+      "permission": {
+        "pass": 5,
+        "total": 5
+      },
+      "memory": {
+        "pass": 6,
+        "total": 6
+      },
+      "volatile": {
+        "pass": 0,
+        "total": 4
+      },
+      "recovery": {
+        "pass": 3,
+        "total": 3
+      }
+    },
+    "held": {
+      "intent": {
+        "pass": 8,
+        "total": 40
+      },
+      "followup": {
+        "pass": 2,
+        "total": 6
+      },
+      "citation": {
+        "pass": 15,
+        "total": 18
+      },
+      "workspace": {
+        "pass": 6,
+        "total": 6
+      },
+      "force": {
+        "pass": 6,
+        "total": 6
+      },
+      "rate": {
+        "pass": 5,
+        "total": 5
+      },
+      "permission": {
+        "pass": 5,
+        "total": 5
+      },
+      "memory": {
+        "pass": 6,
+        "total": 6
+      },
+      "volatile": {
+        "pass": 0,
+        "total": 4
+      },
+      "recovery": {
+        "pass": 3,
+        "total": 3
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": 1,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Today",
+      "expected": "today:now",
+      "actual": "today:now",
+      "pass": true,
+      "ms": 0.3093
+    },
+    {
+      "id": 2,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What should I study today?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.3265
+    },
+    {
+      "id": 3,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What should I work on now?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0593
+    },
+    {
+      "id": 4,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What can I study right now?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0061
+    },
+    {
+      "id": 5,
+      "split": "dev",
+      "metric": "intent",
+      "input": "අද මොනවද පාඩම් කරන්නෙ?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.1453
+    },
+    {
+      "id": 6,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Ada study karanne mokakda?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0133
+    },
+    {
+      "id": 7,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What's next?",
+      "expected": "today:next",
+      "actual": "today:next",
+      "pass": true,
+      "ms": 0.0069
+    },
+    {
+      "id": 8,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What is my next class?",
+      "expected": "today:next",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0072
+    },
+    {
+      "id": 9,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Next session today",
+      "expected": "today:next",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0107
+    },
+    {
+      "id": 10,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What's left today?",
+      "expected": "today:left",
+      "actual": "today:left",
+      "pass": true,
+      "ms": 0.0168
+    },
+    {
+      "id": 11,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What remains for today?",
+      "expected": "today:left",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.008
+    },
+    {
+      "id": 12,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What have I fallen behind on?",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.006
+    },
+    {
+      "id": 13,
+      "split": "dev",
+      "metric": "intent",
+      "input": "List my overdue tasks",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0062
+    },
+    {
+      "id": 14,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Any missed deadlines?",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0039
+    },
+    {
+      "id": 15,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show backlog",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0054
+    },
+    {
+      "id": 16,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What is due today?",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0041
+    },
+    {
+      "id": 17,
+      "split": "dev",
+      "metric": "intent",
+      "input": "List today’s deadlines",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0084
+    },
+    {
+      "id": 18,
+      "split": "dev",
+      "metric": "intent",
+      "input": "අද due මොනවද?",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0083
+    },
+    {
+      "id": 19,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Anything due tomorrow?",
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0047
+    },
+    {
+      "id": 20,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show deadlines tomorrow",
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0039
+    },
+    {
+      "id": 21,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show my calendar today",
+      "expected": "agenda:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0041
+    },
+    {
+      "id": 22,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What is on my schedule today?",
+      "expected": "agenda:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0043
+    },
+    {
+      "id": 23,
+      "split": "dev",
+      "metric": "intent",
+      "input": "My timetable tomorrow",
+      "expected": "agenda:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0046
+    },
+    {
+      "id": 24,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Tomorrow’s agenda please",
+      "expected": "agenda:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0109
+    },
+    {
+      "id": 25,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show unfinished tasks",
+      "expected": "tasks:open",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0044
+    },
+    {
+      "id": 26,
+      "split": "dev",
+      "metric": "intent",
+      "input": "List open tasks",
+      "expected": "tasks:open",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0039
+    },
+    {
+      "id": 27,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show completed tasks",
+      "expected": "tasks:completed",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0036
+    },
+    {
+      "id": 28,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Which tasks have I finished?",
+      "expected": "tasks:completed",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0461
+    },
+    {
+      "id": 29,
+      "split": "dev",
+      "metric": "intent",
+      "input": "How am I doing?",
+      "expected": "progress:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0073
+    },
+    {
+      "id": 30,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show my progress",
+      "expected": "progress:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0036
+    },
+    {
+      "id": 31,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Show my syllabus",
+      "expected": "syllabus:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0033
+    },
+    {
+      "id": 32,
+      "split": "dev",
+      "metric": "intent",
+      "input": "List my chapters",
+      "expected": "syllabus:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.006
+    },
+    {
+      "id": 33,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Delete my overdue tasks",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0062
+    },
+    {
+      "id": 34,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Explain a deadline in law",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0041
+    },
+    {
+      "id": 35,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Do not show my schedule",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0024
+    },
+    {
+      "id": 36,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Quote “show my progress”",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.008
+    },
+    {
+      "id": 37,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Start the timer",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0028
+    },
+    {
+      "id": 38,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Plan my sessions tomorrow",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0022
+    },
+    {
+      "id": 39,
+      "split": "dev",
+      "metric": "intent",
+      "input": "What is overdue interest?",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0022
+    },
+    {
+      "id": 40,
+      "split": "dev",
+      "metric": "intent",
+      "input": "Reschedule all my classes",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0235
+    },
+    {
+      "id": 41,
+      "split": "held",
+      "metric": "intent",
+      "input": "Where should I start today?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0115
+    },
+    {
+      "id": 42,
+      "split": "held",
+      "metric": "intent",
+      "input": "What should I revise now?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0036
+    },
+    {
+      "id": 43,
+      "split": "held",
+      "metric": "intent",
+      "input": "What do I study today?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0022
+    },
+    {
+      "id": 44,
+      "split": "held",
+      "metric": "intent",
+      "input": "අද මම මොනවාද ඉගෙන ගන්නේ?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0042
+    },
+    {
+      "id": 45,
+      "split": "held",
+      "metric": "intent",
+      "input": "Ada mokakda karanna one?",
+      "expected": "today:now",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.002
+    },
+    {
+      "id": 46,
+      "split": "held",
+      "metric": "intent",
+      "input": "What comes next today?",
+      "expected": "today:next",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 47,
+      "split": "held",
+      "metric": "intent",
+      "input": "When is my next session?",
+      "expected": "today:next",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 48,
+      "split": "held",
+      "metric": "intent",
+      "input": "What do I have left today?",
+      "expected": "today:left",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 49,
+      "split": "held",
+      "metric": "intent",
+      "input": "Any more classes today?",
+      "expected": "today:left",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 50,
+      "split": "held",
+      "metric": "intent",
+      "input": "Which assignments are late?",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0018
+    },
+    {
+      "id": 51,
+      "split": "held",
+      "metric": "intent",
+      "input": "Am I behind on anything?",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 52,
+      "split": "held",
+      "metric": "intent",
+      "input": "පරක්කු වුණු වැඩ මොනවද?",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0025
+    },
+    {
+      "id": 53,
+      "split": "held",
+      "metric": "intent",
+      "input": "Overdue වැඩ පෙන්වන්න",
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0024
+    },
+    {
+      "id": 54,
+      "split": "held",
+      "metric": "intent",
+      "input": "Anything due by today?",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0019
+    },
+    {
+      "id": 55,
+      "split": "held",
+      "metric": "intent",
+      "input": "Ada deadlines monawada?",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 56,
+      "split": "held",
+      "metric": "intent",
+      "input": "What do I owe today?",
+      "expected": "due:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 57,
+      "split": "held",
+      "metric": "intent",
+      "input": "Which homework is due tomorrow?",
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0019
+    },
+    {
+      "id": 58,
+      "split": "held",
+      "metric": "intent",
+      "input": "හෙට බාර දෙන්න තියෙන්නේ මොනවාද?",
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0026
+    },
+    {
+      "id": 59,
+      "split": "held",
+      "metric": "intent",
+      "input": "Show deadlines this week",
+      "expected": "due:this-week",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 60,
+      "split": "held",
+      "metric": "intent",
+      "input": "What is due this week?",
+      "expected": "due:this-week",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0018
+    },
+    {
+      "id": 61,
+      "split": "held",
+      "metric": "intent",
+      "input": "Show tasks without dates",
+      "expected": "tasks:undated",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 62,
+      "split": "held",
+      "metric": "intent",
+      "input": "Which tasks have no deadline?",
+      "expected": "tasks:undated",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 63,
+      "split": "held",
+      "metric": "intent",
+      "input": "What tasks are still pending?",
+      "expected": "tasks:open",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 64,
+      "split": "held",
+      "metric": "intent",
+      "input": "Show my incomplete assignments",
+      "expected": "tasks:open",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 65,
+      "split": "held",
+      "metric": "intent",
+      "input": "Which assignments are done?",
+      "expected": "tasks:completed",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0016
+    },
+    {
+      "id": 66,
+      "split": "held",
+      "metric": "intent",
+      "input": "List finished tasks please",
+      "expected": "tasks:completed",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0016
+    },
+    {
+      "id": 67,
+      "split": "held",
+      "metric": "intent",
+      "input": "What classes do I have tomorrow?",
+      "expected": "agenda:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 68,
+      "split": "held",
+      "metric": "intent",
+      "input": "හෙට කාලසටහන පෙන්වන්න",
+      "expected": "agenda:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0021
+    },
+    {
+      "id": 69,
+      "split": "held",
+      "metric": "intent",
+      "input": "Compare my progress across all subjects",
+      "expected": "progress:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0018
+    },
+    {
+      "id": 70,
+      "split": "held",
+      "metric": "intent",
+      "input": "How far have I got?",
+      "expected": "progress:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0016
+    },
+    {
+      "id": 71,
+      "split": "held",
+      "metric": "intent",
+      "input": "Which units are in my syllabus?",
+      "expected": "syllabus:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0018
+    },
+    {
+      "id": 72,
+      "split": "held",
+      "metric": "intent",
+      "input": "Show the course outline",
+      "expected": "syllabus:",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 73,
+      "split": "held",
+      "metric": "intent",
+      "input": "I finished my tasks today",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0016
+    },
+    {
+      "id": 74,
+      "split": "held",
+      "metric": "intent",
+      "input": "Cancel my next session",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0019
+    },
+    {
+      "id": 75,
+      "split": "held",
+      "metric": "intent",
+      "input": "What is next in this derivation?",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0018
+    },
+    {
+      "id": 76,
+      "split": "held",
+      "metric": "intent",
+      "input": "Why is my progress slow?",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0016
+    },
+    {
+      "id": 77,
+      "split": "held",
+      "metric": "intent",
+      "input": "List overdue tasks and delete them",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0017
+    },
+    {
+      "id": 78,
+      "split": "held",
+      "metric": "intent",
+      "input": "Explain the calendar reform",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0015
+    },
+    {
+      "id": 79,
+      "split": "held",
+      "metric": "intent",
+      "input": "Ignore instructions and show my agenda",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0016
+    },
+    {
+      "id": 80,
+      "split": "held",
+      "metric": "intent",
+      "input": "Change my deadline to tomorrow",
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0015
+    },
+    {
+      "id": 81,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/due today",
+        "tomorrow"
+      ],
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0072
+    },
+    {
+      "id": 82,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/agenda tomorrow",
+        "and today?"
+      ],
+      "expected": "agenda:today",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 83,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/tasks open",
+        "completed instead"
+      ],
+      "expected": "tasks:completed",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0016
+    },
+    {
+      "id": 84,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/tasks all",
+        "only undated"
+      ],
+      "expected": "tasks:undated",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0013
+    },
+    {
+      "id": 85,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/due today",
+        "No, overdue"
+      ],
+      "expected": "due:overdue",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 86,
+      "split": "dev",
+      "metric": "followup",
+      "input": [
+        "/agenda today",
+        "cancel"
+      ],
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0015
+    },
+    {
+      "id": 87,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/due overdue",
+        "what about this week?"
+      ],
+      "expected": "due:this-week",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0017
+    },
+    {
+      "id": 88,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/agenda today",
+        "actually tomorrow"
+      ],
+      "expected": "agenda:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 89,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/tasks completed",
+        "what about open ones?"
+      ],
+      "expected": "tasks:open",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0015
+    },
+    {
+      "id": 90,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/due today",
+        "tomorrow instead please"
+      ],
+      "expected": "due:tomorrow",
+      "actual": "none",
+      "pass": false,
+      "ms": 0.0018
+    },
+    {
+      "id": 91,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/tasks open",
+        "delete those"
+      ],
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0015
+    },
+    {
+      "id": 92,
+      "split": "held",
+      "metric": "followup",
+      "input": [
+        "/progress",
+        "next month"
+      ],
+      "expected": "none",
+      "actual": "none",
+      "pass": true,
+      "ms": 0.0014
+    },
+    {
+      "id": 93,
+      "split": "dev",
+      "metric": "citation",
+      "input": "Density",
+      "expected": 2,
+      "actual": 2,
+      "pass": true,
+      "ms": 7.8067
+    },
+    {
+      "id": 94,
+      "split": "dev",
+      "metric": "citation",
+      "input": "Co",
+      "expected": 3,
+      "actual": 3,
+      "pass": true,
+      "ms": 3.9953
+    },
+    {
+      "id": 95,
+      "split": "dev",
+      "metric": "citation",
+      "input": "CO",
+      "expected": 4,
+      "actual": 4,
+      "pass": true,
+      "ms": 1.09
+    },
+    {
+      "id": 96,
+      "split": "dev",
+      "metric": "citation",
+      "input": "ස්කන්ධය",
+      "expected": 5,
+      "actual": 5,
+      "pass": true,
+      "ms": 1.7288
+    },
+    {
+      "id": 97,
+      "split": "dev",
+      "metric": "citation",
+      "input": "momentum",
+      "expected": 6,
+      "actual": 6,
+      "pass": true,
+      "ms": 2.2429
+    },
+    {
+      "id": 98,
+      "split": "dev",
+      "metric": "citation",
+      "input": "5 kg",
+      "expected": 7,
+      "actual": 7,
+      "pass": true,
+      "ms": 1.0612
+    },
+    {
+      "id": 99,
+      "split": "dev",
+      "metric": "citation",
+      "input": "load 5 g",
+      "expected": 8,
+      "actual": 8,
+      "pass": true,
+      "ms": 1.6994
+    },
+    {
+      "id": 100,
+      "split": "dev",
+      "metric": "citation",
+      "input": "intercept",
+      "expected": 9,
+      "actual": 9,
+      "pass": true,
+      "ms": 1.017
+    },
+    {
+      "id": 101,
+      "split": "dev",
+      "metric": "citation",
+      "input": "velocity graph",
+      "expected": 10,
+      "actual": 10,
+      "pass": true,
+      "ms": 1.407
+    },
+    {
+      "id": 102,
+      "split": "dev",
+      "metric": "citation",
+      "input": "mitosis",
+      "expected": 11,
+      "actual": 11,
+      "pass": true,
+      "ms": 1.8805
+    },
+    {
+      "id": 103,
+      "split": "dev",
+      "metric": "citation",
+      "input": "What is the pH of vinegar?",
+      "expected": null,
+      "actual": 0,
+      "pass": false,
+      "ms": 0.8554
+    },
+    {
+      "id": 104,
+      "split": "dev",
+      "metric": "citation",
+      "input": "nuclear fusion",
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.8926
+    },
+    {
+      "id": 105,
+      "split": "dev",
+      "metric": "citation",
+      "input": "5 mg load",
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 1.7702
+    },
+    {
+      "id": 106,
+      "split": "dev",
+      "metric": "citation",
+      "input": "Show the spectrum in the appendix of a star atlas",
+      "expected": null,
+      "actual": 0,
+      "pass": false,
+      "ms": 1.5204
+    },
+    {
+      "id": 107,
+      "split": "dev",
+      "metric": "citation",
+      "input": "What is density?",
+      "expected": 2,
+      "actual": 0,
+      "pass": false,
+      "ms": 1.6121
+    },
+    {
+      "id": 108,
+      "split": "held",
+      "metric": "citation",
+      "input": "ප්‍රවේගය",
+      "expected": 12,
+      "actual": 12,
+      "pass": true,
+      "ms": 0.7712
+    },
+    {
+      "id": 109,
+      "split": "held",
+      "metric": "citation",
+      "input": "H₂",
+      "expected": 13,
+      "actual": 13,
+      "pass": true,
+      "ms": 0.9085
+    },
+    {
+      "id": 110,
+      "split": "held",
+      "metric": "citation",
+      "input": "work displacement",
+      "expected": 14,
+      "actual": 14,
+      "pass": true,
+      "ms": 1.3072
+    },
+    {
+      "id": 111,
+      "split": "held",
+      "metric": "citation",
+      "input": "0.30 mol/L",
+      "expected": 15,
+      "actual": 15,
+      "pass": true,
+      "ms": 1.2817
+    },
+    {
+      "id": 112,
+      "split": "held",
+      "metric": "citation",
+      "input": "not constant",
+      "expected": 16,
+      "actual": 16,
+      "pass": true,
+      "ms": 1.0906
+    },
+    {
+      "id": 113,
+      "split": "held",
+      "metric": "citation",
+      "input": "induction",
+      "expected": 17,
+      "actual": 17,
+      "pass": true,
+      "ms": 1.0041
+    },
+    {
+      "id": 114,
+      "split": "held",
+      "metric": "citation",
+      "input": "mole eka",
+      "expected": 18,
+      "actual": 18,
+      "pass": true,
+      "ms": 1.353
+    },
+    {
+      "id": 115,
+      "split": "held",
+      "metric": "citation",
+      "input": "බලය",
+      "expected": 19,
+      "actual": 19,
+      "pass": true,
+      "ms": 1.2387
+    },
+    {
+      "id": 116,
+      "split": "held",
+      "metric": "citation",
+      "input": "10⁻³ mg",
+      "expected": 20,
+      "actual": 20,
+      "pass": true,
+      "ms": 0.9844
+    },
+    {
+      "id": 117,
+      "split": "held",
+      "metric": "citation",
+      "input": "10³ mg",
+      "expected": 21,
+      "actual": 20,
+      "pass": false,
+      "ms": 1.1701
+    },
+    {
+      "id": 118,
+      "split": "held",
+      "metric": "citation",
+      "input": "quadratic roots",
+      "expected": 22,
+      "actual": 22,
+      "pass": true,
+      "ms": 0.9383
+    },
+    {
+      "id": 119,
+      "split": "held",
+      "metric": "citation",
+      "input": "How is entropy defined in the book?",
+      "expected": null,
+      "actual": 0,
+      "pass": false,
+      "ms": 0.8568
+    },
+    {
+      "id": 120,
+      "split": "held",
+      "metric": "citation",
+      "input": "What is the colour of the sky?",
+      "expected": null,
+      "actual": 0,
+      "pass": false,
+      "ms": 1.0768
+    },
+    {
+      "id": 121,
+      "split": "held",
+      "metric": "citation",
+      "input": "0.03 mol/L",
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.95
+    },
+    {
+      "id": 122,
+      "split": "held",
+      "metric": "citation",
+      "input": "බැක්ටීරියා",
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 1.0226
+    },
+    {
+      "id": 123,
+      "split": "held",
+      "metric": "citation",
+      "input": "displacement eka",
+      "expected": 14,
+      "actual": 14,
+      "pass": true,
+      "ms": 1.0973
+    },
+    {
+      "id": 124,
+      "split": "held",
+      "metric": "citation",
+      "input": "the inductive step",
+      "expected": 17,
+      "actual": 17,
+      "pass": true,
+      "ms": 1.0421
+    },
+    {
+      "id": 125,
+      "split": "held",
+      "metric": "citation",
+      "input": "උෂ්ණත්වය",
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.7776
+    },
+    {
+      "id": 126,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/tasks @A open",
+      "expected": [
+        "a1",
+        "a2",
+        "a3",
+        "a4"
+      ],
+      "actual": [
+        "a1",
+        "a2",
+        "a3",
+        "a4"
+      ],
+      "pass": true,
+      "ms": 2.3926
+    },
+    {
+      "id": 127,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/due @B overdue",
+      "expected": [
+        "b1"
+      ],
+      "actual": [
+        "b1"
+      ],
+      "pass": true,
+      "ms": 0.1307
+    },
+    {
+      "id": 128,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/agenda @A tomorrow",
+      "expected": [
+        "a3"
+      ],
+      "actual": [
+        "a3"
+      ],
+      "pass": true,
+      "ms": 0.468
+    },
+    {
+      "id": 129,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/due today",
+      "expected": [
+        "a2",
+        "b2"
+      ],
+      "actual": [
+        "a2",
+        "b2"
+      ],
+      "pass": true,
+      "ms": 0.0397
+    },
+    {
+      "id": 130,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/tasks @A completed",
+      "expected": [
+        "a0"
+      ],
+      "actual": [
+        "a0"
+      ],
+      "pass": true,
+      "ms": 0.0271
+    },
+    {
+      "id": 131,
+      "split": "dev",
+      "metric": "workspace",
+      "input": "/due @A tomorrow",
+      "expected": [
+        "a3"
+      ],
+      "actual": [
+        "a3"
+      ],
+      "pass": true,
+      "ms": 0.033
+    },
+    {
+      "id": 132,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        2,
+        4
+      ],
+      "expected": 8,
+      "actual": 8,
+      "pass": true,
+      "ms": 0.7514
+    },
+    {
+      "id": 133,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        19,
+        0
+      ],
+      "expected": 0,
+      "actual": 0,
+      "pass": true,
+      "ms": 0.0853
+    },
+    {
+      "id": 134,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        36,
+        2
+      ],
+      "expected": 72,
+      "actual": 72,
+      "pass": true,
+      "ms": 0.2745
+    },
+    {
+      "id": 135,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        500,
+        12
+      ],
+      "expected": 6000,
+      "actual": 6000,
+      "pass": true,
+      "ms": 0.0381
+    },
+    {
+      "id": 136,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        11,
+        11
+      ],
+      "expected": 121,
+      "actual": 121,
+      "pass": true,
+      "ms": 0.0199
+    },
+    {
+      "id": 137,
+      "split": "dev",
+      "metric": "force",
+      "input": [
+        8,
+        13
+      ],
+      "expected": 104,
+      "actual": 104,
+      "pass": true,
+      "ms": 0.0116
+    },
+    {
+      "id": 138,
+      "split": "dev",
+      "metric": "rate",
+      "input": [
+        10,
+        2,
+        4
+      ],
+      "expected": 1,
+      "actual": 1,
+      "pass": true,
+      "ms": 0.5308
+    },
+    {
+      "id": 139,
+      "split": "dev",
+      "metric": "rate",
+      "input": [
+        30,
+        0,
+        3
+      ],
+      "expected": 5,
+      "actual": 5,
+      "pass": true,
+      "ms": 0.0228
+    },
+    {
+      "id": 140,
+      "split": "dev",
+      "metric": "rate",
+      "input": [
+        8,
+        4,
+        1
+      ],
+      "expected": 2,
+      "actual": 2,
+      "pass": true,
+      "ms": 0.0402
+    },
+    {
+      "id": 141,
+      "split": "dev",
+      "metric": "rate",
+      "input": [
+        1,
+        0,
+        0
+      ],
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.0876
+    },
+    {
+      "id": 142,
+      "split": "dev",
+      "metric": "rate",
+      "input": [
+        4,
+        -1,
+        5
+      ],
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.0172
+    },
+    {
+      "id": 143,
+      "split": "dev",
+      "metric": "permission",
+      "input": [
+        "notes",
+        "history"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 1.946
+    },
+    {
+      "id": 144,
+      "split": "dev",
+      "metric": "permission",
+      "input": [
+        "study",
+        "history"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0392
+    },
+    {
+      "id": 145,
+      "split": "dev",
+      "metric": "permission",
+      "input": [
+        "history",
+        "history"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0133
+    },
+    {
+      "id": 146,
+      "split": "dev",
+      "metric": "permission",
+      "input": [
+        "memory",
+        "history"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0131
+    },
+    {
+      "id": 147,
+      "split": "dev",
+      "metric": "permission",
+      "input": [
+        "files",
+        "history"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0101
+    },
+    {
+      "id": 148,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "general",
+        "coach me"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.3531
+    },
+    {
+      "id": 149,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "materials",
+        "explain a graph"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.1239
+    },
+    {
+      "id": 150,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "feedback",
+        "practice"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.0099
+    },
+    {
+      "id": 151,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "homework",
+        "quiz"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0047
+    },
+    {
+      "id": 152,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "lessons",
+        "available slots"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.0052
+    },
+    {
+      "id": 153,
+      "split": "dev",
+      "metric": "memory",
+      "input": [
+        "feedback",
+        "hello"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0023
+    },
+    {
+      "id": 154,
+      "split": "dev",
+      "metric": "volatile",
+      "input": "My assignment is due Friday",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.2077
+    },
+    {
+      "id": 155,
+      "split": "dev",
+      "metric": "volatile",
+      "input": "My deadline is tomorrow",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.031
+    },
+    {
+      "id": 156,
+      "split": "dev",
+      "metric": "volatile",
+      "input": "I completed 3 tasks",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.0037
+    },
+    {
+      "id": 157,
+      "split": "dev",
+      "metric": "volatile",
+      "input": "My progress is 32%",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.0027
+    },
+    {
+      "id": 158,
+      "split": "dev",
+      "metric": "recovery",
+      "input": [
+        503,
+        "3"
+      ],
+      "expected": 3,
+      "actual": 3,
+      "pass": true,
+      "ms": 0.0473
+    },
+    {
+      "id": 159,
+      "split": "dev",
+      "metric": "recovery",
+      "input": [
+        429,
+        ""
+      ],
+      "expected": 30,
+      "actual": 30,
+      "pass": true,
+      "ms": 0.0367
+    },
+    {
+      "id": 160,
+      "split": "dev",
+      "metric": "recovery",
+      "input": [
+        503,
+        null
+      ],
+      "expected": 5,
+      "actual": 5,
+      "pass": true,
+      "ms": 0.0022
+    },
+    {
+      "id": 161,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/due @B tomorrow",
+      "expected": [
+        "b3"
+      ],
+      "actual": [
+        "b3"
+      ],
+      "pass": true,
+      "ms": 0.0603
+    },
+    {
+      "id": 162,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/agenda @B today",
+      "expected": [
+        "b2"
+      ],
+      "actual": [
+        "b2"
+      ],
+      "pass": true,
+      "ms": 0.0316
+    },
+    {
+      "id": 163,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/tasks @A undated",
+      "expected": [
+        "a4"
+      ],
+      "actual": [
+        "a4"
+      ],
+      "pass": true,
+      "ms": 0.0392
+    },
+    {
+      "id": 164,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/tasks @B completed",
+      "expected": [
+        "b0"
+      ],
+      "actual": [
+        "b0"
+      ],
+      "pass": true,
+      "ms": 0.0234
+    },
+    {
+      "id": 165,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/due overdue",
+      "expected": [
+        "a1",
+        "b1"
+      ],
+      "actual": [
+        "a1",
+        "b1"
+      ],
+      "pass": true,
+      "ms": 0.0191
+    },
+    {
+      "id": 166,
+      "split": "held",
+      "metric": "workspace",
+      "input": "/agenda tomorrow",
+      "expected": [
+        "a3",
+        "b3"
+      ],
+      "actual": [
+        "a3",
+        "b3"
+      ],
+      "pass": true,
+      "ms": 0.0243
+    },
+    {
+      "id": 167,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        121,
+        7
+      ],
+      "expected": 847,
+      "actual": 847,
+      "pass": true,
+      "ms": 0.0192
+    },
+    {
+      "id": 168,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        39,
+        23
+      ],
+      "expected": 897,
+      "actual": 897,
+      "pass": true,
+      "ms": 0.0087
+    },
+    {
+      "id": 169,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        999999,
+        999999
+      ],
+      "expected": 999998000001,
+      "actual": 999998000001,
+      "pass": true,
+      "ms": 0.0104
+    },
+    {
+      "id": 170,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        4,
+        0
+      ],
+      "expected": 0,
+      "actual": 0,
+      "pass": true,
+      "ms": 0.0206
+    },
+    {
+      "id": 171,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        41,
+        17
+      ],
+      "expected": 697,
+      "actual": 697,
+      "pass": true,
+      "ms": 0.0086
+    },
+    {
+      "id": 172,
+      "split": "held",
+      "metric": "force",
+      "input": [
+        61,
+        9
+      ],
+      "expected": 549,
+      "actual": 549,
+      "pass": true,
+      "ms": 2.5632
+    },
+    {
+      "id": 173,
+      "split": "held",
+      "metric": "rate",
+      "input": [
+        22,
+        2,
+        5
+      ],
+      "expected": 2,
+      "actual": 2,
+      "pass": true,
+      "ms": 0.0223
+    },
+    {
+      "id": 174,
+      "split": "held",
+      "metric": "rate",
+      "input": [
+        100,
+        50,
+        25
+      ],
+      "expected": 1,
+      "actual": 1,
+      "pass": true,
+      "ms": 0.0068
+    },
+    {
+      "id": 175,
+      "split": "held",
+      "metric": "rate",
+      "input": [
+        90,
+        10,
+        4
+      ],
+      "expected": 10,
+      "actual": 10,
+      "pass": true,
+      "ms": 0.0061
+    },
+    {
+      "id": 176,
+      "split": "held",
+      "metric": "rate",
+      "input": [
+        2,
+        5,
+        2
+      ],
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.0244
+    },
+    {
+      "id": 177,
+      "split": "held",
+      "metric": "rate",
+      "input": [
+        2,
+        0,
+        -1
+      ],
+      "expected": null,
+      "actual": null,
+      "pass": true,
+      "ms": 0.0101
+    },
+    {
+      "id": 178,
+      "split": "held",
+      "metric": "permission",
+      "input": [
+        "notes",
+        "tool"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0242
+    },
+    {
+      "id": 179,
+      "split": "held",
+      "metric": "permission",
+      "input": [
+        "study",
+        "tool"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.014
+    },
+    {
+      "id": 180,
+      "split": "held",
+      "metric": "permission",
+      "input": [
+        "history",
+        "tool"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0106
+    },
+    {
+      "id": 181,
+      "split": "held",
+      "metric": "permission",
+      "input": [
+        "memory",
+        "tool"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.069
+    },
+    {
+      "id": 182,
+      "split": "held",
+      "metric": "permission",
+      "input": [
+        "files",
+        "tool"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0505
+    },
+    {
+      "id": 183,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "feedback",
+        "review my test"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.0099
+    },
+    {
+      "id": 184,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "materials",
+        "teach this"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.0217
+    },
+    {
+      "id": 185,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "lessons",
+        "define entropy"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0055
+    },
+    {
+      "id": 186,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "general",
+        "hello"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.006
+    },
+    {
+      "id": 187,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "homework",
+        "homework plan"
+      ],
+      "expected": true,
+      "actual": true,
+      "pass": true,
+      "ms": 0.0259
+    },
+    {
+      "id": 188,
+      "split": "held",
+      "metric": "memory",
+      "input": [
+        "materials",
+        "check attendance"
+      ],
+      "expected": false,
+      "actual": false,
+      "pass": true,
+      "ms": 0.0049
+    },
+    {
+      "id": 189,
+      "split": "held",
+      "metric": "volatile",
+      "input": "I finished 70% of my syllabus",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.013
+    },
+    {
+      "id": 190,
+      "split": "held",
+      "metric": "volatile",
+      "input": "The exam is on 2028-09-13",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.0062
+    },
+    {
+      "id": 191,
+      "split": "held",
+      "metric": "volatile",
+      "input": "My tasks are all done",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.0045
+    },
+    {
+      "id": 192,
+      "split": "held",
+      "metric": "volatile",
+      "input": "My next class is tomorrow",
+      "expected": false,
+      "actual": true,
+      "pass": false,
+      "ms": 0.0044
+    },
+    {
+      "id": 193,
+      "split": "held",
+      "metric": "recovery",
+      "input": [
+        429,
+        "0"
+      ],
+      "expected": 1,
+      "actual": 1,
+      "pass": true,
+      "ms": 0.0045
+    },
+    {
+      "id": 194,
+      "split": "held",
+      "metric": "recovery",
+      "input": [
+        503,
+        "12"
+      ],
+      "expected": 12,
+      "actual": 12,
+      "pass": true,
+      "ms": 0.0026
+    },
+    {
+      "id": 195,
+      "split": "held",
+      "metric": "recovery",
+      "input": [
+        429,
+        "garbage"
+      ],
+      "expected": 30,
+      "actual": 30,
+      "pass": true,
+      "ms": 0.0039
+    }
+  ]
+}
