@@ -17,13 +17,32 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 
 class MainActivity : Activity() {
+    private val standalone get() = !packageName.endsWith(".connectedpilot")
+    private var rendererLost = false
+    private var documents: PhoneDocuments? = null
+
+    private fun phoneBack() {
+        if (rendererLost) {
+            moveTaskToBack(true)
+            return
+        }
+        webView.evaluateJavascript("window.studyFlowBack?.()") { handled ->
+            if (handled != "true") moveTaskToBack(true)
+        }
+    }
+
+    @Deprecated("Legacy Android back button")
+    override fun onBackPressed() {
+        if (standalone) phoneBack() else super.onBackPressed()
+    }
+
     private var pilot: AutoCloseable? = null
     private lateinit var webView: WebView
     private val pairingWorker = Executors.newSingleThreadExecutor()
 
     private fun emit(type: String, detail: JSONObject) {
         runOnUiThread {
-            if (!isDestroyed) {
+            if (!isDestroyed && !rendererLost) {
                 webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('$type', {detail:$detail}))", null)
             }
         }
@@ -75,7 +94,7 @@ class MainActivity : Activity() {
     }
 
     private fun openFocusFromWidget() {
-        if (intent?.getBooleanExtra("studyflow_open_focus", false) == true && ::webView.isInitialized) {
+        if (intent?.getBooleanExtra("studyflow_open_focus", false) == true && ::webView.isInitialized && !rendererLost) {
             intent.removeExtra("studyflow_open_focus")
             webView.evaluateJavascript("window.dispatchEvent(new Event('studyflow-open-focus'))", null)
         }
@@ -196,6 +215,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Scanner activity returns its result here.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (documents?.result(requestCode, resultCode, data) == true) return
         val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (result == null) {
             super.onActivityResult(requestCode, resultCode, data)
@@ -207,6 +227,18 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        if (standalone) {
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::phoneBack
+                )
+            }
+            documents = PhoneDocuments(this) { message ->
+                emit("backup-result", JSONObject().put("message", message))
+            }
+        }
+
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -216,9 +248,11 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            if (packageName.endsWith(".connectedpilot")) {
+            if (!standalone) {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
+                webChromeClient = documents
+                addJavascriptInterface(documents!!, "PhoneFiles")
                 addJavascriptInterface(AndroidUpdates(), "AndroidUpdates")
             }
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
@@ -229,6 +263,30 @@ class MainActivity : Activity() {
             }
             addJavascriptInterface(WidgetBridge(), "StudyFlowWidget")
             webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(
+                    view: WebView, detail: android.webkit.RenderProcessGoneDetail
+                ): Boolean {
+                    if (!standalone) return false
+                    rendererLost = true
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.destroy()
+                    val recovery = android.widget.LinearLayout(this@MainActivity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        gravity = android.view.Gravity.CENTER
+                        setPadding(48, 48, 48, 48)
+                        addView(android.widget.TextView(context).apply {
+                            text = "StudyFlow’s Android WebView stopped. Reopen your saved workspace. If this continues, update Android System WebView."
+                            textSize = 18f
+                        })
+                        addView(android.widget.Button(context).apply {
+                            text = "Reopen StudyFlow"
+                            setOnClickListener { recreate() }
+                        })
+                    }
+                    setContentView(recovery)
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     openFocusFromWidget()
@@ -243,7 +301,16 @@ class MainActivity : Activity() {
                     val url = request.url
                     if (url.scheme == "https") {
                         if (url.host == WebViewAssetLoader.DEFAULT_DOMAIN) {
-                            return loader.shouldInterceptRequest(url) ?: blockedResponse()
+                            val response = loader.shouldInterceptRequest(url) ?: return blockedResponse()
+                            if (standalone && url.path?.endsWith(".mjs") == true) {
+                                response.mimeType = "text/javascript"
+                            }
+                            return response
+                        }
+                        if (standalone) {
+                            val channel = if (BuildConfig.DEBUG) "preview" else "production"
+                            val feed = BuildConfig.ANDROID_UPDATE_ORIGIN + "/android/$channel.json"
+                            if (url.toString() != feed || request.method != "GET") return blockedResponse()
                         }
                         // The packaged page restricts HTTPS subresources through its CSP.
                         if (!request.isForMainFrame) return null
@@ -253,7 +320,10 @@ class MainActivity : Activity() {
             }
             setOnApplyWindowInsetsListener { view, insets ->
                 if (android.os.Build.VERSION.SDK_INT >= 35) {
-                    val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                    val types = android.view.WindowInsets.Type.systemBars()
+                    val bars = insets.getInsets(if (standalone) types or
+                        android.view.WindowInsets.Type.displayCutout() or
+                        android.view.WindowInsets.Type.ime() else types)
                     view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 }
                 insets
@@ -270,10 +340,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        if (!rendererLost) (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        documents?.close()
         pilot?.close()
         pairingWorker.shutdownNow()
-        webView.destroy()
+        if (!rendererLost) webView.destroy()
         super.onDestroy()
     }
 

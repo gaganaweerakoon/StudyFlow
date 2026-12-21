@@ -6,7 +6,25 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: resolve(import.meta.dirname, 'android/web'),
   base: './',
-  plugins: [react(), tailwindcss()],
+  publicDir: resolve(import.meta.dirname, 'public'),
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'standalone-android',
+      apply: (config) => !config.build?.outDir?.endsWith('pilot-web'),
+      transformIndexHtml: {
+        order: 'pre',
+        handler: (html) =>
+          html
+            .replace('./entry.tsx', './standalone.tsx')
+            .replace(/<link .*fonts.googleapis.com.*>/, '')
+            .replace('connect-src https:;', "connect-src https:; img-src 'self' blob: data:;")
+            .replace(' https://fonts.googleapis.com', '')
+            .replace(' https://fonts.gstatic.com', ' data:'),
+      },
+    },
+  ],
   build: {
     outDir: resolve(import.meta.dirname, 'android/build/web'),
     emptyOutDir: true,

@@ -1,0 +1,424 @@
+import { useEffect, useRef, useState } from 'react';
+import Markdown from 'react-markdown';
+import math from 'remark-math';
+import katex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+import { allowed } from './storage';
+import { id, put, type Note, type Stroke, type Asset } from './model';
+import { usePhone, List, SubjectName, SubjectSelect, Search } from './shared';
+import type { PdfDocument } from '../../notes/pdf';
+
+function Paper({
+  asset,
+  ink,
+  change,
+}: {
+  asset?: Asset;
+  ink: Stroke[];
+  change?: (ink: Stroke[]) => void;
+}) {
+  const [page, turn] = useState(1),
+    [count, pages] = useState(1),
+    [zoom, scale] = useState(1);
+  const [tool, choose] = useState('Pan'),
+    [current, draw] = useState<Stroke>();
+  const [status, report] = useState(asset ? 'Opening PDF…' : '');
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [ratio, size] = useState(0.77);
+  useEffect(() => {
+    if (!asset) return;
+    let closed = false,
+      doc: PdfDocument | undefined;
+    const paint = async () => {
+      const api = await import('../../vendor/pdf.min.mjs');
+      api.GlobalWorkerOptions.workerSrc = import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs';
+      const file: PdfDocument = await api.getDocument({
+        data: new Uint8Array(await asset.file.arrayBuffer()),
+        isEvalSupported: false,
+      }).promise;
+      if (closed) {
+        void file.destroy();
+        return;
+      }
+      doc = file;
+      const sheet = await doc.getPage(page);
+      const unit = sheet.getViewport({ scale: 1 });
+      const viewport = sheet.getViewport({ scale: Math.min(1400 / unit.width, 2000 / unit.height) });
+      const surface = canvas.current;
+      if (!surface || closed) return;
+      surface.width = viewport.width;
+      surface.height = viewport.height;
+      size(viewport.width / viewport.height);
+      pages(file.numPages);
+      await sheet.render({ canvasContext: surface.getContext('2d'), viewport }).promise;
+      if (!closed) report('');
+    };
+    report('Opening PDF…');
+    paint().catch(() => {
+      if (!closed) report('Cannot display this PDF. Try an unlocked file.');
+    });
+    return () => {
+      closed = true;
+      void doc?.destroy();
+    };
+  }, [asset?.file, page]);
+  const point = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [
+      Math.max(0, ((e.clientX - r.left) / r.width) * 1000),
+      Math.max(0, (((e.clientY - r.top) / r.width) * 1000) / ratio),
+    ];
+  };
+  return (
+    <>
+      {asset && (
+        <div className="row">
+          <button disabled={page <= 1} onClick={() => turn(page - 1)}>
+            Prev
+          </button>
+          <small className="grow">
+            {page} / {count}
+          </small>
+          <button disabled={page >= count} onClick={() => turn(page + 1)}>
+            Next
+          </button>
+        </div>
+      )}
+      {change && (
+        <div className="wrap">
+          {['Pan', 'Pen', 'Highlight'].map((t) => (
+            <button key={t} aria-pressed={tool === t} onClick={() => choose(t)}>
+              {t}
+            </button>
+          ))}
+          <button disabled={!ink.length} onClick={() => change(ink.slice(0, -1))}>
+            Undo
+          </button>
+        </div>
+      )}
+      <div className="row">
+        <button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => scale(zoom - 0.5)}>
+          −
+        </button>
+        <span className="grow">{zoom * 100}%</span>
+        <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => scale(zoom + 0.5)}>
+          +
+        </button>
+      </div>
+      {status && <p role="status">{status}</p>}
+      <div className="paper" hidden={!!status}>
+        <div
+          style={{
+            width: zoom * 100 + '%',
+            aspectRatio: ratio,
+            position: 'relative',
+            background: 'white',
+          }}
+        >
+          {asset && <canvas ref={canvas} />}
+          <svg
+            aria-label={asset ? 'Page annotations' : 'Drawing'}
+            viewBox={'0 0 1000 ' + 1000 / ratio}
+            style={{ touchAction: tool === 'Pan' ? 'auto' : 'none' }}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || tool === 'Pan' || !change) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              draw({
+                page,
+                color: tool === 'Pen' ? '#3730a3' : '#facc15',
+                width: tool === 'Pen' ? 6 : 45,
+                points: [point(e)],
+              });
+            }}
+            onPointerMove={(e) => {
+              if (current && e.isPrimary) draw({ ...current, points: [...current.points, point(e)] });
+            }}
+            onPointerCancel={() => draw(undefined)}
+            onPointerUp={(e) => {
+              if (current && e.isPrimary && change) {
+                change([...ink, { ...current, points: [...current.points, point(e)] }]);
+                draw(undefined);
+              }
+            }}
+          >
+            {(current ? [...ink, current] : ink).map(
+              (s, i) =>
+                s.page === page && (
+                  <polyline
+                    key={i}
+                    points={s.points.join(' ')}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth={s.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={s.width > 10 ? 0.45 : 1}
+                  />
+                ),
+            )}
+          </svg>
+        </div>
+      </div>
+    </>
+  );
+}
+function Attachment({ a, edit }: { a: Asset; edit?: (a?: Asset) => void }) {
+  const [url, set] = useState(''),
+    [text, read] = useState('');
+  useEffect(() => {
+    const u = URL.createObjectURL(a.file);
+    set(u);
+    if (a.file.type === 'text/plain') void a.file.text().then(read);
+    return () => URL.revokeObjectURL(u);
+  }, [a.file]);
+  return (
+    <section>
+      <strong>{a.name}</strong>
+      {a.file.type === 'application/pdf' ? (
+        <Paper asset={a} ink={a.ink} change={edit ? (ink) => edit({ ...a, ink }) : undefined} />
+      ) : a.file.type === 'text/plain' ? (
+        <p className="answer">{text}</p>
+      ) : (
+        <img src={url} alt={a.name} />
+      )}
+      {edit && (
+        <button
+          onClick={() => {
+            if (confirm('Remove this attachment?')) edit();
+          }}
+        >
+          Remove attachment
+        </button>
+      )}
+    </section>
+  );
+}
+function Body({ n }: { n: Note }) {
+  return (
+    <article className="note-markdown">
+      <Markdown
+        remarkPlugins={[math]}
+        rehypePlugins={[katex]}
+        allowedElements={[
+          'p',
+          'h1',
+          'h2',
+          'h3',
+          'h4',
+          'ul',
+          'ol',
+          'li',
+          'strong',
+          'em',
+          'code',
+          'pre',
+          'span',
+          'br',
+          'blockquote',
+          'hr',
+          'math',
+          'semantics',
+          'mrow',
+          'mi',
+          'mo',
+          'mn',
+          'msup',
+          'mfrac',
+          'annotation',
+          'svg',
+          'path',
+        ]}
+        unwrapDisallowed
+      >
+        {n.body}
+      </Markdown>
+    </article>
+  );
+}
+export default function Notes() {
+  const { entry, go, data, save, back } = usePhone();
+  const [q, set] = useState(''),
+    [folder, filter] = useState('');
+  const [preview, toggle] = useState(false),
+    [drawing, pad] = useState(false),
+    [error, report] = useState('');
+  const body = useRef<HTMLTextAreaElement>(null);
+  const old = data.notes.find((n) => n.id === entry.id);
+  function open(n?: Note) {
+    if (data.draft && data.draft.id !== n?.id) {
+      if (!confirm('Replace your current unsaved draft?')) return;
+    }
+    save({
+      draft: n || { id: id(), title: '', subject: '', body: '', folder: '', assets: [], ink: [] },
+    });
+    go('Note');
+  }
+  if (entry.page === 'Read' && old)
+    return (
+      <>
+        <h2>{old.title}</h2>
+        <SubjectName value={old.subject} />
+        <button onClick={() => open(old)}>Edit note</button>
+        <Body n={old} />
+        {old.ink.length > 0 && <Paper ink={old.ink} />}
+        {old.assets.map((a) => (
+          <Attachment key={a.id} a={a} />
+        ))}
+        <button
+          className="danger"
+          onClick={() => {
+            if (confirm('Delete this note and its attachments?')) {
+              save({
+                notes: data.notes.filter((n) => n !== old),
+                draft: data.draft?.id === old.id ? null : data.draft,
+              });
+              back();
+            }
+          }}
+        >
+          Delete note
+        </button>
+      </>
+    );
+  const n = data.draft;
+  if (entry.page === 'Note' && n) {
+    const patch = (p: Partial<Note>) => save({ draft: { ...n, ...p } });
+    return (
+      <>
+        <label>
+          Note title
+          <input value={n.title} onChange={(e) => patch({ title: e.target.value })} />
+        </label>
+        <div className="row">
+          <button onClick={() => toggle(!preview)}>{preview ? 'Edit' : 'Preview'}</button>
+          {!preview && (
+            <button
+              onClick={() => {
+                const t = body.current!;
+                const a = t.selectionStart;
+                patch({
+                  body:
+                    n.body.slice(0, a) +
+                    '$' +
+                    n.body.slice(a, t.selectionEnd) +
+                    '$' +
+                    n.body.slice(t.selectionEnd),
+                });
+                requestAnimationFrame(() => {
+                  t.focus();
+                  t.setSelectionRange(a + 1, a + 1);
+                });
+              }}
+            >
+              Equation
+            </button>
+          )}
+        </div>
+        {preview ? (
+          <Body n={n} />
+        ) : (
+          <label>
+            Markdown · use $x²$ for math
+            <textarea
+              className="writing"
+              ref={body}
+              value={n.body}
+              onChange={(e) => patch({ body: e.target.value })}
+            />
+          </label>
+        )}
+        <label>
+          Folder
+          <input value={n.folder} onChange={(e) => patch({ folder: e.target.value })} />
+        </label>
+        <SubjectSelect value={n.subject} onChange={(subject) => patch({ subject })} />
+        <button onClick={() => pad(!drawing)}>{drawing ? 'Close drawing' : 'Drawing'}</button>
+        {drawing && <Paper ink={n.ink} change={(ink) => patch({ ink })} />}
+        <label>
+          Attach a PDF, image or text file
+          <input
+            type="file"
+            accept="application/pdf,image/jpeg,image/png,image/webp,text/plain"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              if (!allowed.test(file.type) || file.size > 20 * 1024 * 1024) {
+                report('Choose a supported file up to 20 MiB.');
+                return;
+              }
+              report('');
+              patch({ assets: [...n.assets, { id: id(), file, name: file.name, ink: [] }] });
+            }}
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        {n.assets.map((a) => (
+          <Attachment
+            key={a.id}
+            a={a}
+            edit={(v) => patch({ assets: v ? put(n.assets, v) : n.assets.filter((x) => x !== a) })}
+          />
+        ))}
+        <button
+          className="danger"
+          onClick={() => {
+            if (confirm('Discard this draft?')) {
+              save({ draft: null });
+              back();
+            }
+          }}
+        >
+          Discard draft
+        </button>
+        <div className="save">
+          <button
+            className="primary"
+            onClick={() => {
+              save({
+                notes: put(data.notes, { ...n, title: n.title.trim() || 'Untitled' }),
+                draft: null,
+              });
+              back();
+            }}
+          >
+            Save note
+          </button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      {n && <button onClick={() => go('Note')}>Resume draft · {n.title || 'Untitled'}</button>}
+      <button className="primary" onClick={() => open()}>
+        New note
+      </button>
+      <Search value={q} set={set} />
+      <select aria-label="Folder" value={folder} onChange={(e) => filter(e.target.value)}>
+        <option value="">All folders</option>
+        {[...new Set(data.notes.map((r) => r.folder).filter(Boolean))].map((f) => (
+          <option key={f}>{f}</option>
+        ))}
+      </select>
+      <List
+        items={data.notes.filter(
+          (r) =>
+            (!folder || r.folder === folder) &&
+            (r.title + ' ' + r.body).toLowerCase().includes(q.toLowerCase()),
+        )}
+        render={(r) => (
+          <button className="link" key={r.id} onClick={() => go('Read', r.id)}>
+            <span>
+              {r.title}
+              <small>
+                {r.folder} · {r.body.slice(0, 80)}
+              </small>
+              <SubjectName value={r.subject} />
+            </span>
+          </button>
+        )}
+      />
+    </>
+  );
+}

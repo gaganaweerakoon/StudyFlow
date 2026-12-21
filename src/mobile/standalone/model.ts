@@ -1,0 +1,280 @@
+import { z } from 'zod';
+import {
+  phoneRecord,
+  readOfflineQueue,
+  restoreOfflineFocus,
+  STANDALONE_FOCUS_OWNER,
+} from '../../companion/offlineFocus';
+import { localDate, readPlan } from '../phonePlan';
+import { validDay } from '../../study/intervals';
+
+export const id = () => crypto.randomUUID();
+export const today = () => localDate(new Date());
+export const dateAt = (date: string) => new Date(date + 'T12:00:00');
+export function shift(date: string, n: number) {
+  const d = dateAt(date);
+  d.setDate(d.getDate() + n);
+  return localDate(d);
+}
+export const pretty = (day: string) =>
+  dateAt(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+export const clock = (ms: number) => {
+  const seconds = Math.floor(Math.abs(ms) / 1000);
+  return (
+    (ms < 0 ? '+' : '') +
+    String(Math.floor(seconds / 60)).padStart(2, '0') +
+    ':' +
+    String(seconds % 60).padStart(2, '0')
+  );
+};
+export const duration = (ms: number) =>
+  ms < 60000
+    ? Math.floor(ms / 1000) + 's'
+    : Math.floor(ms / 3600000) + 'h ' + (Math.floor(ms / 60000) % 60) + 'm';
+export const themes = [
+  'light',
+  'dark',
+  'midnight',
+  'ocean',
+  'forest',
+  'warm',
+  'mist',
+  'plum',
+  'espresso',
+] as const;
+const text = z.string(),
+  key = text.min(1),
+  day = text.refine(validDay),
+  num = z.number().nonnegative(),
+  minutes = z.int().min(1).max(600);
+const time = text.regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/);
+const base = { id: key, title: key, subject: text };
+const check = z.object({ id: key, title: key, done: z.boolean() });
+const task = z.object({
+  ...base,
+  date: day,
+  time,
+  minutes,
+  goal: text,
+  done: z.boolean(),
+  series: text,
+  details: text,
+  priority: z.enum(['Normal', 'High', 'Low']),
+});
+const timer = z.object({
+  ...base,
+  task: text,
+  start: num,
+  since: num,
+  spent: num,
+  mode: z.enum(['focus', 'paused', 'break']),
+  target: num,
+});
+const log = z.object({ ...base, date: day, ms: num, task: text, rating: num });
+const color = text.regex(/^#[a-f0-9]{6}$/i);
+const stroke = z.object({ page: num, color, points: z.array(z.tuple([num, num])).min(1), width: num });
+const asset = z.object({ id: key, name: key, file: z.instanceof(Blob), ink: z.array(stroke) });
+const note = z.object({
+  ...base,
+  title: text,
+  body: text,
+  folder: text,
+  assets: z.array(asset),
+  ink: z.array(stroke),
+});
+const card = z.object({
+  id: key,
+  deckId: key,
+  front: key,
+  back: key,
+  hint: text.optional(),
+  intervalDays: num,
+  easeFactor: num,
+  dueToday: z.boolean(),
+  nextReviewDate: day.optional(),
+  lastReviewedAt: text.optional(),
+  reviewCount: num.optional(),
+  lapses: num.optional(),
+  mastery: z.enum(['new', 'learning', 'mature']),
+});
+const question = z.object({ prompt: key, answer: key, choices: z.array(key), reason: text });
+const quiz = z.object({ ...base, questions: z.array(question).min(1), answers: z.array(text) });
+const message = z.object({
+  ask: key,
+  reply: key,
+  proposal: task.optional(),
+  decision: z.enum(['applied', 'dismissed']).optional(),
+});
+export const schema = z
+  .object({
+    version: z.literal(1),
+    theme: z.enum(themes),
+    scale: num.min(0.9).max(1.6),
+    breakMinutes: minutes,
+    subjects: z.array(z.object({ id: key, title: key, color, topics: z.array(check) })),
+    goals: z.array(z.object({ ...base, deadline: day, milestones: z.array(check) })),
+    tasks: z.array(task),
+    exams: z.array(z.object({ ...base, date: day, time, room: text, grade: text })),
+    timer: timer.nullable(),
+    logs: z.array(log),
+    notes: z.array(note),
+    draft: note.nullable(),
+    decks: z.array(z.object(base)),
+    cards: z.array(card),
+    reviews: z.record(day, num),
+    quizzes: z.array(quiz),
+    attempts: z.array(quiz.extend({ date: day, score: num, quizId: key })),
+    chats: z.array(z.object({ id: key, title: key, messages: z.array(message) })),
+  })
+  .refine((data) => {
+    for (const rows of [
+      data.subjects,
+      data.goals,
+      data.tasks,
+      data.exams,
+      data.logs,
+      data.notes,
+      data.decks,
+      data.cards,
+      data.quizzes,
+      data.attempts,
+      data.chats,
+    ]) {
+      if (new Set(rows.map((r) => r.id)).size !== rows.length) return false;
+    }
+    return !data.logs.some((log) => log.id === data.timer?.id);
+  });
+export type Data = z.infer<typeof schema>;
+export type Task = z.infer<typeof task>;
+export type Timer = z.infer<typeof timer>;
+export type Note = z.infer<typeof note>;
+export type Stroke = z.infer<typeof stroke>;
+export type Asset = z.infer<typeof asset>;
+export type Quiz = z.infer<typeof quiz>;
+export type Check = z.infer<typeof check>;
+export function empty(): Data {
+  return {
+    version: 1,
+    theme: 'light',
+    scale: 1,
+    breakMinutes: 5,
+    subjects: [],
+    goals: [],
+    tasks: [],
+    exams: [],
+    logs: [],
+    timer: null,
+    notes: [],
+    draft: null,
+    decks: [],
+    cards: [],
+    reviews: {},
+    quizzes: [],
+    attempts: [],
+    chats: [],
+  };
+}
+export const freshTask = (title: string, date = today()): Task => ({
+  id: id(),
+  title,
+  date,
+  time: '',
+  minutes: 25,
+  subject: '',
+  goal: '',
+  series: '',
+  details: '',
+  priority: 'Normal',
+  done: false,
+});
+export function initial() {
+  const data = empty();
+  const prefs = JSON.parse(localStorage.getItem('studyflow.phone.appearance') || 'null');
+  if (themes.includes(prefs?.theme)) data.theme = prefs.theme;
+  if (minutes.safeParse(prefs?.defaultBreakMinutes).success)
+    data.breakMinutes = prefs.defaultBreakMinutes;
+  data.tasks = readPlan(localStorage.getItem('studyflow.phone.plan.v1')).map((row) => ({
+    ...freshTask(row.label, row.date),
+    id: row.id,
+    minutes: row.minutes,
+    time: row.time,
+    done: row.done,
+  }));
+  // Read only the previous app's explicitly standalone namespace. Never
+  // consume or modify a paired profile, its queue or its receipts.
+  for (const row of readOfflineQueue(STANDALONE_FOCUS_OWNER)) {
+    if (row.state === 'completed')
+      data.logs = put(data.logs, {
+        id: row.id,
+        title: row.title,
+        date: localDate(new Date(row.endedAt)),
+        subject: '',
+        task: '',
+        rating: 0,
+        ms: row.elapsedSeconds * 1000,
+      });
+  }
+  const previous = restoreOfflineFocus(STANDALONE_FOCUS_OWNER);
+  if (previous && ['focus', 'paused', 'break', 'break_paused'].includes(previous.focus.phase)) {
+    const now = Date.now();
+    const row = phoneRecord(
+      previous.focus,
+      previous.focus.phase === 'focus' ? 'running' : 'paused',
+      previous.at,
+      now,
+    );
+    if (row)
+      data.timer = {
+        id: row.id,
+        title: row.title,
+        subject: '',
+        task: '',
+        start: row.startedAt,
+        since: now,
+        mode: row.state === 'running' ? 'focus' : 'paused',
+        spent: row.elapsedSeconds * 1000,
+        target: row.totalSeconds * 1000,
+      };
+  }
+  return schema.parse(data);
+}
+export function put<T extends { id: string }>(rows: T[], value: T) {
+  return rows.some((r) => r.id === value.id)
+    ? rows.map((r) => (r.id === value.id ? value : r))
+    : [value, ...rows];
+}
+export function repeat(t: Task, count: number, days: number) {
+  const series = count > 1 ? id() : t.series;
+  return Array.from({ length: count }, (_, i) => ({
+    ...t,
+    id: i ? id() : t.id,
+    series,
+    date: shift(t.date, i * days),
+  }));
+}
+export function elapsed(t: Timer, now: number) {
+  return t.spent + (t.mode === 'focus' ? Math.max(0, now - t.since) : 0);
+}
+export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
+  return { ...t, mode, spent: elapsed(t, now), since: now };
+}
+export function finish(data: Data, run: string, now: number, complete: boolean): Partial<Data> {
+  const t = data.timer;
+  if (!t || t.id !== run || data.logs.some((l) => l.id === run)) return {};
+  const ms = elapsed(t, now);
+  if (ms < 1000) return {};
+  const log = {
+    id: run,
+    title: t.title,
+    task: t.task,
+    subject: t.subject,
+    ms,
+    date: localDate(new Date(now)),
+    rating: 0,
+  };
+  return {
+    timer: null,
+    logs: [log, ...data.logs],
+    tasks: data.tasks.map((task) => (complete && task.id === t.task ? { ...task, done: true } : task)),
+  };
+}
