@@ -1,13 +1,19 @@
 # Production tracker
 
-Exclusive checkout on work/pip-production. No open Pip issues were returned after the issue creation interruption. Track here pending GitHub synchronization. Leave all items open for integration.
+Markdown is the active issue fallback for work/pip-production. No new issue was confirmed. Earlier numbers refer to the prior integration. All implemented items await coordinator review. No issue is closed here.
 
-| ID | Impact | Depends on | Scope and acceptance | State |
+| ID | Severity | Depends on | User impact and evidence | State |
 |---|---|---|---|---|
-| A | High | #92 | docs/pip-production, tests/pip/production. Baseline and independent comparison | In progress |
-| B | Critical | A baseline | Active AssistantContext, privacy, outbound and preferences. No saved memory in temporary requests, scoped recall, safe correction | Queued |
-| C | High | B | Active chat, Today, commands, evidence panel and search. Local reads with permission and inspectable passages | Queued |
-| D | High | C | Chat transport, offline fixture, non-publishing qualification workflow and handoff. Verify failure recovery and combined checks | Queued |
-| E | High | D | Target device restore, live multilingual quality and human subject review | Unverified |
+| A | High | #92 | Baseline and frozen comparison, 38cddbe and 6435473, [results](BENCHMARKS.md) | Review |
+| B | Critical | A | Temporary and reduced-context isolation, reviewed subject memory and expiry, 66ef6ed, 921b48a, 72045be | Review |
+| C | High | B | Local follow-ups, scope, urgent tasks and evidence verification, 43edd8c, b9e9873, 72045be | Review |
+| D | High | C | Cancellable streams and mobile composer, 921b48a and 5da4d8d, [checks](TEST-RESULTS.md) | Review |
+| E | High | D | Device restart, backup rotation, low disk, WebView and credential lifecycle on disposable Windows profiles | Release gate open |
+| F | Critical | B | Interrupted or partial material saves, appointment conflicts, reviewed practice corrections and erasure, 75f23f6 and 5e27e35 | Review |
+| G | High | C,D | Live availability, bilingual tutoring, source fidelity and independent scoring. Two red synthetic runs | Release gate open |
+| H | High | F | Unify outstanding legacy changes and natural bulk planning under exact receipts. Verify replay and stale previews across restart | Open |
+| I | Medium | C | Recheck long-query recall, inspect charts and scanned formulas manually. Keep semantic and OCR experiments off | Open |
+| J | Medium | B | Compare conflicting free-form rules, review stale orphan fields after subject removal and archived profile restore | Open |
+| K | Medium | D | Repeat reload, memory and first response profiling on a representative laptop with distinct pages | Open |
 
-The numbered issues in docs/pip refer to the completed earlier cycle. No current work is attributed to those closed issues.
+See [handoff](HANDOFF.md) for reproduction and acceptance steps. Integration, publication and branch retirement remain separate decisions.

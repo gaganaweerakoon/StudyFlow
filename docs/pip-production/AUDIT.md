@@ -17,3 +17,20 @@ Reviewed #77–91 and #92, the qualification record, contracts, experiments and 
 | Companion, progress, helper generation and Gemini | Unverified live | Synthetic transport checks cannot prove teaching quality, account eligibility or quota. Optional template adapter is mock-only. |
 | Backup, restart and interrupted saves | Partially integrated | Revisioned SQLite documents, recovery and compatibility tests. Current Windows native restore needs verification. |
 | General offline generation and automatic handwriting recognition | Missing | Show explicit evidence gaps, preserve manual study. |
+
+## Candidate reassessment
+
+| Route | Classification | Boundary |
+|---|---|---|
+| Local task filters, deadline views, agenda links and supported follow-ups | Fully functional within tested scope | Exact workspace IDs verified. Indirect requests and several language variants still miss. |
+| Temporary chat | Fully functional within the tested chat fixture | Saved preference, prior text and tool exclusions checked at dispatch. Separate helper paths and real WebView remain unverified end to end. |
+| Subject preferences and teaching style | Partially integrated | Explicit review, replacement, duration, settings and forgetting. Generic free text can conflict. No automatic diagnosis of difficulties or permanent transcript mining. |
+| Notes, PDFs and exam evidence | Partially integrated | Chat and Study Tools share local review. Exact text covers readable pages. No universal entailment, visual interpretation or automatic cross-book synthesis. |
+| Reviewed study packs and revision blocks | Fully functional within tested desktop adapter | One revision and receipt. Existing goals, broad recurring edits and other older tools do not have equivalent universal coverage. |
+| Exact rate practice | Partially integrated | UI, hints, unit checks, dispute and erase tested. Alternative methods and subject-wide assessment need external review. |
+| Companion, language adherence, long discussions, provider tools and multimodal teaching | Unverified for release | Live short answers and transient errors prevent sign-off. |
+| Recovery | Partially integrated | SQLite restoration and crash tests plus simulated frontend reload. Physical host lifecycle gate open. |
+| Universal rescheduling of outstanding classes | Missing | Restrict to existing reviewed edits and new free-time proposals. |
+| Semantic retrieval and scan automation | Experimental | Remain disabled. |
+
+The release decision concerns everyday use of the whole assistant. Successful individual routes cannot establish that decision.
