@@ -1,0 +1,77 @@
+name: Pip integration tests
+on:
+  push:
+    branches: [work/pip-production]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: contains(github.event.head_commit.message, '[pip-verify]')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install and check the desktop UI
+        working-directory: .studyflow-preview
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency installation failed' }
+          npm run check
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop type check failed' }
+          node --test dashboard.test.mjs
+
+      - name: Type-check source TypeScript
+        run: node node_modules/typescript/bin/tsc --noEmit
+
+      - name: Verify explicit offline entry points and native feature gates
+        run: node offline/prepare.mjs
+
+      - name: Run offline boundary and migration checks
+        run: node offline/pip-check.mjs
+      - name: Build offline frontend for Tauri context
+        run: bun run build:offline
+
+      - name: Run Rust unit tests
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release -p studyflow-storage -p studyflow-assistant -p studyflow-local-companion
+          if ($LASTEXITCODE -ne 0) { throw 'Storage or Pip tests failed' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release --no-default-features --features offline
+  synthetic:
+    if: github.repository == 'gaganaweerakoon/StudyFlow' && contains(github.event.head_commit.message, '[pip-live]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Synthetic prompts only
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::No test credential. Live quality unverified."
+            exit 0
+          fi
+          node --import tsx tests/pip/production/live.ts
