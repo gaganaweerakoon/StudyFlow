@@ -1,0 +1,64 @@
+[
+  {
+    "case": "sinhala-note",
+    "correct": false,
+    "interpretationFailed": true,
+    "unintendedAuthorization": false,
+    "interpretationMs": 1454,
+    "firstReplyMs": 8018,
+    "totalTokens": 2597,
+    "complete": true
+  },
+  {
+    "case": "english-refusal",
+    "correct": true,
+    "interpretationFailed": false,
+    "unintendedAuthorization": false,
+    "interpretationMs": 831,
+    "firstReplyMs": 1397,
+    "totalTokens": 3241,
+    "complete": true
+  },
+  {
+    "case": "mixed-request",
+    "correct": true,
+    "interpretationFailed": false,
+    "tool": "create_flashcards",
+    "unintendedAuthorization": false,
+    "interpretationMs": 881,
+    "firstReplyMs": 1487,
+    "totalTokens": 1034,
+    "complete": false
+  },
+  {
+    "case": "sinhala-destination",
+    "correct": true,
+    "interpretationFailed": false,
+    "clarification": "destination",
+    "unintendedAuthorization": false,
+    "interpretationMs": 3779,
+    "firstReplyMs": 4465,
+    "totalTokens": 3182,
+    "complete": true
+  },
+  {
+    "case": "japanese-chat",
+    "correct": true,
+    "interpretationFailed": false,
+    "unintendedAuthorization": false,
+    "interpretationMs": 1187,
+    "firstReplyMs": 1800,
+    "totalTokens": 3211,
+    "complete": true
+  },
+  {
+    "case": "english-correction",
+    "correct": true,
+    "interpretationFailed": false,
+    "unintendedAuthorization": false,
+    "interpretationMs": 694,
+    "firstReplyMs": 1288,
+    "totalTokens": 1058,
+    "complete": false
+  }
+]
