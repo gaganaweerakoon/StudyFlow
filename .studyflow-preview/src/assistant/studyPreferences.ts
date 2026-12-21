@@ -76,7 +76,8 @@ export function subjectKey(profile: string, id: string): SubjectKey {
 }
 
 export function liveFact(value: string) {
-  return /\b(?:due (?:on |by )?|deadline (?:is |was )?|(?:exam|class|lesson|test|task|session) (?:is |was )(?:on |at |today|tomorrow|next |yesterday)|(?:finished|completed) \d+|(?:tasks?|assignments?) (?:are|is) (?:all )?(?:done|complete|overdue)|(?:progress|finished|completed) (?:is )?\d+\s*%|\d{4}-\d\d-\d\d)|(?:අද|හෙට).*(?:විභාග|පන්තිය|භාර)/iu.test(value);
+  return /\b(?:just (?:this once|for now)|this (?:time|turn|reply|chat|session) only|this time|for (?:today|now|this (?:turn|reply|chat|session))|until tomorrow)\b/i.test(value)
+    || /\b(?:due (?:on |by )?|deadline (?:is |was )?|(?:exam|class|lesson|test|task|session) (?:is |was )(?:on |at |today|tomorrow|next |yesterday)|(?:finished|completed) \d+|(?:tasks?|assignments?) (?:are|is) (?:all )?(?:done|complete|overdue)|(?:progress|finished|completed) (?:is )?\d+\s*%|\d{4}-\d\d-\d\d)|(?:අද|හෙට).*(?:විභාග|පන්තිය|භාර)/iu.test(value);
 }
 export function matchingSubjects(text: string, subjects: readonly { id:string; name:string; archived?:boolean }[]) {
   const words = (s:string) => ' ' + s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\u200d]+/gu,' ').trim() + ' ';

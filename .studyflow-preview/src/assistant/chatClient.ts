@@ -121,7 +121,7 @@ export async function fetchDashboardOverview(
 }
 
 export function estimatedTokens(request: ChatRequest) {
-  const text = [SYSTEM_PROMPT, request.prompt, request.context, ...request.history.map(turn => turn.text)].join('\n');
+  const text = [SYSTEM_PROMPT, request.prompt, request.context, request.clientContext, ...(request.documents ?? []).map(doc => doc.text), ...request.history.map(turn => turn.text)].join('\n');
   const textTokens = Math.ceil(new TextEncoder().encode(text).length / 3);
   const imageTokens = request.image ? (request.image.detail === 'high' ? 2600 : 1200) : 0;
   return 80 + textTokens + imageTokens + request.maxOutput;
@@ -137,6 +137,7 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
   let finished = false;
   let failure: unknown;
   events.onmessage = event => {
+    if (signal.aborted || finished) return;
     queue.push(event);
     wake?.();
   };
@@ -169,7 +170,9 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
     signal.removeEventListener('abort', cancel);
     if (!finished) {
       cancel();
-      await completion;
+      // The IPC promise already has a rejection handler. Do not trap Stop
+      // behind a hung bridge. Keep orderly teardown for normal early return.
+      if (!signal.aborted) await completion;
     }
   }
 }
@@ -185,7 +188,9 @@ async function* readNdjsonStream<T>(response: Response): AsyncGenerator<T> {
       pending += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true });
       const lines = pending.split('\n');
       pending = lines.pop() ?? '';
+      if (pending.length > 16_000_000) throw Error('Response frame too large.');
       for (const line of lines) {
+        if (line.length > 16_000_000) throw Error('Response frame too large.');
         if (line.trim()) yield JSON.parse(line) as T;
       }
       if (done) break;
@@ -228,8 +233,12 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
     body: JSON.stringify(request),
   });
   if (!response.ok || !response.body || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.message ?? 'The assistant server is unavailable.');
+    // Never reflect an arbitrary gateway response in chat or saved history.
+    yield { type: 'error', status: response.status,
+      retryAfter: response.headers.get('Retry-After') ?? undefined,
+      message: response.status === 429 ? 'Request limit reached. Wait before retrying.'
+        : 'The assistant server is unavailable.' };
+    return;
   }
 
   yield* readNdjsonStream<ChatEvent>(response);
