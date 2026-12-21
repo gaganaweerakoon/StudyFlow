@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><title>StudyFlow · Pip</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:var(--window-height,100dvh);background:radial-gradient(ellipse at 50% 25%,#fff,#e7eaf5);display:grid;place-content:center;font:14px system-ui;color:#495271}
+main{width:min(420px,100vw);display:grid;gap:10px}
+iframe{width:100%;height:min(852px,calc(var(--window-height,100dvh) - 64px));border:1px solid #c9ccdb;border-radius:22px;box-shadow:0 20px 70px #31406826;background:white}
+header{display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+b{color:#2a355b;font-size:16px}
+@media(max-width:440px){
+  main{gap:0}
+  iframe{border-radius:0;border:0;height:min(852px,calc(var(--window-height,100dvh) - 32px))}
+  header{height:32px;font-size:12px}
+  b{font-size:14px}
+}
+@media(max-height:510px){
+  main{gap:0}
+  header{display:none}
+  iframe{height:var(--window-height,100dvh)}
+}
+</style></head>
+<body><main><header><b>StudyFlow</b><span>Offline demo · Sample data only</span></header><iframe title="StudyFlow mobile workspace" src="/app.html"></iframe></main><script>
+const viewport = window.visualViewport;
+function resizePreview() {
+  if (viewport && viewport.scale === 1) {
+    document.documentElement.style.setProperty('--window-height', viewport.height + 'px');
+  }
+}
+viewport?.addEventListener('resize', resizePreview);
+resizePreview();
+</script></body></html>
