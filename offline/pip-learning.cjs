@@ -262,6 +262,7 @@ async function main() {
       data.sessions.length,
     );
     assert.equal(data.notes.length, 1);
+    assert.equal(Object.values(data.pipWriteReceipts ?? {}).filter(r=>r.summary === "Created pack" || r.summary === "Created blocks").length,2);
     assert.equal(data.decks.filter((d) => d.title === 'Chemistry').length, 1);
     assert.equal(data.flashcards.length, 3);
     assert.ok(data.flashcards.some((c) => c.intervalDays === 3));

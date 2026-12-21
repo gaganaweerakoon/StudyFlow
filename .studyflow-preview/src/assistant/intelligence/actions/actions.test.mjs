@@ -260,3 +260,38 @@ test('offline caller reviews a precise action and reopens the saved target', {
     }
   } finally { await browser.close(); }
 });
+
+test('a whole study pack has one verified save even if acknowledgement is lost', async () => {
+  const data = workspace();
+  const change = { kind:'pack', title:'Atoms', note:'Read this chapter',
+    cards:[{front:'charge',back:'positive',hint:'sign'}],quiz:{minutes:10, attempts:[],
+      questions:[{id:'q',type:'mcq',topic:'ions',prompt:'charge?',correctAnswer:'+',options:['+','-'],explanation:'cation'}]} };
+  const input = {...action(change),topic:'chem'};
+  const writer=store(data,'after');
+  await assert.rejects(commitAction(writer,input,approve(data,input,false),()=>true));
+  const grant=approve(data,input);
+  const result=await commitAction(writer,input,grant,()=>true);
+  assert.equal(result.kind,'committed');
+  const bytes=await createSqliteExport(result.snapshot,wasm);
+  const {workspace:copy}=await inspectSqliteDatabaseBytes(bytes,'pack.sqlite',{locateWasm:wasm});
+  assert.equal(copy.notes[0].id,copy.quizzes[0].sourceNoteId);
+  assert.equal(copy.flashcards[0].deckId,copy.decks[0].id);
+  assert.equal(copy.decks.length,2);
+  assert.equal(Object.keys(copy.pipWriteReceipts).length,1);
+  assert.equal((await commitAction(writer,input,grant,()=>true)).kind,'duplicate');
+  assert.equal(writer.getRevision(),8);
+});
+
+test('a plan rechecks occupied time and preserves completed work', async () => {
+  const data=workspace();
+  const block={title:'Practice',subjectId:'chem',date:'2099-04-10',startHour:14,durationHours:0.5,status:'upcoming'};
+  const input={...action({kind:'blocks',rows:[block,{...block,date:'2099-04-11'}]}),topic:'chem'};
+  const approved=approve(data,input);
+  const clash={...data,sessions:[...data.sessions,{...block,id:'conflict'}]};
+  await assert.rejects(commitAction(store(clash),input,approved,()=>true));
+  const saved=await commitAction(store(data),input,approved,()=>true);
+  assert.equal(saved.snapshot.sessions.length,3);
+  assert.deepEqual(saved.snapshot.sessions[0],data.sessions[0]);
+  assert.deepEqual(saved.snapshot.focusHistory,data.focusHistory);
+  assert.throws(()=>previewAction(data,{...input,change:{kind:'blocks',rows:[block,block]}},90));
+});

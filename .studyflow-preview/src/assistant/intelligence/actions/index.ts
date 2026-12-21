@@ -4,7 +4,10 @@ import type { PipWriteReceipt, WorkspaceSnapshot } from '../../../domain/workspa
 import type { Proposal } from '../contracts';
 import { project, type Approval } from '../recovery';
 
+import { batchRows, type Batch } from './batches';
+
 type Change =
+  | Batch
   | { kind: 'note'; title: string; content: string }
   | { kind: 'card'; deckId: string; front: string; back: string }
   | { kind: 'practice'; title: string; prompt: string; answer: string; explanation: string; minutes: number }
@@ -71,6 +74,10 @@ function addition(data: WorkspaceSnapshot, op: StudyAction, id: string) {
   const { subject: subjectId, topic: topicId, change } = op;
   const subject = one(data.subjects, subjectId);
   requireAction(!subject.archived, 'Archived subject.');
+  if (change.kind === 'pack' || change.kind === 'blocks') {
+    requireAction(topicId === subjectId);
+    return { batch: batchRows(data, subjectId, id, change) };
+  }
   const topic = one(subject.chapters.flatMap(chapter => chapter.topics), topicId);
   const syllabusLinks = { topicIds: [topic.id] };
   switch (change.kind) {
@@ -102,7 +109,7 @@ function addition(data: WorkspaceSnapshot, op: StudyAction, id: string) {
   }
 }
 
-const routes = { note: 'notes', card: 'flashcards', practice: 'practice', schedule: 'tasks' } as const;
+const routes = { pack:'notes', blocks:'planner', note: 'notes', card: 'flashcards', practice: 'practice', schedule: 'tasks' } as const;
 
 function plan(data: WorkspaceSnapshot, op: StudyAction) {
   const { profile, operation, subject, expectedRevision } = op;
@@ -122,10 +129,11 @@ function plan(data: WorkspaceSnapshot, op: StudyAction) {
   const add = addition(data, op, id);
   const receipt: PipWriteReceipt = {
     summary: 'Created ' + op.change.kind,
-    link: { route: routes[op.change.kind], label: 'Open ' + op.change.kind, itemId: id },
+    link: { route: op.change.kind === 'pack' && !op.change.note
+      ? op.change.cards ? 'flashcards' : 'practice' : routes[op.change.kind], label: 'Open ' + op.change.kind, itemId: id },
   };
   const collection = Object.keys(add)[0] as keyof typeof add;
-  requireAction(!data[collection].some(row => row.id === id), 'Target already exists.');
+  if (collection !== 'batch') requireAction(!data[collection].some(row => row.id === id), 'Target already exists.');
   const diff = canonicalJson({ add, receipt, key, topic: op.topic, subject,
     practiceRevision: op.attempt === undefined ? null : data.pipRecovery?.fingerprint });
   return { kind: 'create', add, key, receipt, diff } as const;
@@ -148,7 +156,7 @@ export async function commitAction(writer: ExactDesktopWorkspaceWriter, input: S
     turn.check();
     requireAction(current() && !writer.isFenced?.() && turn.scope.profile === op.profile
       && turn.scope.retention === 'normal' && turn.allowed.study
-      && (op.change.kind !== 'note' || turn.allowed.notes), 'Action unavailable.');
+      && (turn.allowed.notes || (op.change.kind !== 'note' && !(op.change.kind === 'pack' && op.change.note))), 'Action unavailable.');
   }
   check();
   const start = await writer.inspect();
@@ -165,6 +173,14 @@ export async function commitAction(writer: ExactDesktopWorkspaceWriter, input: S
   const { add, receipt, key } = result;
   const snapshot: WorkspaceSnapshot = { ...start.data,
     pipWriteReceipts: { ...start.data.pipWriteReceipts, [key]: receipt } };
+  if (add.batch) {
+    const { notes, decks, quizzes, flashcards, sessions } = add.batch;
+    if (notes) snapshot.notes = [...notes,...snapshot.notes];
+    if (decks) snapshot.decks = [...decks,...snapshot.decks];
+    if (quizzes) snapshot.quizzes = [...quizzes,...snapshot.quizzes];
+    if (flashcards) snapshot.flashcards = [...flashcards,...snapshot.flashcards];
+    if (sessions) snapshot.sessions = [...snapshot.sessions,...sessions];
+  }
   if (add.notes) snapshot.notes = [add.notes, ...snapshot.notes];
   if (add.flashcards) snapshot.flashcards = [add.flashcards, ...snapshot.flashcards];
   if (add.quizzes) snapshot.quizzes = [add.quizzes, ...snapshot.quizzes];

@@ -3790,7 +3790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (practiceWriter !== exactWriterRef.current || practiceWriter.isFenced?.() ||
         input.expectedRevision !== practiceWriter.getRevision() || input.profile !== turn.scope.profile ||
         turn.scope.workspaceRevision !== String(input.expectedRevision) || !turn.allowed.study ||
-        (input.change.kind === 'note' && !turn.allowed.notes)) throw Error('Refresh study context.');
+        ((input.change.kind === 'note' || (input.change.kind === 'pack' && input.change.note)) && !turn.allowed.notes)) throw Error('Refresh study context.');
     const proposal = previewAction(latestSnapshotRef.current, input, expiresAt);
     turn.parseDecision({ kind: 'review', proposal });
     return proposal;
@@ -3805,6 +3805,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         if (!current()) throw Error('Workspace changed during study save.');
         flushSync(() => {
           switch (operation.change.kind) {
+            case 'blocks': setSessions(saved.sessions); break;
+            case 'pack':
+              if (operation.change.note) setNotes(saved.notes);
+              if (operation.change.cards) { setDecks(saved.decks); setFlashcards(saved.flashcards); }
+              if (operation.change.quiz) setQuizzes(saved.quizzes);
+              break;
             case 'note': setNotes(saved.notes); break;
             case 'card': setFlashcards(saved.flashcards); break;
             case 'practice': setQuizzes(saved.quizzes); break;
@@ -3814,8 +3820,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         });
         const after = latestSnapshotRef.current;
         const collection = { note: 'notes', card: 'flashcards', practice: 'quizzes', schedule: 'tasks' } as const;
-        const key = collection[operation.change.kind];
-        if (after[key] !== saved[key] || after.pipWriteReceipts !== saved.pipWriteReceipts)
+        const change = operation.change;
+        const applied = change.kind === 'blocks' ? after.sessions === saved.sessions :
+          change.kind === 'pack' ? (!change.note || after.notes === saved.notes) &&
+            (!change.cards || (after.decks === saved.decks && after.flashcards === saved.flashcards)) &&
+            (!change.quiz || after.quizzes === saved.quizzes) :
+          after[collection[change.kind]] === saved[collection[change.kind]];
+        if (!applied || after.pipWriteReceipts !== saved.pipWriteReceipts)
           throw Error('Verify saved study action.');
         // Reopening may normalize unrelated fields such as the Focus clock.
         // Leave those changes dirty for the ordinary save, as in practice recovery.

@@ -4,7 +4,7 @@ import { startTurn } from '../controller';
 import type { Proposal } from '../contracts';
 import type { StudyAction } from './index';
 
-type Kind = StudyAction['change']['kind'];
+type Kind = Exclude<StudyAction['change']['kind'], 'pack'|'blocks'>;
 type Review = { input: StudyAction; proposal: Proposal; turn: ReturnType<typeof startTurn> };
 
 function change(kind: Kind, data: FormData): StudyAction['change'] {

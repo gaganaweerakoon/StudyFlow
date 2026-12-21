@@ -238,7 +238,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           <button
             key={t}
             aria-pressed={tab === i}
-            disabled={i === 2 && !policy.study}
+            disabled={i === 2 && (!policy.study || pip.active.temporary)}
             onClick={() => {
               setTab(i);
               top.current?.scrollTo(0, 0);
@@ -527,7 +527,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
         <div hidden={tab !== 1}>
           <Lab active={tab === 1} formula={formula} snippet={snippet} />
         </div>
-        {policy.study && (
+        {policy.study && !pip.active.temporary && (
           <div hidden={tab !== 2}>
             {tab === 2 && app.previewPipAction && !pip.active.temporary && pip.learningScope.startsWith("desktop.") && (
               <ActionReview key={JSON.stringify([pip.learningScope, pip.active.id, policy.notes])}

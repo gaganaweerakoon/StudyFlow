@@ -1,3 +1,4 @@
+import { useStudyBatch } from './useStudyBatch';
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { localDay, formatHourLabel } from '../../domain/dateTime';
@@ -5,6 +6,7 @@ import { plan, free, weaknesses } from './planning';
 import { download, table } from './download';
 export default function Review() {
   const app = useApp();
+  const batch = useStudyBatch();
   const subjects = app.subjects.filter((s) => !s.archived);
   const [subject, setSubject] = useState(subjects[0]?.id || '');
   const [hour, setHour] = useState(17),
@@ -191,11 +193,16 @@ export default function Review() {
             ))}
             <small>{preview.length} of 5 days selected. Busy days are skipped.</small>
             <button
-              disabled={!preview.length}
-              onClick={() => {
+              disabled={batch.saving || !preview.length}
+              onClick={async () => {
                 if (!valid() || preview.some((r) => !free(r, app.readPlanCalendarOccupancy, new Date()))) {
                   setMessage('Calendar changed. Preview again.');
                   setPreview(undefined);
+                  return;
+                }
+                if (batch.desktop) {
+                  setMessage('');
+                  if (await batch.save(subject,{kind:'blocks',rows:preview})) setPreview(undefined);
                   return;
                 }
                 const added = preview.filter((row) => app.addSession(row, [], true)).length;
@@ -208,7 +215,7 @@ export default function Review() {
           </>
         )}
       </section>
-      <p role="status">{message}</p>
+      <p role="status" style={{overflowWrap:'anywhere'}}>{message || batch.message}</p>
     </div>
   );
 }

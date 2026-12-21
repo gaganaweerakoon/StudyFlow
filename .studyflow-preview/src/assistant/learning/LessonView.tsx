@@ -1,3 +1,4 @@
+import { useStudyBatch } from './useStudyBatch';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { PracticeAttempt, QuizQuestion } from '../../types/studyflow';
@@ -100,7 +101,8 @@ function Diagram({ lesson, index, select }: { lesson: Lesson; index: number; sel
 }
 export default function LessonView({ lesson, style }: { lesson: Lesson; style: Preferences['style'] }) {
   const app = useApp();
-  const subjects = app.subjects.filter((s) => !s.archived);
+  const batch = useStudyBatch();
+  const subjects = !batch.allowed ? [] : app.subjects.filter((s) => !s.archived);
   const [epoch] = useState(app.getTaskWorkspaceEpoch);
   const [subject, setSubject] = useState(subjects[0]?.id ?? '');
   const [saved, setSaved] = useState('');
@@ -115,7 +117,7 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
   const [end, setEnd] = useState(0),
     [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
-  const [items, setItems] = useState({ Notes: true, Flashcards: true, Exam: true });
+  const [items, setItems] = useState({ Notes: batch.notes, Flashcards: true, Exam: true });
   const finished = useRef(false);
   const step = lesson.steps[index];
   const result = attempts.at(-1);
@@ -157,9 +159,18 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
   }
   const { title, steps } = lesson;
   const cards = steps.map((s) => ({ front: s.term, back: s.definition, hint: s.hint }));
-  function save() {
+  async function save() {
     if (!valid() || saved) {
       setError('Check the subject and workspace before saving.');
+      return;
+    }
+    if (!batch.allowed || (items.Notes && !batch.notes)) return;
+    if (batch.desktop) {
+      const id = await batch.save(subject,{kind:'pack',title,
+        ...(items.Notes ? {note:markdown(lesson)}:{}),
+        ...(items.Flashcards ? {cards}:{}),
+        ...(items.Exam ? {quiz:{questions:original,attempts,minutes}}:{})});
+      if (id) setSaved(items.Exam && (items.Notes || items.Flashcards) ? id+'-quiz' : id);
       return;
     }
     const sourceNoteId = items.Notes
@@ -327,7 +338,8 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
             Exam CSV
           </button>
         </div>
-        {saved ? (
+        {batch.message && <p role="status" style={{overflowWrap:'anywhere'}}>{batch.message}</p>}
+        {!batch.allowed ? <p>Open a regular chat with study access to save materials.</p> : saved ? (
           <p role="status">
             Added selected materials to StudyFlow.{items.Exam && ' Future scores here will update Practice.'}
           </p>
@@ -335,7 +347,7 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
           <>
             <label>
               Save to subject
-              <select value={subject} onChange={(e) => setSubject(e.target.value)}>
+              <select disabled={batch.saving} value={subject} onChange={(e) => setSubject(e.target.value)}>
                 {subjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -348,13 +360,13 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
                 <label key={k}>
                   <input
                     type="checkbox"
-                    checked={items[k]}
+                    disabled={batch.saving || (k === 'Notes' && !batch.notes)} checked={items[k]}
                     onChange={() => setItems({ ...items, [k]: !items[k] })}
                   />
                   {k}
                 </label>
               ))}
-              <button className="st-primary" disabled={!Object.values(items).some(Boolean)} onClick={save}>
+              <button className="st-primary" disabled={batch.saving || !Object.values(items).some(Boolean)} onClick={save}>
                 Save study pack
               </button>
             </div>
