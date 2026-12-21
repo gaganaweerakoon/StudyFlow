@@ -1,3 +1,4 @@
+import { formatSessionDurationCompact } from '../../utils/calendarLayout';
 import React, { useMemo } from 'react';
 import {
   ArrowRight,
@@ -183,7 +184,7 @@ export const DashboardAiOverviewCard: React.FC = () => {
       </div>
 
       <dl className="pip-stats">
-        <div><dt>Planned today</dt><dd>{diagnostics.todayPlannedHours}h</dd></div>
+        <div><dt>Planned today</dt><dd>{formatSessionDurationCompact(diagnostics.todayPlannedHours)}</dd></div>
         <div><dt>Open tasks</dt><dd>{diagnostics.openTasksCount}
           {diagnostics.overdueTasksCount > 0 && <small> {diagnostics.overdueTasksCount} overdue</small>}
         </dd></div>

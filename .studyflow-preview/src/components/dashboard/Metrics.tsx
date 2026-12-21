@@ -1,3 +1,4 @@
+import { formatSessionDurationCompact } from '../../utils/calendarLayout';
 import {useApp} from '../../context/AppContext'
 import { CalendarRange, CircleCheckBig, Timer, ChevronRight } from 'lucide-react'
 import { Card } from '../ui/card'
@@ -30,7 +31,7 @@ export function Metrics({minutes,dailyPlan,dailyGoalPct,weekly,weeklyProgress,hi
       <div className="metric-inner">
         <div className="metric-caption"><Timer/>Focus time today</div>
         <div className="metric-number">{minutes ? formatHoursMinutesCompact(minutes * 60) : '0m'}
-          {dailyPlan>0 && <small>/ {dailyPlan.toFixed(1)}h</small>}
+          {dailyPlan>0 && <small>/ {formatSessionDurationCompact(dailyPlan)}</small>}
         </div>
         <div className="metric-foot">{dailyPlan>0? <>
           <span className="daily-percent">{dailyGoalPct}% of today’s plan</span>

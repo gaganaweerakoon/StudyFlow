@@ -257,7 +257,7 @@ export const CommandPalette: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
+      className="sf-search-dialog fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
       role="dialog"
       aria-modal="true"
       aria-label="Global Command Palette"

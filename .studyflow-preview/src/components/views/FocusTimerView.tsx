@@ -1,3 +1,6 @@
+import { usePhone } from '../shell/usePhone';
+import { formatSessionDurationCompact } from '../../utils/calendarLayout';
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
@@ -67,6 +70,7 @@ const DIAL_TICKS = Array.from({ length: 60 }, (_, idx) => {
 });
 
 export const FocusTimerView: React.FC = () => {
+  const phone = usePhone();
   const {
     focusTimer,
     setFocusMode,
@@ -437,14 +441,14 @@ export const FocusTimerView: React.FC = () => {
 
   return <div className="ft-page">
     <header className="ft-header">
-      <div><h1>Focus Timer</h1>
-        <p><strong>{formatFocusElapsedSeconds(todayMinutes*60)}</strong> {dailyPlan>0?'of '+dailyPlan.toFixed(1)+'h planned':'today · No daily plan'}
+      <PhoneIntro kind="focus"><h1>Focus Timer</h1>
+        <p><strong>{formatFocusElapsedSeconds(todayMinutes*60)}</strong> {dailyPlan>0?'of '+formatSessionDurationCompact(dailyPlan)+' planned':'today · No daily plan'}
          <span>·</span>{todayHistory.length} {todayHistory.length===1?'session':'sessions'} logged
          <span>·</span>{todaySessions.length} planned {todaySessions.length===1?'block':'blocks'}</p>
-      </div>
+      </PhoneIntro>
       <div className="ft-tools">
         <Button variant="outline" size="sm" onClick={()=>setTimerPrefsOpen(true)}><SlidersHorizontal/><span>Timer settings</span></Button>
-        <Button variant="outline" size="sm" onClick={openMini}><PictureInPicture2/><span>{isTauri() ? (focusOverlayOpen?'Hide floating timer':'Show floating timer'):'Mini-timer'}</span></Button>
+        {!phone && <Button variant="outline" size="sm" onClick={openMini}><PictureInPicture2/><span>{isTauri() ? (focusOverlayOpen?'Hide floating timer':'Show floating timer'):'Mini-timer'}</span></Button>}
         <Button variant="outline" size="sm" onClick={()=>setFullScreenMode(true)}><Maximize2/><span>Full screen</span></Button>
       </div>
     </header>
@@ -456,7 +460,7 @@ export const FocusTimerView: React.FC = () => {
             <h3><Target size={16}/>Daily target</h3>
             <Button size="sm" variant="ghost" onClick={()=>setRoute('analytics')}><ChartNoAxesColumn/>Full trends</Button>
           </div>
-          <div className="ft-row ft-meter"><span>{formatFocusElapsedSeconds(todayMinutes*60)}{dailyPlan>0?' / '+dailyPlan.toFixed(1)+'h':''}</span>
+          <div className="ft-row ft-meter"><span>{formatFocusElapsedSeconds(todayMinutes*60)}{dailyPlan>0?' / '+formatSessionDurationCompact(dailyPlan):''}</span>
             <Progress aria-label="Daily focus progress" value={Math.min(100,dailyGoalPct)}/>
             <strong>{dailyPlan>0?dailyGoalPct+'%':'No plan'}</strong></div>
         </footer>

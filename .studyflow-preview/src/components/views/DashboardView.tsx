@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { usePhone } from '../shell/usePhone';
 import { ListChecks } from 'lucide-react';
 import {dailyTimeline} from '../../utils/workspaceMetrics';
@@ -619,7 +620,7 @@ export const DashboardView: React.FC = () => {
     <div className="sf-dashboard space-y-4 pb-24">
       {/* Greeting Header */}
       <div className="dash-heading flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <PhoneIntro kind="home">
           <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
             <Calendar className="w-3.5 h-3.5" />
             <span>{wallDate.toLocaleDateString(undefined, phone ? {weekday:'short', month:'short', day:'numeric'} : { dateStyle: 'full' })}</span>
@@ -627,7 +628,7 @@ export const DashboardView: React.FC = () => {
           <h1 className="font-display text-[22px] font-semibold tracking-tight text-[var(--text-primary)] mt-0.5">
             {getTimeOfDayGreeting()}, {extractFirstName(preferences.name)}
           </h1>
-        </div>
+        </PhoneIntro>
 
         <div className="ml-auto flex items-center gap-2">
           <Customize/>

@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog } from 'radix-ui'
 import { X } from 'lucide-react'
@@ -39,6 +40,7 @@ export function TimerDialog({open, close, title, hint, children}:{
 
 export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void,open:boolean,close:()=>void,idlePomodoro:boolean}){
   const { preferences,updatePreferences }=useApp()
+  const phone=usePhone();
   const [focus,setFocus]=useState(25)
   const [rest,setRest]=useState(5)
   const [prefs,setPrefs]=useState({breaksEnabled:true,autoStartBreaks:false,focusAlwaysOnTop:true,soundAlerts:true})
@@ -61,7 +63,7 @@ export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void
       <label>Pomodoro (min)<MinuteInput label="Pomodoro focus minutes" id="focus-pref-pomo" min={5} max={180} value={focus} onChange={setFocus}/></label>
       <label>Break (min)<MinuteInput label="Default break minutes" id="focus-pref-break" min={MIN_BREAK_MINUTES} max={MAX_BREAK_MINUTES} value={rest} onChange={setRest}/></label>
     </div>
-    {(Object.keys(labels) as (keyof typeof labels)[]).map(key=>
+    {(Object.keys(labels) as (keyof typeof labels)[]).filter(key=>!phone||key!=='focusAlwaysOnTop').map(key=>
       <label className="ft-option" key={key}><Checkbox checked={prefs[key]}
         disabled={key==='autoStartBreaks'&&!prefs.breaksEnabled}
         onCheckedChange={value=>setPrefs(p=>({...p,[key]:value===true}))}/>{labels[key]}</label>)}

@@ -125,7 +125,8 @@ export const PlannerView: React.FC = () => {
   const [studyOnly, setStudyOnly] = useState<boolean>(false);
   const [agendaQuery, setAgendaQuery] = useState<string>('');
   const [agendaStatus, setAgendaStatus] = useState<AgendaStatusFilter>('all');
-  const [agendaScope, setAgendaScope] = useState<'week' | 'all'>('all');
+  const phone = usePhone();
+  const [agendaScope, setAgendaScope] = useState<'week' | 'all'>(phone?'week':'all');
 
   const [collapsed,setCollapsed] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
@@ -148,6 +149,7 @@ export const PlannerView: React.FC = () => {
   }, [calendarEventToOpen, clearCalendarEventToOpen]);
   useEffect(() => {
     if (!railOpen || !railButton.current?.offsetWidth) return;
+    if(phone) rail.current?.scrollIntoView({block:'start'});
     rail.current?.querySelector('button')?.focus({ preventScroll: true });
     const escape = (event: KeyboardEvent) => {
       if (!railButton.current?.offsetWidth || document.querySelector('dialog[open], [aria-modal="true"]')) return;
@@ -158,7 +160,7 @@ export const PlannerView: React.FC = () => {
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [railOpen]);
+  }, [railOpen,phone]);
 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const editorBaseline = useRef<{ session: string; series: string; epoch: number | undefined } | null>(null);
@@ -292,6 +294,26 @@ export const PlannerView: React.FC = () => {
     [weekDays, visibleSessions],
   );
 
+  // Keep full clock values for creation and drag targets. Only shift the display origin.
+  const [allHours,setAllHours] = useState(false);
+  const compact = phone && !allHours && (viewMode==='day'||viewMode==='week');
+  const span = {start:24,end:0};
+  if(compact){
+    for(const day of displayedDays){
+      for(const block of filteredBlocksByDate.get(day.date) ?? layoutCalendarDay(visibleSessions,day.date)){
+        span.start=Math.min(span.start,block.from);
+        span.end=Math.max(span.end,block.to);
+      }
+      if(day.isToday){
+        span.start=Math.min(span.start,currentHourFloat);
+        span.end=Math.max(span.end,currentHourFloat);
+      }
+    }
+  }
+  const firstHour = compact ? Math.max(0,Math.min(18,span.start===24?8:Math.floor(span.start)-1)) : 0;
+  const lastHour = compact ? Math.min(24,Math.max(firstHour+6,Math.ceil(span.end)+1)) : 24;
+  const hours = HOURS.slice(firstHour,lastHour);
+
   // Measure the scrollport after toolbar wrapping and the sticky heading.
   // The grid body must not be its own sizing input.
   const headerRef = useRef<HTMLDivElement>(null);
@@ -299,7 +321,7 @@ export const PlannerView: React.FC = () => {
   React.useLayoutEffect(() => {
     const viewport = gridScrollRef.current;
     const header = headerRef.current;
-    if (!viewport || !header) return;
+    if (phone || !viewport || !header) return;
     const measure = () => {
       const heading = header.getBoundingClientRect().height;
       viewport.style.scrollPaddingTop = Math.ceil(heading) + 'px';
@@ -310,22 +332,22 @@ export const PlannerView: React.FC = () => {
     observer.observe(viewport);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [viewMode]);
-  const phone = usePhone();
+  }, [viewMode,phone]);
   const [scale, setScale] = useState(1);
-  const hourHeight = Math.max(phone && viewMode==='day' ? 48 : 0,(fitHeight || DEFAULT_HOUR_HEIGHT) * scale);
+  const hourHeight = phone ? 68 : (fitHeight || DEFAULT_HOUR_HEIGHT) * scale;
   const anchor = useRef<{hour:number, y:number} | null>(null);
   React.useLayoutEffect(() => {
     const el = gridScrollRef.current;
     if (!el) return;
-    if (scale === 1) el.scrollTop = phone && viewMode==='day' ? Math.max(0, Math.floor(currentHourFloat)-3)*hourHeight : 0;
+    if (phone) return;
+    if (scale === 1) el.scrollTop = 0;
     else if (anchor.current) el.scrollTop = anchor.current.hour * hourHeight - anchor.current.y;
     anchor.current = null;
   }, [hourHeight, scale, viewMode, phone]);
 
   React.useLayoutEffect(() => {
     const el = gridScrollRef.current;
-    if (!el || !fitHeight) return;
+    if (phone || !el || !fitHeight) return;
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
           !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -338,7 +360,7 @@ export const PlannerView: React.FC = () => {
     };
     el.addEventListener('wheel', wheel, {passive:false});
     return () => el.removeEventListener('wheel', wheel);
-  }, [viewMode, fitHeight, hourHeight]);
+  }, [viewMode, fitHeight, hourHeight, phone]);
   const sizingHint = 'Ctrl + scroll to zoom. Middle-click or press 0 to fit.';
   const reduceMotion = preferences.reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   React.useLayoutEffect(()=>{
@@ -355,8 +377,11 @@ export const PlannerView: React.FC = () => {
   const scrollToNow = () => {
     const el = gridScrollRef.current;
     if (!el) return;
-    el.scrollTo({
-      top: Math.max(0, (currentHourFloat - 2) * hourHeight),
+    const target = phone ? el.closest('main') : el;
+    if (!target) return;
+    const offset = phone ? el.getBoundingClientRect().top - target.getBoundingClientRect().top + target.scrollTop : 0;
+    target.scrollTo({
+      top: offset + Math.max(0, (currentHourFloat - firstHour - 2) * hourHeight),
       behavior: reduceMotion ? 'instant' : 'smooth',
     });
   };
@@ -664,7 +689,7 @@ export const PlannerView: React.FC = () => {
     const isSelected = ses.id === selectedSessionId;
     const isSleep = ses.blockType === 'sleep';
     const isFree = ses.blockType === 'free' || (!isSleep && ses.countsTowardStudy === false);
-    const topPx = from * hourHeight;
+    const topPx = (from-firstHour) * hourHeight;
     const heightPx = Math.max(4, (to - from) * hourHeight - 2);
     const color = sub?.color ?? 'var(--accent)';
     const hasAlarm = Boolean(
@@ -854,10 +879,14 @@ export const PlannerView: React.FC = () => {
               aria-label={collapsed?'Show planning tools':'Hide planning tools'}
               onClick={()=>setCollapsed(value=>!value)}><PanelRight/></Button>
           </div>
+          {phone && (viewMode==='day'||viewMode==='week') &&
+            <button type="button" className="pl-hours-switch" aria-pressed={allHours} onClick={()=>setAllHours(value=>!value)}>
+              {allHours?'Fit schedule':'Show all 24 hours'}
+            </button>}
           {/* Week or Day Time-Grid */}
           {(viewMode === 'week' || viewMode === 'day') && (
             <div ref={gridScrollRef} tabIndex={0} role="region" aria-label="Calendar hours"
-              title={sizingHint} aria-description={sizingHint}
+              title={phone?undefined:sizingHint} aria-description={phone?undefined:sizingHint}
               onMouseDown={e=>{if(e.button===1){e.preventDefault();setScale(1)}}}
               onKeyDown={e=>{if(e.key==='0'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();setScale(1)}}}
               className="h-full overflow-auto overscroll-contain">
@@ -963,12 +992,12 @@ export const PlannerView: React.FC = () => {
                   style={{
                     gridTemplateColumns:
                       viewMode === 'week' ? 'var(--pl-axis) repeat(7, minmax(0, 1fr))' : '72px 1fr',
-                    height: HOURS.length * hourHeight,
+                    height: hours.length * hourHeight,
                   }}
                 >
                   {/* Hour Labels */}
                   <div className="sticky left-0 z-[11] bg-[var(--bg-surface)] select-none">
-                    {HOURS.map((h) => (
+                    {hours.map((h) => (
                       <div
                         key={h}
                         className="pr-2.5 text-right text-[10.5px] font-mono-num text-[var(--text-muted)]"
@@ -994,7 +1023,7 @@ export const PlannerView: React.FC = () => {
                         }}
                       >
                         {/* Interactive Hour Cells (Click to schedule / Drop target) */}
-                        {HOURS.map((h) => {
+                        {hours.map((h) => {
                           const isDropTarget =
                             dragOverCell?.date === d.date && dragOverCell.hour === h;
 
@@ -1056,7 +1085,7 @@ export const PlannerView: React.FC = () => {
                         {d.isToday && (
                           <div
                             className="absolute left-0 right-0 z-[9] -translate-y-1/2 pointer-events-none flex items-center"
-                            style={{ top: currentHourFloat * hourHeight }}
+                            style={{ top: (currentHourFloat-firstHour) * hourHeight }}
                           >
                             <span
                               className="w-2 h-2 rounded-full -ml-1 shrink-0"

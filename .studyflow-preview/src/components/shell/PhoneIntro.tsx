@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Award, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck, FlaskConical,
+import { House, Timer, NotebookPen, MessagesSquare, Award, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck, FlaskConical,
   GraduationCap, Layers, ListChecks, Settings, Target } from 'lucide-react';
 import { usePhone } from './usePhone';
 
 const artwork = {
+  home: House, focus: Timer, notes: NotebookPen, assistant: MessagesSquare,
   tasks: ListChecks, goals: Target, subjects: BookOpen, flashcards: Layers, practice: ClipboardCheck,
   exams: GraduationCap, planner: CalendarDays, settings: Settings, analytics: ChartNoAxesCombined,
   achievements: Award, lab: FlaskConical,

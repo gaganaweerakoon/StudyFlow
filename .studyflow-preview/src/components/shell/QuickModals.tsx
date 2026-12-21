@@ -1058,6 +1058,7 @@ export const QuickModals: React.FC = () => {
 
 function CreateWindow({kind,children,closeModal}:{kind:string,children:React.ReactNode,closeModal:()=>void}){
   const labels: Record<string, string> = {
+    create_session: 'Schedule Study Session',
     create_subject: 'New subject',
     create_flashcard: 'Add card',
     create_exam: 'New exam',
@@ -1065,7 +1066,7 @@ function CreateWindow({kind,children,closeModal}:{kind:string,children:React.Rea
     create_goal: 'New goal',
   };
   if (labels[kind]) return <WorkDialog label={labels[kind]} onDismiss={closeModal}>
-    <div>{children}</div>
+    <div className="sf-create">{children}</div>
   </WorkDialog>
   return (
         <div

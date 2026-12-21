@@ -156,6 +156,11 @@ module.exports = async ({page,click,read,assert}) => {
   await tab('Tasks');
   await page.locator('.phone-filter').waitFor();
   await capture('tasks-phone');
+  await tap('New task');
+  const form=page.getByRole('dialog',{name:'New task'});
+  await form.waitFor();
+  assert.ok(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await form.getByRole('button',{name:'Cancel'}).click();
   await page.locator('.phone-filter').click();
   await page.getByLabel('Filter tasks',{exact:true}).fill('Kinetics');
   await capture('filters-phone');
@@ -187,7 +192,18 @@ module.exports = async ({page,click,read,assert}) => {
     assert.ok(await header.evaluate(el=>el.offsetHeight<150),label+' title fits');
     assert.ok(await page.locator('.sf-workspace > div > main').evaluate(el=>el.scrollWidth<=el.clientWidth+1),label+' fits');
     await capture(screen+'-phone');
-    if(screen==='planner') await page.getByRole('tabpanel',{name:'day calendar'}).waitFor();
+    if(screen==='planner') {
+      await page.getByRole('tabpanel',{name:'day calendar'}).waitFor();
+      const height = () => page.locator('.planner').evaluate(el=>el.offsetHeight);
+      const fit = await height();
+      await tap('Show all 24 hours');
+      assert.ok(await height() >= fit && await height() > page.viewportSize().height);
+      await tap('Fit schedule');
+      for(const name of ['week','month','agenda','day']) {
+        await page.getByRole('tab',{name:new RegExp('^'+name+'$','i')}).click();
+        await page.getByRole('tabpanel',{name:name+' calendar'}).waitFor();
+      }
+    }
     if(screen==='goals') {
       await page.locator('.phone-filter').click();
       await page.getByLabel('Search goals by name').fill('Reading');

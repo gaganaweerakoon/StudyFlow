@@ -121,7 +121,8 @@ import {
 import './assistant.css';
 import './chat.css';
 import { Clock3, Ellipsis, CalendarSync, MessageSquarePlus, MessagesSquare, SlidersHorizontal } from 'lucide-react';
-import { PhoneSheet, PipMark } from '../components/shell/PhoneNavigation';
+import { PhoneIntro } from '../components/shell/PhoneIntro';
+import { PhoneSheet } from '../components/shell/PhoneNavigation';
 import { usePhone } from '../components/shell/usePhone';
 import { PhoneStart } from './PhoneStart';
 import './phone.css';
@@ -1014,10 +1015,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
       {phone ? <>
         <header className="phone-chat-header">
-          <div className="phone-brand"><PipMark/><div>
+          <PhoneIntro kind="assistant" className="phone-brand"><div>
             <h1>{isCompanionTab?'Companion':historyOpen?'Chats':petName}</h1>
             <small>{assistant.active.temporary?'Temporary chat':!assistant.includeContext?'Workspace paused':localComposer?'On device':pipStatus}</small>
-          </div></div>
+          </div></PhoneIntro>
           {!isCompanionTab && <>
             <button type="button" aria-label="Toggle chat history" aria-expanded={historyOpen}
               onClick={()=>setHistoryOpen(!historyOpen)}>{historyOpen?<X/>:<Clock3/>}</button>

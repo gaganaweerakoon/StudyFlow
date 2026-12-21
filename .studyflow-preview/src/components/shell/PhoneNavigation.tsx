@@ -41,13 +41,15 @@ const secondary = [
 export function PhoneNavigation({gallery}:{gallery:boolean}) {
   const {route,setRoute,setSelectedSubjectId,mobileNavOpen,setMobileNavOpen,setCommandPaletteOpen,focusTimer}=useApp();
   const {companionUnreadCount}=useAssistant();
+  const nav=useRef<HTMLElement>(null);
   const visit=(id:NavRoute)=>{
+    if(id===route) nav.current?.parentElement?.querySelector('main')?.scrollTo(0,0);
     setMobileNavOpen(false);
     if(id!=='subjects') setSelectedSubjectId(null);
     setRoute(id);
   };
   return <>
-    <nav className="sf-phone-nav" aria-label="StudyFlow">
+    <nav ref={nav} className="sf-phone-nav" aria-label="StudyFlow">
       {primary.map(([id,label,Icon])=><button key={id} type="button" data-route={id}
         aria-current={id===route?'page':undefined} onClick={()=>visit(id)}>
         <span><Icon/>{(id==='assistant' && companionUnreadCount>0 || id==='focus' && focusTimer.running) && <i/>}</span>{label}

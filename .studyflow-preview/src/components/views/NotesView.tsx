@@ -1,3 +1,4 @@
+import { PhoneIntro } from '../shell/PhoneIntro';
 import { usePhone } from '../shell/usePhone';
 import { Ellipsis } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -748,8 +749,9 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {!distractionFree && (
         <aside aria-label="Note library" className="note-library">
           <div className="note-library-head">
+            {phone && <PhoneIntro kind="notes"><h1>Notes</h1><p>{library.visible.length} notes · {folderLabel}</p></PhoneIntro>}
             <div className="flex items-center justify-between gap-2">
-              <h1>Notes{phone && <small className="phone-count">{library.visible.length}</small>}</h1>
+              {!phone && <h1>Notes</h1>}
               <Button size="sm" onClick={createScopedNote} aria-label="Create new note"><Plus/>New note</Button>
               {activeNote&&<Button className="mobile-library-close" size="icon-sm" variant="ghost"
                 aria-label="Return to editor" onClick={()=>setMobileLibrary(false)}><X/></Button>}
@@ -794,7 +796,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {/* PANEL 2: Note Workspace with Collapsible Office/Paint Ribbon */}
       {activeNote ? (
         <div className="note-document flex-1 flex flex-col min-w-0 min-h-0 relative">
-          {/* Compact Document Header Bar */}
+          {phone && !mobileLibrary && !distractionFree && <PhoneIntro kind="notes"><h1>Notes</h1><p>{activeSubject?.name || folderLabel}</p></PhoneIntro>}
           <div
             className="note-document-header px-3 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0"
           >
