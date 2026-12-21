@@ -1,3 +1,4 @@
+import ActionReview from '../intelligence/actions/ActionReview';
 import { useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { EvidencePanel } from '../intelligence/evidence/EvidencePanel';
 import { useAssistant } from '../AssistantContext';
@@ -528,6 +529,10 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
         </div>
         {policy.study && (
           <div hidden={tab !== 2}>
+            {tab === 2 && app.previewPipAction && !pip.active.temporary && pip.learningScope.startsWith("desktop.") && (
+              <ActionReview key={JSON.stringify([pip.learningScope, pip.active.id, policy.notes])}
+                profile={pip.learningScope} notes={policy.notes} />
+            )}
             <Review />
           </div>
         )}
