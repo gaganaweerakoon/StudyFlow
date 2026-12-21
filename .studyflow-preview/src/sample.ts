@@ -1,3 +1,4 @@
+import {APP_VERSION} from './updater/updateLogic'
 import {syncGoalsForTaskStatusChange} from './utils/goalProgress'
 import * as seed from './data/mockData'
 import type {WorkspaceSnapshot, StudySession, FocusHistoryItem} from './domain/workspaceTypes'
@@ -46,7 +47,7 @@ export function sample(): WorkspaceSnapshot {
  return {theme:'light',accentColor:'#5146e5',density:'compact',dashboardWidgets:seed.INITIAL_DASHBOARD_WIDGETS,subjects,tasks,sessions,goals:seed.INITIAL_GOALS,folders:seed.INITIAL_FOLDERS,
  notes:seed.INITIAL_NOTES.map((n,i)=>({...n,subjectId:subjects[i%3].id,title:['Atomic structure','Laws of motion'][i]??n.title})),decks:seed.INITIAL_DECKS,flashcards:seed.INITIAL_FLASHCARDS,exams:seed.INITIAL_EXAMS.map(e=>({...e,title:e.title.replace("Advancel","Advanced")})),quizzes:seed.INITIAL_QUIZZES,focusHistory,challenges:seed.INITIAL_CHALLENGES,xpPoints:seed.INITIAL_XP_POINTS,
  notifications:seed.INITIAL_NOTIFICATIONS.map((n,i)=>i<2?{...n,title:topics[i+2],detail:'Review your study plan for today.'}:n),
- preferences:{name:'Student',email:'',major:'A/L 2027',onboarding:'complete',pomodoroFocusMin:25,pomodoroBreakMin:5,autoStartBreaks:false,ambientSound:'None',desktopNotifications:false,examReminders:true,weeklyDigest:true,reducedMotion:false,highContrastText:false,showFocusStreak:true,localBackupAuto:false,lastSeenReleaseVersion:'2.1.7'}}
+ preferences:{name:'Student',email:'',major:'A/L 2027',onboarding:'complete',pomodoroFocusMin:25,pomodoroBreakMin:5,autoStartBreaks:false,ambientSound:'None',desktopNotifications:false,examReminders:true,weeklyDigest:true,reducedMotion:false,highContrastText:false,showFocusStreak:true,localBackupAuto:false,lastSeenReleaseVersion:APP_VERSION}}
 }
 
 

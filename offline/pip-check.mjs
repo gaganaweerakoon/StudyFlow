@@ -3,22 +3,22 @@
 // provider or access real user files.
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { normalize } from '../src/sleep.mjs';
+import { normalize } from '../.studyflow-preview/src/sleep.mjs';
 
 const read = (p) => readFileSync(p, 'utf8').replaceAll('\r\n', '\n');
 
-const offlineApp = read('src/OfflineApp.tsx');
-const offlineMain = read('src/main.offline.tsx');
+const offlineApp = read('.studyflow-preview/src/OfflineApp.tsx');
+const offlineMain = read('.studyflow-preview/src/main.offline.tsx');
 const offlineVite = read('vite.offline.config.ts');
-const offlineHtml = read('index.offline.html');
+const offlineHtml = read('.studyflow-preview/index.offline.html');
 const native = read('src-tauri/src/main.rs');
-const settings = read('src/assistant/AssistantSettings.tsx');
-const settingsView = read('src/components/views/SettingsView.tsx');
-const sidebar = read('src/components/shell/Sidebar.tsx');
+const settings = read('.studyflow-preview/src/assistant/AssistantSettings.tsx');
+const settingsView = read('.studyflow-preview/src/components/views/SettingsView.tsx');
+const sidebar = read('.studyflow-preview/src/components/shell/Sidebar.tsx');
 const config = JSON.parse(read('src-tauri/tauri.offline.conf.json'));
-const auth = read('src/firebase/offlineAuth.ts');
-const importer = read('src/OfflineImport.tsx');
-const dbImport = read('src/desktop/databaseImport.ts');
+const auth = read('.studyflow-preview/src/firebase/offlineAuth.ts');
+const importer = read('.studyflow-preview/src/OfflineImport.tsx');
+const dbImport = read('.studyflow-preview/src/desktop/databaseImport.ts');
 const gemini = read('src-tauri/assistant/src/lib.rs');
 const credentials = read('src-tauri/src/credentials.rs');
 

@@ -30,7 +30,7 @@ def workspace(version):
                            source='pc', durationMinutes=150, qualityRating=4,
                            startedAtMs=1796009400000, endedAtMs=1796018400000)],
         xpPoints=420, decks=[], flashcards=[], quizzes=[], exams=[], challenges=[], notifications=[])
-    if version in ('2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6'):
+    if version in ('2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7'):
         scope = dict(owner='local', workspace='offline-synthetic-upgrade')
         grants = {}
         pins = []

@@ -282,7 +282,7 @@ export const SettingsView: React.FC = () => {
                     onChange={language=>updateAssistantSettings({...assistantSettings,language:language||undefined,casualMixLanguage:language===assistantSettings.casualMixLanguage?undefined:assistantSettings.casualMixLanguage})}/>
                 </div>
               </div>
-              <p className="pref-note">The app language preference is saved with your profile. This preview uses English menus.</p>
+              <p className="pref-note">The app language preference is saved with your profile. Menus currently use English.</p>
               <div><label htmlFor="pref-zone">Schedule time zone</label>
                 <TimezonePicker id="pref-zone" ariaLabel="Schedule time zone" value={preferences.calendarZone??''} onChange={tz=>updatePreferences({calendarZone:tz||undefined})}/>
               </div>

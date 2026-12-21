@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5 and 2.1.6, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6 and 2.1.7, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -42,6 +42,15 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Install and check the desktop UI
+        working-directory: .studyflow-preview
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency installation failed' }
+          npm run check
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop type check failed' }
+          node --test dashboard.test.mjs
 
       - name: Type-check source TypeScript
         run: node node_modules/typescript/bin/tsc --noEmit
@@ -178,7 +187,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Turn Pip replies and notes into practice questions, explore interactive graphs and run short MicroPython programs offline. Review excerpts before requesting an optional Gemini lesson."
+              notes = "StudyFlow v$version — Explore the redesigned dashboard, planner, focus timer, syllabus table, notes, flashcards and exam calendar."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -249,7 +258,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7']
     permissions:
       contents: read
     steps:
@@ -302,20 +311,18 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.6') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.7') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Open Study Tools or select Study this reply to make flashcards, take a timed quiz and review mistakes.
-          - Graph functions, explore simulations and run short MicroPython programs locally without an API key.
-          - Choose a teaching style and review selected text or PDF excerpts before requesting a Gemini lesson with your own key.
-          - Check Gemini usage and configure local limits in Settings. Provider quotas and pricing depend on your project.
-          - Keep your existing workspace and backups. No uninstall or database restore is needed.
-          - If you still use v2.1.4, this update also removes the bundled ChatGPT relay. Stop any manually started Cloudflare tunnel with Ctrl+C.
+          - Plan your day with a redesigned dashboard, sidebar, zoomable planner and focus timer.
+          - Expand subjects, units and chapters in the syllabus table to review progress and confidence.
+          - Search notes, organize flashcards, review practice tests and browse exams in the new calendar.
+          - Keep your local workspace, keyboard shortcuts, backups and in-app updates.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Study with Pip using lessons, graphs and practice tests" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — A redesigned study workspace" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -328,7 +335,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7']
     steps:
       - uses: actions/checkout@v4
         with:

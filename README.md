@@ -13,15 +13,16 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
-### What's new in the 2.1.7 release candidate
+### What's new in 2.2.0
 
-- Open **Study Tools** in Pip or select **Study this reply** to make practice material from an explanation.
-- Trace functions, change simulation parameters and run short MicroPython programs offline.
-- Review selected text and PDF excerpts before sending an optional lesson request to Gemini. Check usage and set local limits in Settings.
+- Plan your day with a redesigned dashboard, sidebar, zoomable planner and focus timer.
+- Expand subjects, units and chapters in the syllabus table to review progress and confidence.
+- Search notes, organize flashcards, review practice tests and browse exams in the new calendar.
+- Keep your local workspace, keyboard shortcuts, backups and in-app updates.
 
 ## Feature tour
 
-The screenshots show the Offline interface in Light and Midnight themes with sample study records.
+The screenshots show the previous Offline interface in Light and Midnight themes with sample study records.
 
 ### Plan a week
 
@@ -109,6 +110,7 @@ Use **Node.js 24** and **Bun 1.4.5** to match the source checks. From the reposi
 
 ```sh
 bun install --frozen-lockfile
+npm ci --prefix .studyflow-preview
 node --import tsx server.ts
 ```
 

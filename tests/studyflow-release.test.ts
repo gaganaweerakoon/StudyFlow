@@ -446,7 +446,9 @@ test('Overnight sleep normalizer is idempotent', () => {
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
 test('Updater, desktop builds and changelog agree on the release version', () => {
-  assert.equal(APP_VERSION, '2.1.7');
+  assert.equal(APP_VERSION, '2.2.0');
+  assert.equal(isNewerVersion(APP_VERSION, '2.1.7'), true);
+  assert.equal(readFileSync('.studyflow-preview/src/updater/updateLogic.ts', 'utf8'), readFileSync('src/updater/updateLogic.ts', 'utf8'));
   assert.equal(RELEASE_CHANGELOG[0].version, APP_VERSION);
   for (const file of ['package.json', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.offline.conf.json']) {
     const manifest = JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'));

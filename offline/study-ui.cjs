@@ -26,7 +26,7 @@ async function main(){
     await page.addInitScript(title=>{
       const seed={subjects:[{id:'chem',name:'Chemistry',code:'CHEM',color:'#4060ac',units:[],chapters:[],weeklyGoalHours:4}],
         tasks:[{id:'day1',subjectId:'chem',title,status:'todo',priority:'medium',dueDate:'2026-12-01',description:'',dueLabel:'2026-12-01',estimatedMinutes:150,subtasks:[]}],
-        goals:[],notes:[],sessions:[],focusHistory:[],preferences:{name:'QA',email:'',major:'',reducedMotion:true,pomodoroFocusMin:25,localBackupAuto:true}};
+        goals:[],notes:[],sessions:[],focusHistory:[],preferences:{lastSeenReleaseVersion:'2.1.7',name:'QA',email:'',major:'',reducedMotion:true,pomodoroFocusMin:25,localBackupAuto:true}};
       if (!localStorage.workspace) localStorage.workspace=JSON.stringify({revision:1,data:seed});
       window.isTauri=true;
       window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
@@ -56,8 +56,24 @@ async function main(){
     const click=async (text)=>page.getByText(text,{exact:true}).first().click();
     const read=()=>page.evaluate(()=>JSON.parse(localStorage.workspace).data);
     const history=async()=>{await click('Focus Timer'); await page.getByRole('tab',{name:/History/}).click();};
+    await page.getByText('Dashboard',{exact:true}).first().waitFor();
+    const version = require('../package.json').version;
+    await page.getByText('What’s New in StudyFlow v'+version,{exact:true}).waitFor();
+    await page.getByRole('button',{name:"Close What's New dialog"}).click();
+    await click('Achievements');
+    await page.getByText('Deep Focus Craft',{exact:true}).first().waitFor();
+    await click('Pip & titles');
+    await page.getByText('Lantern Scarf',{exact:true}).first().waitFor();
+    await click('AI Assistant');
+    await click('Set up Gemini for online replies');
+    await page.getByText('Save settings',{exact:true}).first().waitFor();
+    await click('Updates & About');
+    await click('Check for updates');
+    await page.getByText('StudyFlow v'+version+' is up to date').first().waitFor();
+    await click('Subjects');
+    await page.getByText('Chemistry',{exact:true}).first().waitFor();
     await history();
-    await click('Log study time');
+    await click('Log time');
     const form=page.getByRole('dialog');
     await form.locator('[name=date]').fill('2026-11-30');
     await form.locator('[name=time]').fill('09:00:00');
@@ -92,7 +108,7 @@ async function main(){
     await check(9900);
     await page.reload(); await history(); await check(9900);
     assert.equal(await page.getByText(/sign in with google/i).count(),0);
-    await click('Start Focus');
+    await click('Start focus');
     await page.waitForFunction(()=>JSON.parse(localStorage.workspace).data.focusClock?.timer.elapsedSeconds>=10,null,{timeout:16000});
     const before=(await read()).focusClock.timer;
     assert.ok(before.running && before.runId && before.activeSpans.length);

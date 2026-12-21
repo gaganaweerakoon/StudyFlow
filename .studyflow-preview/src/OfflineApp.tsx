@@ -1,4 +1,5 @@
 import React from 'react';
+import { WorkspaceEffects } from './WorkspaceEffects';
 import { AppProvider, type WorkspacePersistence } from './context/AppContext';
 import { AssistantProvider, type DesktopHistory, type DesktopUsage } from './assistant/AssistantContext';
 import { UpdateProvider } from './updater/UpdateContext';
@@ -24,6 +25,7 @@ export default function OfflineApp({
   return (
     <ErrorBoundary>
       <AppProvider workspace={workspace}>
+        <WorkspaceEffects />
         <BackupSchedule />
         <InterruptedFocus />
         <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>

@@ -38,7 +38,8 @@
     "android/app/build"
   ],
   "files": [
-    "src/main.tsx"
+    "src/main.tsx",
+    "src/main.offline.tsx"
   ],
   "include": [
     "src/**/*.d.ts"

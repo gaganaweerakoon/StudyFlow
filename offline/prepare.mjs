@@ -2,7 +2,7 @@
 // Cargo feature configuration without rewriting tracked source files.
 import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { normalize } from '../src/sleep.mjs';
+import { normalize } from '../.studyflow-preview/src/sleep.mjs';
 
 const load = (p) => readFileSync(p, 'utf8').replaceAll('\r', '');
 
@@ -20,19 +20,19 @@ assert.deepEqual(normalize(normalize(pair)), normalize(pair));
 
 // 2. Verify explicit Offline frontend entry points & capability modules exist.
 for (const required of [
-  'index.offline.html',
+  '.studyflow-preview/index.offline.html',
   'vite.offline.config.ts',
-  'src/main.offline.tsx',
-  'src/OfflineApp.tsx',
-  'src/OfflineImport.tsx',
-  'src/firebase/offlineAuth.ts',
-  'src/domain/capabilities.ts',
-  'src/assistant/outbound.ts',
-  'src/assistant/review.ts',
-  'src/assistant/today/today.ts',
-  'src/assistant/today/TodayPanel.tsx',
-  'src/assistant/recovery/Recovery.tsx',
-  'src/assistant/localCompanion/LocalPip.tsx',
+  '.studyflow-preview/src/main.offline.tsx',
+  '.studyflow-preview/src/OfflineApp.tsx',
+  '.studyflow-preview/src/OfflineImport.tsx',
+  '.studyflow-preview/src/firebase/offlineAuth.ts',
+  '.studyflow-preview/src/domain/capabilities.ts',
+  '.studyflow-preview/src/assistant/outbound.ts',
+  '.studyflow-preview/src/assistant/review.ts',
+  '.studyflow-preview/src/assistant/today/today.ts',
+  '.studyflow-preview/src/assistant/today/TodayPanel.tsx',
+  '.studyflow-preview/src/assistant/recovery/Recovery.tsx',
+  '.studyflow-preview/src/assistant/localCompanion/LocalPip.tsx',
   'src-tauri/tauri.offline.conf.json',
   'src-tauri/src/offline_commands.rs',
 ]) {
@@ -40,12 +40,12 @@ for (const required of [
 }
 
 // 3. Verify explicit Offline shell, auth stub, and Tauri feature registration.
-const offlineApp = load('src/OfflineApp.tsx');
-const shell = load('src/components/shell/StudyFlowShell.tsx');
-const offlineMain = load('src/main.offline.tsx');
-const offlineAuth = load('src/firebase/offlineAuth.ts');
-const settings = load('src/components/views/SettingsView.tsx');
-const sidebar = load('src/components/shell/Sidebar.tsx');
+const offlineApp = load('.studyflow-preview/src/OfflineApp.tsx');
+const shell = load('.studyflow-preview/src/components/shell/StudyFlowShell.tsx');
+const offlineMain = load('.studyflow-preview/src/main.offline.tsx');
+const offlineAuth = load('.studyflow-preview/src/firebase/offlineAuth.ts');
+const settings = load('.studyflow-preview/src/components/views/SettingsView.tsx');
+const sidebar = load('.studyflow-preview/src/components/shell/Sidebar.tsx');
 const native = load('src-tauri/src/main.rs');
 const cargo = load('src-tauri/Cargo.toml');
 const offlineConf = JSON.parse(load('src-tauri/tauri.offline.conf.json'));
@@ -57,7 +57,7 @@ assert(shell.includes('<FloatingAssistant />') && shell.includes('return <AiAssi
 assert(offlineApp.includes('<UpdateProvider>') && offlineApp.includes('<StudyFlowShell showOnboarding={false} />'));
 assert(!/AuthenticatedAppGate|NativeCalendarSyncHost|PublishCompanionCalendar|<TopBar/.test(offlineApp));
 assert(!/firebase\/auth|signInWithPopup|onAuthStateChanged/.test(offlineAuth));
-assert(settings.includes("id: 'assistant'") && settings.includes('<AssistantSettings />') && settings.includes('<OfflineImport />'));
+assert(settings.includes("id: 'assistant'") && settings.includes('<AssistantSettings privacyPanel=') && settings.includes('<OfflineImport />'));
 assert(!sidebar.includes('<OfflineImport'));
 
 assert.equal(offlineConf.identifier, 'io.github.gaganaweerakoon.studyflowoffline');

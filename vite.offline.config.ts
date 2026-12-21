@@ -12,8 +12,11 @@ import { defineConfig } from 'vite';
  * - explicit compile-time edition flag (__STUDYFLOW_EDITION__ = 'offline')
  */
 export default defineConfig(() => {
-  const rootDir = import.meta.dirname;
+  const rootDir = path.resolve(import.meta.dirname, '.studyflow-preview');
+  const distDir = path.resolve(import.meta.dirname, 'dist');
   return {
+    root: rootDir,
+    worker: { format: 'es' },
     // The Connected prebundle resolves Firebase differently. Never reuse it here.
     cacheDir: 'node_modules/.vite-offline',
     define: {
@@ -38,7 +41,6 @@ export default defineConfig(() => {
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(rootDir, 'dist');
           const offlineHtml = path.resolve(distDir, 'index.offline.html');
           const targetHtml = path.resolve(distDir, 'index.html');
           if (fs.existsSync(offlineHtml)) {
@@ -53,6 +55,8 @@ export default defineConfig(() => {
       },
     ],
     build: {
+      outDir: distDir,
+      emptyOutDir: true,
       rollupOptions: {
         input: {
           main: path.resolve(rootDir, 'index.offline.html'),
@@ -66,8 +70,12 @@ export default defineConfig(() => {
           replacement: path.resolve(rootDir, 'src/firebase/offlineAuth.ts'),
         },
         {
+          find: '@/src',
+          replacement: path.resolve(rootDir, 'src'),
+        },
+        {
           find: '@',
-          replacement: path.resolve(rootDir, '.'),
+          replacement: path.resolve(rootDir, 'src'),
         },
       ],
     },

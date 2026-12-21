@@ -79,6 +79,9 @@ jobs:
           bun run lint
           node --import tsx --test offline/features/{context/context,companion/rules,today/today,recovery/recovery}.test.mjs tests/studyflow-release.test.ts tests/achievements/*.test.ts*
           node --import tsx --test tests/refactor-*.test.ts
+          npm ci --prefix .studyflow-preview --no-audit --no-fund
+          npm run check --prefix .studyflow-preview
+          (cd .studyflow-preview && node --test dashboard.test.mjs)
           bun run build:offline
           PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node offline/study-ui.cjs
 

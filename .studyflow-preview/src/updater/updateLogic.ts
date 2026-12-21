@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.7';
+export const APP_VERSION = '2.2.0';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.0',
+    date: '21 December 2026',
+    title: 'A redesigned study workspace',
+    highlights: [
+      'Plan your day with a redesigned dashboard, sidebar, zoomable planner and focus timer.',
+      'Expand subjects, units and chapters in the syllabus table to review progress and confidence.',
+      'Search notes, organize flashcards, review practice tests and browse exams in the new calendar.',
+      'Keep your local workspace, keyboard shortcuts, backups and in-app updates.',
+    ],
+  },
   {
     version: '2.1.7',
     date: '19 December 2026',
