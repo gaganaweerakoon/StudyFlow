@@ -291,6 +291,7 @@ export type DurableReceiptInspectionResult =
   | { status: 'present_replaced'; noteId: string; receipt: PipWriteReceipt };
 
 export interface WorkspaceSnapshot {
+  pipRecovery?: import('../assistant/intelligence/recovery').Recovery;
   companionSwitchReceipts?: CompanionSwitchReceipt[];
   pipWriteReceipts?: Record<string, PipWriteReceipt>;
   legacyArchive?: LegacyArchive;

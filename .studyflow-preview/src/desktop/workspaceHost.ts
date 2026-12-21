@@ -1,3 +1,4 @@
+import { readRecovery } from '../assistant/intelligence/recovery';
 import {bindFocusInbox, type InboxGateway} from './focusInbox';
 import type {FocusPort} from '../account/nativeStore';
 import type {Accounts} from '../account/identity';
@@ -48,6 +49,8 @@ export async function openDesktopWorkspace(binding?: DesktopBinding) {
   check();
   let publisher: Publisher | undefined;
   const initial = saved?.data;
+  // Fail closed on a corrupt or unknown local ledger before ordinary autosave.
+  readRecovery(initial?.pipRecovery);
   if (binding) {
     const {sessions, calendar} = binding;
     const session = sessionHandle!;

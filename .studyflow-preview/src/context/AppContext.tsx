@@ -1,3 +1,5 @@
+import { commitRecovery, project as projectPractice, readRecovery,
+  type Approval as PracticeApproval, type Operation as PracticeOperation } from '../assistant/intelligence/recovery';
 import {siteRecovery,isSitesBuild} from '../siteMode';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
@@ -210,6 +212,13 @@ interface AppContextValue {
   ) => Promise<DurableReceiptInspectionResult>;
   saveWorkspace: () => Promise<void>;
   saveStudyRecord?: (row: FocusHistoryItem, original:FocusHistoryItem|undefined, complete:boolean)=>Promise<void>;
+  readPipPractice?: () => {
+    revision: number;
+    ledger: WorkspaceSnapshot['pipRecovery'];
+    rollback: WorkspaceSnapshot['pipRecovery'];
+    progress: ReturnType<typeof projectPractice>;
+  };
+  commitPipPractice?: (operation: PracticeOperation, approval: PracticeApproval) => Promise<number>;
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
@@ -496,6 +505,7 @@ function snapshotsMatchCommittedA04Note(
   operationId: string,
 ): boolean {
   const nonNoteKeys: Array<keyof WorkspaceSnapshot> = [
+    'pipRecovery',
     'legacyArchive',
     'rewardLedger', 'achievements', 'sampleWorkspace',
     'cardReviews',
@@ -581,6 +591,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const reviewedFixture = !demo && !browserUserId ? workspace?.reviewedNoteFixtureTransport : undefined;
   const restoreBrowserWorkspace = reviewedFixture ? undefined : workspace?.writer.restoreBrowserWorkspace;
   const [previousWorkspace, setPreviousWorkspace] = useState(initial?.previousWorkspace);
+  const [pipRecovery, setPipRecovery] = useState(initial?.pipRecovery);
   const [pipWriteReceipts, setPipWriteReceipts] = useState(initial?.pipWriteReceipts ?? {});
   const recordPipWriteReceipt = useCallback((key: string, receipt: PipWriteReceipt) => {
     setPipWriteReceipts(previous => ({ ...previous, [key]: receipt }));
@@ -910,10 +921,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [desktop, tasks, focusHistory, goals, cardReviews]);
   const snapshot = useMemo<WorkspaceSnapshot>(() => ({
     ...(achievements ? {achievements} : {}), ...(sampleWorkspace ? {sampleWorkspace} : {}),
-    pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
+    ...(pipRecovery ? { pipRecovery } : {}), pipWriteReceipts, focusClock, ...(companionSwitchReceipts.length ? { companionSwitchReceipts } : {}), legacyArchive: archive, previousWorkspace, removedOccurrences,
     ...(nativeCalendarSync ? { nativeCalendarSync } : {}),
     theme, accentColor, density, dashboardWidgets, subjects, tasks, sessions: savedSessions, goals, folders, notes, decks, flashcards: storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences,
-  }), [achievements, sampleWorkspace, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
+  }), [achievements, sampleWorkspace, pipRecovery, pipWriteReceipts, focusClock, companionSwitchReceipts, archive, previousWorkspace, removedOccurrences, nativeCalendarSync, theme, accentColor, density, dashboardWidgets, subjects, tasks, savedSessions, goals, folders, notes, decks, storedFlashcards, cardReviews, rewardLedger, exams, quizzes, focusHistory, challenges, xpPoints, notifications, companionOutreachLedger, companionFollowUps, preferences]);
   const [saveError, setSaveError] = useState('');
   const latestSnapshotRef = useRef<WorkspaceSnapshot>(snapshot);
   const localWorkspaceRevisionRef = useRef(0);
@@ -3687,8 +3698,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
     });
 
+  // Offline desktop only. The caller previews exactly this revision, obtains
+  // approval from the turn controller and returns its single-use token.
+  const practiceWriter = workspace?.offlineAchievements && !workspace.desktopSession &&
+    exactWriter?.save.trackDeferredWrites && exactWriter.save.flushOrdinary ? exactWriter : undefined;
+  const readPipPractice = practiceWriter && (() => {
+    const current = latestSnapshotRef.current;
+    const ledger = readRecovery(current.pipRecovery);
+    const live = new Set(current.subjects.filter(s => !s.archived).map(s => s.id));
+    return { revision: practiceWriter.getRevision(), ledger, rollback: readRecovery(current.previousWorkspace?.pipRecovery),
+      progress: projectPractice(ledger).filter(row => live.has(row.subject)) };
+  });
+  const commitPipPractice = practiceWriter && ((input: PracticeOperation, approval: PracticeApproval) => {
+    const operation = structuredClone(input);
+    const epoch = taskWorkspaceEpochRef.current;
+    const owns = () => mountedWorkspaceRef.current && liveFixtureWorkspace.current === workspace &&
+      exactWriterRef.current === practiceWriter && taskWorkspaceEpochRef.current === epoch &&
+      !taskWorkspaceReplacingRef.current;
+    return queueExclusiveWorkspaceWrite(async () => {
+      if (!owns() || workspaceReplacementRef.current || reviewedAttempt.current || practiceWriter.isFenced?.())
+        throw Error('Practice workspace unavailable.');
+      let finish!: () => void;
+      let fail!: (error: unknown) => void;
+      const closing = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
+      void closing.catch(() => {});
+      practiceWriter.save.trackDeferredWrites!(closing);
+      workspaceReplacementRef.current = true;
+      try {
+        await practiceWriter.save.flushOrdinary!();
+        const base = latestSnapshotRef.current;
+        const current = () => owns() && base === latestSnapshotRef.current && base === savedSnapshot.current;
+        const result = await commitRecovery(practiceWriter, operation, approval, current);
+        if (result.kind === 'committed') {
+          if (!owns()) {
+            practiceWriter.fence?.('Reload the saved practice result.');
+            throw Error('Workspace changed during practice save.');
+          }
+          flushSync(() => {
+            setPipRecovery(result.snapshot.pipRecovery);
+            if (operation.change.kind === 'erase') setPreviousWorkspace(result.snapshot.previousWorkspace);
+          });
+          const after = latestSnapshotRef.current;
+          if (after.pipRecovery !== result.snapshot.pipRecovery ||
+              (operation.change.kind === 'erase' && after.previousWorkspace !== result.snapshot.previousWorkspace)) {
+            practiceWriter.fence?.('Reload the saved practice result.');
+            throw Error('Unable to publish saved practice.');
+          }
+          savedSnapshot.current = canonicalJsonSha256(after) !== canonicalJsonSha256(result.snapshot)
+            ? result.snapshot : after;
+        }
+        approval.turn.check();
+        return result.receipt.revision;
+      } finally {
+        if (!owns() || practiceWriter.isFenced?.()) {
+          const message = 'Practice save needs verification. Reload the workspace before editing.';
+          if (owns()) setSaveError(message);
+          fail(Error(message));
+        } else {
+          workspaceReplacementRef.current = false;
+          try {
+            await saveLatestOrdinaryWorkspace();
+            finish();
+          } catch (error) {
+            fail(error);
+            throw error;
+          }
+        }
+      }
+    });
+  });
+
   const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
     queueExclusiveWorkspaceWrite(async () => {
+      readRecovery(next.pipRecovery);
+      readRecovery(next.previousWorkspace?.pipRecovery);
       if (!exactWriter || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current || exactWriter.isFenced?.())
         throw new Error('Workspace is busy or locked after a failed verification. Reload StudyFlow before retrying.');
       await saveLatestOrdinaryWorkspace();
@@ -4174,6 +4257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setSampleWorkspace(replacement.sampleWorkspace);
       setNotifications(replacement.notifications);
       setPreferences(replacement.preferences);
+      setPipRecovery(undefined);
       setPipWriteReceipts({});
     });
     if (demo) {
@@ -4304,6 +4388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitDurablePipNote,
         inspectDurableReceipt,
         saveWorkspace,
+        readPipPractice, commitPipPractice,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         confirmCompanionSnapshot,

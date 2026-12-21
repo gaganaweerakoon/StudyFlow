@@ -82,6 +82,7 @@ export interface BackupWorkspaceStats {
 export type SanitizedBackupWorkspace = Omit<
   WorkspaceSnapshot,
   | 'pipWriteReceipts'
+  | 'pipRecovery'
   | 'previousWorkspace'
   | 'focusClock'
   | 'companionOutreachLedger'

@@ -332,7 +332,10 @@ export function buildRestoredWorkspaceSnapshot(
   currentWorkspace: WorkspaceSnapshot,
 ): WorkspaceSnapshot {
   const { previousWorkspace: _ignoredPrevious, ...rollback } = currentWorkspace;
-  const { legacyArchive, ...restored } = structuredClone(restoredPayload);
+  // Local assessment records are excluded in both directions, even if an
+  // imported object contains extra fields. The existing local rollback retains them.
+  const { legacyArchive, pipRecovery: _excluded, ...restored } =
+    structuredClone(restoredPayload) as SanitizedBackupWorkspace & Pick<WorkspaceSnapshot, 'pipRecovery'>;
   const sanitizedLegacy = sanitizeLegacyArchiveForBackup(legacyArchive);
   const restoredPreferences: UserPreferences = {
     ...sanitizePreferencesForBackup(restoredPayload.preferences),

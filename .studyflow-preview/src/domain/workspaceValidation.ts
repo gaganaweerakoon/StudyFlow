@@ -1,3 +1,4 @@
+import { readRecovery } from '../assistant/intelligence/recovery';
 import type { WorkspaceSnapshot } from './workspaceTypes';
 
 const VALID_FOCUS_MODES = new Set(['Pomodoro', 'Countdown', 'Stopwatch', 'Custom']);
@@ -164,5 +165,8 @@ export function validateWorkspaceStructure(raw: unknown): WorkspaceSnapshot {
     }
   }
 
-  return w as unknown as WorkspaceSnapshot;
+  const workspace = w as unknown as WorkspaceSnapshot;
+  readRecovery(workspace.pipRecovery);
+  readRecovery(workspace.previousWorkspace?.pipRecovery);
+  return workspace;
 }

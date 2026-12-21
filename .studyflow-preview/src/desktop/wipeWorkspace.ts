@@ -75,6 +75,7 @@ function wipeSection(workspace: Omit<WorkspaceSnapshot, 'previousWorkspace'>, se
     next.cardReviews = {};
     next.exams = [];
     next.quizzes = [];
+    delete next.pipRecovery;
     next.challenges = [];
     next.xpPoints = 0;
     next.rewardLedger = {};
