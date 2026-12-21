@@ -282,3 +282,43 @@
     transform: scale(0.8) translateY(5px);
   }
 }
+
+.ac-page.work .work-header h1{font-size:clamp(21px,1.75vw,26px);letter-spacing:-.045em}
+.ac-page .work-header p{margin:4px 0 0;color:var(--quiet)}
+.ac-page .work-scope{margin:20px 0 var(--gap)}
+.ac-page .ac-grid{gap:var(--gap);margin-top:var(--gap)}
+.ac-page .ac-box{border-radius:13px;box-shadow:var(--shadow-subtle);padding:var(--pad)}
+.ac-page .ac-hero{margin-top:0;padding:18px 24px;justify-content:space-between}
+.ac-page .ac-hero>img{margin:0 4%}
+.ac-page .ac-hero small{font-size:12px;color:var(--ink)}
+.ac-page h2,.ac-page h3{letter-spacing:-.025em;font-weight:640}
+.ac-page h3{font-size:16px}
+.ac-page .ac-next,.ac-page .ac-control,.ac-page .ac-requirement{font-size:13px}
+.ac-page .ac-next{flex-wrap:nowrap;min-height:28px}
+.ac-page .ac-next svg{flex-shrink:0}
+.ac-page .ac-medal{font-size:12px;font-weight:540;gap:6px}
+.ac-page .ac-shelf{gap:3px;grid-auto-flow:column;grid-template-columns:none}
+.ac-page .ac-shelf img{max-width:100%;height:auto}
+.ac-page .ac-shelf .ac-locked{max-width:100%}
+.ac-page .ac-shelf .ac-locked>span{padding:3px}
+.ac-page .ac-shelf .ac-locked svg{height:10px;width:10px}
+.ac-page .ac-control{border-radius:8px;min-height:32px;font-weight:550}
+.ac-page .ac-detail{max-height:90dvh;border:1px solid var(--border-subtle);border-radius:15px}
+.ac-detail .ac-line{gap:5px}
+.ac-detail .ac-line .ac-control{padding:6px 9px;font-size:12px}
+.ac-detail::backdrop{background:rgb(15 20 38 / .46)}
+.ac-page progress{height:6px}
+.ac-page progress::-webkit-progress-bar{background:var(--bg-surface-hover)}
+.ac-filters{display:flex;gap:9px;justify-content:space-between;flex-wrap:wrap}
+.ac-none{display:grid;justify-items:center;gap:12px;min-height:190px;align-content:center}
+.ac-page .ac-reward{padding:14px}
+.ac-page .ac-reward p{font-size:13px}
+@container (max-width:480px){
+ .ac-page .work-scope>[role=group]{width:100%;gap:0;justify-content:space-between}
+ .ac-page .work-scope>[role=group] [data-slot=button]{padding-inline:5px}
+ .ac-page .work-scope svg{display:none}
+ .ac-page .ac-hero{padding:15px}
+ .ac-page .ac-hero [data-slot=button]{font-size:12px;padding-inline:9px}
+ .ac-filters .work-search{min-width:100%}
+ .ac-filters .work-choice{width:100%}
+}

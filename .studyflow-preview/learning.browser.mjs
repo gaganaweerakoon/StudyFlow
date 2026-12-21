@@ -790,6 +790,7 @@ if (built && process.env.TEST_SWEEP) test('Desktop control sweep',async()=>{
     if(mode==='Chapters'||mode==='ChapterGrid'){await tab(p,'Chapters (102)').click();if(mode==='ChapterGrid'){for(const id of ['Chemistry','Physics','Combined Mathematics'])await button(p,'Expand '+id).click();await tab(p,'Grid').click()}}
     else if(mode==='Start')await button(p,'Start test').first().click();
     else if(mode==='Review')await button(p,'Practice').first().click();
+    else if(mode && ['analytics','achievements'].includes(hash))await button(p,mode==='Gear'?'Pip & titles':mode).click();
     else if(mode)await tab(p,mode).click();
     await p.evaluate(()=>document.fonts.ready);
     await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

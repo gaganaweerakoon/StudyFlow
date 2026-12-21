@@ -1,3 +1,6 @@
+import { Button } from '../ui/button';
+import { Finder, ChoiceSelect } from '../work/Controls';
+import { Filter, Timer, SearchX } from 'lucide-react';
 import { CustomizePip } from '../../assistant/portrait/ProfileEditor';
 import { readProfile } from '../../assistant/portrait/profile';
 import { Award as MedalIcon, Trophy, Sparkles } from 'lucide-react';
@@ -100,7 +103,7 @@ function Gear({ c }: { c: Cabinet }) {
       <section className="ac-box ac-pip">
         <div className="ac-portrait"><PetFace preview={wearing} /></div>
         <h2>{readProfile(preferences.pipProfile).name}</h2>
-        <p>{wearing.find(id => slot(id) === 'title') ?? 'Choose a title or accessory'}</p>
+        <p>{wearing.filter(id=>slot(id)==='title').map(label)[0] ?? 'Choose a title or accessory'}</p>
         {preview && (
           <button className="ac-control" onClick={() => setPreview('')}>
             <X size={14} /> End preview
@@ -126,7 +129,11 @@ function Gear({ c }: { c: Cabinet }) {
                       <div className="ac-line">
                         <button className="ac-control" aria-pressed={preview === id}
                           aria-label={'Preview ' + label(id)}
-                          onClick={() => setPreview(preview === id ? '' : id)}>
+                          onClick={e => {
+                            setPreview(preview === id ? '' : id);
+                            const portrait=e.currentTarget.closest('.ac-gear')?.querySelector('.ac-pip');
+                            if(portrait && portrait.getBoundingClientRect().top<0) portrait.scrollIntoView({block:'start'});
+                          }}>
                           {preview === id ? 'Previewing' : 'Preview'}
                         </button>
                         {earned ? (
@@ -156,6 +163,9 @@ function Gear({ c }: { c: Cabinet }) {
 
 export function AchievementGallery() {
   const c = useAchievementGallery()?.cabinet;
+  const [query,setQuery] = useState('');
+  const [status,setStatus] = useState('all');
+  const {setRoute} = useApp();
   const [tab, setTab] = useState('Collection');
   const root = useRef<HTMLElement>(null);
   React.useLayoutEffect(() => {
@@ -163,57 +173,71 @@ export function AchievementGallery() {
   }, []);
   const { preferences } = useApp();
   if (!c) return null;
+  const collection = families.filter(([family,name,unit,,description])=>{
+    const tiers=awards.filter(a=>a.family===family);
+    const hidden=tiers.some(a=>a.discovery&&!c.earned.has(a.reward));
+    const text=hidden?'Hidden discovery':[name,unit,description,...tiers.flatMap(a=>a.gifts.map(label))].join(' ');
+    if(!text.toLowerCase().includes(query.trim().toLowerCase()))return false;
+    const done=tiers.every(a=>c.earned.has(a.reward));
+    if(status==='complete')return done;
+    if(status==='progress')return !hidden&&!done&&(c.values[family].count>0||tiers.some(a=>c.earned.has(a.reward)));
+    return status!=='locked'||!tiers.some(a=>c.earned.has(a.reward));
+  });
   const medals = c.recent.filter((a) => !a.trophy).length;
   const pinned = c.display.pins.map((id) => awards.find((a) => a.reward === id)!);
   const showcase = pinned.length ? pinned : c.recent.slice(0, 3);
   return (
     <section
       ref={root}
-      className="ac"
+      className="ac work ac-page"
       aria-label="Achievements"
       data-motion={preferences.reducedMotion ? 'off' : 'on'}
     >
-      <header className="ac-line">
-        <div style={{ flex: 1 }}>
+      <header className="work-header">
+        <div>
           <h1>Achievements</h1>
           <p>
-            {medals} of 29 medals · {c.recent.length - medals} of 2 trophies · {c.gifts.size} of 10 rewards
+            <b>{medals}/29</b> medals · <b>{c.recent.length - medals}/2</b> trophies · <b>{c.gifts.size}/10</b> rewards
           </p>
         </div>
-        <button className="ac-control" onClick={() => c.customize({ muted: !c.display.muted })}>
+        <Button variant="outline" aria-pressed={!c.display.muted} onClick={() => c.customize({ muted: !c.display.muted })}>
           {c.display.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} Sound {c.display.muted ? 'off' : 'on'}
-        </button>
+        </Button>
       </header>
       {c.failed && (
         <p role="alert">StudyFlow couldn’t save your progress. Awards will appear after the workspace saves.</p>
       )}
-      <nav className="ac-line ac-tabs" aria-label="Collection views">
+      <nav className="work-scope"><div role="group" aria-label="Collection views">
         {(['Collection', 'Earned', 'Pip & titles'] as const).map(t => {
           const Icon = { Collection: MedalIcon, Earned: Trophy, 'Pip & titles': Sparkles }[t];
           return (
-          <button key={t} className="ac-control" onClick={() => setTab(t)} aria-pressed={tab === t}>
+          <Button key={t} variant="ghost" onClick={() => setTab(t)} aria-pressed={tab === t}>
             <Icon size={16} /> {t}
-          </button>
+          </Button>
           );
         })}
-      </nav>
+      </div></nav>
       {tab === 'Collection' && <section className="ac-box ac-line ac-hero">
         <div style={{ flex: '1 1 200px' }}>
           <small>
-            {pinned.length ? 'Personal showcase' : showcase.length ? 'Recent unlocks' : 'Your showcase'}
+            {pinned.length ? 'Personal showcase' : showcase.length ? 'Recent unlocks' : 'First milestone'}
           </small>
           <h2>
-            {c.display.equipped.find((id) => slot(id) === 'title') ??
-              (showcase.length ? 'Study milestones' : 'Start your collection')}
+            {c.display.equipped.filter((id) => slot(id) === 'title').map(label)[0] ??
+              (showcase.length ? 'Study milestones' : 'Deep Focus Craft')}
           </h2>
           <p>
             {pinned.length
               ? 'Choose up to three favorites.'
               : showcase.length
                 ? 'Select an award to pin it here.'
-                : 'Complete a 25–90 minute focus block to begin Deep Focus Craft.'}
+                : 'Earn bronze with eight qualifying focus blocks of 25–90 minutes each.'}
           </p>
-          <progress value={medals} max={29} aria-label="Medals earned" />
+          {showcase.length ? <progress value={medals} max={29} aria-label="Medals earned" /> :
+            <div className="ac-line mt-3">
+              <Button onClick={()=>setRoute('focus')}><Timer/>Open Focus Timer</Button>
+              <Button variant="outline" onClick={()=>c.select(awards.find(a=>a.family==='deep_focus_craft'))}>View criteria</Button>
+            </div>}
         </div>
         {showcase.map((a) => (
           <button className="ac-medal" key={a.reward} onClick={() => c.select(a)}>
@@ -222,12 +246,21 @@ export function AchievementGallery() {
             <small>{a.tierName}</small>
           </button>
         ))}
-        <Artwork id="illustration.craft_tray" size={165} />
+        {showcase.length ? null : <Artwork id="medal.deep_focus_craft.t1" size={120} />}
       </section>}
       {tab === 'Collection' ? (
         <>
+          <div className="ac-filters">
+            <Finder label="Search achievements" placeholder="Search achievements and rewards" value={query} onChange={setQuery}/>
+            <ChoiceSelect label="Achievement status" icon={Filter} value={status} onChange={setStatus}>
+              <option value="all">All achievements</option><option value="progress">In progress</option>
+              <option value="locked">None earned</option><option value="complete">Completed</option>
+            </ChoiceSelect>
+          </div>
+          {!collection.length&&<div className="ac-box ac-none"><SearchX/><h3>No matching achievements</h3>
+            <Button variant="outline" onClick={()=>{setQuery('');setStatus('all')}}>Reset filters</Button></div>}
           <div className="ac-grid">
-            {families.map(([family, name]) => {
+            {collection.map(([family, name]) => {
               const rows = awards.filter((a) => a.family === family);
               const next = rows.find((a) => !c.earned.has(a.reward));
               const current = rows.filter((a) => c.earned.has(a.reward)).at(-1);
@@ -254,7 +287,7 @@ export function AchievementGallery() {
                               : name + ' · ' + a.tierName + (earned ? ' earned' : ' locked')
                           }
                         >
-                          <Artwork id={a.reward} size={60} locked={!earned} hidden={hidden} />
+                          <Artwork id={a.reward} size={64} locked={!earned} hidden={hidden} />
                           {a.trophy ? 'Trophy' : a.tierName}
                         </button>
                       );
@@ -274,7 +307,7 @@ export function AchievementGallery() {
                         max={1}
                       />
                       <button className="ac-next" onClick={() => c.select(next)}>
-                        {next.tierName} · {progress(c, next)} <ChevronRight size={14} />
+                        <span>{next.tierName} · {progress(c, next)}</span> <ChevronRight size={14} />
                       </button>
                       {value.hint && <p>{value.hint}</p>}
                     </>

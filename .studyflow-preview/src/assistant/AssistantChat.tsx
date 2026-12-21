@@ -1,3 +1,5 @@
+import { ChartNoAxesCombined, ListChecks, CircleHelp, Settings2 as SetupIcon } from 'lucide-react';
+import { Button } from '../components/ui/button';
 import { readProfile } from './portrait/profile';
 import { memoryFields } from './studyPreferences';
 import { ProgressCard } from './ProgressCard';
@@ -929,6 +931,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       : petName;
 
   const isCompanionTab = assistant.pipTab === 'companion';
+  const localStart = !floating && editionCaps.directGeminiKey && (!configured || !assistant.online);
+  const shortcuts = [
+    {icon:CalendarClock, title:"Today's agenda", command:'/agenda'},
+    {icon:ListChecks, title:'Upcoming deadlines', command:'/due this week'},
+    {icon:ChartNoAxesCombined, title:'Study progress', command:'/progress'},
+    {icon:BookOpen, title:'Browse syllabus', command:'/syllabus'},
+  ];
+  const canRead = assistant.includeContext;
+
 
   return (
     <InteractiveValuesContext.Provider value={sharedVisualValues}>
@@ -978,16 +989,12 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           <div className="min-w-0 flex items-center gap-2.5">
             <PetFace mood={assistant.busy || assistant.companionBusy ? 'working' : 'ready'} />
             <div className="min-w-0">
-              <h2 className="truncate" title={isCompanionTab ? `${petName} Companion` : headerTitle}>
+              {!floating ? <div className="work work-header"><div className="min-w-0">
+                <h1>AI Assistant</h1><p>{isCompanionTab ? petName+' · Companion' : assistant.active.messages.length ? headerTitle : petName+' · Study coach'}</p>
+              </div></div> : <h2 className="truncate" title={isCompanionTab ? `${petName} Companion` : headerTitle}>
                 {isCompanionTab ? `${petName} Companion` : headerTitle}
-              </h2>
-              {!floating && (isCompanionTab || assistant.active.messages.length === 0) && (
-                <p>
-                  {isCompanionTab
-                    ? 'Casual check-ins & ongoing companion thread'
-                    : 'Study coach & workspace assistant'}
-                </p>
-              )}
+              </h2>}
+
             </div>
           </div>
         </div>
@@ -997,7 +1004,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             <>
               <button
                 type="button"
-                aria-pressed={assistant.includeContext}
+                aria-label="Workspace access" aria-pressed={assistant.includeContext}
                 onClick={() => assistant.setIncludeContext(!assistant.includeContext)}
                 title={
                   assistant.includeContext
@@ -1040,7 +1047,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               {!assistant.active.temporary ? (
                 <button type="button" className="pip-toggle-btn" disabled={assistant.busy}
                   onClick={assistant.newTemporaryChat} title="Temporary chat stays out of saved history">
-                  Temporary chat
+                  <span className="pip-temp-label">Temporary chat</span>
                 </button>
               ) : <span className="pip-muted">Temporary · History off</span>}
             </>
@@ -1255,7 +1262,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <CalendarClock size={17} aria-hidden="true" /> Today
               </button>
             )}
-            <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs">
+            <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs" onKeyDown={e=>{
+              if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+                e.preventDefault();
+                const next = e.key==='Home'?0:e.key==='End'?1:isCompanionTab?0:1;
+                const el=e.currentTarget.querySelectorAll('button')[next];
+                el.focus();el.click();
+              }
+            }}>
               <button
                 type="button"
                 role="tab"
@@ -1344,9 +1358,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <div className="pip-welcome">
                   <div className="pip-welcome-head">
                     <PetFace />
-                    <h3>What are we studying today?</h3>
+                    <h3>{localStart ? 'What would you like to check?' : 'What are we studying today?'}</h3>
                     <p>
-                      {editionCaps.directGeminiKey
+                      {localStart ? canRead ? 'These shortcuts use your study data on this device.' : 'Workspace access is paused. You can still use local commands.' : editionCaps.directGeminiKey
                         ? assistant.geminiHealth === 'responded' &&
                           assistant.online &&
                           configured &&
@@ -1357,7 +1371,16 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     </p>
                   </div>
 
-                  {editionCaps.directGeminiKey ? (
+                  {localStart ? <div className="work pip-local-start">
+                    <div className="pip-shortcuts">
+                      {(canRead ? shortcuts : [{icon:CircleHelp,title:'Explore commands',command:'/help'}]).map(({icon:Icon,title,command})=>
+                        <Button key={command} variant="outline" disabled={assistant.busy} onClick={()=>void assistant.send(false,command)}>
+                          <Icon/><span>{title}</span><ChevronRight/>
+                        </Button>)}
+                    </div>
+                    {!configured && assistant.available && assistant.keyStorage!=='loading' &&
+                      <Button variant="ghost" onClick={assistant.openSettings}><SetupIcon/>Set up Gemini for online replies</Button>}
+                  </div> : editionCaps.directGeminiKey ? (
                     !assistant.available || assistant.keyStorage === 'loading' ? null : !configured ? (
                       <button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>
                         Add Gemini API key
@@ -2164,7 +2187,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : `Ask ${petName} anything, type / for commands, @ for subjects, # for #tasks / #goals…`
+                      : localStart ? 'Type / for commands, @ for subjects or # for tools…' : `Ask ${petName} anything, type / for commands, @ for subjects, # for #tasks / #goals…`
                   }
                   rows={1}
                   value={assistant.draft}
@@ -2322,9 +2345,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       </select>
                     )}
 
-                    {editionCaps.directGeminiKey ? (
+                    {localStart ? <span className="pip-local-label" role="status">Local commands</span> : editionCaps.directGeminiKey ? (
                       <>
-                        <span role="status" className="pip-muted" title={pipGuidance}>
+                        <span role="status"  className="pip-muted" title={pipGuidance}>
                           {pipStatus}
                         </span>
                         {assistant.available &&
