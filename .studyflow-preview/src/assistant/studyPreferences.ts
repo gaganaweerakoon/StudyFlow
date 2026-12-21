@@ -95,8 +95,28 @@ export function preferenceRequest(prompt:string) {
   return { action:'remember' as const, value };
 }
 
-export function scopedPreference(memory: StudyPreferences | undefined, profile:string, subjectId?:string) {
+// A visible expiry inside the existing string avoids a second metadata write.
+// A timed rule stays inspectable and removable after it stops affecting replies.
+export function subjectRule(input: string, now = Date.now()) {
+  if (liveFact(input) || /^\[until /i.test(input)) return;
+  const duration = /\s+for (?:the next )?(\d+) (hours?|days?|weeks?)[.!]?$/i.exec(input);
+  if (!duration) {
+    if (/\b(?:until|for (?:the next )?\d+ \w+|this (?:week|month) only)\b/i.test(input)) return;
+    return input;
+  }
+  const hours = Number(duration[1]) * (/^week/i.test(duration[2]) ? 168 : /^day/i.test(duration[2]) ? 24 : 1);
+  if (hours < 1 || hours > 365*24) return;
+  const text = input.slice(0,duration.index).trim();
+  const rule = '[Until '+new Date(now + hours*3600000).toISOString()+'] '+text;
+  return text && rule.length <= 300 ? rule : undefined;
+}
+
+export function scopedPreference(memory: StudyPreferences | undefined, profile:string, subjectId?:string, now=Date.now()) {
   if (!subjectId) return;
   const value = memory?.[subjectKey(profile,subjectId)];
-  if (typeof value === 'string' && value.trim() && value.length<=300 && !liveFact(value)) return value;
+  if (typeof value !== 'string' || !value.trim() || value.length>300) return;
+  const timed = /^\[Until ([^\]]+)\] (.+)$/.exec(value);
+  if (timed && !(now < Date.parse(timed[1]))) return;
+  const text = timed?.[2] ?? value;
+  if (!liveFact(text) && !/^\[until /i.test(text)) return text;
 }

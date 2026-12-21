@@ -12,7 +12,7 @@ module.exports = async ({page,click,read,assert}) => {
   };
   await input.waitFor();
   await capture('chat');
-  await submit('Remember that I prefer Chemistry explanations in Sinhala.');
+  await submit('Remember that I prefer Chemistry explanations in Sinhala for 2 days.');
   await page.getByText(/Memory updated · Chemistry/).first().waitFor();
   assert.equal((await calls()).length,0);
   assert.ok(Object.values((await read()).preferences.pipMemory).some(v=>v.includes('Sinhala')));
@@ -23,6 +23,7 @@ module.exports = async ({page,click,read,assert}) => {
   const request = (await calls()).at(-1);
   assert.match(request.context,/subjectPreference/);
   assert.match(request.context,/Sinhala/);
+  assert.doesNotMatch(request.context,/Until |for 2 days/);
   assert.doesNotMatch(request.context.split('Saved preferences')[0],/Sinhala/);
   assert.match(request.prompt,/English/);
   await click('Temporary chat');

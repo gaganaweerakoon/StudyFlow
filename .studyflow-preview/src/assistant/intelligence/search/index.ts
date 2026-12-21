@@ -127,6 +127,9 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   }
   const ranked = candidates.flatMap((page, i) => {
     const words = rows[i];
+    // One incidental word in a multi-concept question does not justify a
+    // suggestion. Manual reading and pins remain available on a miss.
+    if (terms.length >= 4 && exact[i] < 2) return [];
     if (!(scores[i] > 0) || !required.every(t => words.includes(t))
       || !quantities.every(([value, unit]) => words.some((word, j) => word === value && words[j + 1] === unit))
       || words.some(w => negatives.has(w) && !terms.includes(w))) return [];

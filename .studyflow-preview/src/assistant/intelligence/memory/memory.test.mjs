@@ -150,3 +150,15 @@ test('local composer scopes explicit preferences and rejects changing facts', as
     assert.equal(parseMemoryUpdate({action:'remember',field:'general',value}),undefined);
   }
 });
+
+test('timed subject preferences expire across reload without reviving the old rule',async()=>{
+  const {subjectRule,subjectKey,scopedPreference}=await import('../../studyPreferences.ts');
+  const key=subjectKey('owner','s');
+  const value=subjectRule('Prefer hints for the next 2 hours.',100);
+  const memory=JSON.parse(JSON.stringify({[key]:value}));
+  assert.equal(scopedPreference(memory,'owner','s',7200099),'Prefer hints');
+  assert.equal(scopedPreference(memory,'owner','s',7200100),undefined);
+  assert.equal(scopedPreference(memory,'guest','s',100),undefined);
+  for(const text of ['Prefer hints for 0 weeks','Prefer hints for 400 days','Prefer hints until July','My task is due tomorrow'])
+    assert.equal(subjectRule(text),undefined);
+});

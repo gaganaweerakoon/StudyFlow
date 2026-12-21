@@ -103,3 +103,9 @@ test('query filler never matches on its own and signed exponents stay distinct',
   assert.deepEqual(find('10^-2 mg'),['c']);
   assert.deepEqual(find('What is the diameter?'),[]);
 });
+
+test('a single incidental term is insufficient for a long multi-concept query',()=>{
+  const notes={a:'Laboratory procedures.',b:'Laboratory uncertainty from instrument calibration.'};
+  const result=search(gate(),library(notes),[key('a'),key('b')],'laboratory instrument calibration uncertainty');
+  assert.deepEqual(ids(result.suggestions),['b']);
+});

@@ -24,7 +24,7 @@ import { commandSources, commandEvidence, commandReview, tutorInstructions } fro
 import { inspectInteractiveReply, interactiveFallback, isolateMalformedInteractiveFence, repairInteractiveReply } from './interactiveReply';
 import { isExplicitMemoryInstruction, replyHistory } from './replyHistory';
 import { interpretTurn } from './turnMeaning';
-import { liveFact, matchingSubjects, preferenceRequest, scopedPreference, subjectKey, enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
+import { subjectRule, liveFact, matchingSubjects, preferenceRequest, scopedPreference, subjectKey, enabledMemory, memoryFields, relevantPreferences, updateSavedMemory, type MemoryUpdate } from './studyPreferences';
 import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
 import { isIdleForPipFocus, matchesPipFocusStart, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
@@ -2021,9 +2021,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       const subject = matches[0];
       const memory = localWorkspace.preferences.pipMemory;
+      const rule = subject && action === 'remember' ? subjectRule(value) : undefined;
+      if (subject && action === 'remember' && !rule) {
+        setNotice('Use a lasting preference or end with a duration such as “for 7 days”. Keep deadlines and progress in your workspace.');
+        return;
+      }
       const update = subject ? {
         label: subject.name, field: subjectKey(browserScope,subject.id),
-        memory: { [subjectKey(browserScope,subject.id)]: action === 'remember' ? value : undefined },
+        memory: { [subjectKey(browserScope,subject.id)]: rule },
       } : updateSavedMemory(memory, action, value);
       if ('error' in update && update.error !== undefined) { setNotice(update.error); return; }
       if (action === 'remember' && (liveFact(value) || value.length > 300 || !value.trim())) {

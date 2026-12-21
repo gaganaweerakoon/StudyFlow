@@ -645,6 +645,7 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
             </p>
             <p className="text-xs text-[var(--text-secondary)]">
               Include a subject’s full name to save a preference just for that subject. A request for this answer takes priority.
+              For a subject preference, add “for 7 days” or another number of hours, days or weeks. Expired entries stop applying and remain here until removed.
               Removing a preference leaves earlier chats and local backups intact.
             </p>
             {subjectPreferences.map(({field, value, subject}) => <div key={field} className="space-y-1 text-sm">
