@@ -1,3 +1,5 @@
+import {Popover,PopoverTrigger,PopoverContent} from '../ui/popover';
+import {ChevronDown as ParagraphArrow} from 'lucide-react';
 import { WorkDialog } from '../work/Controls';
 import { CalendarDays, Omega, CaseUpper, CaseLower, X } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
@@ -159,6 +161,63 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
     <span className="h-5 w-px mx-1 shrink-0" style={{ backgroundColor: 'var(--border-subtle)' }} aria-hidden="true" />
   );
 
+  const [compact,setCompact]=useState(()=>window.innerWidth<640);
+  const ribbon=useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(()=>{
+    const el=ribbon.current;
+    if(!el)return;
+    const sync=()=>setCompact(el.clientWidth<608);
+    const obs=new ResizeObserver(sync);
+    obs.observe(el);sync();
+    return ()=>obs.disconnect();
+  },[]);
+  const paragraph=<>
+              <div className="note-group" role="group" aria-label="Alignment">
+
+                {/* Alignment */}
+                {(
+                  [
+                    { id: 'left', icon: AlignLeft, label: 'Align left' },
+                    { id: 'center', icon: AlignCenter, label: 'Align center' },
+                    { id: 'right', icon: AlignRight, label: 'Align right' },
+                    { id: 'justify', icon: AlignJustify, label: 'Justify' },
+                  ] as const
+                ).map((al) => {
+                  const Icon = al.icon;
+                  return (
+                    <button
+                      key={al.id}
+                      type="button"
+                      onClick={() => onFormatAction({ type: 'align', align: al.id })}
+                      title={al.label}
+                      aria-label={al.label}
+                      aria-pressed={activeFormats.align === al.id}
+                      className={btnCls(activeFormats.align === al.id)}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="note-group" role="group" aria-label="Lists and indentation">
+
+                {/* Lists & Indentation */}
+                <button type="button" onClick={() => onFormatAction({ type: 'bulletList' })} title="Bullet list" aria-label="Bullet list" aria-pressed={activeFormats.bulletList} className={btnCls(activeFormats.bulletList)}>
+                  <List className="w-5 h-5" />
+                </button>
+                <button type="button" onClick={() => onFormatAction({ type: 'orderedList' })} title="Numbered list" aria-label="Numbered list" aria-pressed={activeFormats.orderedList} className={btnCls(activeFormats.orderedList)}>
+                  <ListOrdered className="w-5 h-5" />
+                </button>
+                <button type="button" onClick={() => onFormatAction({ type: 'checklist' })} title="Checklist" aria-label="Checklist" aria-pressed={activeFormats.checklist} className={btnCls(activeFormats.checklist)}>
+                  <CheckSquare className="w-5 h-5" />
+                </button>
+                <button type="button" onClick={() => onFormatAction({ type: 'outdent' })} title="Decrease indent" aria-label="Decrease indent" className={btnCls()}>
+                  <IndentDecrease className="w-5 h-5" />
+                </button>
+                <button type="button" onClick={() => onFormatAction({ type: 'indent' })} title="Increase indent" aria-label="Increase indent" className={btnCls()}>
+                  <IndentIncrease className="w-5 h-5" />
+                </button>
+              </div></>;
   const handleTabClick = (tab: RibbonTab) => {
     if (reading && tab !== 'view') onChangeViewMode('edit');
     if (collapsed) onToggleCollapsed();
@@ -173,7 +232,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
 
   return (
     <div
-      className="note-ribbon shrink-0 select-none"
+      ref={ribbon} data-compact={compact} className="note-ribbon shrink-0 select-none"
       style={{
         backgroundColor: 'var(--bg-surface-subtle)',
         borderBottom: '1px solid var(--border-subtle)',
@@ -360,52 +419,10 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                 <button type="button" title="Uppercase selection" aria-label="Uppercase selection" className={btnCls()} onClick={()=>onFormatAction({type:'changeCase',upper:true})}><CaseUpper/></button>
                 <button type="button" title="Lowercase selection" aria-label="Lowercase selection" className={btnCls()} onClick={()=>onFormatAction({type:'changeCase',upper:false})}><CaseLower/></button>
               </div>
-              <div className="note-group" role="group" aria-label="Alignment">
-
-                {/* Alignment */}
-                {(
-                  [
-                    { id: 'left', icon: AlignLeft, label: 'Align left' },
-                    { id: 'center', icon: AlignCenter, label: 'Align center' },
-                    { id: 'right', icon: AlignRight, label: 'Align right' },
-                    { id: 'justify', icon: AlignJustify, label: 'Justify' },
-                  ] as const
-                ).map((al) => {
-                  const Icon = al.icon;
-                  return (
-                    <button
-                      key={al.id}
-                      type="button"
-                      onClick={() => onFormatAction({ type: 'align', align: al.id })}
-                      title={al.label}
-                      aria-label={al.label}
-                      aria-pressed={activeFormats.align === al.id}
-                      className={btnCls(activeFormats.align === al.id)}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="note-group" role="group" aria-label="Lists and indentation">
-
-                {/* Lists & Indentation */}
-                <button type="button" onClick={() => onFormatAction({ type: 'bulletList' })} title="Bullet list" aria-label="Bullet list" aria-pressed={activeFormats.bulletList} className={btnCls(activeFormats.bulletList)}>
-                  <List className="w-5 h-5" />
-                </button>
-                <button type="button" onClick={() => onFormatAction({ type: 'orderedList' })} title="Numbered list" aria-label="Numbered list" aria-pressed={activeFormats.orderedList} className={btnCls(activeFormats.orderedList)}>
-                  <ListOrdered className="w-5 h-5" />
-                </button>
-                <button type="button" onClick={() => onFormatAction({ type: 'checklist' })} title="Checklist" aria-label="Checklist" aria-pressed={activeFormats.checklist} className={btnCls(activeFormats.checklist)}>
-                  <CheckSquare className="w-5 h-5" />
-                </button>
-                <button type="button" onClick={() => onFormatAction({ type: 'outdent' })} title="Decrease indent" aria-label="Decrease indent" className={btnCls()}>
-                  <IndentDecrease className="w-5 h-5" />
-                </button>
-                <button type="button" onClick={() => onFormatAction({ type: 'indent' })} title="Increase indent" aria-label="Increase indent" className={btnCls()}>
-                  <IndentIncrease className="w-5 h-5" />
-                </button>
-              </div>
+              {compact?<Popover>
+                <PopoverTrigger asChild><button type="button" className="note-paragraph px-2 rounded-md border border-[var(--border-subtle)]" aria-label="Paragraph tools">¶ <ParagraphArrow className="size-3"/></button></PopoverTrigger>
+                <PopoverContent align="end" className="work note-paragraph-menu" onOpenAutoFocus={e=>e.preventDefault()}>{paragraph}</PopoverContent>
+              </Popover>:paragraph}
             </div>
           )}
 
@@ -498,7 +515,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                   <button
                     key={hex}
                     type="button"
-                    aria-label={`Ink color ${hex}`}
+                    aria-pressed={drawColor===hex} aria-label={`Ink color ${hex}`}
                     onClick={() => {
                       onToggleDrawActive(true);
                       onChangeDrawColor(hex);
@@ -521,7 +538,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                     type="button"
                     onClick={() => onChangeDrawSize(sz)}
                     title={`${sz}px thickness`}
-                    aria-label={`${sz}px thickness`}
+                    aria-pressed={drawSize===sz} aria-label={`${sz}px thickness`}
                     className={btnCls(drawSize === sz)}
                   >
                     <span
@@ -604,7 +621,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
                   key={w}
                   type="button"
                   onClick={() => onChangeEditorPrefs({ pageWidth: w })}
-                  className={btnCls(editorPrefs.pageWidth === w)}
+                  aria-pressed={editorPrefs.pageWidth===w} className={btnCls(editorPrefs.pageWidth === w)}
                 >
                   {w[0].toUpperCase() + w.slice(1)}
                 </button>

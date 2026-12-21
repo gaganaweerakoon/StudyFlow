@@ -43,8 +43,8 @@ export function ChoiceSelect({label,value,onChange,icon:Icon,children,className=
 }
 
 export const tone=(color?:string)=>({'--tone':color||'var(--accent)'} as React.CSSProperties)
-export function SubjectTag({subject}:{subject?:{name:string,color:string,code:string}|null}) {
-  return <Badge className="work-subject" style={tone(subject?.color)} title={subject?.name}>{subject?.code||'General'}</Badge>
+export function SubjectTag({subject,fallback="Unassigned"}:{fallback?:string;subject?:{name:string,color:string,code:string}|null}) {
+  return <Badge className="work-subject" style={tone(subject?.color)} title={subject?.name}>{subject?.code||subject?.name||fallback}</Badge>
 }
 
 // A native modal keeps focus in the sheet and supports the nested deletion review.

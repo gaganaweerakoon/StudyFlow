@@ -95,6 +95,7 @@ export function SyllabusDeepImportModal({
 }) {
   const app = useApp();
   const assistant = useAssistant();
+  const ready = assistant.online && assistant.configured.includes(assistant.settings.provider);
 
   const [subjectId, setSubjectId] = useState(defaultSubjectId || app.subjects[0]?.id || '');
   const [file, setFile] = useState<File | null>(null);
@@ -137,7 +138,7 @@ export function SyllabusDeepImportModal({
   if (!open) return null;
 
   async function handleParse(allowVisualRecovery = false) {
-    if (!file || parsing) return;
+    if (!ready || !file || parsing) return;
     cancelled.current = false;
     setParsing(true);
     setHasParsed(false);
@@ -468,7 +469,7 @@ export function SyllabusDeepImportModal({
 
           <label className="inline-flex items-center gap-2 h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer">
             <Upload size={13} className="text-[var(--accent)]" />
-            <span className="max-w-[200px] truncate">{file ? file.name : 'Choose PDF / DOCX / TXT'}</span>
+            <span className="max-w-[200px] truncate">{file ? file.name : 'Choose PDF, Word or text file'}</span>
             <input
               type="file"
               accept=".pdf,.docx,.doc,.txt,.md"
@@ -487,7 +488,7 @@ export function SyllabusDeepImportModal({
 
           <button
             type="button"
-            disabled={!file || parsing || pendingRecovery > 0}
+            disabled={!ready || !file || parsing || pendingRecovery > 0}
             onClick={() => void handleParse()}
             className="ml-auto inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-[12.5px] font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-50 whitespace-nowrap"
           >
@@ -498,6 +499,9 @@ export function SyllabusDeepImportModal({
 
         {/* Body */}
         <div onScroll={revealScroll} className="quiet-scroll flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+          {!ready&&<p role="status" className="text-sm">{assistant.online?'Set up Pip to analyze your syllabus.':'Syllabus analysis requires an internet connection.'}
+            {assistant.online&&<button type="button" className="ml-2 underline" onClick={assistant.openSettings}>Pip Settings</button>}
+          </p>}
           {status && (
             <div className="flex items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-3.5 py-2.5 text-[12.5px] text-[var(--text-primary)]">
               <Loader2 size={14} className="animate-spin text-[var(--accent)]" />

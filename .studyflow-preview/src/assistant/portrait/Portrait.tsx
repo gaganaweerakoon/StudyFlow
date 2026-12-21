@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { looks, type PipProfile } from './profile';
 
 const shapes: Record<string, [string, string]> = {
@@ -13,7 +12,6 @@ const shapes: Record<string, [string, string]> = {
 };
 
 export function Portrait({ profile }: { profile: PipProfile }) {
-  const key = useId();
   const look = looks.get(profile.icon);
   const id = look?.shape ?? profile.icon;
   const custom = profile.custom.find(row => row.id === id);
@@ -30,15 +28,7 @@ export function Portrait({ profile }: { profile: PipProfile }) {
   const gap = look ? 13 : id === 'frog' ? 20 : id === 'cloud' ? 9 : 13;
   return (
     <svg aria-hidden="true" viewBox="0 0 96 96" width="100%" height="100%">
-      <defs>
-        <radialGradient id={key} cx=".43" cy=".36" r=".62">
-          <stop stopColor="white" stopOpacity=".24" />
-          <stop offset=".68" stopColor="white" stopOpacity="0" />
-          <stop offset="1" stopColor="#252444" stopOpacity=".26" />
-        </radialGradient>
-      </defs>
       <path d={path} fill={color} />
-      <path d={path} fill={`url(#${key})`} />
       <g fill="#181922" stroke="#181922" strokeWidth="3" strokeLinecap="round">
         {[-1, 1].map(side => (
           <g key={side} transform={`translate(${48 + side * gap} ${y}) rotate(-7)`}>

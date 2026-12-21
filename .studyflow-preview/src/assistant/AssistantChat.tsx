@@ -1996,6 +1996,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               {assistant.notice && (
                 <p className="pip-notice" role="status">
                   {assistant.notice}
+                  {assistant.notice.startsWith('Connect a provider')&&<button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>Pip Settings</button>}
                 </p>
               )}
 

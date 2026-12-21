@@ -25,12 +25,16 @@ export async function openSiteWorkspace(): Promise<WorkspacePersistence> {
     writer: {
       flush: () => latest,
       save(snapshot) {
-        latest = latest.catch(() => {}).then(() => new Promise<void>((resolve, reject) => {
+        // IndexedDB serializes overlapping writes to this store. Queue each
+        // transaction immediately so a reload cannot strand the newest save
+        // in a callback waiting for the previous transaction to complete.
+        latest = new Promise<void>((resolve, reject) => {
           const transaction = db.transaction(STORE, 'readwrite');
           transaction.oncomplete = () => resolve();
           transaction.onabort = () => reject(transaction.error ?? new Error('The workspace write was interrupted.'));
           transaction.objectStore(STORE).put(snapshot, KEY);
-        }));
+          transaction.commit?.();
+        });
         return latest;
       },
     },

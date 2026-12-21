@@ -135,23 +135,14 @@ const PlannerScene: React.FC<{ reduced: boolean }> = ({ reduced }) => {
           className="w-[180px] sm:w-[210px] h-[48px] shrink-0 overflow-visible"
           aria-hidden="true"
         >
-          <defs>
-            <linearGradient id="stage-spark" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#818CF8" />
-              <stop offset="100%" stopColor="#34D399" />
-            </linearGradient>
-            <linearGradient id="stage-spark-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366F1" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#6366F1" stopOpacity="0" />
-            </linearGradient>
-          </defs>
+
           <path
             d="M 6 42 C 36 39, 54 28, 86 24 C 118 20, 144 26, 174 14 C 188 9, 198 8, 204 6 L 204 48 L 6 48 Z"
-            fill="url(#stage-spark-fill)"
+            fill="#6366F1" fillOpacity=".14"
           />
           <motion.path
             d="M 6 42 C 36 39, 54 28, 86 24 C 118 20, 144 26, 174 14 C 188 9, 198 8, 204 6"
-            stroke="url(#stage-spark)"
+            stroke="#818CF8"
             strokeWidth="2.5"
             strokeLinecap="round"
             initial={{ pathLength: reduced ? 1 : 0 }}
@@ -211,13 +202,7 @@ const FocusScene: React.FC<{ reduced: boolean }> = ({ reduced }) => {
             className="w-full h-full overflow-visible"
             aria-hidden="true"
           >
-            <defs>
-              <linearGradient id="focus-dial-grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#818CF8" />
-                <stop offset="60%" stopColor="#38BDF8" />
-                <stop offset="100%" stopColor="#34D399" />
-              </linearGradient>
-            </defs>
+
 
             {/* 24 Precision Dial Ticks */}
             {Array.from({ length: 24 }).map((_, i) => {
@@ -253,7 +238,7 @@ const FocusScene: React.FC<{ reduced: boolean }> = ({ reduced }) => {
               cx="112"
               cy="112"
               r="84"
-              stroke="url(#focus-dial-grad)"
+              stroke="#818CF8"
               strokeWidth="7"
               strokeLinecap="round"
               fill="none"
@@ -348,7 +333,7 @@ const NotesScene: React.FC<{ reduced: boolean }> = ({ reduced }) => (
         <span className="font-mono text-[11px] text-emerald-300 shrink-0">14 pages</span>
       </div>
 
-      {/* Rendered Formula Block with Animated Scan Sweep */}
+      {/* Rendered formula block */}
       <div
         className="relative rounded-xl px-5 py-4 mb-4 overflow-hidden text-center"
         style={{
@@ -362,17 +347,6 @@ const NotesScene: React.FC<{ reduced: boolean }> = ({ reduced }) => (
         <div className="text-[11.5px] text-indigo-300/80 mt-1">
           Gauss’s Law for Electric Flux · Closed Surface Integral
         </div>
-        {!reduced && (
-          <motion.div
-            className="pointer-events-none absolute inset-y-0 w-24"
-            style={{
-              background:
-                'linear-gradient(90deg, transparent, rgba(129,140,248,0.22), transparent)',
-            }}
-            animate={{ x: [-120, 520] }}
-            transition={{ duration: 3.4, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
-          />
-        )}
       </div>
 
       {/* Crisp Extracted Study Takeaways */}
@@ -584,38 +558,6 @@ export const StudyFlowShowcaseStage: React.FC<StudyFlowShowcaseStageProps> = ({
         boxShadow: '0 24px 64px rgba(15, 23, 42, 0.16)',
       }}
     >
-      {/* Subtle Ambient Architectural Glows & Dot Grid */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(rgba(148, 163, 184, 0.15) 1px, transparent 1px)',
-          backgroundSize: '26px 26px',
-          maskImage:
-            'radial-gradient(ellipse 82% 76% at 50% 48%, black 30%, transparent 100%)',
-        }}
-      />
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full blur-[110px]"
-        animate={
-          prefersReduced
-            ? { background: currentMeta.auraTop }
-            : { background: currentMeta.auraTop, scale: [1, 1.07, 1], opacity: [0.24, 0.32, 0.24] }
-        }
-        transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-      />
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-28 -left-20 w-[380px] h-[380px] rounded-full blur-[110px]"
-        animate={
-          prefersReduced
-            ? { background: currentMeta.auraBottom }
-            : { background: currentMeta.auraBottom, scale: [1.04, 0.96, 1.04], opacity: [0.16, 0.24, 0.16] }
-        }
-        transition={{ duration: 7.5, repeat: Infinity, ease: 'easeInOut' }}
-      />
-
       {/* Top Stage Caption */}
       <div className="relative z-10 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 text-[12.5px] font-medium text-slate-300">

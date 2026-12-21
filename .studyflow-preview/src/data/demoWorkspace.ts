@@ -9043,10 +9043,7 @@ export const DEMO_WORKSPACE: DemoWorkspaceSeed = {
       "prepProgress": 35,
       "room": "Main Hall",
       "subjectId": "",
-      "syllabusTopics": [
-        "Core Lectures",
-        "Problem Sets"
-      ],
+      "syllabusTopics": [],
       "targetGrade": "",
       "time": "",
       "title": "Advancel Level Exam",

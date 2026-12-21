@@ -753,7 +753,7 @@ export const GoalsView: React.FC = () => {
         {linkedTask && <Button size="icon-xs" variant="ghost" title="View in Tasks" aria-label={'Open '+label+' in Tasks'}
           onClick={()=>{setTaskDueView({scope:'all',taskId:linkedTask.id});setRoute('tasks')}}><ArrowUpRight/></Button>}
         <Button size="icon-xs" variant="ghost" className="work-danger" title={linkedTask?'Unlink task from goal':'Delete milestone'}
-          aria-label={'Remove '+label} onClick={()=>handleRemoveMilestone(goal,ms.id)}><Trash2/></Button>
+          aria-label={'Remove '+label} onClick={()=>confirmRemoval({goalId:goal.id,id:ms.id,label,linked:!!linkedTask})}><Trash2/></Button>
       </div>
     </div>;
   };
@@ -793,7 +793,33 @@ export const GoalsView: React.FC = () => {
   const statusBadge=(status:GoalStatus)=><Badge className="gl-status" data-status={status}>{STATUS_META[status].label}</Badge>;
   const progress=(goal:GoalItem,pct:number)=><Progress aria-label={goal.title+' progress'} value={pct}/>;
 
+  const [removal,confirmRemoval]=useState<{goalId:string;id:string;label:string;linked:boolean}|null>(null);
+  const [pendingDelete,setPendingDelete]=useState<string|null>(null);
   return (<div className="work work-goals">
+    {removal && <WorkDialog label="Remove milestone" onDismiss={()=>confirmRemoval(null)}>
+      <section className="p-5 space-y-4">
+        <h2>{removal.linked?'Unlink task from goal?':'Remove milestone?'}</h2>
+        <p>Remove “{removal.label}” from this goal? {removal.linked?'The task will stay in Tasks.':'This cannot be undone.'}</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" autoFocus onClick={()=>confirmRemoval(null)}>Cancel</Button>
+          <Button variant="destructive" onClick={()=>{
+            const goal=goals.find(g=>g.id===removal.goalId);
+            if(goal)handleRemoveMilestone(goal,removal.id);
+            confirmRemoval(null);
+          }}>{removal.linked?'Unlink':'Remove'}</Button>
+        </div>
+      </section>
+    </WorkDialog>}
+    {pendingDelete && <WorkDialog label="Delete goal" onDismiss={()=>setPendingDelete(null)}>
+      <section className="p-5 space-y-4">
+        <h2>Delete goal?</h2>
+        <p>Remove “{goals.find(g=>g.id===pendingDelete)?.title}” and its milestones? This cannot be undone.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" autoFocus onClick={()=>setPendingDelete(null)}>Cancel</Button>
+          <Button variant="destructive" onClick={()=>{deleteGoal(pendingDelete);setPendingDelete(null)}}>Delete goal</Button>
+        </div>
+      </section>
+    </WorkDialog>}
     <WorkHeader title="Goals & Targets" summary={<><b>{goals.length-achievedHistory.length}</b> active <span>·</span> <b>{achievedHistory.length}</b> completed</>}
       action="New goal" onCreate={()=>setActiveModal('create_goal')}>
       <Modes label="Goals view mode" choices={[['cards','Cards',LayoutGrid],['list','List',List]]}
@@ -847,7 +873,7 @@ export const GoalsView: React.FC = () => {
               {statusBadge(status)}
               <Button variant="outline" size="sm" disabled={goal.current>=goal.target} onClick={()=>log(goal)}><Plus/>Log</Button>
               <Button variant="ghost" size="icon-sm" title="Edit goal" aria-label={'Edit goal '+goal.title} onClick={()=>openEditGoalModal(goal)}><Pencil/></Button>
-              <Button variant="ghost" size="icon-sm" className="work-danger" title="Delete goal" aria-label={'Delete goal '+goal.title} onClick={()=>deleteGoal(goal.id)}><Trash2/></Button>
+              <Button variant="ghost" size="icon-sm" className="work-danger" title="Delete goal" aria-label={'Delete goal '+goal.title} onClick={()=>setPendingDelete(goal.id)}><Trash2/></Button>
             </div>
           </div>
           <h2 title={goal.title}>{goal.title}</h2>
@@ -892,7 +918,7 @@ export const GoalsView: React.FC = () => {
                   <DropdownMenu.Item onSelect={()=>handleToggleGoalCompletion(goal)}>{done?<><RotateCcw/>Reopen goal</>:<><CheckCircle2/>Mark completed</>}</DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={()=>toggleGoalExpanded(goal.id)}>{expanded?<><ChevronDown/>Collapse milestones</>:<><ChevronRight/>Expand milestones</>}</DropdownMenu.Item>
                   <DropdownMenu.Separator/>
-                  <DropdownMenu.Item className="work-danger" onSelect={()=>deleteGoal(goal.id)}><Trash2/>Delete goal</DropdownMenu.Item>
+                  <DropdownMenu.Item className="work-danger" onSelect={()=>setPendingDelete(goal.id)}><Trash2/>Delete goal</DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
             </div>

@@ -36,7 +36,8 @@ export function StudyGeneration({
   onDeckSaved,
 }: StudyGenerationProps) {
   const { notes, decks, subjects, selectedNoteId, route, addDeck, addQuiz, addFlashcard, pushToast } = useApp();
-  const { generate, cooldown } = useAssistant();
+  const { generate, cooldown,settings,online,configured,openSettings } = useAssistant();
+  const ready=online && configured.includes(settings.provider);
 
   const [open, setOpen] = useState(defaultOpen);
   const [noteId, setNoteId] = useState(() => selectedNoteId || notes[0]?.id || '');
@@ -109,7 +110,7 @@ export function StudyGeneration({
     total + pdf.unreadableViewerPages.length + (pdf.missingViewerPageCount ?? 0), 0) ?? 0;
 
   const handleGenerate = async () => {
-    if (!note || !catalog || !canGenerate || inFlight.current || liveBinding.current !== binding) return;
+    if (!ready || !note || !catalog || !canGenerate || inFlight.current || liveBinding.current !== binding) return;
     // The Generate gesture confirms this exact selected context. No implicit fallback.
     const exact = resolveStudyGenerationScope(catalog, selectedScope);
     if (exact.status !== 'ready') return;
@@ -234,7 +235,7 @@ export function StudyGeneration({
           </div>
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-              {quiz ? 'Generate Practice Test from Notes' : 'Generate Flashcards from Notes'}
+              {quiz ? 'Generate practice test from notes' : 'Generate flashcards from notes'}
             </div>
             <div className="text-[11.5px] text-[var(--text-muted)] truncate">
               {quiz
@@ -251,6 +252,10 @@ export function StudyGeneration({
 
       {open && (
         <div className="px-4 pb-4 pt-3 space-y-3.5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+          {!ready&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[var(--accent-soft)] text-sm">
+            {online?'Connect a provider to generate from notes.':'Generation requires an internet connection.'}
+            {online&&<button type="button" className="rounded-md bg-[var(--accent)] text-[var(--accent-fg)] font-medium px-3 py-2" onClick={openSettings}>Configure Pip</button>}
+          </div>}
           {notes.length === 0 ? (
             <p className="text-[12.5px] text-[var(--text-muted)]">
               Add a note or upload a PDF/DOCX in Notes first, then generate {quiz ? 'practice tests' : 'flashcards'} from it here.
@@ -445,9 +450,10 @@ export function StudyGeneration({
                   </div>
                 )}
 
+
                 <button
                   type="button"
-                  disabled={!canGenerate || busy || cooldown > 0}
+                  disabled={!ready || !canGenerate || busy || cooldown > 0}
                   onClick={() => void handleGenerate()}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12.5px] font-medium whitespace-nowrap transition-opacity disabled:opacity-45"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
@@ -460,7 +466,7 @@ export function StudyGeneration({
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      {quiz ? 'Generate Practice Test' : 'Generate Flashcards'}
+                      {quiz ? 'Generate practice test' : 'Generate flashcards'}
                     </>
                   )}
                 </button>

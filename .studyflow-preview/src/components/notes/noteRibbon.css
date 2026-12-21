@@ -97,3 +97,33 @@
  .note-insert .table-fields label{grid-column:auto}
  .table-fields small{grid-column:1/-1}
 }
+
+#note-right-panel[data-resources=true] button[title^="Upload PDF"]{display:none}
+#note-right-panel[data-resources=true][data-link=true]{height:min(536px,88dvh)}
+@media(max-width:450px){
+ #note-right-panel[data-resources=true] .quiet-scroll{padding:14px}
+ #note-right-panel[data-resources=true] .quiet-scroll [data-slot=button]{padding-inline:6px;gap:4px}
+}
+.note-workspace .note-library-head h1{font-size:clamp(21px,1.75vw,24px);letter-spacing:-.035em}
+.note-ribbon [aria-label="Note view"]{border-left:1px solid var(--border-subtle);padding-left:6px}
+.note-ribbon[data-compact=true] .note-commands{flex-wrap:wrap;overflow-x:hidden;max-height:32dvh}
+.note-ribbon[data-compact=true] .note-home{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
+.note-ribbon[data-compact=true] .note-home:before,.note-ribbon[data-compact=true] .note-home:after,.note-ribbon[data-compact=true] .note-history:after{display:none}
+.note-ribbon[data-compact=true] .note-history{flex-direction:row;padding-right:2px}
+.note-ribbon[data-compact=true] .note-group[aria-label="Text style"]{flex:1 1 200px;flex-wrap:wrap}
+.note-ribbon[data-compact=true] .note-group[aria-label="Formatting"]{flex-wrap:wrap}
+.note-paragraph{display:flex;align-items:center;gap:2px;height:36px}
+.work.note-paragraph-menu{width:max-content;max-width:94vw;background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:12px;box-shadow:var(--shadow-floating);padding:8px;z-index:90}
+.note-paragraph-menu .note-group{display:flex;flex-wrap:wrap}
+.note-paragraph-menu button{width:44px;height:44px}
+#note-right-panel .quiet-scroll [style*="dashed"]{transition:background-color .15s}
+#note-right-panel .quiet-scroll [style*="dashed"]:hover{background:var(--accent-soft)!important}
+#note-right-panel [aria-label^="Remove"]{min-width:32px;min-height:32px;display:grid;place-items:center;opacity:.85}
+
+.note-ribbon[data-compact=true] .note-group[aria-label="Formatting"]{flex:1 1 230px;gap:1px;justify-content:flex-start}
+.note-ribbon[data-compact=true] .note-group[aria-label="Formatting"] button:has(svg){width:30px;min-width:30px}
+.note-ribbon[data-compact=true] .note-commands[data-tab=insert] button{min-height:44px}
+.note-ribbon[data-compact=true] .note-paragraph{margin-left:auto;justify-content:center;min-width:40px}
+
+.note-ribbon [aria-label="Note view"] [role=tab]{font-size:13px}
+#note-right-panel [role=alert]{font-size:13px;font-weight:500}

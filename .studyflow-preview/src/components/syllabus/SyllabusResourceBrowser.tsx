@@ -1,3 +1,4 @@
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Button } from '../ui/button';
 import { SUBJECT_ICONS } from '../subjects/subjectHelpers';
 import { Finder, ChoiceSelect, Modes, tone } from '../work/Controls';
@@ -7,7 +8,7 @@ import '../learning.css';
 import React, { useMemo, useState } from 'react';
 import {
   ChevronRight,
-  FolderTree,
+  FolderTree, SlidersHorizontal, ChevronDown,
   Layers,
   LayoutGrid,
   Plus,
@@ -29,6 +30,7 @@ import {
 interface SyllabusResourceBrowserProps<T extends SyllabusResource> {
   subjects: Subject[];
   resources: T[];
+  onScope?:(ids:string[]|null)=>void;
   matchesContent?: (item:T,query:string)=>boolean;
   render: (item: T, title: string, query:string) => React.ReactNode;
   label: string;
@@ -39,7 +41,7 @@ interface SyllabusResourceBrowserProps<T extends SyllabusResource> {
 export function SyllabusResourceBrowser<T extends SyllabusResource>({
   subjects,
   resources,
-  render, matchesContent,
+  render, matchesContent,onScope,
   label,
   createLabel,
   onCreate,
@@ -57,6 +59,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
     [subjects],
   );
 
+  const unassigned=subjectId==='__unassigned';
   const subject = subjectId ? subjectById.get(subjectId) : undefined;
 
   const subjectGroups = useMemo(
@@ -89,6 +92,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
     () =>
       resources.filter((r) => {
         const resSub = subjectById.get(r.subjectId);
+        if(unassigned && resSub)return false;
         const matchesScope = matchesSyllabusScope(r, resSub, {
           subjectId: subject?.id ?? '',
           unitId: currentUnit?.unit.id,
@@ -99,12 +103,17 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
         const displayTitle = resourceTitle(r, resSub, resources).toLowerCase();
         return displayTitle.includes(trimmedQuery) || r.title.toLowerCase().includes(trimmedQuery) || matchesContent?.(r,trimmedQuery);
       }),
-    [resources, subjectById, subject, currentUnit, currentChapter, trimmedQuery,matchesContent],
+    [resources, unassigned, subjectById, subject, currentUnit, currentChapter, trimmedQuery,matchesContent],
   );
 
   const hasActiveFilters = Boolean(subjectId || unitId || chapterId || trimmedQuery);
 
+  const showEmpty=viewMode==='syllabus' && showEmptyChapters && !unassigned;
+  const scopeKey=hasActiveFilters?JSON.stringify(filtered.map(item=>item.id)):'';
+  React.useLayoutEffect(()=>{onScope?.(scopeKey?JSON.parse(scopeKey):null)},[scopeKey,onScope]);
+
   const clearFilters = () => {
+    setShowEmptyChapters(false);
     setSubjectId('');
     setUnitId('');
     setChapterId('');
@@ -112,6 +121,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
   };
 
   const handleSelectSubject = (nextSubjectId: string) => {
+    if(nextSubjectId==='__unassigned')setShowEmptyChapters(false);
     setSubjectId(nextSubjectId);
     setUnitId('');
     setChapterId('');
@@ -181,16 +191,16 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
   const createActionText = createLabel ?? `New for chapter`;
 
   const activeScopeBreadcrumb = useMemo(() => {
-    const parts: string[] = [];
+    const parts: string[] = unassigned?['Unassigned']:[];
     if (subject) parts.push(`${subject.code} ${subject.name}`);
     if (currentUnit) parts.push(formatUnitTitle(currentUnit.number, currentUnit.unit.title));
     if (subject && currentChapter) parts.push(formatChapterTitle(subject, currentChapter));
     return parts.join(' / ');
-  }, [subject, currentUnit, currentChapter]);
+  }, [subject, currentUnit, currentChapter,unassigned]);
 
   const visibleSubjects = useMemo(
-    () => subjects.filter((s) => !subject || s.id === subject.id),
-    [subjects, subject],
+    () => unassigned?[]:subjects.filter((s) => !subject || s.id === subject.id),
+    [subjects, subject,unassigned],
   );
 
   const unassignedSubjectResources = useMemo(
@@ -200,24 +210,14 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
 
   return (
     <div className="space-y-4">
-      {/* Unified Filter & Syllabus Scope Toolbar */}
-      <div
-        className="work resource-filter rounded-xl p-3.5 space-y-3"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-subtle)',
-        }}
-      >
+      <div className="resource-toolbar">
         <ResourceSubjects subjects={subjects} resources={resources} subjectId={subjectId} handleSelectSubject={handleSelectSubject}
-          label={label} query={query} setQuery={setQuery}/>
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2.5" style={{borderTop:'1px solid var(--border-subtle)'}}>
-          <div className="md:col-span-4 min-w-0">
-          <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
-            choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By Syllabus', FolderTree]]} />
-
-          </div>
-          <ChoiceSelect className="md:col-span-4" label="Unit filter" onChange={handleSelectUnit}
+          label={label} query={query} setQuery={setQuery} compact={label==='decks'}>
+          <Popover>
+            <PopoverTrigger asChild data-slot="button"><Button variant="outline"><SlidersHorizontal/>Filters{(unitId||chapterId)?' ('+(Number(!!unitId)+Number(!!chapterId))+')':''}</Button></PopoverTrigger>
+            <PopoverContent align="start" className="work learning-filter-panel">
+              <h2>Syllabus filters</h2>
+          <ChoiceSelect label="Unit filter" onChange={handleSelectUnit}
             value={subject ? (currentUnit?.unit.id ?? '') : ''}>
               <option value="">All units</option>
               {subject
@@ -236,7 +236,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
                     </optgroup>
                   ))}
           </ChoiceSelect>
-          <ChoiceSelect className="md:col-span-4" label="Chapter filter" onChange={handleSelectChapter}
+          <ChoiceSelect label="Chapter filter" onChange={handleSelectChapter}
             value={subject ? (currentChapter?.id ?? '') : ''}>
               <option value="">All chapters</option>
               {subject
@@ -260,9 +260,13 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
                     </optgroup>
                   ))}
           </ChoiceSelect>
-        </div>
-
-        {/* Quiet status & contextual chapter action row */}
+              <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
+            </PopoverContent>
+          </Popover>
+          <Modes label="Browse layout" value={viewMode} onChange={v => setViewMode(v as typeof viewMode)}
+            choices={[['grid', 'All', LayoutGrid], ['syllabus', 'By syllabus', FolderTree]]} />
+        </ResourceSubjects>
+        {(hasActiveFilters || viewMode==='syllabus')&&
         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
             <span className="text-[var(--text-secondary)] font-medium">
@@ -284,7 +288,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {viewMode === 'syllabus' && onCreate && (
+            {viewMode === 'syllabus' && !unassigned && onCreate && (
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] select-none">
                 <input
                   type="checkbox"
@@ -296,7 +300,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
               </label>
             )}
 
-            {subject && currentChapter && onCreate && (
+            {(filtered.length>0||showEmpty) && subject && currentChapter && onCreate && (
               <button
                 type="button"
                 onClick={() => onCreate(subject, currentChapter.id)}
@@ -308,22 +312,22 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
               </button>
             )}
 
-            {hasActiveFilters && (
+            {hasActiveFilters && (filtered.length>0||showEmpty) && (
               <button
                 type="button"
                 onClick={clearFilters}
                 className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
-                Reset
+                Clear filters
               </button>
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Content Area */}
-      {filtered.length === 0 && !(viewMode === 'syllabus' && showEmptyChapters) ? (
+      {filtered.length === 0 && !showEmpty ? (
         <div
           className="rounded-xl px-6 py-10 text-center space-y-3"
           style={{
@@ -334,11 +338,12 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
           <p className="text-[14px] font-medium text-[var(--text-primary)]">
             {subject && currentChapter
               ? `No ${label} linked to ${formatChapterTitle(subject, currentChapter)} yet`
-              : `No matching ${label}`}
+              : hasActiveFilters?`No matching ${label}`:`No ${label} yet`}
           </p>
           <p className="text-[12.5px] text-[var(--text-muted)] max-w-md mx-auto">
             {subject && currentChapter && onCreate
               ? `Create one directly for this chapter, or clear filters to view all ${label}.`
+              : !hasActiveFilters ? (label==='decks'?'Add a card or import a deck to get started.':'Generate a test from your notes to get started.')
               : `Try clearing your filters or switching to another subject, unit, or chapter.`}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -361,7 +366,7 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
                 style={{ border: '1px solid var(--border-subtle)' }}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Show all {label}
+                Clear filters
               </button>
             )}
           </div>
@@ -700,21 +705,32 @@ export function SyllabusResourceBrowser<T extends SyllabusResource>({
   );
 }
 
-export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubject,label,query,setQuery}:{
-  subjects:Subject[]; resources:{subjectId:string}[]; subjectId:string; handleSelectSubject:(id:string)=>void;
+export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubject,label,query,setQuery,compact,children}:{
+  compact?:boolean;children?:React.ReactNode;
+  subjects:Subject[]; resources:{subjectId:string;subjectIds?:string[]}[]; subjectId:string; handleSelectSubject:(id:string)=>void;
   label:string; query:string; setQuery:(value:string)=>void
 }){
   const subjectCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of resources) {
-      counts.set(r.subjectId, (counts.get(r.subjectId) ?? 0) + 1);
+      for(const id of r.subjectIds??[r.subjectId]) counts.set(id,(counts.get(id)??0)+1);
     }
     return counts;
   }, [resources]);
 
-  return (
-          <div className="chapter-tools fc-selector">
-            <div role="group" aria-label="Filter by subject" className="quiet-scroll" onScroll={revealScroll}>
+  const unassigned=resources.filter(r=>!subjects.some(s=>s.id===r.subjectId)).length;
+  const [open,setOpen]=useState(false);
+  const [small,setSmall]=React.useState(()=>window.matchMedia('(max-width: 760px)').matches);
+  React.useEffect(()=>{
+    const media=window.matchMedia('(max-width: 760px)');
+    const resize=()=>{setSmall(media.matches);setOpen(false)};
+    media.addEventListener('change',resize);
+    return ()=>media.removeEventListener('change',resize)
+  },[]);
+  const picker=compact||small;
+  const selected=subjects.find(s=>s.id===subjectId);
+  const Icon=selected?SUBJECT_ICONS[selected.icon]??Layers:Layers;
+  const choices=<div role="group" aria-label="Filter by subject" className="quiet-scroll" onScroll={revealScroll} onClick={()=>setOpen(false)}>
               <Button variant="ghost" size="sm" aria-pressed={!subjectId} onClick={()=>handleSelectSubject('')}>
                 <Layers/>All subjects <span>{resources.length}</span>
               </Button>
@@ -725,8 +741,20 @@ export function ResourceSubjects({subjects,resources,subjectId,handleSelectSubje
                   <Icon/>{sub.name} <span>{subjectCounts.get(sub.id)??0}</span>
                 </Button>;
               })}
-            </div>
-            <Finder label={'Search '+label} placeholder={label==='decks'?'Search decks and cards':label==='exams'?'Search exams and rooms':'Search tests and topics'} value={query} onChange={setQuery}/>
-          </div>
+              {(unassigned>0 || subjectId==='__unassigned')&&<Button variant="ghost" size="sm" aria-pressed={subjectId==='__unassigned'}
+                onClick={()=>handleSelectSubject('__unassigned')}>Unassigned <span>{unassigned}</span></Button>}
+            </div>;
+  return (<>
+    {!picker&&<div className="work-scope resource-subjects">{choices}</div>}
+    <div className="work-controls resource-controls">
+      <Finder label={'Search '+label} placeholder={label==='decks'?'Search decks and cards':label==='exams'?'Search exams and rooms':'Search tests and topics'} value={query} onChange={setQuery}/>
+      {picker&&<Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild data-slot="button"><Button variant="outline" className="resource-picker"><span style={{color:selected?.color}}><Icon/></span>
+          <span className="truncate">{selected?.name||(subjectId?'Unassigned':'All subjects')}</span><ChevronDown/></Button></PopoverTrigger>
+        <PopoverContent align="start" className="work fc-menu subject-picker">{choices}</PopoverContent>
+      </Popover>}
+      {children}
+    </div>
+  </>
   );
 }

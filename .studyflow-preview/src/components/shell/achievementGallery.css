@@ -205,7 +205,7 @@
   overflow-wrap: anywhere;
   gap: 6px;
   padding-bottom: 24px;
-  background: radial-gradient(circle at 50% 25%, var(--accent-soft), transparent 62%), var(--bg-surface);
+  background: var(--bg-surface);
 }
 .ac-portrait { display: grid; place-items: center; height: 172px; padding-top: 25px; }
 .ac-portrait .pip-pet { transform: scale(3.5); }
@@ -230,7 +230,7 @@
   width: min(100%, 450px);
   text-align: center;
   padding: 36px 28px;
-  background: radial-gradient(ellipse at top, var(--accent-soft), transparent 68%), var(--bg-surface);
+  background: var(--bg-surface);
 }
 .ac-empty p { margin: 10px auto 20px; max-width: 37ch; }
 .ac-empty button { margin: auto; background: var(--accent); color: var(--accent-fg); }

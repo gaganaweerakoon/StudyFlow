@@ -94,20 +94,25 @@ export const SubjectsView: React.FC = () => {
   const [sort,setSort] = useState('order');
   const [descending,setDescending] = useState(false);
   const [chapterSearch, setChapterSearch] = useState('');
+  const [foldedCourses,setFoldedCourses]=useState<Set<string>>(new Set());
   const [subjectOverrides,setSubjectOverrides]=useState<Set<string>>(new Set());
   const [libraryOverrides, setLibraryOverrides] = useState<Set<string>>(new Set());
   const [rootTab, setRootTab] = useState<RootSectionTab>('subjects');
-  const layoutKey = 'studyflow.layout.' + (selectedSubjectId ? 'syllabus.' + selectedSubjectId : rootTab);
+  const layoutKey = 'studyflow.layout.' + (selectedSubjectId ? 'syllabus.' + selectedSubjectId : rootTab==='chapters'?'chapterTree':rootTab);
   const [layouts, setLayouts] = useState<Record<string,'grid'|'list'>>({});
   function readLayout() {
     try {
       const saved = localStorage.getItem(layoutKey);
       if (saved === 'grid' || saved === 'list') return saved;
     } catch { /* Storage may be unavailable in private browsing. */ }
-    return selectedSubjectId ? 'list' : 'grid';
+    return selectedSubjectId || rootTab==='chapters' ? 'list' : 'grid';
   }
   const viewMode = layouts[layoutKey] ?? readLayout();
   function setViewMode(mode:'grid'|'list') {
+    if(rootTab==='chapters' && mode!==viewMode){
+      if(mode==='grid')setFoldedCourses(new Set(groups.filter(g=>!subjectOpen(g.subject.id)).map(g=>g.subject.id)));
+      else setSubjectOverrides(new Set(groups.filter(g=>defaultOpen===foldedCourses.has(g.subject.id)).map(g=>g.subject.id)));
+    }
     setLayouts(current=>({...current,[layoutKey]:mode}));
     try { localStorage.setItem(layoutKey,mode); } catch { /* Keep the in-memory preference. */ }
   }
@@ -139,7 +144,7 @@ export const SubjectsView: React.FC = () => {
     return ()=>window.removeEventListener('hashchange',sync);
   },[]);
 
-  // Add Chapter popup state
+  // New chapter popup state
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
   const [newChapterSubjectId, setNewChapterSubjectId] = useState<string>('');
   const [newChapterUnitId, setNewChapterUnitId] = useState('');
@@ -207,7 +212,7 @@ export const SubjectsView: React.FC = () => {
 
   function upcomingExam(subjectId: string) {
     const today = localDay();
-    return exams.filter(exam => exam.subjectId === subjectId && exam.date >= today)
+    return exams.filter(exam => (exam.subjectIds??[exam.subjectId]).includes(subjectId) && exam.date >= today)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
   }
 
@@ -258,7 +263,7 @@ export const SubjectsView: React.FC = () => {
       setStatus('');
       setChapterSearch('');
       setArchiveFilter('active');
-      setSubjectOverrides(new Set([newChapterSubjectId]));
+      setSubjectOverrides(new Set([newChapterSubjectId]));setFoldedCourses(new Set());
       setLibraryOverrides(new Set([JSON.stringify([newChapterSubjectId,newChapterUnitId])]));
     }
     setChapterModalOpen(false);
@@ -340,7 +345,7 @@ export const SubjectsView: React.FC = () => {
       choices={[['grid', 'Grid', LayoutGrid], ['list', 'List', List]]} />
   );
 
-  // Shared Add Chapter Popup Modal
+  // Shared New chapter Popup Modal
   const addChapterModal = chapterModalOpen ? (
     <WorkDialog label="Add chapter" onDismiss={() => setChapterModalOpen(false)}>
       <div>
@@ -352,7 +357,7 @@ export const SubjectsView: React.FC = () => {
             id="add-chapter-modal-title"
             className="font-display font-semibold text-[15px] text-[var(--text-primary)]"
           >
-            Add Chapter
+            New chapter
           </h2>
           <button
             type="button"
@@ -433,7 +438,7 @@ export const SubjectsView: React.FC = () => {
               className="px-4 py-1.5 rounded-lg text-[13px] font-medium disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
-              Add Chapter
+              New chapter
             </button>
           </div>
         </form>
@@ -743,7 +748,7 @@ export const SubjectsView: React.FC = () => {
   );
   function filterStatus(value:string) {
     setStatus(value);
-    setLibraryOverrides(new Set());setSubjectOverrides(new Set());
+    setLibraryOverrides(new Set());setSubjectOverrides(new Set());setFoldedCourses(new Set());
   }
   // LEVEL 2: SUBJECT DETAIL VIEW (SYLLABUS AND RESOURCES)
   // =========================================================================
@@ -873,10 +878,11 @@ export const SubjectsView: React.FC = () => {
   const subjectOpen=(id:string)=>defaultOpen!==subjectOverrides.has(id);
   const allFolded=viewMode==='list'
     ? groups.every(g=>!subjectOpen(g.subject.id))
-    : keys.every(key=>defaultOpen===libraryOverrides.has(key));
+    : groups.every(g=>foldedCourses.has(g.subject.id)||g.units.every(u=>defaultOpen===libraryOverrides.has(u.key)));
   function expandLibrary(open:boolean){
     setLibraryOverrides(toggleAll(keys,open));
-    if(viewMode==='list')setSubjectOverrides(toggleAll(groups.map(g=>g.subject.id),open));
+    setFoldedCourses(new Set(open?[]:groups.map(g=>g.subject.id)));
+    setSubjectOverrides(toggleAll(groups.map(g=>g.subject.id),open));
   }
 
   const today = localDay();
@@ -905,13 +911,13 @@ export const SubjectsView: React.FC = () => {
         <div className="work-actions">
           {layoutControl}
           {rootTab === 'chapters' ? (
-            <Button onClick={() => openAddChapterModal(selectedCourse?.id)} disabled={!subjects.length}><Plus />Add Chapter</Button>
+            <Button onClick={() => openAddChapterModal(selectedCourse?.id)} disabled={!subjects.length}><Plus />New chapter</Button>
           ) : (
-            <Button onClick={() => setActiveModal('create_subject')}><Plus />Add Subject</Button>
+            <Button onClick={() => setActiveModal('create_subject')}><Plus />New subject</Button>
           )}
         </div>
       </header>
-      <div className="work-header">
+      <div className="work-header course-navigation">
         <Modes label="Subjects or chapters view" value={rootTab} onChange={v => setRootTab(v as RootSectionTab)}
           choices={[['subjects', `Subjects (${activeSubjectsList.length})`, Layers], ['chapters', `Chapters (${activeChaptersAll.length})`, BookOpen]]} />
         <Modes label="Active or archived filter" value={archiveFilter} onChange={v => setArchiveFilter(v as ArchiveFilter)}
@@ -940,7 +946,7 @@ export const SubjectsView: React.FC = () => {
                 className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
               >
-                <Plus className="w-3.5 h-3.5" /> Add Subject
+                <Plus className="w-3.5 h-3.5" /> New subject
               </button>
             )}
           </div>
@@ -965,11 +971,11 @@ export const SubjectsView: React.FC = () => {
                   onEdit={() => openEditSubjectModal(sub)}
                   onArchive={() => toggleArchiveSubject(sub.id)}
                   onDelete={() => setDeleteTarget({ kind: 'subject', subject: sub })}
-                  label="This week" quantity={[studyTime(prog.completed) || (prog.total ? '0m' : ''), studyTime(prog.total)].filter(Boolean).join(' / ') || 'No plan'}
+                  label="Weekly time goal" quantity={[studyTime(prog.completed) || (prog.total ? '0m' : ''), studyTime(prog.total)].filter(Boolean).join(' / ') || 'No plan'}
                   percent={prog.percent}
                   footer={<>
                     <span><BookOpen />{activeChCount} {activeChCount === 1 ? 'chapter' : 'chapters'}</span>
-                    <span><ListChecks />{openTasks} {openTasks === 1 ? 'task' : 'tasks'}</span>
+                    <span><ListChecks />{openTasks} open {openTasks === 1 ? 'task' : 'tasks'}</span>
                     {Number.isFinite(daysToExam)
                       ? <span><Calendar />{daysToExam ? `Exam in ${daysToExam}d` : 'Exam today'}</span>
                       : <Button variant="ghost" size="sm" aria-label={`Add exam for ${sub.name}`}
@@ -1008,7 +1014,7 @@ export const SubjectsView: React.FC = () => {
                     <b>{date && !/^(never|—|-)$/i.test(date) ? date : 'No sessions yet'}</b>
                   </div>
                   <div className="subject-week">
-                    <span>This week <b>{percent}%</b></span>
+                    <span>Weekly time goal <b>{percent}%</b></span>
                     <Progress value={percent} aria-label={`${sub.name} weekly progress`} />
                   </div>
                   <SyllabusActions title={sub.name} archived={sub.archived}
@@ -1047,7 +1053,7 @@ export const SubjectsView: React.FC = () => {
               })}
             </div>
             <Finder label="Search chapters" placeholder="Search units, chapters or topics"
-              value={chapterSearch} onChange={value => { setChapterSearch(value); setLibraryOverrides(new Set());setSubjectOverrides(new Set()); }} />
+              value={chapterSearch} onChange={value => { setChapterSearch(value); setLibraryOverrides(new Set());setSubjectOverrides(new Set());setFoldedCourses(new Set()); }} />
           </div>
           <div className="chapter-course">
             {unitHeader(keys.length,allFolded,()=>expandLibrary(allFolded))}
@@ -1056,7 +1062,7 @@ export const SubjectsView: React.FC = () => {
             <h2>{query || status ? 'No matching chapters' : archiveFilter === 'archived' ? 'No archived chapters' : 'No active chapters yet'}</h2>
             {query || status ? <Button variant="outline" onClick={() => {setChapterSearch('');setStatus('');setLibraryOverrides(new Set())}}>{status ? 'Clear filters' : 'Clear search'}</Button>
               : archiveFilter === 'active' && subjects.length > 0 &&
-                <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />Add Chapter</Button>}
+                <Button onClick={() => openAddChapterModal(selectedCourse?.id)}><Plus />New chapter</Button>}
           </Card>}
           {viewMode==='list' ? !!groups.length&&(
             <React.Suspense fallback={<div className="sy-loading" role="status" aria-label="Loading chapters"><div/><div/></div>}>
@@ -1089,11 +1095,21 @@ export const SubjectsView: React.FC = () => {
             const count = units.reduce((n, u) => n + u.chapters.length, 0);
             return <section className="chapter-course" key={subject.id} style={tone(subject.color)}>
               <header>
-                <span className="syllabus-icon"><Icon className="size-5" /></span>
-                <h2>{subject.name}</h2>
-                <span>{units.length} {units.length === 1 ? 'unit' : 'units'} · {count} {count === 1 ? 'chapter' : 'chapters'}</span>
+                <h2 className="w-full"><button type="button" className="flex w-full items-center gap-2 text-left py-1"
+                  aria-expanded={!foldedCourses.has(subject.id)}
+                  aria-label={(foldedCourses.has(subject.id)?'Expand ':'Collapse ')+subject.name}
+                  onClick={()=>setFoldedCourses(old=>{
+                    const next=new Set(old);
+                    if(next.has(subject.id))next.delete(subject.id);else next.add(subject.id);
+                    return next;
+                  })}>
+                  <ChevronRight className="size-4 shrink-0" style={{transform:foldedCourses.has(subject.id)?undefined:'rotate(90deg)'}}/>
+                  <span className="syllabus-icon"><Icon className="size-5" /></span>
+                  <span className="min-w-0 break-words">{subject.name}</span>
+                  <span className="ml-auto text-xs font-normal text-[var(--text-muted)]">{units.length} {units.length===1?'unit':'units'} · {count} {count===1?'chapter':'chapters'}</span>
+                </button></h2>
               </header>
-              {units.map(({unit, key, title, number, chapters}) => {
+              {!foldedCourses.has(subject.id)&&units.map(({unit, key, title, number, chapters}) => {
                 const stats = calculateSubjectProgress(chapters);
                 const expanded = defaultOpen !== libraryOverrides.has(key);
                 return <section key={key} className="chapter-unit">

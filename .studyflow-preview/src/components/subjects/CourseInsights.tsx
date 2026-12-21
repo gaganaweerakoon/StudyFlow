@@ -92,7 +92,7 @@ export function CourseInsights({subjects, sessions, history, open}: Props) {
       <StudyTime subjects={subjects} sessions={sessions} history={history} />
       <Card>
         <header>
-          <h2><ListChecks />Syllabus progress</h2>
+          <h2 title="Completed topics or chapters across the full syllabus"><ListChecks />Syllabus completion</h2>
           <Modes label="Measure syllabus progress" value={unit} onChange={setUnit}
             choices={[['topics', 'Topics'], ['chapters', 'Chapters']]} />
         </header>

@@ -43,10 +43,10 @@ export function SyllabusSummary({sub,progress,weekly}:{
   const last = credits.map(row=>row.day).sort().at(-1);
   const hours = credits.reduce((sum,row)=>sum+row.seconds,0)/3600 || sub.totalHours;
   return <div className="syllabus-summary">
-    <section><span><BookOpen/>Syllabus progress</span><b>{progress.percent}%</b>
-      <Progress aria-label="Syllabus progress" value={progress.percent}/>
+    <section><span><BookOpen/>Syllabus completion</span><b>{progress.percent}%</b>
+      <Progress aria-label="Syllabus completion" value={progress.percent}/>
       <small>{progress.completed} of {progress.total} topics complete</small></section>
-    <section><span><Target/>This week</span><b>{studyTime(weekly.completed)||'0m'}</b>
+    <section><span><Target/>Weekly time goal</span><b>{studyTime(weekly.completed)||'0m'}</b>
       {!!weekly.total && <Progress aria-label="Weekly target" value={Math.min(100,100*weekly.completed/weekly.total)}/>}
       <small>{weekly.total ? studyTime(weekly.total)+' planned' : 'No time planned'}</small></section>
     <section><span><Clock/>Total study time</span><b>{studyTime(hours)||'0m'}</b></section>
@@ -55,13 +55,13 @@ export function SyllabusSummary({sub,progress,weekly}:{
 }
 
 export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
-  const {createNote,setSelectedNoteId,setNotesSyllabusScope} = useApp();
+  const {createNote,setSelectedNoteId,setNotesSyllabusScope,setRoute} = useApp();
   const library = useNoteLibrary(notes,[sub]);
   function open(id?:string) {
     setNotesSyllabusScope({subjectId:sub.id});
     if (id) setSelectedNoteId(id);
     else createNote(sub.id,'fld-all');
-    location.hash='notes';
+    setRoute('notes');
   }
   return <>
     <NoteFilters library={library}>
@@ -78,7 +78,7 @@ export function SubjectNotes({sub,notes}:{sub:Subject;notes:NoteItem[]}) {
 }
 
 export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:FlashcardItem[]}) {
-  const {setStudyResourceToOpen} = useApp();
+  const {setStudyResourceToOpen,setRoute} = useApp();
   const [query,setQuery] = useState('');
   const [filter,setFilter] = useState('');
   const groups = decks.map(deck=>{
@@ -94,7 +94,7 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
         <option value="">All cards</option><option value="due">Due today</option>
         <option value="new">New</option><option value="learning">Learning</option><option value="mature">Mature</option>
       </ChoiceSelect>
-      <Button variant="outline" onClick={()=>location.hash='flashcards'}>All decks<ArrowUpRight/></Button>
+      <Button variant="outline" onClick={()=>setRoute('flashcards')}>All decks<ArrowUpRight/></Button>
     </div>
     {!groups.length && <Card className="work-empty subject-blank"><Layers/><strong>{decks.length?'No matching cards':'No decks for this subject yet'}</strong>
       {(filter||query)&&<Button size="sm" variant="outline" onClick={()=>{setQuery('');setFilter('')}}>Clear filters</Button>}</Card>}
@@ -103,8 +103,8 @@ export function SubjectCards({decks,cards}:{decks:FlashcardDeck[];cards:Flashcar
         <h2><Layers/><span>{deck.title}</span></h2>
         <span>{visible.length===all.length?all.length:visible.length+' of '+all.length} {all.length===1?'card':'cards'} · {all.filter(c=>c.dueToday).length} due</span>
         <Button size="sm" disabled={!all.length} onClick={()=>{
-          setStudyResourceToOpen({route:'flashcards',id:deck.id});location.hash='flashcards';
-        }}><Play/>Study deck</Button>
+          setStudyResourceToOpen({route:'flashcards',id:deck.id});setRoute('flashcards');
+        }}><Play/>{all.some(c=>c.dueToday)?'Review due ('+all.filter(c=>c.dueToday).length+')':'Practice'}</Button>
       </header>
       {!all.length && <p>No cards in this deck.</p>}
       <CardQuestions visible={visible}/>
@@ -118,7 +118,8 @@ export function SubjectPerformance({sub,quizzes}:{sub:Subject;quizzes:PracticeQu
   const scores = attempts.map(a=>a.score);
   const latest = attempts.at(-1);
   const recent = attempts.slice(-10);
-  const action = <Button variant="outline" size="sm" onClick={()=>location.hash='practice'}>Practice tests<ArrowUpRight/></Button>;
+  const {setRoute}=useApp();
+  const action = <Button variant="outline" size="sm" onClick={()=>setRoute('practice')}>Practice tests<ArrowUpRight/></Button>;
   if (!latest) return <Card className="work-empty subject-blank"><ChartNoAxesCombined/><strong>No attempts recorded for {sub.name} yet.</strong>{action}</Card>;
   return <>
     <div className="subject-metrics">

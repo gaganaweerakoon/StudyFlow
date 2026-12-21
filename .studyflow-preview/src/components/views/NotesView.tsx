@@ -1,3 +1,4 @@
+import { Ellipsis } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { NoteFilters, NoteGroups, useNoteLibrary } from '../notes/NoteLibrary';
@@ -105,7 +106,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
     subjects,
     pushToast,
   } = useApp();
-  const { askPip, restructureMarkdown, busy: aiBusy } = useAssistant();
+  const { askPip, restructureMarkdown, busy: aiBusy, online,configured,settings:aiSettings } = useAssistant();
 
   const [activeFolderId, setActiveFolderId] = useState<string>('fld-all');
   const [libraryHidden,setLibraryHidden] = useState(false);
@@ -117,6 +118,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'pdf' | 'resources'>('pdf');
   const [propsPopoverOpen, setPropsPopoverOpen] = useState(false);
+  const [moreOpen,setMoreOpen]=useState(false);
   const [pipPopoverOpen, setPipPopoverOpen] = useState(false);
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home');
   const [ribbonCollapsed, setRibbonCollapsed] = useState(()=>window.matchMedia('(max-width: 767px)').matches);
@@ -134,6 +136,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
   const [pendingImport, setPendingImport] = useState<PendingMarkdownImport | null>(null);
   const [uploadingStatus, setUploadingStatus] = useState('');
   const [addingLink, setAddingLink] = useState(false);
+  const [linkError,setLinkError]=useState('');
   const [linkUrlInput, setLinkUrlInput] = useState('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [rightDragActive, setRightDragActive] = useState(false);
@@ -323,6 +326,10 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
 
   const handleAiTransform = async (mode: 'polish' | 'summary') => {
     if (!activeNote || aiBusy || aiAction) return;
+    if(!online||!configured.includes(aiSettings.provider)){
+      askPip(mode==='polish'?'Polish the selected study note.':'Summarize the selected study note.',{openFloating:true,sourceNoteId:activeNote.id});
+      return;
+    }
     const originalContent = activeNote.content;
     if (!originalContent.trim()) {
       if (mode === 'summary' && activeNote.pdf?.pages?.length) {
@@ -659,12 +666,19 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
     e.preventDefault();
     if (!activeNote) return;
     const raw = linkUrlInput.trim();
-    if (!raw) return;
+    if(!raw || (/^[a-z][a-z0-9+.-]*:/i.test(raw)&&!/^https?:\/\//i.test(raw))){
+      setLinkError('Enter an HTTP or HTTPS address.');return;
+    }
     try {
       const normalizedUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      const authority=normalizedUrl.split('://')[1]?.split(/[/?#]/)[0];
+      if(!authority || /[\s\\]|%20/i.test(authority)){
+        setLinkError('Please enter a valid web address without spaces in the host.');
+        return;
+      }
       const url = new URL(normalizedUrl);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        pushToast('Enter an HTTP or HTTPS address.');
+      if (!url.hostname || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+        setLinkError('Enter an HTTP or HTTPS address.');
         return;
       }
       updateNote(activeNote.id, {
@@ -675,7 +689,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       setAddingLink(false);
       pushToast('Resource link saved');
     } catch {
-      pushToast('Please enter a valid URL.');
+      setLinkError('Please enter a valid URL.');
     }
   };
 
@@ -894,20 +908,20 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 </PopoverContent>
               </Popover>
 
-              {/* Study with Pip Popover Trigger */}
+              {/* Study tools Popover Trigger */}
               <Popover open={pipPopoverOpen} onOpenChange={setPipPopoverOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" aria-label="Study with Pip">
+                  <Button variant="outline" size="sm" aria-label="Study tools">
                   {aiAction ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent)' }} />
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                   )}
-                  <span className="hidden sm:inline">Pip</span>
+                  <span className="hidden sm:inline">Study tools</span>
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" collisionPadding={12} onScroll={revealScroll}
-                  aria-label="Study with Pip" className="work note-popover quiet-scroll w-64 space-y-1 p-2"
+                  aria-label="Study tools" className="work note-popover quiet-scroll w-64 space-y-1 p-2"
                     style={{
                       backgroundColor: 'var(--bg-elevated)',
                       border: '1px solid var(--border-subtle)',
@@ -1005,26 +1019,15 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 {totalResourceCount > 0 && <span className="font-mono-num text-[10.5px]">({totalResourceCount})</span>}
               </button>
 
-              <button
-                type="button"
-                onClick={() => updateNote(activeNote.id, { pinned: !activeNote.pinned })}
-                aria-label={activeNote.pinned ? 'Unpin note' : 'Pin note'}
-                title={activeNote.pinned ? 'Unpin note' : 'Pin note'}
-                className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                style={{ color: activeNote.pinned ? 'var(--accent)' : 'var(--text-muted)' }}
-              >
-                <Pin className="w-3.5 h-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeleteConfirmOpen(true)}
-                aria-label="Delete note"
-                title="Delete note"
-                className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-rose-500 hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+                <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="More note actions"><Ellipsis/></Button></PopoverTrigger>
+                <PopoverContent align="end" className="work fc-menu">
+                  <Button variant="ghost" onClick={()=>{setMoreOpen(false);updateNote(activeNote.id,{pinned:!activeNote.pinned})}}>
+                    <Pin/>{activeNote.pinned?'Unpin note':'Pin note'}</Button>
+                  <Button variant="ghost" className="work-danger" onClick={()=>{setMoreOpen(false);setDeleteConfirmOpen(true)}}>
+                    <Trash2/>Delete note</Button>
+                </PopoverContent>
+              </Popover>
             </div>
           </div>
 
@@ -1220,7 +1223,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                           border: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <Upload className="w-3.5 h-3.5" /> Upload File to Markdown
+                        <Upload className="w-3.5 h-3.5" /> Upload file to Markdown
                       </button>
                     </div>
                   </div>
@@ -1262,6 +1265,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {rightPanelOpen && activeNote && !pendingImport && (
         <WorkDialog label="Files and PDF" onDismiss={()=>setRightPanelOpen(false)}>
         <div id="note-right-panel" className="flex flex-col overflow-hidden"
+          data-resources={rightTab==='resources'} data-link={addingLink}
           data-preview={rightTab==='pdf' && !!activeNote.pdf} data-upload={rightTab==='pdf' && !activeNote.pdf}
           onDragOver={(e) => {
             e.preventDefault();
@@ -1311,7 +1315,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 ) : (
                   <Upload className="w-3.5 h-3.5" />
                 )}
-                Add File
+                Add file
               </button>
               <button
                 type="button"
@@ -1338,35 +1342,29 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               />
             </div>
           ) : (
-            <div onScroll={revealScroll} className="quiet-scroll flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4">
+            <div onScroll={revealScroll} className="quiet-scroll flex-1 min-h-0 overflow-y-auto p-5 space-y-5 text-sm">
               {/* Apparent Top Action Controls */}
               <div className="grid grid-cols-2 gap-2">
-                <button
+                <Button variant="default"
                   type="button"
                   disabled={Boolean(uploadingStatus)}
                   onClick={() => rightFileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-medium transition-opacity hover:opacity-95 disabled:opacity-50 whitespace-nowrap"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  className="text-sm h-10 px-3"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
-                  Upload File
-                </button>
-                <button
+                  Upload file
+                </Button>
+                <Button variant="outline"
                   type="button"
-                  onClick={() => setAddingLink((prev) => !prev)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
+                  onClick={() => {setLinkError('');setAddingLink(prev=>!prev)}}
+                  className="text-sm h-10 px-3"
                 >
                   <Link2 className="w-3.5 h-3.5" />
-                  Add Link
-                </button>
+                  Add link
+                </Button>
               </div>
 
-              {/* Inline Add Link Form */}
+              {/* Inline Add link Form */}
               {addingLink && (
                 <form
                   onSubmit={handleAddLinkSubmit}
@@ -1376,41 +1374,42 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     border: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <label className="block text-[11.5px] font-medium text-[var(--text-primary)]">
+                  <label htmlFor="note-resource-url" className="block text-sm font-medium text-[var(--text-primary)]">
                     Resource URL
                   </label>
-                  <input
+                  <input id="note-resource-url" data-slot="input"
                     autoFocus
                     required
                     type="text"
                     value={linkUrlInput}
-                    onChange={(e) => setLinkUrlInput(e.target.value)}
+                    aria-invalid={!!linkError} aria-describedby={linkError?'note-link-error':undefined}
+                    onChange={(e) => {setLinkError('');setLinkUrlInput(e.target.value)}}
                     placeholder="https://example.edu/lecture-notes"
-                    className="w-full h-8 rounded-lg px-2.5 text-[12px]"
+                    className="w-full h-10 rounded-md px-3 focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-sm"
                     style={{
                       backgroundColor: 'var(--bg-surface-subtle)',
                       border: '1px solid var(--border-subtle)',
                       color: 'var(--text-primary)',
                     }}
                   />
+                  {linkError&&<p id="note-link-error" role="alert" className="text-sm text-[var(--error)]">{linkError}</p>}
                   <div className="flex items-center justify-end gap-2">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => {
                         setAddingLink(false);
                         setLinkUrlInput('');
                       }}
-                      className="px-2.5 py-1 text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="text-sm h-10 px-3"
                     >
                       Cancel
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="default"
                       type="submit"
-                      className="rounded-lg px-3 py-1 text-[11.5px] font-medium"
-                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  className="text-sm h-10 px-3"
                     >
-                      Save Link
-                    </button>
+                      Save link
+                    </Button>
                   </div>
                 </form>
               )}
@@ -1419,7 +1418,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               {uploadingStatus && (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-[12px]"
+                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm"
                   style={{
                     backgroundColor: 'var(--accent-soft)',
                     border: '1px solid var(--accent-border)',
@@ -1431,21 +1430,21 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 </div>
               )}
 
-              {/* Attached Files Section */}
+              {/* Attached files Section */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <span className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Paperclip className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                    Attached Files
+                    Attached files
                   </span>
-                  <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                  <span className="tabular-nums text-sm text-[var(--text-muted)]">
                     {activeNote.attachments.length}
                   </span>
                 </div>
 
                 {activeNote.attachments.length === 0 ? (
-                  <div
-                    className="rounded-xl p-4 text-center space-y-1.5 transition-colors"
+                  <button type="button" disabled={!!uploadingStatus} onClick={()=>rightFileInputRef.current?.click()}
+                    className="w-full rounded-xl px-4 py-7 text-center space-y-1.5 transition-colors"
                     style={{
                       backgroundColor: rightDragActive ? 'var(--accent-soft)' : 'var(--bg-surface)',
                       border: rightDragActive
@@ -1453,13 +1452,13 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                         : '1.5px dashed var(--border-strong)',
                     }}
                   >
-                    <div className="text-[12px] font-medium text-[var(--text-secondary)]">
-                      Drop files here or click Upload File
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
+                    <span className="block text-sm font-medium text-[var(--text-secondary)]">
+                      Drop files here or click Upload file
+                    </span>
+                    <span className="block text-sm text-[var(--text-muted)]">
                       PDF, DOCX, DOC, MD, TXT, CSV, or images
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                 ) : (
                   <div className="space-y-2">
                     {activeNote.attachments.map((att) => {
@@ -1479,7 +1478,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                               <Icon className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
                               <div className="min-w-0">
                                 <div
-                                  className="truncate text-[12px] font-medium text-[var(--text-primary)]"
+                                  className="truncate text-sm font-medium text-[var(--text-primary)]"
                                   title={att.name}
                                 >
                                   {att.name}
@@ -1520,7 +1519,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                                   onClick={() =>
                                     openMarkdownImportPrompt(att.markdown!, att.name, att.originalFont)
                                   }
-                                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
+                                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
                                   style={{
                                     backgroundColor: 'var(--bg-surface-subtle)',
                                     color: 'var(--text-primary)',
@@ -1533,7 +1532,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                                 <button
                                   type="button"
                                   onClick={() => setRightTab('pdf')}
-                                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
+                                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium transition-colors hover:bg-[var(--bg-surface-hover)]"
                                   style={{
                                     backgroundColor: 'var(--bg-surface-subtle)',
                                     color: 'var(--accent)',
@@ -1554,17 +1553,17 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
               {/* Linked Study Resources Section */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <span className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                    Linked Resources
+                    Linked resources
                   </span>
-                  <span className="tabular-nums text-[11px] text-[var(--text-muted)]">
+                  <span className="tabular-nums text-sm text-[var(--text-muted)]">
                     {activeNote.linkedResources.length}
                   </span>
                 </div>
 
                 {activeNote.linkedResources.length === 0 ? (
-                  <p className="text-[11.5px] text-[var(--text-muted)]">
+                  <p className="text-sm text-[var(--text-muted)]">
                     Save reference articles, lecture videos, or documentation URLs for this note.
                   </p>
                 ) : (
@@ -1572,7 +1571,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     {activeNote.linkedResources.map((res) => (
                       <div
                         key={res}
-                        className="group p-2.5 rounded-lg flex items-center justify-between gap-2 text-[12px]"
+                        className="group p-2.5 rounded-lg flex items-center justify-between gap-2 text-sm"
                         style={{
                           backgroundColor: 'var(--bg-surface)',
                           border: '1px solid var(--border-subtle)',

@@ -3279,6 +3279,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : command?.name === 'plan'
         ? JSON.stringify({
           date: clock.date,
+          planSubjects: selection?.planSubjects?.map(({id,name})=>({subjectId:id,name})),
           ...(sendContextResult?.text ? { channelsContext: sendContextResult.text } : {}),
           ...(!activeExcluded.includes('calendar')
             ? {
@@ -3292,10 +3293,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ...(!activeExcluded.includes('tasks')
             ? {
                 openTasks: workspace.tasks
-                  .filter((item) => item.status !== 'done' && (!selection?.scope.subjectId || item.subjectId === selection.scope.subjectId))
+                  .filter((item) => item.status !== 'done' && (selection?.planSubjects ? selection.planSubjects.some(s=>s.id===item.subjectId) : !selection?.scope.subjectId || item.subjectId === selection.scope.subjectId))
                   .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
                   .slice(0, 60)
-                  .map(({ title, dueDate, estimatedMinutes }) => ({ title, dueDate, estimatedMinutes })),
+                  .map(({ title, dueDate, estimatedMinutes, subjectId }) => ({ title, dueDate, estimatedMinutes, subjectId })),
               }
             : {}),
         }).slice(0, CHAT_LIMITS.context)
@@ -3687,6 +3688,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               syllabusLinks: selection.chapter ? { chapterIds: [selection.chapter.id] } : { unitIds: [selection.unit.id] },
             } : {}),
           } : resourceArgs;
+          if(command?.name==='plan' && selection?.planSubjects && event.action==='create_events'){
+            const allowed = new Set(selection.planSubjects.map(s => s.id));
+            const batch = withScope as Record<string,unknown>;
+            const events = batch.events;
+            if (!Array.isArray(events) || events.some(row => !allowed.has(row?.subjectId)) ||
+                selection.planSubjects.some(s => !events.some(row => row.subjectId === s.id))) {
+              invalidAction = true;
+              continue;
+            }
+            // The calendar parser prioritizes a batch subject over individual event subjects.
+            delete batch.subjectId;
+          }
           const serialized = JSON.stringify({ ...withScope, action: event.action });
           if (!seenActions.has(serialized)) {
             seenActions.add(serialized);
@@ -4097,7 +4110,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               if (confirmRequired.length > 0) {
                 proposedEdits = command ? undefined : confirmRequired;
                 if (command) commandReview = { raw: allRawCommands, scope: selection ? {
-                  ...command, refs: scopeReferences(selection.scope),
+                  ...command, refs: selection.planSubjects ? command.refs : scopeReferences(selection.scope),
                 } : undefined };
                 if (!finalText) {
                   const hasDestructive = confirmRequired.some(
@@ -5292,6 +5305,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         setPetOpen(true);
       }
       if (options?.excerptOnly) setIncludeContext(false);
+      const learning=['subjects','notes','flashcards','practice','exams'].includes(currentApp.current.route);
+      if(learning && !options?.draftOnly && (!online || !configured.includes(settings.provider))) {
+        pendingAskPrompt.current=null;
+        setNotice(!online?'You’re offline. Your prompt is ready to send when connected.':'Connect a provider in Pip Settings to send this prompt.');
+        setDraft(previous=>previous.trim()?previous.trim()+'\n\n'+clean:clean);
+        return;
+      }
       if (options?.draftOnly) {
         pendingAskPrompt.current = null;
         setDraft(previous => previous.trim() ? `${previous.trim()}\n\n${clean}` : clean);
@@ -5312,7 +5332,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       // An already open floating Pip with an empty draft may not render otherwise.
       wakeQueuedAskPrompt(count => count + 1);
     },
-    [busy],
+    [busy,configured,settings.provider,online],
   );
 
   const refreshDashboardOverview = useCallback(async () => {

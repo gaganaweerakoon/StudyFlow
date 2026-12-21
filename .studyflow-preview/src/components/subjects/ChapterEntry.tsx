@@ -18,7 +18,33 @@ export function chapterStatus(ch: ChapterItem) {
   return ch.topics.some(t => t.completed) ? 'In progress' : 'Not started';
 }
 const icons = { Completed: CircleCheck, 'Needs revision': RotateCcw, 'In progress': CircleDot, 'Not started': CircleDashed };
-const levels = ['Unfamiliar', 'Learning', 'Familiar', 'Confident', 'Very confident'];
+export const confidenceLevels = ['Very weak','Weak','Moderate','Confident','Mastered'];
+const levels=confidenceLevels;
+
+export function useBulkConfidence(sub:Subject){
+  const {editSyllabus}=useApp();
+  const [last,remember]=useState<{id:string;topics:ChapterItem['topics'];value:number}|null>(null);
+  function apply(ch:ChapterItem,value:number){
+    remember({id:ch.id,topics:ch.topics,value});
+    editSyllabus(sub.id,s=>({...s,chapters:s.chapters.map(c=>c.id===ch.id?
+      {...c,topics:c.topics.map(t=>({...t,confidence:value,confidenceSet:true}))}:c)}));
+  }
+  const current=last && sub.chapters.find(c=>c.id===last.id);
+  const canUndo=current && current.topics.length===last.topics.length && current.topics.every(t=>
+    t.confidenceSet && t.confidence===last.value && last.topics.some(p=>p.id===t.id));
+  const undo=canUndo && <div className="apply-rating" role="status">
+    Updated confidence for {current.topics.length} topics
+    <Button size="sm" variant="outline" onClick={()=>{
+      editSyllabus(sub.id,s=>({...s,chapters:s.chapters.map(c=>c.id===last.id?{...c,topics:c.topics.map(t=>{
+        const old=last.topics.find(p=>p.id===t.id);
+        return old?{...t,confidence:old.confidence,confidenceSet:old.confidenceSet}:t;
+      })}:c)}));
+      remember(null)
+    }}>Undo</Button>
+    <Button size="sm" variant="ghost" onClick={()=>remember(null)}>Dismiss</Button>
+  </div>;
+  return {apply,undo};
+}
 
 function Rating({value, change, label}: {value:number; change:(n:number)=>void; label:string}) {
   return <div className="rating" role="group" aria-label={label + ' confidence ' + value + ' of 5'}>
@@ -37,9 +63,28 @@ export function ChapterEntry({sub,ch,grid,open,edit,remove}: {
   const name = stripSyllabusNumberPrefix(ch.title);
   const state = chapterStatus(ch);
   const Icon = icons[state];
-  const Shell = grid ? Card : 'div';
+  if(grid)return <div className="chapter-entry">
+    <Card className="syllabus-card lesson-card" data-status={state}>
+      <div className="syllabus-heading">
+        <span className="syllabus-icon font-mono-num">{number}</span>
+        <div className="min-w-0"><h2><button type="button" className="lesson-title" aria-haspopup="dialog" onClick={()=>open()}>{name}</button></h2></div>
+        <SyllabusActions title={name} archived={ch.archived} onEdit={edit}
+          onArchive={()=>toggleArchiveChapter(sub.id,ch.id)} onDelete={remove}/>
+      </div>
+      <div className="syllabus-meter">
+        <div><span>{completed}/{total} topics</span><strong>{percent}%</strong></div>
+        <Progress value={percent} aria-label={name}/>
+      </div>
+      <footer>
+        <span className="lesson-state"><Icon/>{state}</span>
+        <div className="lesson-rating relative" title="Confidence"><span>Confidence</span>
+          {total?<Rating label={name} value={avgConfidence} change={open}/>:'Unrated'}
+        </div>
+      </footer>
+    </Card>
+  </div>;
   return <div className="chapter-entry">
-    <Shell className={grid ? 'lesson-card' : 'chapter-line'} data-status={state}>
+    <div className="chapter-line" data-status={state}>
       <button aria-haspopup="dialog" onClick={()=>open()} aria-label={name} className="lesson-title" title={name}>
         <Badge>{number}</Badge>
         <strong>{name}</strong>
@@ -47,10 +92,7 @@ export function ChapterEntry({sub,ch,grid,open,edit,remove}: {
       <span className="lesson-state" title={state}><Icon />{grid && state}</span>
       <span className="lesson-count"><ListChecks />{completed}/{total} {grid && 'topics'}</span>
       <div className="lesson-progress">
-        {grid ? <svg viewBox="0 0 44 44" aria-hidden="true">
-          <circle cx="22" cy="22" r="19" />
-          <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray="100" strokeDashoffset={100-percent} />
-        </svg> : <Progress value={percent} aria-label={name}/>}
+        <Progress value={percent} aria-label={name}/>
         <b>{percent}%</b>
       </div>
       <div className="lesson-rating">{grid && <span>Confidence</span>}
@@ -60,13 +102,15 @@ export function ChapterEntry({sub,ch,grid,open,edit,remove}: {
         <SyllabusActions title={name} archived={ch.archived} onEdit={edit}
           onArchive={()=>toggleArchiveChapter(sub.id,ch.id)} onDelete={remove} />
       </div>
-    </Shell>
+    </div>
   </div>;
 }
 
 export function ChapterDialog({sub,ch,initialRating,dismiss,canMove}: {
   sub:Subject; ch:ChapterItem; initialRating?:number; dismiss:()=>void; canMove:boolean
 }) {
+  const [removeId,setRemoveId]=useState<string>();
+  const {apply,undo}=useBulkConfidence(sub);
   const {notes,createNote,setNotesSyllabusScope,deleteTopic,addTopic,toggleTopicCompletion,updateTopicConfidence,reorderChapter} = useApp();
   const [rating,setRating] = useState(initialRating ?? 0);
   const {percent,completed,total,avgConfidence} = getChapterStats(ch);
@@ -90,17 +134,18 @@ export function ChapterDialog({sub,ch,initialRating,dismiss,canMove}: {
           <div><b>{completed}/{total} topics</b><span>{percent}%</span>
             <Progress value={percent} aria-label="Chapter completion" />
           </div>
-          <div><span>Confidence</span><b>{avgConfidence ? avgConfidence+'/5' : 'Unrated'}</b>
+          <div><span>Average confidence</span><b>{avgConfidence ? avgConfidence+'/5' : 'Unrated'}</b>
             {!!total && <Rating label={name} value={rating || avgConfidence} change={setRating}/>}
           </div>
         </div>
       </header>
       <section className="sheet-body">
+      {undo}
       {rating > 0 && <div className="apply-rating">
         Set all {total} topics to {rating}/5?
         <Button size="sm" variant="outline" onClick={()=>setRating(0)}>Cancel</Button>
         <Button size="sm" onClick={()=>{
-          ch.topics.forEach(t=>updateTopicConfidence(sub.id,ch.id,t.id,rating)); setRating(0);
+          apply(ch,rating); setRating(0);
         }}>Apply</Button>
       </div>}
       <div className="sheet-caption">
@@ -114,7 +159,10 @@ export function ChapterDialog({sub,ch,initialRating,dismiss,canMove}: {
         <label><Checkbox aria-label={'Toggle completion for '+t.title} checked={t.completed} onCheckedChange={()=>toggleTopicCompletion(sub.id,ch.id,t.id)} />
           <span>{t.title}<small>{t.difficulty} · {t.completed ? 'Completed' : t.revisionStatus.replaceAll('_',' ')}</small></span></label>
         <Rating label={t.title} value={t.confidenceSet===false?0:t.confidence} change={n=>{setRating(0);updateTopicConfidence(sub.id,ch.id,t.id,n)}}/>
-        <Button variant="ghost" size="icon-xs" aria-label={'Delete topic '+t.title} onClick={()=>deleteTopic(sub.id,ch.id,t.id)}><Trash2/></Button>
+        {removeId===t.id?<div className="flex gap-1 items-center text-sm flex-wrap">Delete topic?
+          <Button variant="outline" size="sm" onClick={()=>setRemoveId(undefined)}>Cancel</Button>
+          <Button variant="destructive" size="sm" onClick={()=>{deleteTopic(sub.id,ch.id,t.id);setRemoveId(undefined)}}>Delete</Button>
+        </div>:<Button variant="ghost" size="icon-xs" aria-label={'Delete topic '+t.title} onClick={()=>setRemoveId(t.id)}><Trash2/></Button>}
       </div>)}
       <form className="topic-add" onSubmit={e=>{
         e.preventDefault();

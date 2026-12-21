@@ -71,13 +71,20 @@ export function unitOptions(subject: Subject) {
     .map(({ unit, number }) => ({ unit, label: formatUnitTitle(number, unit.title) }));
 }
 
-export type CommandScope = { scope: SyllabusScope; subject?: Subject; unit?: UnitItem; chapter?: ChapterItem; chapterPath?: string; error?: never };
+export const planMention=(ids:string[])=>ids.length===1?mentionToken(ids[0]):'@{set:'+ids.map(id=>encodeURIComponent(id)).join(',')+'}';
+export type CommandScope = { planSubjects?:Subject[]; scope: SyllabusScope; subject?: Subject; unit?: UnitItem; chapter?: ChapterItem; chapterPath?: string; error?: never };
 type MissingScope = { error: string; scope?: never; subject?: never; unit?: never; chapter?: never; chapterPath?: never };
 
 export function resolveCommandScope(part: CommandPart, subjects: Subject[]): CommandScope | MissingScope {
   const scopeNotice=subjectOnlyReadScopeNotice(part.name);
   if (scopeNotice && part.refs.length>1) return {error:scopeNotice};
   const [subjectRef, unitRef, chapterRef] = part.refs;
+  if(part.name==='plan' && subjectRef?.startsWith('{set:') && subjectRef.endsWith('}')){
+    const keys=new Set(subjectRef.slice(5,-1).split(','));
+    const planSubjects=visibleSubjects(subjects).filter(s=>keys.has(encodeURIComponent(s.id)));
+    if(part.refs.length!==1||!planSubjects.length||planSubjects.length!==keys.size)return {error:'Review the subjects linked to this exam.'};
+    return {scope:{subjectId:''},planSubjects};
+  }
   if (!subjectRef) return { scope: { subjectId: '' } };
   const subjectMatch = resolveSubjectReference(subjectRef, subjects);
   if (subjectMatch.kind === 'ambiguous') {
@@ -154,7 +161,7 @@ export function commandResultLines(text: string, links: CommandLink[]) {
 }
 
 export function commandDisplay(part: CommandPart, selection: CommandScope) {
-  const subject = selection.subject ? ' @' + selection.subject.name : '';
+  const subject = selection.planSubjects ? selection.planSubjects.map(s=>' @'+s.name).join('') : selection.subject ? ' @' + selection.subject.name : '';
   const chapter = selection.chapter ? ' @' + selection.chapter.title : '';
   const unit = selection.unit && (part.refs.length === 3 || !selection.chapter) ? ' @' + selection.unit.title : '';
   return ('/' + part.name + subject + unit + chapter + ' ' + part.instructions).trimEnd();

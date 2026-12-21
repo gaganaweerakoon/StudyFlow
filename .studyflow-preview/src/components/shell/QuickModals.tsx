@@ -1,3 +1,4 @@
+import {ExamSubjects,Topics,examFields} from '../views/ExamFields';
 import {GoalTaskPicker} from './GoalTaskPicker';
 import {TaskDate} from './TaskDate';
 import { WorkDialog } from '../work/Controls';
@@ -20,7 +21,8 @@ const SUBJECT_SWATCHES = ['#4F46E5', '#0D9488', '#D97706', '#E11D48', '#7C3AED',
 export const QuickModals: React.FC = () => {
   const {
     activeModal,
-    examDraftSubject: exSubject, setExamDraftSubject: setExSubject,
+    topicDraft,setTopicDraft,
+    cardDraftDeck,setCardDraftDeck,examDraftSubject: exSubject, setExamDraftSubject: setExSubject,
     setActiveModal,
     legacyCalendar,
     subjects, route, selectedSubjectId,
@@ -54,11 +56,13 @@ export const QuickModals: React.FC = () => {
   }
   React.useEffect(()=>{
     if(activeModal!=='create_task'){
+      setTopicDraft(null);
       setTaskSubject('');setTaskMinutes('');setLink(null);setSteps([]);
       setTaskTitle('');setTaskDesc('');setTaskDue(localDay());
     }
+    else if(topicDraft){setTaskSubject(topicDraft.subjectId);setTaskTitle(topicDraft.title)}
     else if (route==='subjects' && selectedSubjectId) setTaskSubject(selectedSubjectId);
-  },[activeModal,route,selectedSubjectId]);
+  },[activeModal,route,selectedSubjectId,topicDraft,setTopicDraft]);
   const [taskDesc, setTaskDesc] = useState('');
 
   // Subject form
@@ -90,7 +94,12 @@ export const QuickModals: React.FC = () => {
   const [goalMsCreateTask, setGoalMsCreateTask] = useState(false);
 
   // Flashcard form
-  const [fcDeck, setFcDeck] = useState(decks[0]?.id ?? 'deck-cs');
+  const [fcDeck, setFcDeck] = useState(decks[0]?.id ?? '');
+  React.useEffect(()=>{
+    if(activeModal!=='create_flashcard')return;
+    if(cardDraftDeck){setFcDeck(cardDraftDeck);setCardDraftDeck('')}
+    else if(!decks.some(d=>d.id===fcDeck))setFcDeck(decks[0]?.id??'');
+  },[activeModal,decks,fcDeck,cardDraftDeck]);
   const [fcFront, setFcFront] = useState('');
   const [fcBack, setFcBack] = useState('');
   const [fcHint, setFcHint] = useState('');
@@ -107,6 +116,7 @@ export const QuickModals: React.FC = () => {
   const [formError, setFormError] = useState('');
 
   const closeModal = () => {
+    setExSubject('');
     setFormError('');
     setActiveModal(null);
   };
@@ -135,6 +145,7 @@ export const QuickModals: React.FC = () => {
       resourceUrl,
       title: taskTitle.trim(),
       subjectId: taskSubject,
+      topicId:topicDraft?.subjectId===taskSubject ? topicDraft.topicId : undefined,
       dueDate: taskDue,
       dueLabel: taskDue === localDay() ? 'Today' : taskDue,
       priority: taskPriority,
@@ -331,6 +342,10 @@ export const QuickModals: React.FC = () => {
 
   const handleFlashcardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if(!decks.some(d=>d.id===fcDeck)){
+      setFormError('Choose an existing deck or create one from the Flashcards library.');
+      return;
+    }
     if (!fcFront.trim() || !fcBack.trim()) {
       setFormError('Both question (front) and answer (back) are required.');
       return;
@@ -347,7 +362,7 @@ export const QuickModals: React.FC = () => {
     closeModal();
   };
 
-  const handleExamSubmit = (e: React.FormEvent) => {
+  const handleExamSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!exTitle.trim()) {
       setFormError('Please provide an exam title.');
@@ -355,14 +370,14 @@ export const QuickModals: React.FC = () => {
     }
     addExam({
       title: exTitle.trim(),
-      subjectId: subjects.find(item => item.id === exSubject)?.id ?? '',
+      ...examFields(new FormData(e.currentTarget)),
       date: exDate,
       time: exTime,
       room: exRoom.trim(),
       weightPercent: 0,
       prepProgress: 0,
       targetGrade: exTarget,
-      syllabusTopics: [],
+
     });
     setExTitle('');setExTime('');
     closeModal();
@@ -378,12 +393,12 @@ export const QuickModals: React.FC = () => {
               style={{ borderBottom: '1px solid var(--border-subtle)' }}
             >
               <h2 className="font-display font-semibold text-[15px] text-[var(--text-primary)]">
-                {activeModal === 'create_task' && 'Create Task'}
-                {activeModal === 'create_subject' && 'Add Subject'}
+                {activeModal === 'create_task' && 'New task'}
+                {activeModal === 'create_subject' && 'New subject'}
                 {activeModal === 'create_session' && 'Schedule Study Session'}
-                {activeModal === 'create_goal' && 'Create Study Goal'}
-                {activeModal === 'create_flashcard' && 'Add Flashcard'}
-                {activeModal === 'create_exam' && 'Add Upcoming Exam'}
+                {activeModal === 'create_goal' && 'New goal'}
+                {activeModal === 'create_flashcard' && 'Add card'}
+                {activeModal === 'create_exam' && 'New exam'}
               </h2>
               <button
                 type="button"
@@ -404,8 +419,8 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_task' && (
               <form onSubmit={handleTaskSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label htmlFor="work-taskTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Task Title
+                  <label htmlFor="work-taskTitle" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Task title
                   </label>
                   <input
                     type="text"
@@ -419,7 +434,7 @@ export const QuickModals: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="work-taskSubject" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-taskSubject" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Subject
                     </label>
                     <select
@@ -435,7 +450,7 @@ export const QuickModals: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="work-taskPriority" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-taskPriority" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Priority
                     </label>
                     <select
@@ -452,13 +467,13 @@ export const QuickModals: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="work-taskDue" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-taskDue" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Due Date
                     </label>
                     <TaskDate value={taskDue} onChange={setTaskDue}/>
                   </div>
                   <div>
-                    <label htmlFor="work-taskMinutes" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-taskMinutes" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Est. Minutes
                     </label>
                     <input
@@ -473,7 +488,7 @@ export const QuickModals: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <label htmlFor="work-taskDesc" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="work-taskDesc" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                     Notes
                   </label>
                   <textarea
@@ -515,7 +530,7 @@ export const QuickModals: React.FC = () => {
                     className="px-4 py-1.5 rounded-lg text-[13px] font-medium"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
-                    Create Task
+                    New task
                   </Button>
                 </div>
               </form>
@@ -523,9 +538,9 @@ export const QuickModals: React.FC = () => {
 
             {activeModal === 'create_subject' && (
               <form onSubmit={handleSubjectSubmit} className="p-5 space-y-3.5">
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="learning-subCode" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-subCode" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Code
                     </label>
                     <input id="learning-subCode"
@@ -538,23 +553,8 @@ export const QuickModals: React.FC = () => {
                       autoFocus
                     />
                   </div>
-                  <div className="col-span-2">
-                    <label htmlFor="learning-subName" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                      Subject Title
-                    </label>
-                    <input id="learning-subName"
-                      type="text"
-                      value={subName}
-                      onChange={(e) => setSubName(e.target.value)}
-                      placeholder="Quantum Mechanics I"
-                      className="w-full px-3 py-2 rounded-lg text-[13px]"
-                      style={inputStyle}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="learning-subInstructor" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="learning-subInstructor" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Instructor
                     </label>
                     <input id="learning-subInstructor"
@@ -566,11 +566,23 @@ export const QuickModals: React.FC = () => {
                       style={inputStyle}
                     />
                   </div>
-                  <p className="self-center text-[12px] text-[var(--text-muted)]">Study targets follow your calendar plan.</p>
+                  <div className="col-span-2">
+                    <label htmlFor="learning-subName" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                      Subject title
+                    </label>
+                    <input id="learning-subName"
+                      type="text"
+                      value={subName}
+                      onChange={(e) => setSubName(e.target.value)}
+                      placeholder="Quantum Mechanics I"
+                      className="w-full px-3 py-2 rounded-lg text-[13px]"
+                      style={inputStyle}
+                    />
+                  </div><p className="self-center text-[12px] text-[var(--text-muted)]">Study targets follow your calendar plan.</p>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
-                    Subject Color
+                  <label className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1.5">
+                    Subject color
                   </label>
                   <div className="flex items-center gap-2">
                     {SUBJECT_SWATCHES.map((c) => (
@@ -594,7 +606,7 @@ export const QuickModals: React.FC = () => {
                     Cancel
                   </button>
                   <button type="submit" className="px-4 py-1.5 rounded-lg text-[13px] font-medium" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
-                    Add Subject
+                    New subject
                   </button>
                 </div>
               </form>
@@ -603,7 +615,7 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_session' && (
               <form onSubmit={handleSessionSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                     Session Focus
                   </label>
                   <input
@@ -647,8 +659,8 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_goal' && (
               <form onSubmit={handleGoalSubmit} className="p-5 space-y-3.5 max-h-[80dvh] overflow-y-auto">
                 <div>
-                  <label htmlFor="work-goalTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Goal Title
+                  <label htmlFor="work-goalTitle" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Goal title
                   </label>
                   <input
                     type="text"
@@ -662,7 +674,7 @@ export const QuickModals: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="work-goalCategory" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-goalCategory" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Category
                     </label>
                     <select
@@ -680,7 +692,7 @@ export const QuickModals: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="work-goalSubject" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-goalSubject" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Subject (optional)
                     </label>
                     <select
@@ -689,7 +701,7 @@ export const QuickModals: React.FC = () => {
                       className="w-full px-2.5 py-2 rounded-lg text-[13px]"
                       style={inputStyle}
                     >
-                      <option value="">All / General</option>
+                      <option value="">Unassigned</option>
                       {subjects.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.code} · {s.name}
@@ -700,7 +712,7 @@ export const QuickModals: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label htmlFor="work-goalTarget" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-goalTarget" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Target
                     </label>
                     <input
@@ -713,7 +725,7 @@ export const QuickModals: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label htmlFor="work-goalUnit" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-goalUnit" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Unit
                     </label>
                     <input
@@ -725,7 +737,7 @@ export const QuickModals: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label htmlFor="work-goalDeadline" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                    <label htmlFor="work-goalDeadline" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                       Deadline
                     </label>
                     <input
@@ -844,7 +856,7 @@ export const QuickModals: React.FC = () => {
                     className="px-4 py-1.5 rounded-lg text-[13px] font-medium"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
-                    Save Goal
+                    Save goal
                   </Button>
                 </div>
               </form>
@@ -853,7 +865,7 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_flashcard' && (
               <form onSubmit={handleFlashcardSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label htmlFor="learning-fcDeck" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  <label htmlFor="learning-fcDeck" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
                     Deck
                   </label>
                   <select id="learning-fcDeck" value={fcDeck} onChange={(e) => setFcDeck(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
@@ -863,20 +875,20 @@ export const QuickModals: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="learning-fcFront" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Front (Prompt / Concept)
+                  <label htmlFor="learning-fcFront" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Front (question)
                   </label>
-                  <textarea id="learning-fcFront" rows={2} value={fcFront} onChange={(e) => setFcFront(e.target.value)} placeholder="State the key question or formula..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} autoFocus />
+                  <textarea data-initial-focus id="learning-fcFront" rows={2} value={fcFront} onChange={(e) => setFcFront(e.target.value)} placeholder="State the key question or formula..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} autoFocus />
                 </div>
                 <div>
-                  <label htmlFor="learning-fcBack" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Back (Answer / Proof Sketch)
+                  <label htmlFor="learning-fcBack" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Back (answer)
                   </label>
                   <textarea id="learning-fcBack" rows={3} value={fcBack} onChange={(e) => setFcBack(e.target.value)} placeholder="Concise recall answer..." className="w-full px-3 py-2 rounded-lg text-[13px] resize-none" style={inputStyle} />
                 </div>
                 <div>
-                  <label htmlFor="learning-fcHint" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Hint (Optional)
+                  <label htmlFor="learning-fcHint" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Hint (optional)
                   </label>
                   <input id="learning-fcHint" type="text" value={fcHint} onChange={(e) => setFcHint(e.target.value)} placeholder="Memory cue" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                 </div>
@@ -885,7 +897,7 @@ export const QuickModals: React.FC = () => {
                     Cancel
                   </button>
                   <button type="submit" className="px-4 py-1.5 rounded-lg text-[13px] font-medium" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
-                    Add Card
+                    Add card
                   </button>
                 </div>
               </form>
@@ -894,26 +906,18 @@ export const QuickModals: React.FC = () => {
             {activeModal === 'create_exam' && (
               <form onSubmit={handleExamSubmit} className="p-5 space-y-3.5">
                 <div>
-                  <label htmlFor="learning-exTitle" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Exam Title
+                  <label htmlFor="learning-exTitle" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                    Exam title
                   </label>
                   <input id="learning-exTitle" type="text" value={exTitle} onChange={(e) => setExTitle(e.target.value)} placeholder="e.g., Econometrics Comprehensive Final" className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} autoFocus />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="learning-exSubject" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                      Subject
-                    </label>
-                    <select id="learning-exSubject" value={exSubject} onChange={(e) => setExSubject(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle}>
-                      <option value="">No subject</option>
-                      {subjects.map((s) => (
-                        <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
-                      ))}
-                    </select>
+                    <ExamSubjects subjects={subjects} initial={[exSubject]}/>
                   </div>
                   <div>
-                    <label htmlFor="learning-exDate" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                      Exam Date
+                    <label htmlFor="learning-exDate" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                      Exam date
                     </label>
                     <input id="learning-exDate" required type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} className="w-full px-2.5 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
@@ -921,24 +925,25 @@ export const QuickModals: React.FC = () => {
                 <label className="grid gap-1">Start time (optional) <input className="px-3" type="time" value={exTime} onChange={e=>setExTime(e.target.value)}/></label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="learning-exRoom" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                      Room / Hall
+                    <label htmlFor="learning-exRoom" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                      Room / hall
                     </label>
                     <input id="learning-exRoom" type="text" value={exRoom} onChange={(e) => setExRoom(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
                   <div>
-                    <label htmlFor="learning-exTarget" className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                      Target Grade
+                    <label htmlFor="learning-exTarget" className="block text-[13px] font-medium text-[var(--text-secondary)] mb-1">
+                      Target grade
                     </label>
                     <input id="learning-exTarget" type="text" value={exTarget} onChange={(e) => setExTarget(e.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={inputStyle} />
                   </div>
                 </div>
+                <Topics/>
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={closeModal} className="px-3.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]">
                     Cancel
                   </button>
                   <button type="submit" className="px-4 py-1.5 rounded-lg text-[13px] font-medium" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
-                    Add Exam
+                    New exam
                   </button>
                 </div>
               </form>
@@ -1053,11 +1058,11 @@ export const QuickModals: React.FC = () => {
 
 function CreateWindow({kind,children,closeModal}:{kind:string,children:React.ReactNode,closeModal:()=>void}){
   const labels: Record<string, string> = {
-    create_subject: 'Add Subject',
-    create_flashcard: 'Add Flashcard',
-    create_exam: 'Add Upcoming Exam',
-    create_task: 'Create task',
-    create_goal: 'Create study goal',
+    create_subject: 'New subject',
+    create_flashcard: 'Add card',
+    create_exam: 'New exam',
+    create_task: 'New task',
+    create_goal: 'New goal',
   };
   if (labels[kind]) return <WorkDialog label={labels[kind]} onDismiss={closeModal}>
     <div>{children}</div>

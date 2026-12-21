@@ -1,10 +1,11 @@
-import { ChartNoAxesCombined, X, FileText } from 'lucide-react';
+import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover';
+import { Plus, ChevronDown, Ellipsis, FolderTree, ChartNoAxesCombined, X, FileText } from 'lucide-react';
 import './assessments.css';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
-import { WorkDialog, tone } from '../work/Controls';
+import { WorkDialog, SubjectTag, tone } from '../work/Controls';
 import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
@@ -31,7 +32,6 @@ import {
   Play,
   Sparkles,
   PenTool,
-  Layers,
   History,
 } from 'lucide-react';
 import type { PracticeAttempt } from '../../types/studyflow';
@@ -41,15 +41,20 @@ import { formatTimerSeconds, gradePracticeTest } from '../../utils/studyLogic';
 const AssistantMarkdown = lazy(() => import('../../assistant/AssistantMarkdown'));
 
 export const PracticeTestsView: React.FC = () => {
-  const { quizzes, studyResourceToOpen, setStudyResourceToOpen, subjects, deleteQuiz, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
+  const { quizzes, studyResourceToOpen, setStudyResourceToOpen, subjects, deleteQuiz, saveTestDraft, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
 
+  const [creating,setCreating]=useState(false);
   const [panel,setPanel]=useState<'stats'|'generate'|null>(null);
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [secondsLeft, setSecondsLeft] = useState(900);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
-  const { generate, askPip } = useAssistant();
+  const [exitOpen,setExitOpen]=useState(false);
+  const [actions,setActions]=useState('');
+  const [scope,setScope]=useState<string[]|null>(null);
+  const submitting=React.useRef(false);
+  const { generate, askPip,configured,settings,online } = useAssistant();
   const [grading,setGrading]=useState(false);
   const [gradingError,setGradingError]=useState('');
   const [marks,setMarks]=useState<Record<string,{correct:boolean;feedback:string}>>({});
@@ -61,27 +66,41 @@ export const PracticeTestsView: React.FC = () => {
 
   const activeQuiz = quizzes.find((q) => q.id === activeQuizId) ?? null;
 
-  useEffect(() => {
-    if (!activeQuiz || submitted) return;
-    const t = window.setInterval(() => {
-      setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [activeQuiz, submitted]);
+  const deadline=activeQuiz?.draft?.deadline;
+  useEffect(()=>{
+    if(!deadline || submitted)return;
+    const tick=()=>setSecondsLeft(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
+    tick();
+    const timer=window.setInterval(tick,500);
+    return ()=>window.clearInterval(timer);
+  },[deadline,submitted]);
 
-  const startQuiz = React.useCallback((id: string) => {
-    const q = quizzes.find((x) => x.id === id);
-    if (!q) return;
+  const startQuiz=React.useCallback((id:string)=>{
+    const q=quizzes.find(item=>item.id===id);
+    if(!q?.questions.length){pushToast('This test has no questions.');return}
+    const draft=q.draft??{id:crypto.randomUUID(),deadline:Date.now()+q.durationMinutes*60000,answers:{},position:0};
+    if(!q.draft)saveTestDraft(id,draft);
     setActiveQuizId(id);
-    setQuestionIdx(0);
-    setAnswers({});
+    setQuestionIdx(Math.max(0,Math.min(draft.position,q.questions.length-1)));
+    setAnswers(draft.answers);
     setPastAttempt(undefined);
     setMarks({});
-    setGradingError("");
-    setSecondsLeft(q.durationMinutes * 60);
-    setSubmitted(false);
-    setConfirmSubmit(false);
-  }, [quizzes]);
+    setGradingError('');
+    setSecondsLeft(Math.max(0,Math.ceil((draft.deadline-Date.now())/1000)));
+    setSubmitted(false);setConfirmSubmit(false);setExitOpen(false);
+    submitting.current=false;
+  },[quizzes,pushToast,saveTestDraft]);
+  function changeQuestion(position:number){
+    if(!activeQuiz?.draft)return;
+    setQuestionIdx(position);
+    saveTestDraft(activeQuiz.id,{...activeQuiz.draft,position});
+  }
+  function answer(id:string,value:string){
+    if(!activeQuiz?.draft || Date.now()>=activeQuiz.draft.deadline || submitting.current)return;
+    const next={...answers,[id]:value};
+    setAnswers(next);
+    saveTestDraft(activeQuiz.id,{...activeQuiz.draft,answers:next});
+  }
   useEffect(() => {
     if (studyResourceToOpen?.route !== 'practice') return;
     const requestedId = studyResourceToOpen.id;
@@ -97,10 +116,11 @@ export const PracticeTestsView: React.FC = () => {
   }, [activeQuiz, grading, submitted, quizzes, pushToast, startQuiz, studyResourceToOpen, setStudyResourceToOpen]);
 
   const handleConfirmSubmit = async (useExactAnswers = false) => {
-    if (!activeQuiz || grading) return;
+    if (!activeQuiz?.draft || grading || submitting.current || submitted) return;
+    submitting.current=true;
     const shortQuestions = activeQuiz.questions.filter(q => q.type === 'short' && q.rubric && answers[q.id]?.trim());
     let assessed: typeof marks = {};
-    if (shortQuestions.length && !useExactAnswers) {
+    if (shortQuestions.length && !useExactAnswers && online && configured.includes(settings.provider)) {
       setGrading(true);
       setGradingError('');
       try {
@@ -115,6 +135,7 @@ export const PracticeTestsView: React.FC = () => {
           assessed[q.id]={correct:match.correct,feedback:match.feedback};
         }
       } catch (error) {
+        submitting.current=false;
         setGradingError(error instanceof Error ? error.message : String(error));
         return;
       } finally {
@@ -124,14 +145,14 @@ export const PracticeTestsView: React.FC = () => {
     setMarks(assessed);
     const result = gradePracticeTest(activeQuiz.questions, answers, Object.fromEntries(Object.entries(assessed).map(([id,mark])=>[id,mark.correct])));
     recordQuizScore(activeQuiz.id, {
-      id: crypto.randomUUID(),
+      id: activeQuiz.draft.id,
       at: new Date().toISOString(),
       score: result.scorePercent,
       review: { objectiveScoring: 'exact-v1', questions: activeQuiz.questions, answers, marks: assessed },
     });
     setConfirmSubmit(false);
     setSubmitted(true);
-    pushToast(`Quiz graded: ${result.correctCount}/${result.totalCount} marks`);
+    pushToast(`Test graded · ${result.correctCount}/${result.totalCount} marks`);
   };
 
   const surfaceStyle: React.CSSProperties = {
@@ -159,7 +180,7 @@ export const PracticeTestsView: React.FC = () => {
             type="button"
             onClick={() => startQuiz(activeQuiz.id)}
           >
-            Retake Quiz
+            {activeQuiz.draft?'Resume test':'Retake test'}
           </Button>
         </div>
 
@@ -316,7 +337,10 @@ export const PracticeTestsView: React.FC = () => {
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="icon-sm"
               type="button"
-              onClick={() => setActiveQuizId(null)}
+              onClick={() => {
+                if(answeredCount || questionIdx>0)setExitOpen(true);
+                else {saveTestDraft(activeQuiz.id,undefined);setActiveQuizId(null)}
+              }}
               aria-label="Exit practice test"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -333,7 +357,7 @@ export const PracticeTestsView: React.FC = () => {
             <Badge role="timer" className="work-subject font-mono-num" style={tone(secondsLeft === 0 ? 'var(--error)' : undefined)}>
               <Clock />{formatTimerSeconds(secondsLeft)}
             </Badge>
-            {secondsLeft === 0 && <span role="status">Time’s up</span>}
+            {secondsLeft === 0 && <span role="status">Time’s up · Submit to see results</span>}
             <Button
               type="button"
               onClick={() => setConfirmSubmit(true)}
@@ -366,7 +390,8 @@ export const PracticeTestsView: React.FC = () => {
                     <button
                       key={opt} aria-pressed={selected}
                       type="button"
-                      onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: q.type === "multi" ? (selected ? chosen.filter(v=>v!==opt) : [...chosen,opt]).sort().join("\n") : opt }))}
+                      disabled={secondsLeft===0}
+                      onClick={() => answer(q.id,q.type === "multi" ? (selected ? chosen.filter(v=>v!==opt) : [...chosen,opt]).sort().join("\n") : opt)}
                       className="practice-option"
                       style={{
                         backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
@@ -396,7 +421,7 @@ export const PracticeTestsView: React.FC = () => {
                   id="short-answer-input"
                   type="text"
                   value={answers[q.id] ?? ''}
-                  onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                  disabled={secondsLeft===0} onChange={(e) => answer(q.id,e.target.value)}
                   placeholder="Type your answer…"
                   className="w-full px-3.5 py-2.5 rounded-xl text-[14px]"
                   style={{
@@ -412,14 +437,14 @@ export const PracticeTestsView: React.FC = () => {
               <Button variant="outline"
                 type="button"
                 disabled={questionIdx === 0}
-                onClick={() => setQuestionIdx((i) => i - 1)}
+                onClick={() => changeQuestion(questionIdx-1)}
               >
                 Previous
               </Button>
               {questionIdx < activeQuiz.questions.length - 1 ? (
                 <Button
                   type="button"
-                  onClick={() => setQuestionIdx((i) => i + 1)}
+                  onClick={() => changeQuestion(questionIdx+1)}
                 >
                   Next Question
                 </Button>
@@ -453,7 +478,7 @@ export const PracticeTestsView: React.FC = () => {
                     aria-current={isCurrent ? 'step' : undefined}
                     aria-label={`Question ${idx+1}, ${isAnswered ? 'answered' : 'unanswered'}`}
                     type="button"
-                    onClick={() => setQuestionIdx(idx)}
+                    onClick={() => changeQuestion(idx)}
                     className="h-9 rounded-lg font-mono-num text-[12.5px] font-medium transition-colors"
                     style={{
                       backgroundColor: isCurrent
@@ -477,6 +502,17 @@ export const PracticeTestsView: React.FC = () => {
           </Card>
         </div>
 
+        {exitOpen && <WorkDialog label="Leave practice test" onDismiss={()=>setExitOpen(false)}>
+          <div className="p-5 space-y-4">
+            <h2>Leave this test?</h2>
+            <p>{answeredCount} of {activeQuiz.questions.length} answered. Saving keeps your answers and position on this device. The timer continues while you’re away.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="destructive" onClick={()=>{saveTestDraft(activeQuiz.id,undefined);setExitOpen(false);setActiveQuizId(null)}}>Discard</Button>
+              <Button data-initial-focus variant="outline" onClick={()=>setExitOpen(false)}>Continue test</Button>
+              <Button onClick={()=>{setExitOpen(false);setActiveQuizId(null);pushToast('Test saved. The timer is still running.')}}>Save and exit</Button>
+            </div>
+          </div>
+        </WorkDialog>}
         {/* Submit Confirmation Dialog */}
         {confirmSubmit && (
           <WorkDialog label="Submit Practice Test" onDismiss={() => { if (!grading) setConfirmSubmit(false); }}>
@@ -492,6 +528,8 @@ export const PracticeTestsView: React.FC = () => {
                   </p>
                 </div>
               </div>
+              {(!online||!configured.includes(settings.provider)) && activeQuiz.questions.some(q=>q.type==='short'&&q.rubric) &&
+                <p>Without Pip, short answers will use exact-answer grading.</p>}
               {gradingError && <p role="alert">{gradingError} <button onClick={()=>void handleConfirmSubmit(true)}>Use exact-answer grading</button></p>}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button variant="outline" disabled={grading}
@@ -523,7 +561,8 @@ export const PracticeTestsView: React.FC = () => {
     setMarks(attempt.review.marks);
     setSubmitted(true);
   }
-  const history=quizzes.flatMap(quiz=>(quiz.attempts??[]).map(attempt=>({quiz,attempt})))
+  const visible=scope?quizzes.filter(q=>scope.includes(q.id)):quizzes;
+  const history=visible.flatMap(quiz=>(quiz.attempts??[]).map(attempt=>({quiz,attempt})))
     .sort((a,b)=>+new Date(b.attempt.at)-+new Date(a.attempt.at));
   const average=history.length?Math.round(history.reduce((sum,row)=>sum+row.attempt.score,0)/history.length):null;
   return (
@@ -531,30 +570,25 @@ export const PracticeTestsView: React.FC = () => {
       <header className="work-header">
         <div>
           <h1>Practice Tests</h1>
-          <p><b>{quizzes.length}</b> {quizzes.length===1?'test':'tests'} · <b>{history.length}</b> {history.length===1?'attempt':'attempts'} {average!==null&&<>· <b>{average}%</b> average score</>}</p>
+          <p><b>{visible.length}</b> {visible.length===1?'test':'tests'} · <b>{history.length}</b> {history.length===1?'attempt':'attempts'} {average!==null&&<>· <b>{average}%</b> average score</>}</p>
         </div>
         <div className="work-actions">
           <Button variant="ghost" size="icon-sm" aria-label="Study stats" title="Study stats" onClick={()=>setPanel('stats')}><ChartNoAxesCombined/></Button>
-        <Button variant="outline"
-          type="button"
-          onClick={() =>
-            askPip(
-              'Create a 5-question mixed practice test from my study notes so I can check my readiness.',
-              { openFloating: true },
-            )
-          }
-        >
-          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip
-        </Button>
-          <Button onClick={()=>setPanel('generate')}><FileText/>Generate from notes</Button>
+          <Popover open={creating} onOpenChange={setCreating}>
+            <PopoverTrigger asChild data-slot="button"><Button className="new-test-trigger"><Plus/>New test<ChevronDown/></Button></PopoverTrigger>
+            <PopoverContent align="end" className="work fc-menu">
+              <Button variant="ghost" onClick={()=>{setCreating(false);setPanel('generate')}}><FileText/>Generate from notes</Button>
+              <Button variant="ghost" onClick={()=>{setCreating(false);askPip('Create a 5-question mixed practice test from my study notes so I can check my readiness.',{openFloating:true})}}><Sparkles/>Ask Pip</Button>
+            </PopoverContent>
+          </Popover>
         </div>
       </header>
       {panel&&<WorkDialog sheet label={panel==='stats'?'Study stats':'Generate practice test'} onDismiss={()=>setPanel(null)}>
         <div className="fc-sheet"><header><h2>{panel==='stats'?'Study stats':'Generate practice test'}</h2>
           <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={()=>setPanel(null)}><X/></Button></header>
           <section>{panel==='generate'?<StudyGeneration defaultOpen quiz onQuizCreated={id=>{setPanel(null);startQuiz(id)}}/>:
-            <div className="practice-history"><h3>Attempt history</h3>
-              {!history.length&&<p>Complete a test to see your scores here.</p>}
+            <div className="practice-history"><h3>Attempt history · {scope?'Filtered tests':'All tests'}</h3>
+              {!history.length&&<p>{scope?'No attempts for these filters.':'Complete a test to see your scores here.'}</p>}
               {history.map(({quiz,attempt},i)=><article key={attempt.id??i}>
                 <div><strong>{quiz.title}</strong><small>{new Date(attempt.at).toLocaleString()}</small></div>
                 <b>{attempt.score}%</b>
@@ -567,7 +601,7 @@ export const PracticeTestsView: React.FC = () => {
 
       <SyllabusResourceBrowser
         subjects={subjects}
-        resources={quizzes}
+        resources={quizzes} onScope={setScope}
         label="practice tests"
         matchesContent={(quiz,q)=>quiz.questions.some(item=>[item.prompt,item.topic].some(v=>v?.toLowerCase().includes(q)))}
         createLabel="Create test"
@@ -592,71 +626,33 @@ export const PracticeTestsView: React.FC = () => {
 
           return (
             <Card key={qz.id} className="learning-resource practice-row">
-              <div className="space-y-2 min-w-0">
-                <div className="resource-top">
-                  <Badge className="work-subject min-w-0" style={tone(sub?.color)}>
-                    <span className="truncate" title={sub?.name}>{sub ? `${sub.code} · ${qz.difficulty}` : qz.difficulty}</span>
-                  </Badge>
-                  <div className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                    <span className="font-mono-num tabular-nums">{qz.questions.length}</span>{' '}
-                    {qz.questions.length === 1 ? 'question' : 'questions'} ·{' '}
-                    <span className="font-mono-num tabular-nums">{qz.durationMinutes}</span> min
-                  </div>
-                  {qz.lastScore !== undefined && (
-                    <span className="text-[var(--text-muted)] shrink-0">
-                      Last{' '}
-                      <span className="font-mono-num tabular-nums font-medium text-[var(--text-secondary)]">
-                        {qz.lastScore}%
-                      </span>
-                    </span>
-                  )}
-                  <DeleteStudyItem label={qz.title} detail=" and its attempt history" onDelete={() => deleteQuiz(qz.id)} />
-                </div>
-
-                <div>
-                  <h2 className="font-display text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug">
-                    {displayTitle}
-                  </h2>
+              <div className="min-w-0">
+                <h2 dir="auto" title={displayTitle}>{displayTitle}</h2>
+                <div className="test-meta" title={linkLabels.join(' · ')||topicsPreview}>
+                  <SubjectTag subject={sub}/>
+                  <span>{qz.difficulty}</span><span>{qz.questions.length} {qz.questions.length===1?'question':'questions'} · {qz.durationMinutes} min</span>
+                  {qz.lastScore!==undefined&&<strong>Last {qz.lastScore}%</strong>}
+                  {qz.draft&&<strong>{Object.values(qz.draft.answers).filter(a=>a.trim()).length} answered</strong>}
 
                 </div>
-
-
-                {/* Quiet syllabus link & history controls */}
-                <div title={topicsPreview} className="practice-links flex items-center gap-2 text-[12px]">
-                  <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
-                    <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                    <span className="truncate">
-                      {linkLabels.length ? linkLabels.join(' · ') : topicsPreview || 'No unit or chapter linked'}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {attempts.length > 0 && (
-                      <Button variant="ghost" size="sm" aria-label={`Attempt history for ${qz.title}`}
-                        type="button"
-                        aria-expanded={isHistoryOpen}
-                        onClick={() => {
-                          setOpenHistoryId(isHistoryOpen ? null : qz.id);
-                          if (!isHistoryOpen) setOrganizingQuizId(null);
-                        }}
-                      >
-                        <History className="w-3 h-3" />
-                        <span className="font-mono-num tabular-nums">{attempts.length}</span>
-                      </Button>
-                    )}
-                    <Button variant="ghost" size="sm"
-                      type="button"
-                      aria-expanded={isOrganizing}
-                      aria-label={`Organize syllabus links for ${qz.title}`}
-                      onClick={() => {
-                        setOrganizingQuizId(isOrganizing ? null : qz.id);
-                        if (!isOrganizing) setOpenHistoryId(null);
-                      }}
-                    >
-                      {isOrganizing ? 'Close' : 'Organize'}
-                    </Button>
-                  </div>
-                </div>
-
+              </div>
+              <div className="test-actions">
+                {!!attempts.length && <Button variant="ghost" size="sm" aria-label={'Attempt history for '+qz.title}
+                  aria-expanded={isHistoryOpen} onClick={()=>{setOpenHistoryId(isHistoryOpen?null:qz.id);setOrganizingQuizId(null)}}>
+                  <History/>History ({attempts.length})</Button>}
+                <Button variant="outline" size="sm" disabled={!qz.questions.length} onClick={()=>startQuiz(qz.id)}>
+                  <Play/>{qz.draft?'Resume test':attempts.length?'Retake':'Start test'}
+                </Button>
+                <Popover open={actions===qz.id} onOpenChange={open=>setActions(open?qz.id:'')}>
+                  <PopoverTrigger asChild data-slot="button"><Button size="icon-sm" variant="ghost" aria-label={'Actions for '+qz.title}><Ellipsis/></Button></PopoverTrigger>
+                  <PopoverContent align="end" className="work fc-menu test-menu">
+                    <Button variant="ghost" onClick={()=>{setActions('');setOpenHistoryId(null);setOrganizingQuizId(isOrganizing?null:qz.id)}}>
+                      <FolderTree/>{isOrganizing?'Close organizer':'Organize syllabus'}</Button>
+                    <div className="resource-top"><DeleteStudyItem label={qz.title} detail=" and its attempt history" onDelete={()=>{setActions('');deleteQuiz(qz.id)}}/></div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+              {(isOrganizing||isHistoryOpen)&&<div className="col-span-full min-w-0">
                 {isOrganizing && (
                   <SyllabusLinkPicker
                     embedded
@@ -716,19 +712,7 @@ export const PracticeTestsView: React.FC = () => {
                     ))}
                   </div>
                 )}
-              </div>
-
-              <div
-                className="practice-start"
-                style={{ borderTop: '1px solid var(--border-subtle)' }}
-              >
-                <Button size="sm"
-                  type="button"
-                  onClick={() => startQuiz(qz.id)}
-                >
-                  <Play className="w-3.5 h-3.5" /> Start Quiz
-                </Button>
-              </div>
+              </div>}
             </Card>
           );
         }}

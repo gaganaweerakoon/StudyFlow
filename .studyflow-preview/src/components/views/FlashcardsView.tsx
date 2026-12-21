@@ -1,6 +1,6 @@
 import { CardQuestions } from '../subjects/SubjectPanels';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
-import { Ellipsis, Play, FolderTree } from 'lucide-react';
+import { Ellipsis, Play, FolderTree, FileText } from 'lucide-react';
 import './flashcards.css';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
@@ -9,7 +9,7 @@ import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { revealScroll } from '../ui/quietScroll';
 import { Tabs } from "radix-ui";
-import { WorkDialog, tone } from '../work/Controls';
+import { WorkDialog, SubjectTag, tone } from '../work/Controls';
 import { formatChartValue } from '../../utils/chartValue';
 import { DeleteStudyItem } from '../DeleteStudyItem';
 import { SyllabusResourceBrowser } from '../syllabus/SyllabusResourceBrowser';
@@ -109,8 +109,8 @@ export const FlashcardsView: React.FC = () => {
     sessions,
     legacyCalendar,
     cardReviews,
-    reviewFlashcard,
-    setActiveModal,
+    reviewFlashcard, undoReview,
+    setCardDraftDeck,setActiveModal,
     pushToast,
     deleteDeck,
     deleteFlashcard,
@@ -127,6 +127,7 @@ export const FlashcardsView: React.FC = () => {
   const [reviewSession, setReviewSession] = useState<{ deckId: string; ids?:string[]; epoch: number | undefined } | null>(null);
   const activeDeckId = reviewSession?.deckId;
   const [cardIndex, setCardIndex] = useState(0);
+  const [undoIndex,setUndoIndex]=useState<number|null>(null);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [sessionDone, setSessionDone] = useState(false);
@@ -135,6 +136,7 @@ export const FlashcardsView: React.FC = () => {
   const [organizingDeckId, setOrganizingDeckId] = useState<string | null>(null);
 
   const openReviewDeck = React.useCallback((deckId: string, ids?:string[]) => {
+    setUndoIndex(null);
     setReviewSession({ deckId, ids, epoch:getTaskWorkspaceEpoch() });
     setCardIndex(0);
     setFlipped(false);
@@ -143,11 +145,15 @@ export const FlashcardsView: React.FC = () => {
     setReviewedInSession(0);
   }, [getTaskWorkspaceEpoch]);
 
+  const openScheduledOrPractice=React.useCallback((id:string)=>{
+    const due=flashcards.filter(c=>c.deckId===id && c.dueToday).map(c=>c.id);
+    openReviewDeck(id,due.length?due:undefined);
+  },[flashcards,openReviewDeck]);
   React.useEffect(() => {
     if (studyResourceToOpen?.route !== 'flashcards') return;
-    if (decks.some(deck => deck.id === studyResourceToOpen.id)) openReviewDeck(studyResourceToOpen.id);
+    if (decks.some(deck => deck.id === studyResourceToOpen.id)) openScheduledOrPractice(studyResourceToOpen.id);
     setStudyResourceToOpen(null);
-  }, [decks, studyResourceToOpen, setStudyResourceToOpen, openReviewDeck]);
+  }, [decks, studyResourceToOpen, setStudyResourceToOpen, openScheduledOrPractice]);
 
   const deckCards = useMemo(() => activeDeckId ? flashcards.filter(c => c.deckId === activeDeckId && (!reviewSession?.ids || reviewSession.ids.includes(c.id))) : [],
     [flashcards, activeDeckId,reviewSession]);
@@ -364,13 +370,14 @@ export const FlashcardsView: React.FC = () => {
     const sub = subjects.find((s) => s.id === deck?.subjectId);
 
     const handleRate = (rating: ReviewRating) => {
-      if (!reviewOffer || reviewOffer !== latestReviewOffer.current || consumedReviewOffer.current === reviewOffer) return;
+      if (!flipped || !reviewOffer || reviewOffer !== latestReviewOffer.current || consumedReviewOffer.current === reviewOffer) return;
       consumedReviewOffer.current = reviewOffer;
       if (!reviewFlashcard(reviewOffer.card, rating, reviewOffer.session.epoch)) {
         consumedReviewOffer.current = null;
         pushToast('This rating was not recorded. Check the current card or reopen the deck.');
         return;
       }
+      setUndoIndex(cardIndex);
       setReviewedInSession((r) => r + 1);
       setFlipped(false);
       setShowHint(false);
@@ -402,6 +409,15 @@ export const FlashcardsView: React.FC = () => {
           </div>
         </div>
 
+        <div className="flex flex-wrap gap-2 justify-between items-center text-sm text-[var(--text-secondary)]">
+          <span>{reviewSession.ids ? 'Scheduled review' : 'Practice'} · Ratings update your review schedule.</span>
+          {undoIndex!==null && <Button variant="outline" size="sm" onClick={()=>{
+            setUndoIndex(null);
+            if(!undoReview(reviewSession.epoch)){pushToast('The deck changed. This rating can no longer be undone.');return}
+            setCardIndex(undoIndex);setSessionDone(false);setShowHint(false);setFlipped(true);
+            setReviewedInSession(n=>Math.max(0,n-1));
+          }}>Undo last rating</Button>}
+        </div>
         {/* Progress Bar */}
         <Progress aria-label="Review progress" style={tone(sub?.color)}
           value={sessionDone ? 100 : Math.round((cardIndex / Math.max(1, deckCards.length)) * 100)} />
@@ -425,7 +441,7 @@ export const FlashcardsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setSessionDone(false);
+                  setSessionDone(false); setUndoIndex(null);
                   setCardIndex(0);
                   setReviewedInSession(0);
                   setFlipped(false);
@@ -452,13 +468,14 @@ export const FlashcardsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFlipped((f) => !f)}
+                aria-describedby="visible-card-face"
                 aria-label={flipped ? 'Show card front' : 'Flip card to reveal answer'}
                 className={`relative w-full min-h-[320px] text-left preserve-3d transition-transform duration-500 cursor-pointer ${
                   flipped ? 'rotate-y-180' : ''
                 }`}
               >
                 {/* Front Face */}
-                <div
+                <div aria-hidden={flipped} id={!flipped?'visible-card-face':undefined}
                   className="absolute inset-0 backface-hidden rounded-2xl p-8 flex flex-col justify-between"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
@@ -484,7 +501,7 @@ export const FlashcardsView: React.FC = () => {
                 </div>
 
                 {/* Back Face */}
-                <div
+                <div aria-hidden={!flipped} id={flipped?'visible-card-face':undefined}
                   className="absolute inset-0 backface-hidden rotate-y-180 rounded-2xl p-8 flex flex-col justify-between"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
@@ -518,7 +535,7 @@ export const FlashcardsView: React.FC = () => {
                   disabled={cardIndex === 0}
                   onClick={() => {
                     setCardIndex((i) => Math.max(0, i - 1));
-                    setFlipped(false);
+                    setFlipped(false); setShowHint(false);
                   }}
                   aria-label="Previous card"
                   className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-35"
@@ -531,7 +548,7 @@ export const FlashcardsView: React.FC = () => {
                   disabled={cardIndex >= deckCards.length - 1}
                   onClick={() => {
                     setCardIndex((i) => Math.min(deckCards.length - 1, i + 1));
-                    setFlipped(false);
+                    setFlipped(false); setShowHint(false);
                   }}
                   aria-label="Next card"
                   className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-35"
@@ -540,7 +557,7 @@ export const FlashcardsView: React.FC = () => {
                   <ChevronRight className="w-4 h-4" />
                 </button>
                 <DeleteStudyItem key={currentCard.id} label="this flashcard" detail="" onDelete={() => {
-                  deleteFlashcard(currentCard.id);
+                  setUndoIndex(null);deleteFlashcard(currentCard.id);
                   setCardIndex(Math.max(0, Math.min(cardIndex, deckCards.length - 2)));
                   setFlipped(false);
                   setShowHint(false);
@@ -555,6 +572,7 @@ export const FlashcardsView: React.FC = () => {
                 )}
               </div>
 
+              {!flipped ? <Button className="min-h-11" onClick={e=>{if(e.detail<=1)setFlipped(true)}}>Reveal answer</Button> :
               <div key={JSON.stringify([currentCard.id,cardIndex,currentCard.reviewCount])} className="flash-ratings">
                 {(
                   [
@@ -576,7 +594,7 @@ export const FlashcardsView: React.FC = () => {
                     <span className="font-mono-num text-[10.5px] text-[var(--text-muted)]">{btn.sub}</span>
                   </Button>
                 ))}
-              </div>
+              </div>}
             </div>
           </>
         )}
@@ -613,19 +631,23 @@ export const FlashcardsView: React.FC = () => {
         </div>
         <div className="work-actions">
           <Button variant="ghost" size="icon-sm" title="Study stats" aria-label="Study stats" aria-expanded={drawer==='stats'} onClick={()=>setDrawer('stats')}><ChartNoAxesCombined/></Button>
-          <Button variant="outline" aria-label="Import flashcards"  onClick={handleOpenAnkiModal}><Upload />Import</Button>
-          <Button variant="outline"
+          <Popover open={menu==='more'} onOpenChange={open=>setMenu(open?'more':'')}><PopoverTrigger asChild data-slot="button"><Button variant="outline" aria-label="More flashcard actions"><Ellipsis/>More</Button></PopoverTrigger>
+          <PopoverContent align="end" className="work fc-menu">
+          <Button variant="ghost" aria-label="Import flashcards"  onClick={()=>{setMenu('');handleOpenAnkiModal()}}><Upload />Import</Button>
+          <Button variant="ghost"
             type="button"
-            onClick={() =>
+            onClick={() => {setMenu('');
               askPip(
                 'Generate 6 active-recall flashcards from my notes and save them into the best matching deck (or create a new deck if needed).',
                 { openFloating: true },
-              )
+              )}
             }
           >
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Ask Pip
           </Button>
 
+          <Button variant="ghost" aria-label="Generate flashcards from notes" onClick={()=>{setMenu('');setDrawer('generate')}}><FileText/>Generate from notes</Button>
+          </PopoverContent></Popover>
           <Button onClick={() => setActiveModal('create_flashcard')}><Plus />Add card</Button>
         </div>
       </header>
@@ -633,12 +655,10 @@ export const FlashcardsView: React.FC = () => {
       <div className="fc-nav">
         <Tabs.Root className="subject-tabs work-scope" value={viewTab} onValueChange={v=>setViewTab(v as typeof viewTab)}>
           <Tabs.List aria-label="Flashcard view">
-            <Tabs.Trigger value="decks">Decks &amp; Review</Tabs.Trigger>
-            <Tabs.Trigger value="intelligence">Retention Intelligence</Tabs.Trigger>
+            <Tabs.Trigger value="decks">Decks</Tabs.Trigger>
+            <Tabs.Trigger value="intelligence">Retention</Tabs.Trigger>
           </Tabs.List>
         </Tabs.Root>
-        <Button size="sm" variant="outline" aria-label="Generate flashcards from notes" title="Generate flashcards from notes"
-          onClick={()=>setDrawer('generate')}><Sparkles/><span>Generate from notes</span></Button>
       </div>
       {drawer && <WorkDialog sheet label={drawer==='stats'?'Study stats':'Generate flashcards from notes'} onDismiss={()=>setDrawer(null)}>
         <div className="fc-sheet">
@@ -647,7 +667,7 @@ export const FlashcardsView: React.FC = () => {
           </header>
           <section className="quiet-scroll" onScroll={revealScroll}>
           {drawer==='generate' ? <StudyGeneration defaultOpen onDeckSaved={id=>{setDrawer(null);openReviewDeck(id)}}/> : (
-          <div className="fc-stats">
+          <div className="fc-stats"><h2>All decks</h2>
             <div className="rounded-xl p-4" style={surfaceStyle}>
               <div className="mb-3">
                 <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
@@ -986,11 +1006,11 @@ export const FlashcardsView: React.FC = () => {
                       <td className="py-2.5 px-4 text-right">
                         <button
                           type="button"
-                          onClick={() => openReviewDeck(row.deckId)}
+                          disabled={!flashcards.some(c=>c.deckId===row.deckId)} onClick={() => openScheduledOrPractice(row.deckId)}
                           className="px-2.5 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                         >
-                          Study deck
+                          {flashcards.some(c=>c.deckId===row.deckId && c.dueToday)?'Review due':'Practice'}
                         </button>
                       </td>
                     </tr>
@@ -1071,28 +1091,31 @@ export const FlashcardsView: React.FC = () => {
                       <ChevronRight className="twist"/>
                       <span className="fc-name">
                         <strong dir="auto">{displayTitle}</strong>
-                        <span><Badge className="work-subject" style={tone(sub?.color)}>{sub?.code||'Unassigned'}</Badge>
+                        <span><SubjectTag subject={sub}/>
                           <span>{matches.length!==cards.length?matches.length+' of ':''}{cards.length} {cards.length===1?'card':'cards'} · {due} due</span>
                         </span>
                       </span>
-                      <span className="fc-recall"><b>{recall==null?'—':recall+'%'}</b> recall
+                      <span className="fc-recall" title="Estimated chance of remembering these cards today, based on past reviews"><b>{recall==null?'—':recall+'%'}</b> recall
                         <Progress value={recall??0} aria-label="Predicted recall"/>
                       </span>
                     </summary>
                     <div className="fc-info">
                       {deck.description&&<p>{deck.description}</p>}
-                      <span><Layers size={14}/>{linkLabels.join(' · ')||'No syllabus links'}</span>
+                      <span><Layers size={14}/>{linkLabels.filter(label=>!displayTitle.includes(label)).join(' · ')||(!linkLabels.length?'No syllabus links':'Linked to syllabus')}</span>
                       {!!deckSrs?.atRisk7Day&&<span>{deckSrs.atRisk7Day} at risk in 7 days</span>}
                       {!cards.length&&<span>No cards yet</span>}
                     </div>
                     <CardQuestions visible={matches}/>
                   </details>
                   <div className="fc-buttons">
-                    <Button size="sm" disabled={!cards.length} aria-label="Study Deck" onClick={()=>openReviewDeck(deck.id)}><Play/>Study</Button>
+                    <Button size="sm" variant={due?'default':'outline'} title={!cards.length?'Add the first card to this deck':due?'Review scheduled cards':'Practice all cards. Ratings update the schedule.'}
+                      onClick={()=>{if(cards.length)openScheduledOrPractice(deck.id);else{setCardDraftDeck(deck.id);setActiveModal('create_flashcard')}}}>
+                      {!cards.length?<><Plus/>Add first card</>:due?<><Clock/>Review due ({due})</>:<><Play/>Practice</>}
+                    </Button>
                     <Popover open={menu===deck.id} onOpenChange={v=>setMenu(v?deck.id:'')}>
-                      <PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={'Actions for '+deck.title}><Ellipsis/></Button></PopoverTrigger>
+                      <PopoverTrigger asChild data-slot="button"><Button variant="ghost" size="icon-sm" aria-label={'Actions for '+deck.title}><Ellipsis/></Button></PopoverTrigger>
                       <PopoverContent align="end" className="work fc-menu">
-                        {!!due&&<Button variant="ghost" onClick={()=>{setMenu('');openReviewDeck(deck.id,cards.filter(c=>c.dueToday).map(c=>c.id))}}><Clock/>Study due ({due})</Button>}
+                        {!!due&&<Button variant="ghost" onClick={()=>{setMenu('');openReviewDeck(deck.id)}}><Play/>Practice all cards</Button>}
                         <Button variant="ghost" onClick={()=>{setMenu('');setOrganizingDeckId(deck.id)}}><FolderTree/>Organize syllabus</Button>
                         <Button variant="ghost" disabled={!cards.length} onClick={()=>{exportTextDeck(deck.id,deck.title,'studyflow');setMenu('')}}><Download/>StudyFlow TSV</Button>
                         <Button variant="ghost" disabled={!cards.length} onClick={()=>{exportTextDeck(deck.id,deck.title,'anki');setMenu('')}}><Download/>Anki TSV</Button>

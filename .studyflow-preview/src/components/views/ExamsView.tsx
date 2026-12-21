@@ -1,3 +1,6 @@
+import {Popover,PopoverContent,PopoverTrigger} from '../ui/popover';
+import {Ellipsis,X} from 'lucide-react';
+import {ExamSubjects,Topics,examFields,linked,labelFor} from './ExamFields';
 import { ResourceSubjects } from '../syllabus/SyllabusResourceBrowser';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import './assessments.css';
@@ -10,7 +13,7 @@ import { examWeekdays } from '../../utils/presentationLabels';
 import React, { useState } from 'react';
 import { Plus, Calendar, MapPin, Target, Pencil, Trash2, Sparkles, ClipboardCheck, FileText } from 'lucide-react';
 import { useAssistant } from '../../assistant/AssistantContext';
-import { mentionToken, resolveCommandScope } from '../../assistant/commands';
+import { planMention, resolveCommandScope } from '../../assistant/commands';
 import { useApp } from '../../context/AppContext';
 import { SyllabusDeepImportModal } from '../../notes/SyllabusDeepImportModal';
 
@@ -20,13 +23,14 @@ export const ExamsView: React.FC = () => {
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id ?? '');
   const [syllabusOpen, setSyllabusOpen] = useState(false);
 
+  const [actionsOpen,setActionsOpen]=useState(false);
   const [editingId, setEditingId] = useState<string>();
 
   const [filter,setFilter]=useState('');
   const [query,setQuery]=useState('');
   const [offset,setOffset]=useState(0);
-  const visible=exams.filter(e=>(!filter||e.subjectId===filter)&&
-    [e.title,e.room,e.date,subjects.find(sub=>sub.id===e.subjectId)?.name,...e.syllabusTopics]
+  const visible=exams.filter(e=>(!filter||linked(e,subjects).some(s=>s.id===filter)||(filter==='__unassigned'&&!linked(e,subjects).length))&&
+    [e.title,e.room,e.date,...linked(e,subjects).map(s=>s.name),...e.syllabusTopics]
       .some(v=>v?.toLowerCase().includes(query.trim().toLowerCase())))
     .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
   const selectedExam=visible.find(e=>e.id===selectedExamId)??visible[0];
@@ -41,6 +45,12 @@ export const ExamsView: React.FC = () => {
     const days=Math.round((+new Date(date+'T12:00:00')-+new Date(now.getFullYear(),now.getMonth(),now.getDate(),12))/86400000);
     if(Number.isFinite(days))setOffset(Math.floor(days/28)*28);
   }
+  const chosen=selectedExam?linked(selectedExam,subjects):[];
+  const names=labelFor(chosen,subjects);
+  const active=chosen.filter(s=>!s.archived);
+  const hasSubject=active.length>0;
+  const selectedDate=new Date(selectedExam?.date+'T00:00:00');
+  const outside=selectedDate<start||selectedDate>end;
   const weekday = now.getDay();
   const headings = React.useMemo(() => examWeekdays(now), [weekday]);
   function countdown(date:string,time:string) {
@@ -61,16 +71,18 @@ export const ExamsView: React.FC = () => {
       <header className="work-header">
         <div>
           <h1>Exams</h1>
-          <p><b>{exams.length}</b> {exams.length===1?'exam':'exams'} · Schedule and preparation</p>
+          <p><b>{visible.length}</b> {visible.length===1?'exam':'exams'} · Schedule and preparation</p>
         </div>
         <div className="work-actions">
-          <Button variant="outline" onClick={() => setSyllabusOpen(true)}><FileText />Import syllabus PDF</Button>
+          <Button variant="outline" onClick={() => setSyllabusOpen(true)}><FileText />Import syllabus</Button>
           <Button variant="outline" onClick={() => setRoute('practice')}><ClipboardCheck />Practice Tests</Button>
-          <Button onClick={() => setActiveModal('create_exam')}><Plus />Add Exam</Button>
+          <Button onClick={() => setActiveModal('create_exam')}><Plus />New exam</Button>
         </div>
       </header>
       <ResourceSubjects subjects={subjects} resources={exams} subjectId={filter} handleSelectSubject={setFilter}
-        query={query} setQuery={setQuery} label="exams"/>
+        query={query} setQuery={setQuery} label="exams">
+        {(query||filter)&&!!visible.length&&<Button variant="outline" onClick={()=>{setFilter('');setQuery('')}}>Clear filters</Button>}
+      </ResourceSubjects>
       {!!exams.length&&!visible.length&&<Card className="work-empty"><Calendar/><h2>No matching exams</h2>
         <Button variant="outline" onClick={()=>{setFilter('');setQuery('')}}>Clear filters</Button></Card>}
       {!exams.length && (
@@ -83,7 +95,7 @@ export const ExamsView: React.FC = () => {
       {/* Upcoming Exam Countdown Cards */}
       <div className="exam-agenda">
         {visible.map((ex) => {
-          const sub = subjects.find((s) => s.id === ex.subjectId);
+
           const days = countdown(ex.date,ex.time);
           const active = selectedExam?.id === ex.id;
 
@@ -94,18 +106,15 @@ export const ExamsView: React.FC = () => {
               onClick={() => {setSelectedExamId(ex.id);locate(ex.date)}}
               aria-pressed={active}
               className="exam-countdown"
-              style={tone(sub?.color)}
+              style={tone(linked(ex,subjects).length===1?linked(ex,subjects)[0]?.color:undefined)}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <SubjectTag subject={sub} />
                 <span role="timer" className="font-mono-num">{days}</span>
               </div>
               <div title={ex.title} className="text-base font-semibold line-clamp-2">
                 {ex.title}
               </div>
-              <div className="text-[13px] text-[var(--quiet)]">
-                {ex.date}{ex.time && ` · ${ex.time}`}{ex.weightPercent > 0 && ` · ${ex.weightPercent}% of grade`}
-              </div>
+
               <div className="exam-readiness">
                 <div className="flex justify-between text-[13px] mb-1">
                   <span className="text-[var(--text-secondary)]">Preparation</span>
@@ -125,7 +134,7 @@ export const ExamsView: React.FC = () => {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-[12px] text-[var(--text-muted)]">
-                  {subjects.find((s) => s.id === selectedExam.subjectId)?.name}
+                  {chosen.length===1&&subjects.length>1?<><SubjectTag subject={chosen[0]}/> {names}</>:names}
                 </div>
                 <h2 className="font-display text-[17px] font-semibold text-[var(--text-primary)] mt-0.5">
                   {selectedExam.title}
@@ -142,8 +151,9 @@ export const ExamsView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-4 text-[13px] text-[var(--text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                {selectedExam.date}{selectedExam.time && ` · ${selectedExam.time}`}
+                {shortDate(selectedDate)}{selectedExam.time && ` · ${selectedExam.time}`}
               </span>
+              {selectedExam.weightPercent>0&&<span>{selectedExam.weightPercent}% of grade</span>}
               {selectedExam.room && <span className="inline-flex items-center gap-1.5 min-w-0">
                 <MapPin className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 {selectedExam.room}
@@ -154,11 +164,16 @@ export const ExamsView: React.FC = () => {
               <Button size="sm"
                 type="button"
                 onClick={() => {
-                  const subject = selectedExam.subjectId ? mentionToken(selectedExam.subjectId) : '';
+                  if(!hasSubject){
+                    setEditingId(selectedExam.id);
+                    requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.exam-edit #learning-exSubject')?.focus());
+                    return
+                  }
+                  const subject = active.length?planMention(active.map(s=>s.id)):'';
                   const target = subject
                     ? resolveCommandScope({ name: 'plan', refs: [subject.slice(1)], instructions: '' }, subjects)
                     : undefined;
-                  if (!target?.subject) {
+                  if (!target || target.error!==undefined) {
                     pushToast('Choose an active subject for this exam before building a prep plan.');
                     return;
                   }
@@ -167,36 +182,38 @@ export const ExamsView: React.FC = () => {
                     : 'the mapped subject syllabus';
                   // Use the real reviewed plan command, not a natural-language calendar write.
                   askPip(
-                    `/plan ${subject} Build a focused prep plan for my exam "${selectedExam.title}" (${target.subject.name}, ${selectedExam.date}, ${selectedExam.weightPercent}% weight, currently ${selectedExam.prepProgress}% ready). Prioritize weak or incomplete syllabus topics across ${topics}, and schedule concrete study sessions into my open calendar slots.`,
+                    `/plan ${subject} Build a focused prep plan for my exam "${selectedExam.title}" (${active.map(s=>s.name).join(', ')}, ${selectedExam.date}, ${selectedExam.weightPercent}% weight, currently ${selectedExam.prepProgress}% ready). Prioritize weak or incomplete syllabus topics across ${topics}, and schedule concrete study sessions into my open calendar slots. ${active.length>1?'Cover every planSubjects entry. Set subjectId on each event to the matching ID from planSubjects.':''}`,
                     { openFloating: true },
                   );
                 }}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Prep plan
+                {hasSubject?"Prep plan":"Link subject"}
               </Button>
               <Button variant="outline" size="sm"
                 type="button"
                 onClick={() => {
-                  const sub = subjects.find((s) => s.id === selectedExam.subjectId);
                   const topics = selectedExam.syllabusTopics.length
                     ? selectedExam.syllabusTopics.join(', ')
                     : 'its core syllabus topics';
                   askPip(
-                    `Create a 6-question exam-style mock practice test for "${selectedExam.title}" (${sub?.name ?? 'General'}) covering ${topics}, with worked explanations, and save it to StudyFlow Practice Tests.`,
+                    `Create a 6-question exam-style mock practice test for "${selectedExam.title}" (${chosen.map(s=>s.name).join(', ')||'Unassigned'}) covering ${topics}, with worked explanations, and save it to StudyFlow Practice Tests.`,
                     { openFloating: true },
                   );
                 }}
               >
                 <ClipboardCheck className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                Mock quiz
+                Mock test
               </Button>
               <Button variant="outline" size="sm" onClick={() => setEditingId(selectedExam.id)}>
                 <Pencil />Edit exam
               </Button>
-              <Button variant="ghost" className="work-danger" size="sm" onClick={() => setConfirmDelete(true)}>
-                <Trash2 />Delete exam
-              </Button>
+              <Popover open={actionsOpen} onOpenChange={setActionsOpen}>
+                <PopoverTrigger asChild data-slot="button"><Button variant="ghost" size="icon-sm" aria-label="More exam actions"><Ellipsis/></Button></PopoverTrigger>
+                <PopoverContent align="end" className="work fc-menu exam-more">
+                  <Button variant="ghost" className="work-danger" onClick={()=>{setActionsOpen(false);setConfirmDelete(true)}}><Trash2/>Delete exam</Button>
+                </PopoverContent>
+              </Popover>
             </div>
             {confirmDelete && (
               <WorkDialog label="Delete exam" onDismiss={() => setConfirmDelete(false)}>
@@ -215,16 +232,23 @@ export const ExamsView: React.FC = () => {
               </WorkDialog>
             )}
             {editingId === selectedExam.id && (
-              <form key={selectedExam.id} className="exam-edit grid gap-3 sm:grid-cols-2"
+              <WorkDialog label="Edit exam" onDismiss={()=>setEditingId(undefined)}>
+              <div className="exam-editor">
+              <header className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-subtle)]"><h2 className="font-semibold text-base">Edit exam</h2>
+                <Button variant="ghost" size="icon-sm" aria-label="Close exam editor" onClick={()=>setEditingId(undefined)}><X/></Button>
+              </header>
+              <form key={selectedExam.id} className="exam-edit grid gap-3 sm:grid-cols-2 p-5"
                 onKeyDown={event => { if (event.key === 'Escape') setEditingId(undefined); }}
                 onSubmit={event => {
                 event.preventDefault();
                 const values = new FormData(event.currentTarget);
                 const title = String(values.get('title')).trim();
                 if (!title) return;
+                locate(String(values.get('date')));
+                if(filter && !values.getAll('subjects').includes(filter))setFilter('');
                 updateExam(selectedExam.id, {
                   title,
-                  subjectId: String(values.get('subject')),
+                  ...examFields(values),
                   date: String(values.get('date')),
                   time: String(values.get('time')),
                   room: String(values.get('room')).trim(),
@@ -234,33 +258,36 @@ export const ExamsView: React.FC = () => {
                 setEditingId(undefined);
               }}>
                 <label>Title <input name="title" defaultValue={selectedExam.title} required autoFocus /></label>
-                <label>Subject <select name="subject" className="rounded-lg border border-[var(--border-subtle)] p-2" defaultValue={selectedExam.subjectId}>
-                  <option value="">Unassigned</option>
-                  {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-                </select></label>
+                <ExamSubjects subjects={subjects} initial={linked(selectedExam,subjects).map(s=>s.id)}/>
                 <label>Date <input name="date" type="date" defaultValue={selectedExam.date} required /></label>
                 <label>Time <input name="time" type="time" defaultValue={selectedExam.time} /></label>
                 <label>Room <input name="room" defaultValue={selectedExam.room} /></label>
                 <label>Target grade <input name="grade" defaultValue={selectedExam.targetGrade} /></label>
+
                 <label>Grade weight (%) <input name="weight" type="number" min="0" max="100" step="any" defaultValue={selectedExam.weightPercent} required /></label>
-                <div className="flex items-end justify-end gap-2">
+                <Topics topics={selectedExam.syllabusTopics}/>
+                <div className="flex items-end justify-end gap-2 sm:col-span-2">
                   <Button variant="ghost" type="button" onClick={() => setEditingId(undefined)}>Cancel</Button>
                   <Button type="submit">Save exam</Button>
                 </div>
-              </form>
+              </form></div></WorkDialog>
             )}
 
             {/* Syllabus Coverage */}
-            <div className="pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+            {editingId!==selectedExam.id && <div className="pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
               <div className="text-[13px] font-semibold text-[var(--text-primary)] mb-2">
                 Syllabus topics
+                <Button type="button" className="ml-2" size="sm" variant="ghost" onClick={()=>{
+                  setEditingId(selectedExam.id);
+                  requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.exam-edit textarea')?.focus())
+                }}>{selectedExam.syllabusTopics.length?'Edit topics':'Add topics'}</Button>
               </div>
-              {!selectedExam.syllabusTopics.length && <p>No syllabus topics linked yet.</p>}
+              {!selectedExam.syllabusTopics.length && <p className="text-sm text-[var(--text-muted)]">No topics added yet</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {selectedExam.syllabusTopics.map((topic, idx) => (
                   <div
-                    key={topic}
-                    className="px-3 py-2 rounded-lg flex items-center justify-between text-[13px]"
+                    key={idx+'-'+topic}
+                    className="min-w-0 gap-2 [overflow-wrap:anywhere] px-3 py-2 rounded-lg flex items-center justify-between text-[13px]"
                     style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
                   >
                     <span className="text-[var(--text-primary)]">{topic}</span>
@@ -270,7 +297,7 @@ export const ExamsView: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* Mock exam history */}
             <div className="pt-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
@@ -285,7 +312,7 @@ export const ExamsView: React.FC = () => {
                     <div key={m.label} className="py-2 flex items-center justify-between text-[13px]">
                       <div>
                         <span className="font-medium text-[var(--text-primary)]">{m.label}</span>
-                        <span className="text-[var(--text-muted)] ml-2">· {m.date}</span>
+                        <span className="text-[var(--text-muted)] ml-2">· {shortDate(new Date(m.date+'T12:00:00'))}</span>
                       </div>
                       <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
                         {m.score}%
@@ -308,6 +335,10 @@ export const ExamsView: React.FC = () => {
               </div>
             </div>
             <p aria-live="polite">{shortDate(start)} – {shortDate(end)}</p>
+            {outside&&<div className="flex flex-wrap gap-2 items-center justify-between text-sm text-[var(--text-secondary)]">
+              Exam outside this range
+              <Button variant="outline" size="sm" onClick={()=>locate(selectedExam.date)}>Show selected exam</Button>
+            </div>}
             <div className="exam-calendar grid grid-cols-7 gap-1.5 text-center text-[12px]">
               {headings.map(d => (
                 <div key={d.full} title={d.full} className="text-[var(--text-muted)] font-medium py-1">
@@ -354,7 +385,7 @@ export const ExamsView: React.FC = () => {
               })}
             </div>
             <div className="pt-2 text-[11.5px] text-[var(--text-muted)]">
-              <Button variant="ghost" size="sm" onClick={()=>locate(selectedExam.date)}><Calendar/>Show selected exam</Button>
+              {!outside&&<Button variant="ghost" size="sm" onClick={()=>locate(selectedExam.date)}><Calendar/>Show selected exam</Button>}
             </div>
           </Card>
         </div>

@@ -1,6 +1,7 @@
 import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import {lazy,Suspense} from 'react';
+import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { getEditionCapabilities } from '../../domain/capabilities';
 import { CalendarZoneContext } from '../../study/calendarZone';
@@ -30,6 +31,8 @@ import { FloatingAssistant } from '../../assistant/FloatingAssistant';
 import { RecoveryDialog } from '../../assistant/recovery/Recovery';
 import { useUpdate } from '../../updater/UpdateContext';
 import { WhatsNewModal } from '../../updater/WhatsNewModal';
+
+const StudyLab=lazy(()=>import('../views/StudyLabView').then(m=>({default:m.StudyLabView})));
 
 export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnboarding }) => {
   const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
@@ -100,6 +103,8 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
         return <ExamsView />;
       case 'achievements':
         return hasGallery ? <AchievementGallery /> : <DashboardView />;
+      case 'lab':
+        return <Suspense fallback={<p>Opening Study Lab…</p>}><StudyLab/></Suspense>;
       case 'analytics':
         return <AnalyticsView />;
       case 'assistant':
@@ -138,18 +143,17 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
                     : 'max-w-[1440px] mx-auto w-full'
               }
             >
-              <AnimatePresence mode="wait" initial={false}>
+
                 <motion.div
                   key={route}
                   className={route === 'planner' ? 'h-full' : undefined}
                   initial={preferences.reducedMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={preferences.reducedMotion ? undefined : { opacity: 0, y: -3 }}
                   transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                 >
                   {renderView()}
                 </motion.div>
-              </AnimatePresence>
+
             </div>
           </main>
         </div>

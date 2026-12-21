@@ -14,7 +14,7 @@ import {useApp} from '../../context/AppContext';
 import type {Subject,ChapterItem,TopicItem,UnitItem} from '../../types/studyflow';
 import {groupedChapters,stripSyllabusNumberPrefix as clean} from '../../utils/syllabusHierarchy';
 import {SyllabusDeepImportModal} from '../../notes/SyllabusDeepImportModal';
-import {chapterStatus} from './ChapterEntry';
+import {chapterStatus,useBulkConfidence,confidenceLevels} from './ChapterEntry';
 import '@fontsource/noto-sans-sinhala/sinhala-400.css';
 import '@fontsource/noto-sans-sinhala/sinhala-600.css';
 import './syllabus.css';
@@ -31,10 +31,10 @@ type Node={id:string;unit:UnitItem;ch?:ChapterItem;topic?:TopicItem;name:string;
 const headings={expand:'',name:'Units & chapters',status:'Status',chapters:'Chapters',topics:'Topics',progress:'Progress',rating:'Confidence',actions:'Actions'};
 type Key=keyof typeof headings;
 const keys=Object.keys(headings) as Key[];
-const widths=[62,310,138,78,76,146,110,74];
+const widths=[62,310,138,78,76,150,110,74];
 const columns:ColumnDef<Node>[]=keys.map((id,i)=>({id,header:headings[id],size:widths[i],minSize:id==='name'?170:widths[i]-6,maxSize:id==='name'?900:widths[i]+110,enableResizing:!['actions','expand'].includes(id)}));
 const statuses={'Not started':Circle,'In progress':CircleDashed,Completed:CircleCheck,'Needs revision':RotateCcw};
-const levels=['Unrated','Very weak','Weak','Moderate','Confident','Mastered'];
+const levels=['Unrated',...confidenceLevels];
 const colors=['var(--quiet)','#e65b61','#ef873d','#d5a326','#16a8a0','#12a877'];
 const filterOptions={Status:Object.keys(statuses),Confidence:levels,Completion:['Incomplete','Complete','No topics'],Revision:['Needs revision','No revision needed']};
 const empty={Status:'',Confidence:'',Completion:'',Revision:''};
@@ -50,7 +50,7 @@ function measure(topics:TopicItem[]){
 function Scale({value,set}:{value:number;set?:(v:number)=>void}){
  const [preview,hover]=useState(0);
  const level=preview||Math.round(value);
- return <div className="sy-scale" onMouseLeave={()=>hover(0)} title={value?value+'/5 · '+levels[Math.round(value)]:'Unrated'}>
+ return <div className="sy-scale" aria-label={value?'Confidence '+value+' of 5 · '+levels[Math.round(value)]:'Confidence unrated'} role="group" onMouseLeave={()=>hover(0)} title={value?value+'/5 · '+levels[Math.round(value)]:'Unrated'}>
   {levels.slice(1).map((label,i)=>{
    const segment=<i style={{background:i<level?colors[level]:undefined}}/>;
    return set?<button key={label} aria-label={label+', '+(i+1)+' of 5'} title={label+' · '+(i+1)+'/5'}
@@ -69,7 +69,7 @@ function field(label:string,options:string[],value:string,change:(v:string)=>voi
  return <label key={label}>{label}<select aria-label={label} value={value} onChange={e=>change(e.target.value)}><option value="">All</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>;
 }
 
- const visibleColumns=(width:number)=>({status:width>=725,chapters:width>=1080,topics:width>=600,rating:width>=885,progress:width>=465});
+ const visibleColumns=(width:number)=>({status:width>=725,chapters:false,topics:width>=600,rating:width>=885,progress:width>=465});
 
 function useTableWidth(override?:number){
  const [width,resize]=useState(1000);
@@ -93,7 +93,7 @@ function TableFrame({table,width,sort,desc,sortBy,library,children}:{
   const sortable=k in sorts;
   const Icon=sort===k?desc?ArrowDown:ArrowUp:ArrowUpDown;
   return sortable?<button className="sy-sort" data-active={sort===k} title="Sort chapters within units"
-    onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{library&&k==="name"?"Subjects & chapters":headings[k]}<Icon/></button>:headings[k];
+    onClick={()=>sort===k&&desc?sortBy('order'):sortBy(k as Sort,k===sort)}>{headings[k]}<Icon/></button>:headings[k];
  }
  return <div className="sy-frame" style={{overflowX:secondary+(sizing.name||205)>width?'auto':undefined}}><Table className="sy-table" style={{minWidth:secondary+Math.min(width<465?130:190,width/2),width:sizing.name?secondary+sizing.name:'100%'}}>
   <colgroup>{cols.map(c=><col key={c.id} style={{width:c.id==='name'?undefined:c.getSize()}}/>)}</colgroup>
@@ -132,6 +132,8 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
  const [visible,visibility]=useState<VisibilityState>({});
  const [importing,showImport]=useState(false);
  const [draft,setDraft]=useState<{kind:'topic'|'unit'|'rename'|'card';node?:Node}|null>(null);
+ const {apply,undo}=useBulkConfidence(sub);
+ const [batch,setBatch]=useState<{ch:ChapterItem;value:number}|null>(null);
  const [danger,confirm]=useState<Node|null>(null);
  const [selected,select]=useState<string[]>([]);
  const [drag,dragging]=useState<Node|null>(null);
@@ -219,11 +221,12 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
    app.editSyllabus(sub.id,s=>({...s,chapters:[...s.chapters,copy]}))}
  }
  function topicTask(n:Node){
-  app.addTask({title:n.name,subjectId:sub.id,topicId:n.topic!.id,dueDate:'',dueLabel:'',priority:'medium',status:'todo',estimatedMinutes:0,description:'',subtasks:[]});
+  app.setTopicDraft({title:n.name,subjectId:sub.id,topicId:n.topic!.id});
+  app.setActiveModal('create_task');
  }
  function note(n:Node){
   app.createNote(sub.id,'fld-all',{title:n.name,syllabusLinks:n.topic?{topicIds:[n.topic.id]}:n.ch?{chapterIds:[n.ch.id]}:{unitIds:[n.unit.id]}});
-  app.setNotesSyllabusScope({subjectId:sub.id,unitId:n.unit.id,chapterId:n.ch?.id});location.hash='notes';
+  app.setNotesSyllabusScope({subjectId:sub.id,unitId:n.unit.id,chapterId:n.ch?.id});app.setRoute('notes');
  }
  function exportFile(){
   const url=URL.createObjectURL(new Blob([JSON.stringify({name:sub.name,units:groups},null,2)],{type:'application/json'}));
@@ -250,7 +253,7 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
    <ActionMenu label={title+' actions for '+n.name}>
     {ch&&!topic&&item(measure(n.topics).progress===100?'Review chapter':'Study chapter',()=>open(ch.id))}
     {topic&&item('Create task',()=>topicTask(n))}
-    {!ch&&item('View unit notes',()=>{app.setNotesSyllabusScope({subjectId:sub.id,unitId:unit.id});location.hash='notes'})}
+    {!ch&&item('View unit notes',()=>{app.setNotesSyllabusScope({subjectId:sub.id,unitId:unit.id});app.setRoute('notes')})}
     {item('Create note',()=>note(n))}
     {topic&&item('Create flashcard',()=>setDraft({kind:'card',node:n}))}
     <Menu.Separator/>
@@ -316,7 +319,9 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
    case 'topics':return topic?null:<span className="sy-count">{m.done}/{m.total}</span>;
    case 'progress':return topic?null:!m.total?'—':<div className="sy-meter" title={m.done+' of '+m.total+' topics completed · '+(m.total-m.done)+' remaining'} data-complete={m.progress===100}>
     <Progress value={m.progress} aria-label={n.name+' completion'}/><span>{m.progress}%</span></div>;
-   case 'rating':return m.total?<Scale value={m.rating} set={ch?v=>updateTopics(n,ts=>ts.map(t=>!topic||t.id===topic.id?{...t,confidence:v,confidenceSet:true}:t)):undefined}/>:<small>Unrated</small>;
+   case 'rating':return m.total?<div role="group" aria-label={topic?'Topic confidence':`Average confidence ${m.rating}/5`}>
+    <Scale value={m.rating} set={ch?v=>topic?updateTopics(n,ts=>ts.map(t=>t.id===topic.id?{...t,confidence:v,confidenceSet:true}:t)):setBatch({ch,value:v}):undefined}/>
+   </div>:<small>Unrated</small>;
    case 'actions':return actions(n);
   }
  }
@@ -379,6 +384,17 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
    <button onClick={()=>select([])}>Clear selection</button>
   </div>;
  const dialogs=<>
+  {batch&&<WorkDialog label="Set chapter confidence" onDismiss={()=>setBatch(null)}>
+   <div className="p-5 space-y-4">
+    <h2>Set all {batch.ch.topics.length} topics to {levels[batch.value]} ({batch.value}/5)?</h2>
+    <p>This replaces individual confidence ratings in “{batch.ch.title}”. Completion stays unchanged.</p>
+    <div className="flex justify-end gap-2">
+      <Button variant="outline" autoFocus onClick={()=>setBatch(null)}>Cancel</Button>
+      <Button onClick={()=>{apply(batch.ch,batch.value);setBatch(null)}}>Set all {batch.ch.topics.length} topics</Button>
+    </div>
+   </div>
+  </WorkDialog>}
+  {undo&&createPortal(<div className="work sy-undo">{undo}</div>,document.body)}
   {draft?.kind==='card'&&draft.node&&<WorkDialog label="Create flashcard" onDismiss={()=>setDraft(null)}>
     <form className="sy-cardform" onSubmit={e=>{
      e.preventDefault();const data=new FormData(e.currentTarget),n=draft.node!;
@@ -424,7 +440,7 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
     {library.subjectOpen&&bulk&&<TableRow><TableCell colSpan={cols.length}>{bulk}</TableCell></TableRow>}
    </TableBody>
    {library.subjectOpen&&bodies}
-   {(danger||draft?.kind==='card')&&createPortal(dialogs,document.body)}
+   {(danger||batch||undo||draft?.kind==='card')&&createPortal(dialogs,document.body)}
   </>;
  }
  return <div ref={wrap} className="sy-work" data-dense={dense} data-selecting={!!chosen.length}>
@@ -441,10 +457,10 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
     <Button variant="outline" size="sm" className="sy-expand" disabled={!tree.length} aria-label={collapsed?'Expand all':'Collapse all'} title={collapsed?'Expand all':'Collapse all'} onClick={()=>change(collapsed?unitsOpen:{})}>{collapsed?<UnfoldVertical/>:<FoldVertical/>}<span>{collapsed?'Expand all':'Collapse all'}</span></Button>
     {options}
     <div className="sy-split">
-     <Button size="sm" onClick={()=>groups.some(g=>!g.unit.archived)?add():setDraft({kind:'unit'})}><Plus/>{groups.some(g=>!g.unit.archived)?'Add Chapter':'Add Unit'}</Button>
+     <Button size="sm" onClick={()=>groups.some(g=>!g.unit.archived)?add():setDraft({kind:'unit'})}><Plus/>{groups.some(g=>!g.unit.archived)?'New chapter':'New unit'}</Button>
      <ActionMenu label="More creation options" trigger={<Button size="sm" aria-label="More creation options"><ChevronDown/></Button>}>
-      <Menu.Item onSelect={()=>setDraft({kind:'unit'})}><Plus/>Add Unit</Menu.Item>
-      <Menu.Item disabled={!groups.some(g=>!g.unit.archived)} onSelect={()=>add()}><Files/>Add Chapter</Menu.Item>
+      <Menu.Item onSelect={()=>setDraft({kind:'unit'})}><Plus/>New unit</Menu.Item>
+      <Menu.Item disabled={!groups.some(g=>!g.unit.archived)} onSelect={()=>add()}><Files/>New chapter</Menu.Item>
      </ActionMenu>
     </div>
     <ActionMenu label="Syllabus actions">

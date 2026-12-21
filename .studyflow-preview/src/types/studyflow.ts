@@ -299,6 +299,7 @@ export interface FlashcardDeck {
 }
 
 export interface ExamItem {
+  subjectIds?: string[];
   id: string;
   title: string;
   subjectId: string;
@@ -341,6 +342,7 @@ export interface PracticeQuiz {
   sourceNoteId?: string;
   sourceSection?: string;
   attempts?: PracticeAttempt[];
+  draft?: { id:string; deadline:number; position:number; answers:Record<string,string> };
   id: string;
   title: string;
   subjectId: string;

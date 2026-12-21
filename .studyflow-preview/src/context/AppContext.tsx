@@ -286,6 +286,10 @@ interface AppContextValue {
   setMobileNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  topicDraft: {subjectId:string;topicId:string;title:string}|null;
+  setTopicDraft: (value:AppContextValue['topicDraft'])=>void;
+  cardDraftDeck:string;
+  setCardDraftDeck:(id:string)=>void;
   examDraftSubject: string;
   setExamDraftSubject: (id: string) => void;
   activeModal: ActiveModalType;
@@ -374,6 +378,7 @@ interface AppContextValue {
   flashcards: FlashcardItem[];
   addFlashcard: (card: Omit<FlashcardItem, 'id' | 'intervalDays' | 'easeFactor' | 'dueToday' | 'mastery'>) => void;
   importFlashcardsBulk: (deckId: string, cards: Array<{ front: string; back: string; hint?: string }>) => number;
+  undoReview: (epoch: number | undefined) => boolean;
   reviewFlashcard: (card: FlashcardItem, rating: ReviewRating, epoch: number | undefined) => boolean;
 
   exams: ExamItem[];
@@ -386,6 +391,7 @@ interface AppContextValue {
   addQuiz: (quiz:PracticeQuiz) => void;
   deleteQuiz: (id: string) => void;
   updateQuizQuestionExplanation: (quizId: string, questionId: string, explanation: string) => void;
+  saveTestDraft: (quizId:string,draft:PracticeQuiz['draft'])=>void;
   recordQuizScore: (quizId: string, attempt: PracticeAttempt) => void;
 
   studyLabLaunch: StudyLabLaunchState | null;
@@ -594,6 +600,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [topicDraft,setTopicDraft]=useState<AppContextValue['topicDraft']>(null);
+  const [cardDraftDeck,setCardDraftDeck]=useState('');
   const [examDraftSubject, setExamDraftSubject] = useState('');
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [studyLabLaunch, setStudyLabLaunch] = useState<StudyLabLaunchState | null>(null);
@@ -663,7 +671,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const setCardReviews = useCallback((history: Record<string, number>) => {
     dispatchFlashcardUpdate(current => ({ ...current, history }));
   }, [dispatchFlashcardUpdate]);
-  const [exams, setExams] = useState<ExamItem[]>(initial?.exams ?? (!demo ? [] : INITIAL_EXAMS));
+  const [exams, setExams] = useState<ExamItem[]>(()=> (initial?.exams ?? (!demo ? [] : INITIAL_EXAMS)).map(exam=>
+    exam.id==='ex-1795616278426' && !exam.subjectIds && exam.syllabusTopics?.length===2 &&
+    exam.syllabusTopics[0]==='Core Lectures' && exam.syllabusTopics[1]==='Problem Sets'
+      ? {...exam,syllabusTopics:[]} : exam));
   const [quizzes, setQuizzes] = useState<PracticeQuiz[]>(initial?.quizzes ?? (!demo ? [] : INITIAL_QUIZZES));
   const [achievements, setAchievements] = useState(initial?.achievements);
   const [committedAwards, setCommittedAwards] = useState(initial?.achievements);
@@ -1302,7 +1313,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     void saveWorkspace().catch(() => {});
   }
 
-  useEffect(autosave, [saveWorkspace]);
+  // Enqueue site writes before the new UI is painted. Keep the existing
+  // asynchronous save path for desktop, demo and reviewed fixtures.
+  useLayoutEffect(()=>{if(browserUserId)autosave()},[browserUserId,saveWorkspace]);
+  useEffect(()=>{if(!browserUserId)autosave()},[browserUserId,saveWorkspace]);
 
   const saveReviewedNoteFixture = useCallback((request: ReviewedNoteFixtureRequest): Promise<ReviewedNoteFixtureOutcome> => {
     // Copy plain intent synchronously: a queued turn must not read mutable props.
@@ -2870,7 +2884,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       setFolders(prev => unassignSubject(prev, subjectId));
       setDecks(prev => unassignSubject(prev, subjectId));
       setQuizzes(prev => unassignSubject(prev, subjectId));
-      setExams(prev => unassignSubject(prev, subjectId));
+      setExams(prev=>prev.map(exam=>{
+        const ids=exam.subjectIds??[exam.subjectId];
+        if(!ids.includes(subjectId))return exam;
+        const subjectIds=ids.filter(id=>id!==subjectId);
+        return {...exam,subjectIds,subjectId:subjectIds[0]??''};
+      }));
       setFocusHistory(prev => unassignSubject(prev, subjectId));
       setFocusTimer(prev => prev.subjectId === subjectId ? { ...prev, subjectId: '' } : prev);
       setArchive(prev => removeLegacySubject(prev, subjectId));
@@ -3507,6 +3526,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     [pushToast]
   );
 
+  // Only undo an unmodified review snapshot from this exact workspace.
+  const undoRecord = useRef<{before:FlashcardReviewData;after:typeof flashcardReview;epoch:number} | null>(null);
+  const undoReview = useCallback((epoch:number|undefined) => {
+    const record = undoRecord.current;
+    if (!record || record.epoch !== epoch || epoch !== taskWorkspaceEpochRef.current ||
+        !mountedWorkspaceRef.current || liveFixtureWorkspace.current !== workspace || workspaceReplacementRef.current ||
+        taskWorkspaceReplacingRef.current || record.after !== latestFlashcardReview.current ||
+        record.after.settled !== issuedFlashcardUpdates.current) return false;
+    undoRecord.current = null;
+    flushSync(()=>dispatchFlashcardUpdate(current=>current===record.after ? record.before : current));
+    return latestFlashcardReview.current.cards===record.before.cards;
+  },[workspace,dispatchFlashcardUpdate]);
+
   const reviewFlashcard = useCallback((card: FlashcardItem, rating: ReviewRating, epoch: number | undefined) => {
     const ownsReview = () => epoch !== undefined && mountedWorkspaceRef.current &&
       liveFixtureWorkspace.current === workspace && !workspaceReplacementRef.current &&
@@ -3520,7 +3552,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       !demo && Boolean(workspace && (desktop || browserUserId)));
     if (!next) return false;
     flushSync(() => dispatchFlashcardUpdate(current => ownsReview() && current === baseline ? next : current));
-    return latestFlashcardReview.current.cards === next.cards;
+    if (latestFlashcardReview.current.cards !== next.cards || epoch===undefined) return false;
+    undoRecord.current={before:baseline,after:latestFlashcardReview.current,epoch};
+    return true;
   }, [workspace, desktop, browserUserId, demo, dispatchFlashcardUpdate]);
 
   // Exams mutations
@@ -3578,10 +3612,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setStudyLabLaunch(null);
   }, []);
 
+  const saveTestDraft = useCallback((id:string,draft:PracticeQuiz['draft'])=>{
+    setQuizzes(previous=>previous.map(q=>q.id===id ? {...q,draft} : q));
+  },[]);
   const recordQuizScore = useCallback((quizId: string, attempt: PracticeAttempt) => {
     setQuizzes(previous => previous.map(quiz => {
-      if (quiz.id !== quizId) return quiz;
-      return { ...quiz, lastScore: attempt.score, attempts: [...(quiz.attempts ?? []), attempt] };
+      if (quiz.id !== quizId || quiz.attempts?.some(a=>a.id===attempt.id)) return quiz;
+      return { ...quiz, draft:undefined, lastScore: attempt.score, attempts: [...(quiz.attempts ?? []), attempt] };
     }));
     setXpPoints(points => points + 80);
   }, []);
@@ -4320,7 +4357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commandPaletteOpen,
         setCommandPaletteOpen,
         activeModal,
-        setActiveModal, examDraftSubject, setExamDraftSubject,
+        setActiveModal, topicDraft,setTopicDraft,cardDraftDeck,setCardDraftDeck,examDraftSubject, setExamDraftSubject,
         theme,
         setTheme,
         accentColor,
@@ -4400,7 +4437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           playSessionStartChime();
           pushToast('Flashcard deleted');
         },
-        reviewFlashcard,
+        reviewFlashcard, undoReview,
         exams,
         addExam, updateExam, deleteExam,
         quizzes,
@@ -4408,7 +4445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         updateQuizLinks: (id, subjectId, links) => setQuizzes(prev=>prev.map(quiz=>quiz.id===id?{...quiz,subjectId,syllabusLinks:sanitizeSyllabusLinks(subjects.find(s=>s.id===subjectId),links)}:quiz)),
         deleteQuiz,
         updateQuizQuestionExplanation,
-        recordQuizScore,
+        recordQuizScore, saveTestDraft,
         studyLabLaunch,
         openStudyLab,
         clearStudyLabLaunch,
