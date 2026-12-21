@@ -44,6 +44,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private inner class AndroidUpdates {
+        @JavascriptInterface
+        fun installed(): String = JSONObject()
+            .put("packageName", packageName)
+            .put("versionCode", BuildConfig.VERSION_CODE)
+            .put("versionName", BuildConfig.VERSION_NAME)
+            .put("channel", if (BuildConfig.DEBUG) "preview" else "production")
+            .put("sdk", android.os.Build.VERSION.SDK_INT)
+            .put("origin", BuildConfig.ANDROID_UPDATE_ORIGIN)
+            .toString()
+
+        @JavascriptInterface
+        fun openStore() = runOnUiThread {
+            val listing = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
+                .setPackage("com.android.vending")
+            try {
+                startActivity(listing)
+            } catch (_: Exception) {
+                emit("store-unavailable", JSONObject())
+            }
+        }
+    }
+
     private inner class WidgetBridge {
         @JavascriptInterface
         fun update(snapshot: String) {
@@ -193,7 +216,11 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
+            if (packageName.endsWith(".connectedpilot")) {
+                addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
+            } else {
+                addJavascriptInterface(AndroidUpdates(), "AndroidUpdates")
+            }
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
             addJavascriptInterface(UsageBridge(), "StudyFlowUsage")
             addJavascriptInterface(DisplayBridge(this@MainActivity), "StudyFlowDisplay")

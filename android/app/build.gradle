@@ -5,6 +5,14 @@ plugins {
 
 def connectedPilot = providers.gradleProperty("connectedPilot").orNull == "true"
 
+def mobileOrigin = { property ->
+    def value = providers.gradleProperty(property).orElse("").get()
+    if (value && !(value ==~ /https:\/\/[a-z0-9.-]+/)) {
+        throw new GradleException("Expected a dedicated HTTPS origin for " + property)
+    }
+    return '"' + value + '"'
+}
+
 android {
     namespace = "io.github.gaganaweerakoon.studyflow"
     compileSdk = 35
@@ -19,7 +27,11 @@ android {
 
     buildFeatures { buildConfig = true }
     buildTypes {
+        release {
+            buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowProductionOrigin")
+        }
         debug {
+            buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowPreviewOrigin")
             applicationIdSuffix = connectedPilot ? ".connectedpilot" : ".mobilepreview4"
             versionNameSuffix = "-preview"
         }

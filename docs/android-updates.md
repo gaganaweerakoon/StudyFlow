@@ -1,0 +1,19 @@
+# Android update distribution
+
+Regular installations have no feed by default. The Android workflows build preview artifacts only. A branch or a CI artifact is insufficient. No background polling is enabled.
+
+1. Register each supported package with Google Play, including a distinct preview listing if preview updates are needed. Use compatible signing keys for successive installs. Ephemeral CI debug signatures cannot upgrade via Play. Leave those builds unconfigured. Publish a compatible bundle to the intended track and wait for availability before updating its metadata.
+2. Set the Gradle property `studyflowPreviewOrigin` or `studyflowProductionOrigin` at build time to a trusted lowercase HTTPS origin dedicated to Android, with no trailing slash, path or port. Host the corresponding static file at `/android/preview.json` or `/android/production.json`. Permit credential-free GET from https://appassets.androidplatform.net via CORS, without redirects. Keep metadata small (under 32 KiB).
+3. Supply the exact installed application ID, channel and Play listing. Use the release's actual increasing integer version code, minimum supported API, version name and plain-text changes. Example format for production (illustrative, no live listing implied)
+
+```json
+{
+  "platform": "android", "channel": "production",
+  "packageName": "io.github.gaganaweerakoon.studyflow",
+  "versionCode": 6, "versionName": "2.0.0", "minSdk": 26,
+  "notes": "Release notes here",
+  "store": "https://play.google.com/store/apps/details?id=io.github.gaganaweerakoon.studyflow"
+}
+```
+
+Preview uses the .mobilepreview4 suffix in both package and listing. Check manually in Settings → Updates & About. The only handoff is to the installed Play Store for the app's own package. Play handles final device eligibility, signature checks and user consent. No sideload, alternate URL or desktop fallback is supported.
