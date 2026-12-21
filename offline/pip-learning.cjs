@@ -201,6 +201,11 @@ async function main() {
     const read = () => page.evaluate(() => JSON.parse(localStorage.workspace).data);
     page.on('dialog', (d) => d.accept());
     await click('AI Assistant');
+    if (process.env.PIP_PRODUCTION) {
+      await require('../tests/pip/production/shell.cjs')({page,click,read,assert});
+      assert.deepEqual(errors, []);
+      return;
+    }
     await click('Study Tools');
     const dlg = page.locator('dialog.pip-study');
     const mat = dlg.getByRole('textbox', { name: 'Study material', exact: true });

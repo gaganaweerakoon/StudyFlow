@@ -1338,7 +1338,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               timezone={assistant.settings.timezone}
               intent={assistant.todayView}
               paused={
-                !assistant.includeContext ||
+                !assistant.includeContext || !assistant.pipPrivacy.study ||
                 assistant.draftMentions.dismissedChannels.some((channel) =>
                   ['calendar', 'tasks', 'syllabus', 'focus'].includes(channel),
                 )

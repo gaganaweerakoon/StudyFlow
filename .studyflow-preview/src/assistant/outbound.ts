@@ -44,10 +44,11 @@ export function studyProjection(
     { ...options, excludedChannels: [...(options.excludedChannels ?? []), 'notes'] });
 }
 
-export function savedPreferences(app: Workspace, settings: AssistantSettings, prompt: string) {
+export function savedPreferences(app: Workspace, settings: AssistantSettings, prompt: string, subjectPreference?:string) {
   const relevant = relevantPreferences(prompt, enabledMemory(app.preferences));
   const fields = { ...Object.fromEntries(Object.entries(relevant).map(([name,value]) => [name,clean(value)])),
-    language: settings.language && clean(settings.language), tone: settings.tone };
+    ...(subjectPreference ? { subjectPreference: clean(subjectPreference) } : {}),
+    language: !subjectPreference && settings.language ? clean(settings.language) : undefined, tone: settings.tone };
   const text = JSON.stringify(fields);
   return text === '{}' ? '' : text;
 }

@@ -38,7 +38,7 @@ import {
   type ReplyLimit,
 } from './protocol';
 import { responseTones, type ResponseTone } from './responsePreferences';
-import { memoryFields } from './studyPreferences';
+import { liveFact, subjectKey, memoryFields } from './studyPreferences';
 import {
   computeRateLimitSnapshot,
   filterUsageEntries,
@@ -222,14 +222,19 @@ function ProviderSettings() {
 }
 
 export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}={}) {
-  const { preferences, updatePreferences } = useApp();
+  const { preferences, subjects, updatePreferences } = useApp();
   const assistant = useAssistant();
   const { settings, usage } = assistant;
   const desktop = isTauri();
   const [usageModalOpen, setUsageModalOpen] = useState(false);
   const [usageModalTab, setUsageModalTab] = useState<UsageModalTab>('requests');
+  const subjectPreferences = subjects.flatMap(subject => {
+    const field = subjectKey(assistant.learningScope, subject.id);
+    const value = preferences.pipMemory?.[field];
+    return typeof value === 'string' && value ? [{ field, value, subject }] : [];
+  });
   const [memoryExpanded, setMemoryExpanded] = useState(() =>
-    memoryFields.some((field) => Boolean(preferences.pipMemory?.[field.key]?.trim())),
+    subjectPreferences.length > 0 || memoryFields.some((field) => Boolean(preferences.pipMemory?.[field.key]?.trim())),
   );
 
   const weeklyTotals = useMemo(
@@ -615,7 +620,7 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
               <Brain className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
               <span>What Pip Remembers</span>
               <span className="text-[11.5px] font-normal font-mono-num tabular-nums text-[var(--text-muted)]">
-                · {savedMemoryCount} / {memoryFields.length} saved
+                · {savedMemoryCount + subjectPreferences.length} saved
               </span>
             </div>
             <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
@@ -638,6 +643,20 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
             <p className="text-xs text-[var(--text-secondary)]">
               Ask Pip to remember a preference and confirm the update. You can also use <code>/remember field: preference</code> or <code>/forget field</code>.
             </p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Include a subject’s full name to save a preference just for that subject. A request for this answer takes priority.
+              Removing a preference leaves earlier chats and local backups intact.
+            </p>
+            {subjectPreferences.map(({field, value, subject}) => <div key={field} className="space-y-1 text-sm">
+              <strong>{subject.name}</strong>
+              <p className="break-words">{value}</p>
+              <button type="button" className="pip-action-link" onClick={() => {
+                if (!window.confirm('Forget the preference for ' + subject.name + '?')) return;
+                const memory = { ...preferences.pipMemory };
+                delete memory[field];
+                updatePreferences({ pipMemory: memory });
+              }}>Forget preference for {subject.name}</button>
+            </div>)}
             {memoryFields.map((field) => {
               const currentValue = preferences.pipMemory?.[field.key] ?? '';
               return (
@@ -653,6 +672,7 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
                       <button
                         type="button"
                         onClick={() => {
+                          if (!window.confirm('Forget ' + field.label + '?')) return;
                           const memory = { ...preferences.pipMemory };
                           delete memory[field.key];
                           updatePreferences({ pipMemory: memory });
@@ -669,15 +689,25 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
                     type="text"
                     maxLength={300}
                     placeholder={field.example}
-                    value={currentValue}
-                    onChange={(event) =>
-                      updatePreferences({
-                        pipMemory: {
-                          ...preferences.pipMemory,
-                          [field.key]: event.target.value,
-                        },
-                      })
-                    }
+                    key={currentValue}
+                    defaultValue={currentValue}
+                    onBlur={event => {
+                      const value = event.currentTarget.value.trim();
+                      if (value === currentValue) return;
+                      if (liveFact(value)) {
+                        window.alert('Keep changing deadlines, status and progress in the workspace.');
+                        event.currentTarget.value = currentValue;
+                        return;
+                      }
+                      if (!window.confirm('Update ' + field.label + '?\n' + (value || 'Remove preference'))) {
+                        event.currentTarget.value = currentValue;
+                        return;
+                      }
+                      const memory = { ...preferences.pipMemory };
+                      if (value) memory[field.key] = value;
+                      else delete memory[field.key];
+                      updatePreferences({ pipMemory: memory });
+                    }}
                     className="w-full px-3 py-2 rounded-lg text-[13px] outline-none focus:ring-1 focus:ring-[var(--accent)]"
                     style={{
                       backgroundColor: 'var(--bg-surface-subtle)',

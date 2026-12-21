@@ -208,3 +208,21 @@ test('restored workspace rejects old approval, permits fresh revision after SQLi
   await assert.rejects(createSqliteExport(newer, wasm));
   await assert.rejects(createSqliteExport({ ...old, previousWorkspace: newer }, wasm));
 });
+
+test('local preference round trip through reopened SQLite, old backup and cloud isolation', async () => {
+  const saved = workspace();
+  const memory = { general: 'Check units', 'subject:profile:chem': 'Explain in Sinhala' };
+  saved.preferences = { pipMemoryEnabled: true, pipMemory: memory };
+  const bytes = await createSqliteExport(saved, wasm);
+  const reopen = async data => (await inspectSqliteDatabaseBytes(data, 'synthetic.sqlite', { locateWasm: wasm })).workspace;
+  const recovered = await reopen(bytes);
+  assert.deepEqual(recovered.preferences.pipMemory, memory);
+  assert.deepEqual((await reopen(await createSqliteExport(recovered, wasm))).preferences.pipMemory, memory);
+  assert.equal((await reopen(await createSqliteExport(workspace(), wasm))).preferences.pipMemory, undefined);
+  const cloud = sanitizeWorkspaceForBackup(saved);
+  assert.ok(!JSON.stringify(cloud).includes('Explain in Sinhala'));
+  const other = { ...cloud, preferences: { ...cloud.preferences, pipMemory: { general: 'Other profile' } } };
+  assert.deepEqual(buildRestoredWorkspaceSnapshot(other, saved).preferences.pipMemory, memory);
+  await assert.rejects(reopen(bytes.slice(0, 80)));
+  assert.deepEqual((await reopen(bytes)).preferences.pipMemory, memory);
+});

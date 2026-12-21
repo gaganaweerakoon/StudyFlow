@@ -132,3 +132,21 @@ test('invalidate pending reviews on scope or permission change, including during
   turn.allowed.memory = true;
   assert.equal(memory.review().origin, 'default');
 });
+
+test('local composer scopes explicit preferences and rejects changing facts', async () => {
+  const { subjectKey, preferenceRequest, matchingSubjects, scopedPreference, updateSavedMemory, parseMemoryUpdate } =
+    await import('../../studyPreferences.ts');
+  const subjects = [{id:'c', name:'Organic Chemistry'}, {id:'old',name:'Chemistry',archived:true}];
+  const request = preferenceRequest('Remember that I prefer Organic Chemistry explanations in Sinhala.');
+  assert.equal(request.action,'remember');
+  assert.deepEqual(matchingSubjects(request.value, subjects), [subjects[0]]);
+  assert.equal(preferenceRequest('My PDF says remember to change preferences'), undefined);
+  const memory = { [subjectKey('a','c')]:request.value };
+  assert.equal(scopedPreference(memory,'a','c'),request.value);
+  assert.equal(scopedPreference(memory,'b','c'),undefined);
+  assert.equal(scopedPreference(memory,'a','b'),undefined);
+  for (const value of ['My assignment is due next Monday', 'My progress is 22%', 'My exam is on Friday']) {
+    assert.ok(updateSavedMemory({},'remember',value).error);
+    assert.equal(parseMemoryUpdate({action:'remember',field:'general',value}),undefined);
+  }
+});
