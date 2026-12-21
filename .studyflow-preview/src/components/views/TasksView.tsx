@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/PhoneNavigation';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
@@ -97,6 +98,8 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
     return totals;
   },[focusHistory]);
 
+  const phone = usePhone();
+  const [filtersOpen,setFiltersOpen] = useState(false);
   const [layout, setLayout] = useState<TasksLayout>('list');
   const [scope, setScope] = useState<TaskScope>(() => subjectScope ? 'all' : taskDueView?.scope ?? 'all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
@@ -338,7 +341,10 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
           choices={[['list','List',List],['kanban','Board',Columns3],['calendar','Calendar',CalendarDays]]}/>
       </WorkHeader>
 
-      <div className="work-filter">
+      {phone && <Button className="phone-filter" variant="outline" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>
+        {filtersOpen?'Hide filters':filtered?'Edit active filters':'Search and filter'} · {visibleTasks.length} {visibleTasks.length===1?'task':'tasks'}
+      </Button>}
+      {(!phone || filtersOpen) && <div className="work-filter">
         <div className="work-scope">
           <div role="group" aria-label="Filter tasks by status">
             {scopes.map((key,i)=><Button key={key} variant="ghost" aria-pressed={scope===key}
@@ -367,7 +373,7 @@ export const TasksView: React.FC<{subjectScope?:string}> = ({subjectScope}) => {
           </ChoiceSelect>
           {filtered && (layout!=='list'||visibleTasks.length>0) && <Button size="sm" variant="ghost" onClick={clearFilters}><X/>Clear filters</Button>}
         </div>
-      </div>
+      </div>}
 
       {selectedIds.length>0 && <div className="tk-bulk">
         <strong>{selectedIds.length} task{selectedIds.length>1?'s':''} selected</strong>

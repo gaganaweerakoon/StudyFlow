@@ -1,3 +1,4 @@
+import { PhoneNavigation, usePhone } from './PhoneNavigation';
 import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
 import {lazy,Suspense} from 'react';
@@ -36,6 +37,7 @@ const StudyLab=lazy(()=>import('../views/StudyLabView').then(m=>({default:m.Stud
 
 export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnboarding }) => {
   const { route, preferences, setRoute, updatePreferences, desktopSession } = useApp();
+  const phone = usePhone();
   const appearance = useWorkspaceAppearance();
   const { availableUpdate } = useUpdate();
   const caps = getEditionCapabilities();
@@ -118,8 +120,8 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
 
   return (
     <CalendarZoneContext.Provider value={calendar}>
-      <div {...appearance}>
-        <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />
+      <div {...appearance} data-screen={route}>
+        {!phone && <Sidebar updateAvailableVersion={availableUpdate?.version ?? null} />}
 
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
           <main ref={main}
@@ -158,10 +160,11 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
           </main>
         </div>
 
+        {phone && <PhoneNavigation gallery={hasGallery} />}
         <CommandPalette />
         <SessionStartBanner />
         <FloatingMiniTimer />
-        <FloatingAssistant />
+        {!phone && <FloatingAssistant />}
         <Celebration />
         <QuickModals />
         {caps.localBackupImport && <RecoveryDialog />}

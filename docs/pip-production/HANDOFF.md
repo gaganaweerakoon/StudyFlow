@@ -1,6 +1,6 @@
 # Integration handoff
 
-Review work/pip-production against main at cd651b0. All application changes through 5da4d8d are in the active desktop path. The remaining diff contains qualification material. Use the PR head and matching Windows run as the exact revision record. The [tracker](TRACKER.md) is the open work list. [Audit](AUDIT.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [results](TEST-RESULTS.md), [comparison](BENCHMARKS.md) and [release gates](RELEASE-READINESS.md) describe scope.
+Review work/pip-production against main at cd651b0. The active desktop path includes the phone layout described below. Use the PR head and matching Windows run as the exact revision record. The [tracker](TRACKER.md) is the open work list. [Audit](AUDIT.md), [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [results](TEST-RESULTS.md), [comparison](BENCHMARKS.md) and [release gates](RELEASE-READINESS.md) describe scope.
 
 ## Smoke test with a disposable profile
 
@@ -16,3 +16,9 @@ Review work/pip-production against main at cd651b0. All application changes thro
 No migration or signing changes. Before any device trial make a verified independent copy. On an uncertain save stop editing, reopen, compare revision, receipt and records, and avoid blind resubmission. Keep the original and newer snapshots separately. Test restoration on a disposable copy. An older client can discard newer fields on save. If integration later regresses, stop distribution and prepare a reviewed revert of the integration on a separate branch. Do not roll back student data automatically.
 
 Coordinator review is pending. Keep implementation items open. No merge or publication until separate authorization and successful device, privacy and quality checks.
+
+## Phone layout
+
+At 600 CSS pixels or less, use the bottom tabs for Home, Tasks, Pip and Focus. More opens search and the remaining destinations. The plus button in Pip opens study tools and source review. The header menu contains workspace controls and the companion inbox. Task filters expand on demand.
+
+Run the [production browser fixture](TEST-RESULTS.md) with a disposable profile. It checks the phone start screen and touch targets at 320, 360, 390 and 418 pixels wide, then exercises local study actions, chat history, navigation and filters. Check a real phone separately for virtual keyboard behavior, safe areas and screen reader navigation. The browser demo uses sample data and local storage. Native backup, credentials and live provider behavior require separate verification.

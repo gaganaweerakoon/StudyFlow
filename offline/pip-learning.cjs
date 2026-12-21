@@ -17,6 +17,7 @@ const server = createServer((req, res) => {
       '.mjs': 'application/javascript',
       '.css': 'text/css',
       '.wasm': 'application/wasm',
+      '.svg': 'image/svg+xml',
     }[path.extname(file)] || 'application/octet-stream',
   );
   fs.createReadStream(file).pipe(res);

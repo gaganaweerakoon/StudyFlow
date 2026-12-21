@@ -120,6 +120,10 @@ import {
 } from './components/PipChatPrimitives';
 import './assistant.css';
 import './chat.css';
+import { Clock3, Ellipsis, CalendarSync, MessageSquarePlus, MessagesSquare, SlidersHorizontal } from 'lucide-react';
+import { PhoneSheet, PipMark, usePhone } from '../components/shell/PhoneNavigation';
+import { PhoneStart } from './PhoneStart';
+import './phone.css';
 
 export { PetFace, pipState };
 
@@ -140,6 +144,9 @@ const StudyTools = lazy(() => import('./learning/StudyTools'));
 
 export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const floating = !!onClose;
+  const phone = usePhone() && !floating;
+  const [menu, setMenu] = useState<'tools'|'settings'>();
+  const closeMenu = () => setMenu(undefined);
   const [studyOpen, setStudyOpen] = useState<{ chat: string; reply?: string }>();
   const app = useApp();
   const { user, cloudProfile } = useAuth();
@@ -329,7 +336,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
   useEffect(() => {
     if (scroller.current && follow.current) {
-      scroller.current.scrollTop = scroller.current.scrollHeight;
+      scroller.current.scrollTop = assistant.active.messages.length ? scroller.current.scrollHeight : 0;
       setShowScrollBottom(false);
     }
   }, [assistant.active.messages, historyOpen]);
@@ -338,7 +345,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     follow.current = true;
     setEditingMessageId(null);
     setShowScrollBottom(false);
-    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+    if (scroller.current) scroller.current.scrollTop = assistant.active.messages.length ? scroller.current.scrollHeight : 0;
     fileRequest.current++;
     setProcessingLabel('');
     return () => {
@@ -969,6 +976,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     {icon:ChartNoAxesCombined, title:'Study progress', command:'/progress'},
     {icon:BookOpen, title:'Browse syllabus', command:'/syllabus'},
   ];
+  const study = () => setStudyOpen({ chat: assistant.activeId });
+  const review = () => assistant.setChatTopic(assistant.draft.trim().slice(0,600));
   const canRead = assistant.includeContext && assistant.pipPrivacy.study;
 
 
@@ -1002,7 +1011,57 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         </div>
       )}
 
-      {/* Minimal Airy Studio Header */}
+      {phone ? <>
+        <header className="phone-chat-header">
+          <div className="phone-brand"><PipMark/><div>
+            <h1>{isCompanionTab?'Companion':historyOpen?'Chats':petName}</h1>
+            <small>{assistant.active.temporary?'Temporary chat':!assistant.includeContext?'Workspace paused':localComposer?'On device':pipStatus}</small>
+          </div></div>
+          {!isCompanionTab && <>
+            <button type="button" aria-label="Toggle chat history" aria-expanded={historyOpen}
+              onClick={()=>setHistoryOpen(!historyOpen)}>{historyOpen?<X/>:<Clock3/>}</button>
+            <button type="button" aria-label="New chat" disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
+              onClick={()=>{setHistoryOpen(false);assistant.newChat()}}><MessageSquarePlus/></button>
+          </>}
+          <button type="button" aria-label="Chat options" aria-haspopup="dialog" onClick={()=>setMenu('settings')}><Ellipsis/></button>
+        </header>
+        {menu && <PhoneSheet title={menu==='tools'?'Add to chat':'Chat options'} close={closeMenu}>
+          <div className="sf-sheet-grid" onClick={e=>{if((e.target as HTMLElement).closest('button')) closeMenu()}}>
+            {menu==='settings' ? <>
+              <button type="button" onClick={()=>{
+                setHistoryOpen(false);
+                assistant.setPipTab(isCompanionTab?'study':'companion');
+                if (!isCompanionTab) assistant.markCompanionThreadRead();
+              }}><MessagesSquare/>{isCompanionTab?'Back to study chat':'Companion inbox'}</button>
+              {!isCompanionTab && <>
+                <button type="button" aria-pressed={assistant.includeContext} onClick={()=>assistant.setIncludeContext(!assistant.includeContext)}>
+                  <Layers/>Workspace {assistant.includeContext?'on':'off'}</button>
+                {!assistant.active.temporary && <button type="button" disabled={assistant.busy} onClick={()=>{setHistoryOpen(false);assistant.newTemporaryChat()}}>
+                  <ShieldCheck/>Temporary chat</button>}
+                {editionCaps.pipTodayBrief && <button type="button" onClick={()=>{setHistoryOpen(false);assistant.setTodayView('now')}}>
+                  <CalendarClock/>My day</button>}
+                <button type="button" aria-pressed={visualPanelOpen} onClick={toggleVisualWindow}><PanelRight/>Visual window</button>
+              </>}
+              <button type="button" onClick={assistant.openSettings}><SlidersHorizontal/>AI settings</button>
+              {configured && <select aria-label="Select Gemini chat model" disabled={assistant.busy} value={assistant.model}
+                onChange={e=>{const model=e.target.value;if(isModelId(model)) assistant.updateSettings({...assistant.settings,models:{...assistant.settings.models,gemini:model}})}}>
+                {GEMINI_CHAT_MODELS.map(m=><option key={m.id} value={m.id}>{m.label}{m.tier==='paid'?' (Paid)':''}</option>)}
+              </select>}
+            </> : <>
+              <button type="button" onClick={study}><BookOpen/>Study tools</button>
+              {assistant.evidence.materials.length>0 && <button type="button" onClick={review}><BookMarked/>Review sources</button>}
+              <button type="button" onClick={()=>{setNextScope(undefined);setForceSubjectPicker(false);setDismissedPopoverKey('');setMenuCursor({key:'',index:0});setBrowse(true);requestAnimationFrame(()=>input.current?.focus())}}>
+                <SquareSlash/>Commands</button>
+              <button type="button" onClick={()=>insertTriggerChar('@')}><AtSign/>Subject</button>
+              <button type="button" onClick={()=>insertTriggerChar('#')}><Hash/>Channel</button>
+              {configured && <button type="button" disabled={assistant.busy || processing || !assistant.available} onClick={()=>picker.current?.click()}>
+                <Paperclip/>Attach file</button>}
+              {editionCaps.localBackupImport && <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('studyflow:open-recovery'))}>
+                <CalendarSync/>Recover lesson</button>}
+            </>}
+          </div>
+        </PhoneSheet>}
+      </> : (
       <header className="pip-header">
         <div className="pip-header-id">
           {!isCompanionTab && (
@@ -1120,7 +1179,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             </>
           )}
         </div>
-      </header>
+      </header>)}
 
       <div className={`pip-chat-body${!isCompanionTab && historyOpen ? ' pip-history-open' : ''}`}>
         {/* Threads Sidebar */}
@@ -1385,7 +1444,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             }}
           >
             <div className="pip-messages-inner">
-              {!assistant.active.messages.length && (
+              {!assistant.active.messages.length && phone && <PhoneStart study={study} review={review}/>}
+              {!assistant.active.messages.length && !phone && (
                 <div className="pip-welcome">
                   <div className="pip-welcome-head">
                     <PetFace />
@@ -2196,6 +2256,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   </div>
                 )}
 
+                {phone && <button type="button" className="phone-add" aria-haspopup="dialog" aria-label="Add to chat" onClick={()=>setMenu('tools')}><Plus/></button>}
                 <textarea
                   ref={input}
                   aria-label={`Message ${petName}`}
@@ -2208,7 +2269,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : localComposer ? 'Ask about your work, or type @ for a subject…' : `Ask ${petName} anything…`
+                      : phone ? 'Ask '+petName+'…' : localComposer ? 'Ask about your work, or type @ for a subject…' : `Ask ${petName} anything…`
                   }
                   rows={1}
                   value={assistant.draft}
@@ -2502,7 +2563,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         )}
                       </PopoverContent>
                     </Popover>
-                    {configured && (
+                    {!phone && configured && (
                       <select
                         aria-label="Select Gemini chat model"
                         title="Select Gemini chat model"
