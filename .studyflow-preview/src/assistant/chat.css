@@ -184,3 +184,39 @@
  .pip-chat-floating .pip-header .pip-actions{flex-wrap:wrap;gap:3px}
  .pip-chat-floating .pip-header .pip-actions .pip-icon{width:25px}
 }
+
+dialog.pip-evidence {
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-floating);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.pip-evidence::backdrop { background: rgba(12,22,40,.45); }
+.pip-evidence header, .pip-evidence-pagination, .pip-evidence label {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-block:8px;
+}
+.pip-evidence h3, .pip-evidence header strong { font-size:16px; font-weight:650; }
+.pip-evidence :is(input[type=search], select, button) {
+  padding:6px 10px;
+  border:1px solid var(--border-subtle);
+  background:var(--bg-surface-subtle);
+  border-radius:8px;
+  color:inherit;
+  min-width:0;
+}
+.pip-evidence input[type=search] { flex:1; }
+.pip-evidence button, .pip-evidence summary { cursor:pointer; color:var(--accent); }
+.pip-evidence :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.pip-evidence .st-excerpts { max-height:36vh; overflow:auto; padding:4px; }
+.pip-evidence .st-excerpts > div, .pip-evidence blockquote {
+  padding:10px;
+  border-bottom:1px solid var(--border-subtle);
+  margin-block:6px;
+}
+.pip-evidence .st-excerpts label { justify-content:flex-start; cursor:pointer; }
+.pip-evidence p { color:var(--text-secondary); margin-block:8px; }

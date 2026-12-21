@@ -124,3 +124,13 @@ test('keyboard citation focus, hostile markup and narrow viewport', {
     assert.equal(await page.locator('dialog[open]').count(), 0);
   } finally { await browser.close(); }
 });
+
+test('an unchanged display timestamp cannot rebind a pin after an edit', () => {
+  const note = {id:'manual',title:'Manual',updatedAt:'Just now',content:'Tension'};
+  const review = open(note);
+  review.pins = select(review,'Tension',[note]).suggestions.map(p=>identity(p.key));
+  note.content = 'Completely different passage';
+  const result = select(review,'different',[note]);
+  assert.ok(result.gaps.length);
+  assert.equal(result.pins.length + result.suggestions.length,0);
+});

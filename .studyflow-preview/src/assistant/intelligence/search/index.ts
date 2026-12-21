@@ -16,6 +16,8 @@ export interface MemoryDatabase {
 
 export interface Options {
   method: 'exact' | 'bm25' | 'aliases';
+  // Discard with the review. Only read after the live gate and library checks.
+  vocabulary?: Map<string, string[]>;
   // A new private, in-memory SQLite connection per invocation. Never a workspace DB.
   open?: () => MemoryDatabase;
 }
@@ -29,7 +31,7 @@ const synonyms = new Map([
 ]);
 
 function tokens(text: string, aliases: boolean) {
-  const words = text.normalize('NFC').match(/[+−-]?\d+(?:\.\d+)?(?:[eE][+−-]?\d+)?|[\p{L}\p{M}\p{N}\u200c\u200d]+/gu) ?? [];
+  const words = text.normalize('NFC').match(/[+−-]?\d+(?:\.\d+)?(?:[eE][+−-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^[+−-]?\d+)?|[\p{L}\p{M}\p{N}\u200c\u200d]+/gu) ?? [];
   return words.map(word => {
     const key = /^[A-Z][a-z]{2,}$/.test(word) ? word.toLowerCase() : word;
     return aliases ? synonyms.get(key) ?? key : key;
@@ -92,11 +94,23 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   const pins = [...pages.values()].filter(p => p.ref.origin === 'pin');
   const candidates = [...pages.values()].filter(p => p.ref.origin === 'suggestion');
   const aliases = options.method === 'aliases';
-  const terms = [...new Set(tokens(query, aliases))];
+  // Question scaffolding alone cannot identify a passage. Preserve chemical
+  // case, negation, quantities, Sinhala vowel marks and superscript signs.
+  const words = tokens(query, aliases);
+  const terms = [...new Set(words.filter(w =>
+    !/^(?:a|an|the|what|where|which|when|why|how|is|are|was|were|do|does|did|of|to|in|on|and|for|from|my|this|that|it|please|can|you|explain|show|me|according|textbook|source|page|notes|eka)$/u.test(w)))];
   const required = terms.filter(protectedTerm);
-  const quantities = terms.length ? tokens(query, aliases).flatMap((value, i, all) =>
+  const quantities = terms.length ? words.flatMap((value, i, all) =>
     /\d/.test(value) && units.has(all[i + 1]) ? [[value, all[i + 1]]] : []) : [];
-  const rows = candidates.map(p => tokens(p.text, aliases));
+  const rows = candidates.map(p => {
+    if (!terms.length) return [];
+    const cache = options.method === 'exact' ? options.vocabulary : undefined;
+    const existing = cache?.get(p.text);
+    if (existing) return existing;
+    const row = tokens(p.text, aliases);
+    if (cache && cache.size < 512 && p.text.length <= 8192) cache.set(p.text, row);
+    return row;
+  });
   const exact = rows.map(words => {
     const set = new Set(words);
     return terms.filter(t => set.has(t)).length;
@@ -120,6 +134,6 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   });
   ranked.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   gate.check();
-  return { pins, missing, suggestions: ranked.slice(0, 3).map(r => r.page),
+  return { pins, missing, candidates, suggestions: ranked.slice(0, 3).map(r => r.page),
     fallback, manual: fallback || !ranked.length || !!missing.length };
 }

@@ -94,3 +94,12 @@ test('reviewed alias bridges Sinhala without editing evidence', () => {
   const result = search(gate(), library({ a: 'mass' }), [key('a')], 'ස්කන්ධය', { method: 'aliases', open });
   assert.equal(result.suggestions[0].text, 'mass');
 });
+
+test('query filler never matches on its own and signed exponents stay distinct', () => {
+  const docs = { a:'The amount is 10⁻² mg', b:'The amount is 10² mg', c:'The amount is 10^-2 mg' };
+  const find = query => ids(search(gate(), library(docs), Object.keys(docs).map(id=>key(id)),query).suggestions);
+  assert.deepEqual(find('10² mg'),['b']);
+  assert.deepEqual(find('10⁻² mg'),['a']);
+  assert.deepEqual(find('10^-2 mg'),['c']);
+  assert.deepEqual(find('What is the diameter?'),[]);
+});

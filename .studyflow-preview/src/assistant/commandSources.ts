@@ -24,7 +24,7 @@ export function commandReview(notes: NoteItem[], selection: CommandScope, explic
   previous: Review): Review {
   const documents = scopedNotes(notes, selection, explicitNoteId).map(choice);
   const keep = previous.documents.every(old =>
-    documents.some(d => d.id === old.id && d.revision === old.revision));
+    notes.some(n => old.matches?.(n) && documents.some(d => d.id === n.id)));
   return { ...(keep ? previous : emptyReview()), documents };
 }
 

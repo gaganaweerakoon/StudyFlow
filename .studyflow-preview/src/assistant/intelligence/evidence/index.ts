@@ -6,10 +6,31 @@ import { search } from '../search';
 
 export type Material = Pick<NoteItem, 'id' | 'updatedAt' | 'content' | 'pdf' | 'title'>;
 export type Mode = Request['mode'];
-export type Choice = { id: string; revision: string };
+export type Choice = { id: string; revision: string; matches(current: Material): boolean };
 export type Review = { documents: Choice[]; pins: string[]; mode: Mode };
 export const emptyReview = (): Review => ({ documents: [], pins: [], mode: 'source' });
-export const choice = (note: Material): Choice => ({ id: note.id, revision: note.updatedAt });
+// updatedAt can be a display string such as “Just now”. Bind the actual
+// extraction too. The local predicate never enters serialization or history.
+export function choice(note: Material): Choice {
+  const { id, content, title, updatedAt:revision } = note;
+  const pages = note.pdf?.pages?.map(({text,unreliableText,fontFamily}) => ({text,unreliableText,fontFamily}));
+  return { id, revision, matches(current) {
+    return current.id === id && current.updatedAt === revision && current.title === title &&
+      current.content === content && pages?.length === current.pdf?.pages?.length &&
+      (!pages || pages.every((page,i) => {
+        const live = current.pdf?.pages?.[i];
+        return live && live.text === page.text && live.unreliableText === page.unreliableText &&
+          live.fontFamily === page.fontFamily;
+      }));
+  }};
+}
+const vocabularies = new WeakMap<Review, Map<string,string[]>>();
+
+export function asksForEvidence(text:string, opened:boolean) {
+  if (text.length > 600 || /^\s*(?:remember|forget|delete|move|schedule|create|save|make|generate|add)\b/i.test(text)) return false;
+  return /\b(?:my|this|the|our|that|selected|these|those|both) (?:[\p{L}\p{M}-]+ ){0,2}(?:textbooks?|books?|notes?|pdfs?|passages?|sources?|documents?|marking schemes?|past papers?)\b|පෙළපොත|සටහන්වල/iu.test(text) ||
+    opened && /\b(?:quote|cite|passage|chapter|section|on page|according to|in it|what about|explain (?:this|that|it)|summari[sz]e|compare them)\b/i.test(text);
+}
 
 export function identity(key: PageKey) {
   return JSON.stringify([key.profile, key.id, key.revision, key.kind, key.pageIndex]);
@@ -22,9 +43,9 @@ export function selectEvidence(profile: string, materials: readonly Material[], 
   check();
   const selected = new Map<string, Material>();
   const missing: string[] = [];
-  for (const { id, revision } of review.documents) {
+  for (const { id, revision, matches: same } of review.documents) {
     const matches = materials.filter(m => m.id === id);
-    if (matches.length !== 1 || !revision?.trim() || matches[0].updatedAt !== revision) {
+    if (matches.length !== 1 || !revision?.trim() || !same?.(matches[0])) {
       missing.push('Source changed or unavailable. Reopen the current revision.');
     } else selected.set(id, matches[0]);
   }
@@ -61,16 +82,14 @@ export function selectEvidence(profile: string, materials: readonly Material[], 
     },
     page: () => undefined, reviewed: () => false,
   });
-  const ranked = search(gate, library, keys, topic);
+  const vocabulary = vocabularies.get(review) ?? new Map<string,string[]>();
+  vocabularies.set(review, vocabulary);
+  const { candidates, ...ranked } = search(gate, library, keys, topic, { method:'exact', vocabulary });
   const label = (key: PageKey) => selected.get(key.id)!.title +
     (key.kind === 'pdf' ? ' · page ' + (key.pageIndex + 1) : ' · note');
   for (const key of ranked.missing) missing.push(label(key) + ' · missing or unreliable text');
   const shown = new Set([...ranked.pins, ...ranked.suggestions].map(p => identity(p.key)));
-  const others = keys.flatMap(key => {
-    if (shown.has(identity(key))) return [];
-    const page = library.read(key);
-    return page?.status === 'ready' ? [page] : [];
-  });
+  const others = candidates.filter(page => !shown.has(identity(page.key)));
   check();
   return { ...ranked, others, label, gaps: missing };
 }

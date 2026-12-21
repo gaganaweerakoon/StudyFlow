@@ -1,5 +1,5 @@
 import { EvidenceDialog } from './intelligence/evidence/EvidencePanel';
-import { emptyReview, choice, identity, type Material, type Review } from './intelligence/evidence';
+import { asksForEvidence, emptyReview, choice, identity, type Material, type Review } from './intelligence/evidence';
 import type { startTurn } from './intelligence/controller/index.ts';
 type IntelligenceTurn = ReturnType<typeof startTurn> | null;
 import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
@@ -1605,6 +1605,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       active.scopeClearBoundary, skipScopeForTurn, activeExcluded);
     const direct = !generateImage && overridePrompt === undefined && !options && !attachments.length &&
       !active.messages.at(-1)?.pdfNoteQuestionId && !pendingNote.current && !typed.startsWith('/');
+    if (direct && asksForEvidence(typed, evidenceReview.documents.length > 0)) {
+      if (!notesAllowed && !evidenceFile) { setNotice(NOTES_OFF); return; }
+      setChatTopic(typed);
+      setNotice('');
+      setDraft('');
+      return;
+    }
     const namedSubjects = direct && !activeExcluded.includes('syllabus')
       ? matchingSubjects(typed, localWorkspace.subjects) : [];
     const subjectName = namedSubjects[0]?.name;
