@@ -54,6 +54,19 @@ export function ProgressCard({ initial }: { initial: CommandPart }) {
     }
   }
 
+  const comparison = useMemo(() => {
+    if (scope.subjectId) return [];
+    const counts = new Map<string, {done:number;total:number}>();
+    for (const task of app.tasks) {
+      const row = counts.get(task.subjectId) ?? {done:0,total:0};
+      row.total++;
+      if (task.status === 'done') row.done++;
+      counts.set(task.subjectId,row);
+    }
+    return visibleSubjects(app.subjects).map(s => ({id:s.id,name:s.name,...counts.get(s.id)}));
+  },[scope.subjectId,app.tasks,app.subjects]);
+  if (saved.error && choice === undefined || selectedId && !subject)
+    return <p role="status">This subject or chapter is no longer available. Choose a new scope.</p>;
   return <section className="pip-progress" aria-label="Study progress">
     <header>
       <div><strong>Study progress</strong>{saved.chapterPath && choice === undefined && <p>{saved.chapterPath}</p>}</div>
@@ -90,6 +103,12 @@ export function ProgressCard({ initial }: { initial: CommandPart }) {
     <Completion label="Syllabus topics" value={summary.completedTopics} total={summary.totalTopics} />
     <Completion label={scope.unitId ? 'Tasks in this subject' : 'Tasks'} value={summary.completedTasks} total={summary.totalTasks} />
     {summary.overdue > 0 && <p className="pip-progress-overdue">{summary.overdue} overdue {summary.overdue === 1 ? 'task' : 'tasks'}</p>}
+    {comparison.length > 1 && <details open>
+      <summary>Task completion by subject</summary>
+      {comparison.map(row => <Completion key={row.id} label={row.name}
+        value={row.done ?? 0} total={row.total ?? 0} text={row.total ? undefined : 'No tasks'} />)}
+      <small>Task completion tracks work done. Use independent practice to check understanding.</small>
+    </details>}
     <footer>
       <label>AI review
         <select aria-label="AI review focus" value={area} disabled={pending}

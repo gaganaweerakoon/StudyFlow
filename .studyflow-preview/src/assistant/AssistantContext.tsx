@@ -19,7 +19,7 @@ import {
   type SeriesSubjectApproved,
 } from './seriesSubjectProposal';
 import type { SyllabusScope } from '../utils/syllabusHierarchy';
-import { commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
+import { localRead, readBlocked, commandDisplay, commands, executeReadCommand, parseCommand, resolveCommandScope, scopeReferences, subjectOnlyReadScopeNotice, type CommandLink, type CommandPart } from './commands';
 import { commandSources, commandEvidence, commandReview, tutorInstructions } from './commandSources';
 import { inspectInteractiveReply, interactiveFallback, isolateMalformedInteractiveFence, repairInteractiveReply } from './interactiveReply';
 import { isExplicitMemoryInstruction, replyHistory } from './replyHistory';
@@ -1591,6 +1591,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let currentAttachments = activePrivacy.files
       ? (options?.overrideAttachments ?? (overridePrompt === undefined ? attachments : [])) : [];
     const localWorkspace = pipProjection(currentApp.current, activePrivacy);
+    if (activeExcluded.includes('flashcards')) localWorkspace.decks = [];
+    if (activeExcluded.includes('practice')) localWorkspace.quizzes = [];
     const activePinned = options?.turnContext?.pinnedMentions ?? (overridePrompt === undefined ? pinnedMentions : undefined);
     const canonical = generateImage
       ? {
@@ -1599,7 +1601,27 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           resolved: resolveInlineMentions('', localWorkspace.subjects),
         }
       : buildCanonicalCommandInput(typed, localWorkspace.subjects, activePinned);
-    const command = generateImage ? undefined : parseCommand(canonical.canonicalPrompt);
+    const previousRead = resolveLastReadScope(activePrivacy.history ? active.messages : [],
+      active.scopeClearBoundary, skipScopeForTurn, activeExcluded);
+    const direct = !generateImage && overridePrompt === undefined && !options && !attachments.length &&
+      !active.messages.at(-1)?.pdfNoteQuestionId && !pendingNote.current && !typed.startsWith('/');
+    const namedSubjects = direct && !activeExcluded.includes('syllabus')
+      ? matchingSubjects(typed, localWorkspace.subjects) : [];
+    const subjectName = namedSubjects[0]?.name;
+    const subjectAt = subjectName ? typed.toLowerCase().indexOf(subjectName.toLowerCase()) : -1;
+    const readText = subjectAt < 0 ? typed :
+      (typed.slice(0,subjectAt).replace(/(?:^|\s)(?:in|for)\s*$/i,' ') + typed.slice(subjectAt+subjectName!.length)).trim();
+    const natural = direct ? localRead(readText, previousRead) : undefined;
+    if (natural && namedSubjects.length > 1) {
+      setNotice('More than one subject matches. Choose the subject with @.');
+      return;
+    }
+    if (natural && namedSubjects.length === 1) natural.refs = scopeReferences({subjectId:namedSubjects[0].id});
+    const command = generateImage ? undefined : parseCommand(canonical.canonicalPrompt) ?? natural;
+    if (command && readBlocked(command.name, activeExcluded)) {
+      setNotice('This question needs workspace data that is currently excluded. Review the selected channels.');
+      return;
+    }
     const entry = command && commands[command.name];
     const resolvedBaseMsgs = resolveRegenerateBaseMessages(active.messages, options);
     if (resolvedBaseMsgs === null) {
@@ -1717,7 +1739,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       includeWorkspace,
       generateImage,
       excludedChannels: activeExcluded,
-      skipScopeForTurn: activeSkipScope,
+      skipScopeForTurn: activeSkipScope || Boolean(natural && /\ball (?:my )?subjects\b/i.test(typed)),
       command,
       commandAllowsScope: entry?.scope,
       inline,
@@ -2648,10 +2670,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
-    const blockedLocalRead =
-      meaning.workspaceRead &&
-      activeExcluded.includes('tasks') &&
-      (meaning.workspaceRead.command === 'due' || meaning.workspaceRead.command === 'tasks');
+    const blockedLocalRead = meaning.workspaceRead && (!activePrivacy.study ||
+      readBlocked(meaning.workspaceRead.command, activeExcluded));
+    if (blockedLocalRead) {
+      activeRequest.current = null;
+      setBusy(false);
+      finishCommand({ localCommand:true, text:'This read needs excluded workspace data. Check the selected channels.' });
+      return;
+    }
     if (!command && meaning.workspaceRead && !blockedLocalRead && !currentAttachments.length && !meaning.noteClarification) {
       const { command: name, subject, chapter, filter, followUp } = meaning.workspaceRead;
       const previous = followUp ? lastRead : undefined;
@@ -2662,7 +2688,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : subject ? [subject] : previous?.refs.length ? previous.refs : storedRefs;
       const part: CommandPart = { name, refs,
         instructions: filter ?? (previous?.name === name ? previous.instructions : '') };
-      const target = resolveCommandScope(part, currentApp.current.subjects);
+      const projected = pipProjection(currentApp.current, activePrivacy);
+      if (activeExcluded.includes('flashcards')) projected.decks = [];
+      if (activeExcluded.includes('practice')) projected.quizzes = [];
+      const target = resolveCommandScope(part, projected.subjects);
       activeRequest.current = null;
       setBusy(false);
       if (chapter && !subjectRef) {
@@ -2670,7 +2699,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return;
       }
       if (target.error !== undefined) { setNotice(target.error); return; }
-      const result = executeReadCommand(part, target, currentApp.current, requestClock(settings.timezone).date);
+      const result = executeReadCommand(part, target, projected, requestClock(settings.timezone).date);
       if ('error' in result) { setNotice(result.error); return; }
       finishCommand({ text: result.text, localCommand: true, commandLinks: result.links,
         readScope: { ...part, refs: scopeReferences(target.scope) } });

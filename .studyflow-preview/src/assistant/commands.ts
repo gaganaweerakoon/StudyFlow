@@ -303,3 +303,50 @@ export function isLocalCommand(text: string) {
   const part = parseCommand(text);
   return part !== undefined && (commands[part.name].kind === 'read' || commands[part.name].kind === 'memory');
 }
+
+// A deliberately small read grammar. Require the entire request to describe a
+// single supported query. Never infer a write, a resource grant or a new scope.
+export function localRead(input: string, previous?: CommandPart): CommandPart | undefined {
+  if (input.length > 180 || /[\n\r;"“”@#]/u.test(input)) return;
+  const q = normalize(input).replace(/[’']/g,"'").replace(/[.?!]+$/, '').replace(/\s+/g,' ')
+    .replace(/^(?:please |(?:can|could|would) you (?:please )?)/,'').replace(/,? please$/,'')
+    .replace(/^(?:show|list|display|check|give|tell)(?: me)? (?:all )?(?:of )?(?:my )?/,'')
+    .replace(/^(?:my |the )/,'').trim();
+  const part = (name:WorkspaceReadName,instructions='',refs:string[]=[]) => ({name,instructions,refs});
+  if (previous && ['agenda','tasks','due'].includes(previous.name)) {
+    const filter = q.replace(/^(?:and |only |no,? |actually,? |what about |how about )/,'').replace(/ (?:instead|ones)$/,'');
+    const valid = previous.name==='tasks' ? ['completed','open','all','undated'] :
+      previous.name==='due' ? ['today','tomorrow','this week','overdue'] : ['today','tomorrow'];
+    if (valid.includes(filter)) return { ...previous, instructions:filter };
+  }
+  if (/^(?:progress|study progress|how (?:am i doing|far (?:have i got|am i))|(?:compare )?(?:my )?progress (?:across|for) (?:all )?(?:my )?subjects)$/.test(q))
+    return part('progress');
+  if (/^(?:syllabus|(?:course )?outline|units|chapters|subjects|(?:which|what) (?:units|chapters|topics) are in (?:my |the )?syllabus)$/.test(q))
+    return part('syllabus');
+  if (/^(?:(?:what|which) (?:tasks|assignments|deadlines|homework) (?:are |is )?|(?:any |my )?)(?:missed|late|overdue|past due)(?: (?:tasks|work|assignments|deadlines|homework))?$/.test(q) ||
+      /^(?:backlog|what (?:have i fallen|am i) behind (?:on|with)|am i behind on anything)$/.test(q))
+    return part('due','overdue');
+  const day = /\btomorrow\b|හෙට|\bheta\b/u.test(q) ? 'tomorrow' :
+    /\bthis week\b/.test(q) ? 'this-week' : 'today';
+  const base = q.replace(/^(?:today|tomorrow)(?:'s)? | (?:by |for )?(?:today|tomorrow|this week)$/,'');
+  if (/^(?:(?:what(?:'s| is)|anything|what do i have|(?:what|which) (?:tasks|assignments|homework) (?:is|are)) )?due$|^(?:any )?(?:deadlines|due dates|tasks due)$/.test(base) ||
+      /^(?:අද|හෙට|ada|heta) (?:due|deadlines?|වැඩ) (?:මොනවද|මොනවාද|monawada)$/u.test(q))
+    return part('due',day);
+  if (day!=='this-week' && /^(?:(?:what(?:'s| is) on )?(?:my |the )?(?:agenda|calendar|schedule|timetable)|(?:what|which) (?:classes|sessions|lessons) do i have)$/.test(base))
+    return part('agenda',day);
+  if (base!==q) return;
+  const task = q.match(/^(?:(?:what|which) )?(?:(open|pending|incomplete|unfinished|done|completed|finished|undated) )?(?:tasks|assignments)(?: (?:are (?:still )?)?(open|pending|incomplete|unfinished|done|completed|finished|undated|without dates|have no deadline|have i finished))?$/);
+  if (!task || (task[1] && task[2])) return;
+  const state = task[1] || task[2];
+  return part('tasks',!state ? 'all' : /undated|without|deadline/.test(state) ? 'undated' :
+    /^(done|completed|finished|have i finished)$/.test(state) ? 'completed' : 'open');
+}
+
+export function readBlocked(name:CommandName, excluded:readonly string[]) {
+  const required: Partial<Record<CommandName,string[]>> = {
+    tasks:['tasks'], due:['tasks'], agenda:['tasks','calendar'],
+    progress:['tasks','calendar','focus','syllabus'], syllabus:['syllabus'],
+    find:['tasks','notes','flashcards','practice'],
+  };
+  return required[name]?.some(channel=>excluded.includes(channel)) ?? false;
+}

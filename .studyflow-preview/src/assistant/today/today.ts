@@ -8,7 +8,11 @@ export type TodayIntent = 'now' | 'next' | 'left';
 
 export function todayIntent(input: string): TodayIntent | null {
   const question = input.trim().toLowerCase().replace(/[’‘]/g, "'")
-    .replace(/\s+/g, ' ').replace(/[?!.]+$/, '').trim();
+    .replace(/\s+/g, ' ').replace(/[?!.]+$/, '').replace(/^(?:please |can you |could you )/,'').trim();
+  if (/^(?:what (?:should|can|do) i (?:study|revise|review|work on|focus on)|where (?:should|do) i (?:start|begin)) (?:today|(?:right )?now)$/.test(question) ||
+      /^(?:අද (?:මම )?මොන(?:ව|වා)ද (?:පාඩම් කරන්නෙ|පාඩම් කරන්නේ|ඉගෙන ගන්නේ)|ada (?:study|padam) (?:karanne|karanna) (?:mokakda|monawada))$/u.test(question)) return 'now';
+  if (/^(?:(?:what|when)(?:'s| is) (?:my |the )?)?next (?:session|class|lesson|block)(?: today)?$|^what comes next today$/.test(question)) return 'next';
+  if (/^(?:what (?:remains|do i have left)|any more (?:classes|sessions|lessons)) (?:for )?today$/.test(question)) return 'left';
   if (/^(?:\/?today|what should i study (?:right )?now)$/.test(question)) return 'now';
   if (/^what(?:'s|s| is) next(?: today)?$/.test(question)) return 'next';
   if (/^what(?:'s|s| is) left (?:for )?today$/.test(question)) return 'left';
@@ -112,8 +116,15 @@ export function readToday(app: Workspace, timezone?: string, now = new Date()) {
   const incomplete = new Map(plan.flatMap(row => row.unfinished ? [[row.unfinished, row] as const] : []));
   const scheduled = new Set(remaining.map(row => row.unfinished));
   const unscheduled = [...incomplete.values()].filter(row => !scheduled.has(row.unfinished));
+  // A gap in the calendar is not evidence that every assignment is done.
+  const due = [...tasks.values()].filter((task): task is TaskItem => !!task && task.status !== 'done' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate) && task.dueDate <= clock.date &&
+    (!task.subjectId || app.subjects.some(s => s.id === task.subjectId && !s.archived)))
+    .sort((a,b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
+    .slice(0,3).map(task => ({ id:task.id, title:task.title, subject:subjects.get(task.subjectId), due:task.dueDate,
+      next:task.subtasks?.find(item => !item.done)?.title }));
   return {
-    unscheduled, zone, date: clock.date, time: clock.time, rest, current, upcoming,
+    due, unscheduled, zone, date: clock.date, time: clock.time, rest, current, upcoming,
     planned: plan.length, incomplete: incomplete.size,
     focus: verifiedMinutes(app.focusHistory, clock.date, zone, now.getTime()),
   };

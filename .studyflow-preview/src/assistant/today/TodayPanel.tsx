@@ -60,6 +60,17 @@ function Schedule({ plan, intent }: { plan: Plan; intent: TodayIntent }) {
       {showNext && next && <Session row={next} label="Next" />}
       {!plan.planned ? <strong>Open day · No study sessions planned today.</strong>
         : !next && (!current || intent === 'next') && <div>No more sessions start today.</div>}
+      {plan.due.length > 0 && <section aria-label="Open deadlines">
+        <strong>{current ? 'Also due' : 'Suggested next tasks'}</strong>
+        <p>Open tasks due today or earlier, oldest deadline first.</p>
+        {plan.due.map(item => <article key={item.id}>
+          <div className="pip-today-info">
+            <strong>{item.title}</strong>
+            <small>{[item.subject, item.due].filter(Boolean).join(' · ')}</small>
+            {item.next && <span>Next step · {item.next}</span>}
+          </div>
+        </article>)}
+      </section>}
       {more.length > 0 && (
         <details open={intent === 'left'}>
           <TodaySummary icon={CalendarDays} label="More on the schedule" badge={more.length} />
@@ -133,7 +144,7 @@ export function TodayPanel({ app, timezone, intent, paused, close, children }: P
         </div>
         {plan ? <Schedule key={intent} plan={plan} intent={intent} /> :
           <p>To see Today, enable Workspace and its calendar, tasks, syllabus and focus channels in Study Chats.</p>}
-        {children}
+        {plan && children}
       </div>
     </dialog>
   );

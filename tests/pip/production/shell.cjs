@@ -41,5 +41,18 @@ module.exports = async ({page,click,read,assert}) => {
   await submit('Forget my Chemistry preference');
   await page.getByText(/Memory removed · Chemistry/).first().waitFor();
   assert.doesNotMatch(JSON.stringify((await read()).preferences.pipMemory),/Sinhala/);
+  const count = (await calls()).length;
+  await submit('Show my open Chemistry tasks');
+  await page.getByText(/Tasks · open · Chemistry · 1/).first().waitFor();
+  await submit('Only completed');
+  await page.getByText(/Tasks · completed · Chemistry · 0/).first().waitFor();
+  await submit('What should I study today?');
+  await page.getByRole('dialog',{name:'Today in Pip'}).waitFor();
+  await page.keyboard.press('Escape');
+  await submit('Show my progress');
+  await page.getByRole('region',{name:'Study progress'}).first().waitFor();
+  assert.equal((await calls()).length,count);
+  await capture('reads');
+  console.log('PASS scoped reads, follow-up, Today and progress without inference');
   console.log('PASS memory, reload, isolation and forgetting');
 };

@@ -7,7 +7,7 @@ import { readProfile } from './portrait/profile';
 import { memoryFields } from './studyPreferences';
 import { ProgressCard } from './ProgressCard';
 import { matchesSyllabusScope } from '../utils/syllabusHierarchy';
-import { commandResultLines, commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
+import { localRead, commandResultLines, commands, isLocalCommand, parseCommand, resolveCommandScope, type CommandLink } from './commands';
 import {
   buildCanonicalCommandInput,
   buildComposerPopover,
@@ -1079,7 +1079,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   onClick={assistant.newTemporaryChat} title="Temporary chat stays out of saved history">
                   <span className="pip-temp-label">Temporary chat</span>
                 </button>
-              ) : <span className="pip-muted">Temporary · History off</span>}
+              ) : <span className="pip-muted">Temporary · History and memory off</span>}
             </>
           )}
 
@@ -2535,6 +2535,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         className="pip-send"
                         disabled={
                           (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
+                            !localRead(assistant.draft, assistant.active.messages.at(-1)?.readScope) &&
+                            !/^\s*(?:\/evidence|remember|forget)\b/i.test(assistant.draft) &&
                             !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
                             parseCommand(canonicalDraft.canonicalPrompt)?.name !== 'save' &&
                             (!assistant.available || assistant.cooldown > 0)) ||
