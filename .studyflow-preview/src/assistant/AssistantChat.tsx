@@ -49,6 +49,7 @@ import {
   ArrowUp,
   AtSign,
   BookOpen,
+  BookMarked,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -144,7 +145,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const { user, cloudProfile } = useAuth();
   const assistant = useAssistant();
 
-  const [historyOpen, setHistoryOpen] = useState(() => !floating && assistant.conversations.length > 1);
+  const [historyOpen, setHistoryOpen] = useState(() => !floating && !window.matchMedia("(max-width: 760px)").matches && assistant.conversations.length > 1);
   const [historyQuery, setHistoryQuery] = useState('');
   const [processingLabel, setProcessingLabel] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -1132,7 +1133,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 disabled={assistant.busy || !assistant.active.messages.length}
                 onClick={() => {
                   assistant.newChat();
-                  if (floating) setHistoryOpen(false);
+                  if (floating || window.matchMedia("(max-width: 760px)").matches) setHistoryOpen(false);
                 }}
               >
                 <Plus size={14} />
@@ -1228,7 +1229,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         title={displayTitle(chat)}
                         onClick={() => {
                           assistant.switchChat(chat.id);
-                          if (floating) setHistoryOpen(false);
+                          if (floating || window.matchMedia("(max-width: 760px)").matches) setHistoryOpen(false);
                         }}
                       >
                         <span className="pip-history-title">{displayTitle(chat)}</span>
@@ -1390,7 +1391,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <PetFace />
                     <h3>{localStart ? 'What would you like to check?' : 'What are we studying today?'}</h3>
                     <p>
-                      {localStart ? canRead ? 'These shortcuts use your study data on this device.' : 'Workspace access is paused. You can still use local commands.' : editionCaps.directGeminiKey
+                      {localStart ? canRead ? 'Ask about deadlines, tasks or progress. Use the bookmark to check a passage offline.' : 'Workspace access is paused. You can still use local commands.' : editionCaps.directGeminiKey
                         ? assistant.geminiHealth === 'responded' &&
                           assistant.online &&
                           configured &&
@@ -2207,7 +2208,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
-                      : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
+                      : localComposer ? 'Ask about your work, or type @ for a subject…' : `Ask ${petName} anything…`
                   }
                   rows={1}
                   value={assistant.draft}
@@ -2308,6 +2309,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       aria-label="Study Tools" title="Study Tools" onClick={() => setStudyOpen({ chat: assistant.activeId })}>
                       <BookOpen size={15} />{!floating && <span>Study Tools</span>}
                     </Button>
+                    {assistant.evidence.materials.length > 0 && (
+                      <button type="button" className="pip-attach-btn" aria-haspopup="dialog"
+                        aria-label="Review local passages" title="Review local passages"
+                        onClick={()=>assistant.setChatTopic(assistant.draft.trim().slice(0,600))}>
+                        <BookMarked size={15} />
+                        {assistant.evidence.review.pins.length>0 && <sup>{assistant.evidence.review.pins.length}</sup>}
+                      </button>
+                    )}
                     <input
                       ref={picker}
                       type="file"

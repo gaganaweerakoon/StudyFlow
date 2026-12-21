@@ -140,7 +140,7 @@ async function main() {
                   workspace: JSON.parse(localStorage.backup).data,
                 }
               : { path: 'synthetic.sqlite', times: [Date.now()] };
-          if (cmd === 'assistant_saved_providers') return ['gemini'];
+          if (cmd === 'assistant_saved_providers') return localStorage.noProvider ? [] : ['gemini'];
           if (cmd === 'assistant_chat') {
             (window.calls ??= []).push(args.request);
             const steps = ['Ion', 'Atom'].map((term) => ({
