@@ -1,3 +1,4 @@
+import {useApp} from '../../context/AppContext'
 import { CalendarRange, CircleCheckBig, Timer, ChevronRight } from 'lucide-react'
 import { Card } from '../ui/card'
 import { Button } from '../ui/button'
@@ -22,8 +23,9 @@ interface MetricsProps {
 }
 
 export function Metrics({minutes,dailyPlan,dailyGoalPct,weekly,weeklyProgress,history,today,zone,active,completed,pending,openTasks}:MetricsProps){
+  const streak=useApp().preferences.showFocusStreak!==false
   const remaining = Math.max(0, Math.round(dailyPlan * 60) - minutes)
-  return <section aria-label="Study metrics summary" className="metrics grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+  return <section aria-label="Study metrics summary" className={'metrics grid grid-cols-1 sm:grid-cols-2 gap-3 '+(streak?'xl:grid-cols-4':'xl:grid-cols-3')}>
     <Card className="metric metric-today">
       <div className="metric-inner">
         <div className="metric-caption"><Timer/>Focus time today</div>
@@ -56,9 +58,9 @@ export function Metrics({minutes,dailyPlan,dailyGoalPct,weekly,weeklyProgress,hi
         </div>
       </div>
     </Card>
-    <Card className="metric metric-streak">
+    {streak&&<Card className="metric metric-streak">
       <div className="metric-inner"><StudyStreak history={history} today={today} zone={zone} active={active}/></div>
-    </Card>
+    </Card>}
     <Card className="metric metric-tasks">
       <div className="metric-inner">
         <div className="metric-caption"><CircleCheckBig/>Task status</div>

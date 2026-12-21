@@ -181,7 +181,7 @@ function ProviderSettings() {
 
       {!desktop && (
         <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">
-          Browser keys are held in memory for this tab only. A server-owned key is available on direct localhost connections.
+          Browser keys are held in memory for this tab only.
         </p>
       )}
 
@@ -221,7 +221,7 @@ function ProviderSettings() {
   );
 }
 
-export function AssistantSettings() {
+export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}={}) {
   const { preferences, updatePreferences } = useApp();
   const assistant = useAssistant();
   const { settings, usage } = assistant;
@@ -273,14 +273,14 @@ export function AssistantSettings() {
   };
 
   return (
-    <section className="space-y-6 text-[var(--text-primary)]">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl p-4 bg-[var(--bg-surface-subtle)]">
+    <section className="pref-ai space-y-6 text-[var(--text-primary)]">
+      <div data-pref="personality" className="flex flex-wrap items-center gap-3 rounded-xl p-4 bg-[var(--bg-surface-subtle)]">
         <PetFace />
         <strong className="flex-1 min-w-0 truncate">{readProfile(preferences.pipProfile).name}</strong>
         <CustomizePip />
       </div>
       {/* 1. AI Connection & Model */}
-      <div className="space-y-4">
+      <div data-pref="provider" className="space-y-4">
         <div>
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
@@ -291,12 +291,12 @@ export function AssistantSettings() {
           {getEditionCapabilities().directGeminiKey ? (
             <>
               <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-                StudyFlow saves your workspace on this PC. Pip uses Gemini online for AI replies.
+                StudyFlow saves your workspace on this device. Pip uses Gemini online for AI replies.
                 Messages, selected workspace context and attachments go to Gemini.
               </p>
               <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 leading-relaxed">
                 {assistant.keyStorage === 'loading'
-                  ? 'Checking this PC for a saved key…'
+                  ? 'Checking this device for a saved key…'
                   : !assistant.configured.includes(settings.provider)
                     ? 'Create a Gemini API key in Google AI Studio, paste it below and select Save settings.'
                     : assistant.keyStorage === 'windows'
@@ -325,9 +325,10 @@ export function AssistantSettings() {
 
         <ProviderSettings key={`${settings.provider}-${assistant.model}`} />
       </div>
+      {privacyPanel}
 
       {/* 2. Language & Timezone */}
-      <div
+      <div data-pref="languages"
         className="pt-5 space-y-3.5"
         style={{ borderTop: '1px solid var(--border-subtle)' }}
       >
@@ -352,7 +353,7 @@ export function AssistantSettings() {
             <LanguageSelector
               id="pip-primary-lang"
               ariaLabel="Fallback response language"
-              value={settings.language ?? ''}
+              value={ASSISTANT_LANGUAGE_OPTIONS.find(l=>l.value===settings.language||l.code===settings.language)?.value??''}
               options={ASSISTANT_LANGUAGE_OPTIONS}
               emptyOption={{
                 label: 'Match my message',
@@ -422,9 +423,9 @@ export function AssistantSettings() {
 
       {/* 3. Companion & Local Check-ins */}
       {getEditionCapabilities().localCompanionSync ? (
-        <LocalSettings />
+        <section data-pref="checkins"><LocalSettings /></section>
       ) : (
-      <div
+      <div data-pref="checkins"
         className="pt-5 space-y-3"
         style={{ borderTop: '1px solid var(--border-subtle)' }}
       >
@@ -584,7 +585,7 @@ export function AssistantSettings() {
       </div>
       )}
 
-      <fieldset className="min-w-0 space-y-3 border-t border-[var(--border-subtle)]">
+      <fieldset data-pref="tone" className="min-w-0 space-y-3 border-t border-[var(--border-subtle)]">
         <legend className="float-left w-full pt-5 font-display text-[14px] font-semibold">Reply tone</legend>
         <div className="clear-both grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
           {Object.entries(responseTones).map(([key, label]) => (
@@ -599,7 +600,7 @@ export function AssistantSettings() {
       </fieldset>
 
       {/* 4. What Pip Remembers */}
-      <div
+      <div data-pref="memory"
         className="pt-5 space-y-3"
         style={{ borderTop: '1px solid var(--border-subtle)' }}
       >
@@ -695,7 +696,7 @@ export function AssistantSettings() {
       {desktop && !getEditionCapabilities().localCompanionSync && <PhoneDeliverySettings />}
 
       {/* 6. API Usage & Rate Limits */}
-      <div
+      <div data-pref="usage"
         className="pt-5 space-y-3.5"
         style={{ borderTop: '1px solid var(--border-subtle)' }}
       >

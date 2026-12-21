@@ -1,3 +1,4 @@
+import {siteRecovery,isSitesBuild} from '../siteMode';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
 import type {Ledger as AchievementLedger} from '../achievements/ledger';
@@ -250,6 +251,7 @@ interface AppContextValue {
   readAgendaDateSessions: (date: string) => StudySession[];
   readPlanCalendarOccupancy: (date: string) => PlanCalendarOccupancy[];
   updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => void;
+  restoreSiteBackup?: (next:WorkspaceSnapshot)=>Promise<void>;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
   localRecovery?: LocalRecoveryControls;
@@ -3706,7 +3708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
     });
 
-  const replaceWholeWorkspace = (transform: (current: WorkspaceSnapshot) => WorkspaceSnapshot | null) =>
+  const replaceWholeWorkspace = (transform: (current: WorkspaceSnapshot) => WorkspaceSnapshot | null, commit?:(next:WorkspaceSnapshot)=>Promise<void>) =>
     queueExclusiveWorkspaceWrite(async () => {
       if (!workspace) return;
       if (workspaceReplacementRef.current) throw new Error('A workspace replacement is already in progress.');
@@ -3717,7 +3719,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       taskWorkspaceReplacingRef.current = true;
       workspaceReplacementRef.current = true;
       try {
-        if (exactWriter) await exactWriter.saveExact(replacement);
+        if(commit) await commit(replacement);
+        else if (exactWriter) await exactWriter.saveExact(replacement);
         else await workspace.writer.save(replacement);
       } catch (error) {
         taskWorkspaceReplacingRef.current = false;
@@ -3749,6 +3752,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       window.alert(`Could not import backup. ${String(error)}`);
     }
   }) : undefined;
+
+  const restoreSiteBackup = isSitesBuild && workspace ? (next:WorkspaceSnapshot)=>replaceWholeWorkspace(()=>{
+    if(hasOverlaySession(focusTimer)||focusTimer.elapsedSeconds||focusTimer.pausedFocus||focusTimer.completionModalOpen)
+      throw Error('Finish your focus session before restoring a backup.');
+    return next;
+  },siteRecovery.replaceWithSafety) : undefined;
 
   const wipeData = workspace && !restoreBrowserWorkspace && !reviewedFixture ? (async (sections: WipeSection[]) => {
     if (!sections.length) return;
@@ -4329,6 +4338,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         portableBackup,
         getBackupWorkspaceState,
         restoreWorkspaceFromBackup,
+        restoreSiteBackup,
         wipeData,
         legacyCalendar: desktop,
         demo,

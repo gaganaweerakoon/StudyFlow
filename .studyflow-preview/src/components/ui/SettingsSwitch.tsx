@@ -10,7 +10,7 @@ export function SettingsSwitch({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="py-2.5 flex items-center justify-between gap-4">
+    <div className="pref-row py-2.5 flex items-center justify-between gap-4">
       <div className="min-w-0">
         <div className="text-[13px] font-medium text-[var(--text-primary)]">{label}</div>
         {description && (

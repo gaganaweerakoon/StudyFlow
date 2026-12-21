@@ -1,3 +1,9 @@
+import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
+import { Button } from '../ui/button';
+import { Card } from '../ui/card';
+import { Modes } from '../work/Controls';
+import { SiteBackups } from './SiteBackups';
+import './settings.css';
 import { accentInk } from '../../utils/appearance';
 import { SettingsSwitch } from '../ui/SettingsSwitch';
 import { TypeSettings } from '../shell/WorkspaceAppearance';
@@ -74,6 +80,55 @@ const SECTIONS: {
   { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
   { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
+
+const groups:Record<SettingsSection,[string,string,string][]> = {
+ general:[['profile','Workspace profile','name program major course email identity'],['region','Language and region','app language timezone clock schedule calendar'],['access','Startup and accessibility','startup launch windows motion contrast keyboard last view'],['keys','Keyboard shortcuts','command palette search control undo notes']],
+ appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
+ notifications:[['alerts','Study reminders','session exam deadlines weekly digest analytics alerts'],['sounds','Sounds','audio chime test timer']],
+ assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
+ backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
+ updates:[['about','About StudyFlow','version release updates'],['changes','Changelog and links','new github releases']],
+};
+
+function SettingsSearch({navigate}:{navigate:(id:SettingsSection,target?:string)=>void}){
+ const [query,setQuery]=useState('');
+ const [index,setIndex]=useState(0);
+ const results=SECTIONS.flatMap(s=>groups[s.id].map(([key,title,tags])=>({key,title,tags,section:s}))).filter(r=>{
+   const terms=[r.title,r.tags,r.section.label].join(' ').toLowerCase();
+   return query.trim().toLowerCase().split(/\s+/).every(t=>terms.includes(t))
+ });
+ function choose(i:number){
+   const item=results[i];
+   if(item){setQuery('');navigate(item.section.id,item.key)}
+ }
+ const input=React.useRef<HTMLInputElement>(null);
+ return <div className="sf-pref-search work-search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setQuery('')}}>
+   <Search/><input ref={input} type="search" aria-label="Search settings" placeholder="Search settings" role="combobox"
+    value={query} aria-expanded={!!query.trim()} aria-controls={query.trim()?'pref-results':undefined}
+    aria-activedescendant={query.trim()&&results[index]?'pref-item-'+index:undefined}
+    onChange={e=>{setQuery(e.target.value);setIndex(0)}}
+    onKeyDown={e=>{
+      if(e.key==='Escape'){e.stopPropagation();setQuery('')}
+      if(e.key==='Enter'&&query.trim()){e.preventDefault();choose(index)}
+      if(results.length&&query.trim()&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+        e.preventDefault();
+        const next=(index+(e.key==='ArrowDown'?1:-1)+results.length)%results.length;
+        setIndex(next);document.getElementById('pref-item-'+next)?.scrollIntoView({block:'nearest'})
+      }
+    }}/>
+   {query&&<Button variant="ghost" size="icon-xs" aria-label="Clear search" onClick={()=>{setQuery('');input.current?.focus()}}><X/></Button>}
+   {query.trim()&&<div id="pref-results" role="listbox" aria-label="Matching settings">
+     {!results.length&&<p>No matching settings</p>}
+     {results.map((r,i)=><div id={'pref-item-'+i} role="option" aria-selected={i===index} key={r.key} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(i)}>
+       <r.section.icon/><div>{r.title}<small>{r.section.label}</small></div>
+     </div>)}
+   </div>}
+ </div>
+}
+
+function PrefCard({id,title,icon:Icon,children}:{id:string;title:string;icon:React.ElementType;children:React.ReactNode}){
+  return <Card className="pref-block" data-pref={id}><h2><Icon/>{title}</h2>{children}</Card>
+}
 
 export const SettingsView: React.FC = () => {
   const {
@@ -162,464 +217,160 @@ export const SettingsView: React.FC = () => {
     }
   }, [settingsRequested, setSettingsRequested]);
 
-  const surfaceStyle: React.CSSProperties = {
-    backgroundColor: 'var(--bg-surface)',
-    border: '1px solid var(--border-subtle)',
-  };
-
   const inputStyle: React.CSSProperties = {
     backgroundColor: 'var(--bg-surface-subtle)',
     border: '1px solid var(--border-subtle)',
     color: 'var(--text-primary)',
   };
 
+  const root=React.useRef<HTMLDivElement>(null);
+  const [destination,jump]=useState<{id:string}>();
+  const go=(id:SettingsSection,target?:string)=>{
+    setSection(id);jump({id:target||''});
+  };
+  React.useLayoutEffect(()=>{
+    if(!destination)return;
+    const main=root.current?.closest('main');
+    const target=destination.id ? root.current?.querySelector<HTMLElement>('[data-pref="'+destination.id+'"]'):null;
+    if(!target){main?.scrollTo(0,0);return}
+    target.tabIndex=-1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+    target.classList.add('pref-located');
+    const timer=setTimeout(()=>target.classList.remove('pref-located'),1450);
+    return ()=>{clearTimeout(timer);target.classList.remove('pref-located')};
+  },[destination]);
+  const chosen=SECTIONS.find(s=>s.id===section)!;
+  const [hex,setHex]=useState(accentColor);
+  useEffect(()=>setHex(accentColor),[accentColor]);
+  const initials=(preferences.name||'Student').trim().split(/\s+/).map(x=>x.charAt(0)).slice(0,2).join('').toUpperCase()||'S';
   return (
-    <div className="space-y-4 pb-8 max-w-6xl mx-auto">
-      <div>
-        <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)]">
-          Settings
-        </h1>
-        <p className="text-[12.5px] text-[var(--text-muted)]">
-          Configure workspace preferences, appearance, notifications, Pip privacy, local backups, and signed updates.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Consolidated 6-Category Navigation */}
-        <nav
-          aria-label="Settings categories"
-          className="lg:col-span-3 rounded-xl p-2 space-y-1"
-          style={surfaceStyle}
-        >
-          {SECTIONS.map((s) => {
-            const Icon = s.icon;
-            const active = section === s.id;
-            const showUpdateDot = s.id === 'updates' && Boolean(update.availableUpdate);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSection(s.id)}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                  color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
-                }}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium truncate flex items-center gap-1.5">
-                    <span>{s.label}</span>
-                    {showUpdateDot && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white">
-                        New
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] truncate">{s.description}</div>
-                </div>
-              </button>
-            );
-          })}
+    <div className="work sf-prefs" ref={root}>
+      <header className="work-header">
+        <div><h1>Settings</h1><p>Personalize your StudyFlow workspace.</p></div>
+        <SettingsSearch navigate={go}/>
+      </header>
+      <div className="pref-grid">
+        <nav aria-label="Settings categories">
+          {SECTIONS.map(({id,label,icon:Icon})=>
+            <Button key={id} variant="ghost" aria-current={section===id?'page':undefined} onClick={()=>go(id)}>
+              <Icon/>{label}{id==='updates'&&update.availableUpdate&&<span>New</span>}
+            </Button>)}
         </nav>
-
-        {/* Settings Main Content */}
-        <div className="lg:col-span-9 rounded-xl p-5 space-y-6" style={surfaceStyle}>
-          {/* 1. GENERAL */}
-          {section === 'general' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                  General
-                </h2>
-                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                  Profile identity, language and region, startup behavior, and accessibility.
-                </p>
+        <div className="pref-panel" key={section} role="region" aria-label={chosen.label+' settings'}>
+          {section==='general'&&<>
+            <PrefCard id="profile" icon={UserRound} title="Workspace profile">
+              <div className="pref-profile">
+                <div className="pref-initials" aria-hidden>{initials}</div>
+                <label>Display name<input id="pref-name" value={preferences.name} placeholder="Your name" onChange={e=>updatePreferences({name:e.target.value})}/></label>
+                <label>Field or program<input id="pref-major" value={preferences.major} placeholder="e.g. A/L Physical Science" onChange={e=>updatePreferences({major:e.target.value})}/></label>
               </div>
-
-              {/* Profile Row */}
-              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Workspace Profile</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label htmlFor="pref-name" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
-                      Display Name
-                    </label>
-                    <input
-                      id="pref-name"
-                      type="text"
-                      value={preferences.name}
-                      onChange={(e) => updatePreferences({ name: e.target.value })}
-                      className="w-full h-9 px-3 rounded-lg text-[13px]"
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="pref-major" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
-                      Field / Program
-                    </label>
-                    <input
-                      id="pref-major"
-                      type="text"
-                      value={preferences.major}
-                      onChange={(e) => updatePreferences({ major: e.target.value })}
-                      placeholder="e.g. Computer Science"
-                      className="w-full h-9 px-3 rounded-lg text-[13px]"
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="pref-email" className="block text-[11.5px] text-[var(--text-muted)] mb-1">
-                      Email (local label)
-                    </label>
-                    <input
-                      id="pref-email"
-                      type="email"
-                      value={preferences.email}
-                      onChange={(e) => updatePreferences({ email: e.target.value })}
-                      placeholder="student@example.edu"
-                      className="w-full h-9 px-3 rounded-lg text-[13px]"
-                      style={inputStyle}
-                    />
-                  </div>
+              <label>Email <span>· Local profile only</span><input type="email" id="pref-email" value={preferences.email} placeholder="student@example.edu" onChange={e=>updatePreferences({email:e.target.value})}/></label>
+            </PrefCard>
+            <PrefCard id="region" icon={Globe} title="Language and region">
+              <div className="pref-fields">
+                <div><label htmlFor="pref-app-lang">App language</label>
+                  <LanguageSelector id="pref-app-lang" ariaLabel="App language" value={preferences.appLanguage??'en'}
+                    options={APP_LANGUAGES.map(l=>({...l,value:l.code}))}
+                    onChange={code=>updatePreferences({appLanguage:code})}/>
                 </div>
-              </section>
-
-              {/* Language & Region */}
-              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Language &amp; Region</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">App Language</label>
-                    <LanguageSelector
-                      value={preferences.appLanguage ?? 'en'}
-                      options={APP_LANGUAGES.map((l) => ({ ...l, value: l.code }))}
-                      onChange={(code) => updatePreferences({ appLanguage: code })}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Pip Reply Language</label>
-                    <LanguageSelector
-                      value={assistantSettings.language ?? 'auto'}
-                      options={ASSISTANT_LANGUAGE_OPTIONS.map((l) => ({ ...l, value: l.code }))}
-                      onChange={(code) => updateAssistantSettings({ ...assistantSettings, language: code })}
-                    />
-                  </div>
+                <div><label htmlFor="pref-pip-lang">Pip reply language</label>
+                  <LanguageSelector id="pref-pip-lang" ariaLabel="Pip reply language"
+                    value={ASSISTANT_LANGUAGE_OPTIONS.find(l=>l.value===assistantSettings.language||l.code===assistantSettings.language)?.value??''}
+                    options={ASSISTANT_LANGUAGE_OPTIONS}
+                    emptyOption={{label:'Match my message',countryCode:'AUTO'}}
+                    onChange={language=>updateAssistantSettings({...assistantSettings,language:language||undefined,casualMixLanguage:language===assistantSettings.casualMixLanguage?undefined:assistantSettings.casualMixLanguage})}/>
                 </div>
-                <div className="max-w-md">
-                  <label className="block text-[11.5px] text-[var(--text-muted)] mb-1">Schedule Timezone</label>
-                  <TimezonePicker
-                    value={preferences.calendarZone ?? ''}
-                    onChange={(tz) => updatePreferences({ calendarZone: tz || undefined })}
-                  />
-                </div>
-              </section>
-
-              {/* Startup & Accessibility */}
-              <section className="divide-y divide-[var(--border-subtle)] pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <SettingsSwitch
-                  label="Reopen last active view on launch"
-                  description="Restore the workspace page you were working on when StudyFlow reopens."
-                  checked={preferences.reopenLastView !== false}
-                  onChange={(v) => updatePreferences({ reopenLastView: v })}
-                />
-                <SettingsSwitch
-                  label="Start StudyFlow with Windows"
-                  description="Keep your daily schedule and focus timer ready when you sign into Windows."
-                  checked={Boolean(preferences.launchOnStartup)}
-                  onChange={(v) => updatePreferences({ launchOnStartup: v })}
-                />
-                <SettingsSwitch
-                  label="Reduce interface motion"
-                  description="Minimize transitions, pulsing indicators, and card-flip animations."
-                  checked={preferences.reducedMotion}
-                  onChange={(v) => updatePreferences({ reducedMotion: v })}
-                />
-                <SettingsSwitch
-                  label="Enhanced keyboard focus rings"
-                  description="Display high-contrast focus outlines across buttons, inputs, and dialogs."
-                  checked={preferences.highContrastText}
-                  onChange={(v) => updatePreferences({ highContrastText: v })}
-                />
-              </section>
-
-              {/* Compact Keyboard Shortcuts */}
-              <section className="pt-4 space-y-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Keyboard Shortcuts</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
-                  {[
-                    { action: 'Command Palette / Search', keys: 'Ctrl + K' },
-                    { action: 'Undo / Redo in Notes', keys: 'Ctrl + Z / Y' },
-                    { action: 'Bold / Italic / Underline', keys: 'Ctrl + B / I / U' },
-                    { action: 'Close Active Dialog', keys: 'Esc' },
-                  ].map((row) => (
-                    <div
-                      key={row.action}
-                      className="px-3 py-2 rounded-lg flex items-center justify-between"
-                      style={{ backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}
-                    >
-                      <span className="text-[var(--text-secondary)]">{row.action}</span>
-                      <kbd className="px-1.5 py-0.5 rounded font-mono-num text-[11px] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                        {row.keys}
-                      </kbd>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
-          )}
-
-          {/* 2. APPEARANCE */}
-          {section === 'appearance' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                  Appearance
-                </h2>
-                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                  Choose how your workspace looks. Changes appear immediately.
-                </p>
               </div>
-
-              <section className="space-y-2.5">
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Theme</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                  {THEME_OPTIONS.map((t) => {
-                    const active = theme === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setTheme(t.id)}
-                        className="p-2.5 rounded-xl text-left transition-colors cursor-pointer hover:brightness-105"
-                        style={{
-                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                          border: active ? '1px solid var(--accent-text)' : '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-semibold text-[var(--text-primary)]">{t.name}</span>
-                          {active && <Check className="w-4 h-4 text-[var(--accent-text)]" />}
-                        </div>
-                        <div aria-hidden="true" className="flex mt-2 h-4 overflow-hidden rounded-md border border-[var(--border-strong)]">
-                          {t.swatches.map((color, index) => (
-                            <span key={color} style={{ backgroundColor: color, flex: index === 2 ? 1 : 3 }} />
-                          ))}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="space-y-2.5 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <TypeSettings />
-              </section>
-              <section className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
-                <SettingsSwitch label="Smart Accent" checked={preferences.smartAccent === true}
-                  description="Follow the focus timer, open subject or note, then the current study block. Your color below is the fallback."
-                  onChange={smartAccent => updatePreferences({ smartAccent })} />
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Accent Color</h3>
-                <div className="flex flex-wrap items-center gap-2">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const active = accentColor.toLowerCase() === preset.hex.toLowerCase();
-                    return (
-                      <button
-                        key={preset.hex}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setAccentColor(preset.hex)}
-                        aria-label={`Use ${preset.name} accent`}
-                        title={preset.name}
-                        className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 cursor-pointer"
-                        style={{
-                          backgroundColor: preset.hex,
-                          boxShadow: active ? '0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary)' : 'none',
-                        }}
-                      >
-                        {active && <Check className="w-4 h-4" color={accentInk(preset.hex)} />}
-                      </button>
-                    );
-                  })}
-                  <label className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12px] text-[var(--text-secondary)] cursor-pointer" style={inputStyle}>
-                    <span>Custom</span>
-                    <input
-                      type="color"
-                      value={accentColor}
-                      onChange={(e) => setAccentColor(e.target.value)}
-                      className="w-5 h-5 border-0 bg-transparent cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </section>
-
-              <section className="space-y-2.5 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Layout Density</h3>
-                <div className="grid grid-cols-2 gap-2 max-w-sm">
-                  {(['compact', 'comfortable'] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDensity(d)}
-                      className="py-2 rounded-lg text-[12.5px] font-medium capitalize transition-colors cursor-pointer"
-                      style={{
-                        backgroundColor: density === d ? 'var(--accent-soft)' : 'var(--bg-surface-subtle)',
-                        color: density === d ? 'var(--accent-text)' : 'var(--text-secondary)',
-                        border: density === d ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <div className="pt-2" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                <SettingsSwitch
-                  label="Stronger text contrast"
-                  description="Make secondary labels and supporting text easier to read."
-                  checked={!!preferences.highContrastText}
-                  onChange={highContrastText => updatePreferences({ highContrastText })} />
-                <SettingsSwitch label="Reduce motion"
-                  description="Minimize transitions when switching views and controls."
-                  checked={!!preferences.reducedMotion}
-                  onChange={reducedMotion => updatePreferences({ reducedMotion })} />
-                <SettingsSwitch
-                  label="Show focus streak on Dashboard"
-                  description="Display your consecutive daily study streak in the dashboard summary."
-                  checked={preferences.showFocusStreak}
-                  onChange={(v) => updatePreferences({ showFocusStreak: v })}
-                />
+              <p className="pref-note">The app language preference is saved with your profile. This preview uses English menus.</p>
+              <div><label htmlFor="pref-zone">Schedule time zone</label>
+                <TimezonePicker id="pref-zone" ariaLabel="Schedule time zone" value={preferences.calendarZone??''} onChange={tz=>updatePreferences({calendarZone:tz||undefined})}/>
               </div>
-            </div>
-          )}
-
-          {/* 3. NOTIFICATIONS */}
-          {section === 'notifications' && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                  Notifications
-                </h2>
-                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                  Control study reminders, exam alerts, weekly summaries, and audio chimes.
-                </p>
+            </PrefCard>
+            <PrefCard id="access" icon={Accessibility} title="Startup and accessibility">
+              <div className="pref-switches">
+                <SettingsSwitch label="Reopen last active view" description="Return to the last page you used when you open StudyFlow." checked={preferences.reopenLastView!==false} onChange={v=>updatePreferences({reopenLastView:v})}/>
+                {!isSitesBuild&&<SettingsSwitch label="Start StudyFlow with Windows" description="Open StudyFlow when you sign in to Windows." checked={!!preferences.launchOnStartup} onChange={v=>updatePreferences({launchOnStartup:v})}/>}
+                <SettingsSwitch label="Reduce motion" description="Limit transitions and card animations." checked={!!preferences.reducedMotion} onChange={reducedMotion=>updatePreferences({reducedMotion})}/>
+                <SettingsSwitch label="Stronger text contrast" description="Make secondary text and keyboard focus easier to see." checked={!!preferences.highContrastText} onChange={highContrastText=>updatePreferences({highContrastText})}/>
               </div>
-              <div className="divide-y divide-[var(--border-subtle)]">
-                <SettingsSwitch
-                  label="Session start reminders"
-                  description="Notify before a scheduled study block begins or when focus overtime starts."
-                  checked={preferences.desktopNotifications}
-                  onChange={(v) => updatePreferences({ desktopNotifications: v })}
-                />
-                <SettingsSwitch
-                  label="Exam readiness alerts"
-                  description="Highlight syllabus gaps 7 days prior to upcoming midterms and finals."
-                  checked={preferences.examReminders}
-                  onChange={(v) => updatePreferences({ examReminders: v })}
-                />
-                <SettingsSwitch
-                  label="Weekly analytics summary"
-                  description="Compile planned vs actual study adherence every Sunday evening."
-                  checked={preferences.weeklyDigest}
-                  onChange={(v) => updatePreferences({ weeklyDigest: v })}
-                />
-                <SettingsSwitch
-                  label="Sound alerts & focus chimes"
-                  description="Play gentle audio chimes when focus sessions start, pause, or reach overtime."
-                  checked={preferences.soundAlerts !== false}
-                  onChange={(v) => updatePreferences({ soundAlerts: v })}
-                />
-              </div>
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playSessionStartChime();
-                    pushToast('Played notification chime');
-                  }}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                  style={inputStyle}
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>Test Chime</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 4. PIP (Provider, Model, Keys, Context, Privacy, Memory) */}
-          {section === 'assistant' && (
-            <div className="space-y-6">
-              {/* Persistent Privacy & Context Sharing Controls */}
-              <section
-                aria-label="Pip context and privacy controls"
-                className="rounded-xl p-4 space-y-3"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
-                  <div>
-                    <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                      Pip Privacy &amp; Context Controls
-                    </h3>
-                    <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-                      Control which local StudyFlow data Pip may include when answering questions. Normal messages send directly without a recurring confirmation popup unless you opt in below.
-                    </p>
+            </PrefCard>
+            <PrefCard id="keys" title="Keyboard shortcuts" icon={Keyboard}>
+              <div className="pref-keys">{[['Search StudyFlow','Ctrl + K'],['Undo or redo in Notes','Ctrl + Z / Y'],['Bold, italic or underline','Ctrl + B / I / U'],['Close a dialog','Esc']].map(([name,keys])=><div key={name}>{name}<kbd>{keys}</kbd></div>)}</div>
+            </PrefCard>
+          </>}
+          {section==='appearance'&&<>
+            <PrefCard id="themes" icon={Palette} title="Theme">
+              <div className="pref-themes">{THEME_OPTIONS.map(t=>
+                <button type="button" key={t.id} onClick={()=>setTheme(t.id)} aria-pressed={theme===t.id}>
+                  <div aria-hidden className="pref-sample" style={{background:t.swatches[0],color:t.swatches[2],'--paper':t.swatches[1]} as React.CSSProperties}>
+                    <div><b/><i/><i/><i/></div><div><i/><span/><span/></div>
                   </div>
+                  <div>{t.name}{theme===t.id&&<CheckCircle2/>}</div>
+                </button>)}
+              </div>
+            </PrefCard>
+            <PrefCard id="accent" icon={Pipette} title="Accent color">
+              <div className="pref-colors">{ACCENT_PRESETS.map(preset=>
+                <button key={preset.hex} type="button" style={{background:preset.hex}} title={preset.name}
+                  aria-label={'Use '+preset.name+' accent'} aria-pressed={accentColor.toLowerCase()===preset.hex.toLowerCase()}
+                  onClick={()=>setAccentColor(preset.hex)}>
+                  {accentColor.toLowerCase()===preset.hex.toLowerCase()&&<Check size={16} color={accentInk(preset.hex)}/>}
+                </button>)}
+                <div className="pref-hex">
+                  <input type="color" aria-label="Custom accent" value={accentColor} onChange={e=>setAccentColor(e.target.value)}/>
+                  <input aria-label="Accent hex value" spellCheck={false} value={hex} maxLength={7} onChange={e=>{
+                    const next=e.target.value;setHex(next);
+                    if(/^#?[0-9a-f]{6}$/i.test(next))setAccentColor('#'+next.replace('#',''));
+                  }} onBlur={()=>setHex(accentColor)} onKeyDown={e=>{if(e.key==='Enter'||e.key==='Escape')e.currentTarget.blur()}}/>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[12.5px]">
-                  {(
-                    [
-                      { key: 'study', label: 'Schedule, tasks & subjects' },
-                      { key: 'notes', label: 'Current note & syllabus' },
-                      { key: 'files', label: 'Attached files & PDFs' },
-                      { key: 'memory', label: 'Saved study preferences' },
-                      { key: 'history', label: 'Recent chat history' },
-                      { key: 'confirmBeforeSend', label: 'Review modal before every send' },
-                    ] as const
-                  ).map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={pipPrivacy[item.key]}
-                        onChange={(e) => updatePipPrivacy({ [item.key]: e.target.checked })}
-                        className="rounded accent-[var(--accent)]"
-                      />
-                      <span className="text-[var(--text-primary)]">{item.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </section>
-
-              <AssistantSettings />
-            </div>
-          )}
-
+              </div>
+              <SettingsSwitch label="Smart accent" description="Follow your active subject or focus session. Your chosen color stays as the fallback." checked={preferences.smartAccent===true} onChange={smartAccent=>updatePreferences({smartAccent})}/>
+            </PrefCard>
+            <Card className="pref-block" data-pref="type"><TypeSettings/></Card>
+            <PrefCard id="density" title="Layout density" icon={LayoutGrid}>
+              <Modes label="Layout density" value={density} choices={[['compact','Compact'],['comfortable','Comfortable']]} onChange={v=>setDensity(v as typeof density)}/>
+              <SettingsSwitch label="Show focus streak on Dashboard" description="Show consecutive study days in your dashboard summary." checked={preferences.showFocusStreak!==false} onChange={showFocusStreak=>updatePreferences({showFocusStreak})}/>
+            </PrefCard>
+          </>}
+          {section==='notifications'&&<>
+            <PrefCard id="alerts" title="Study reminders" icon={Bell}>
+              <div className="pref-switches">
+                <SettingsSwitch label="Session start reminders" description="Get alerts for planned sessions and focus overtime." checked={!!preferences.desktopNotifications} onChange={desktopNotifications=>updatePreferences({desktopNotifications})}/>
+                <SettingsSwitch label="Exam readiness alerts" description="Get a reminder when an exam is one week away." checked={!!preferences.examReminders} onChange={examReminders=>updatePreferences({examReminders})}/>
+                <SettingsSwitch label="Weekly analytics summary" description="See your logged and planned hours on Sunday evening." checked={!!preferences.weeklyDigest} onChange={weeklyDigest=>updatePreferences({weeklyDigest})}/>
+              </div>
+              {isSitesBuild&&<p className="pref-note">Keep this tab open for reminders. Browser notification permissions apply to system alerts.</p>}
+            </PrefCard>
+            <PrefCard id="sounds" title="Sounds" icon={Volume2}>
+              <SettingsSwitch label="Sound alerts & focus chimes" description="Play a chime for scheduled sessions and focus alerts." checked={preferences.soundAlerts!==false} onChange={soundAlerts=>updatePreferences({soundAlerts})}/>
+              <Button variant="outline" className="self-start" onClick={()=>{playSessionStartChime();pushToast('Chime preview started')}}><Volume2/>Test chime</Button>
+            </PrefCard>
+          </>}
+          {section==='assistant'&&<>
+            <AssistantSettings privacyPanel={<PrefCard id="privacy" icon={ShieldCheck} title="Privacy and context">
+              <p className="pref-note">Choose what Pip can share with Gemini. Local commands run on this device.</p>
+              <div className="pref-switches">{([
+                ['study','Schedule, tasks & subjects'],['notes','Selected notes & syllabus'],['files','Attached files & PDFs'],
+                ['memory','Saved study preferences'],['history','Recent chat history'],['confirmBeforeSend','Review before sending']
+              ] as const).map(([key,label])=>
+                <SettingsSwitch key={key} label={label} description={key==='confirmBeforeSend'?'Preview the information included with each online request.':undefined} checked={!!pipPrivacy[key]} onChange={v=>updatePipPrivacy({[key]:v})}/>
+              )}</div>
+            </PrefCard>}/>
+          </>}
           {/* 5. DATA & BACKUP */}
           {section === 'backup' && (
-            <div className="space-y-6">
-              <div>
+            <div data-pref="backup" className="pref-backup">
+              {!isSitesBuild&&<div>
                 <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
                   Data &amp; Backup
                 </h2>
                 <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
                   {editionCaps.localBackupImport ? 'Keep a recovery copy on this PC or move your workspace to another device.' : 'Manage local copies and export your study data.'}
                 </p>
-              </div>
+              </div>}
 
-              {editionCaps.localBackupImport ? (
+              {isSitesBuild ? <SiteBackups/> : editionCaps.localBackupImport ? (
                 <OfflineImport />
               ) : (
                 <>
@@ -634,7 +385,7 @@ export const SettingsView: React.FC = () => {
                 </>
               )}
 
-              {!editionCaps.localBackupImport && (
+              {!isSitesBuild && !editionCaps.localBackupImport && (
               <section aria-labelledby="local-files-heading" className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
                 <div>
                   <h3 id="local-files-heading" className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
@@ -678,7 +429,7 @@ export const SettingsView: React.FC = () => {
               )}
 
               {wipeData && (
-                <section aria-label="Reset Workspace Data" className="border-t border-[var(--border-subtle)] pt-5">
+                <section data-pref="reset" aria-label="Reset Workspace Data" className="border-t border-[var(--border-subtle)] pt-5">
                   <div className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.04] p-4 dark:bg-rose-500/[0.08] sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -688,7 +439,7 @@ export const SettingsView: React.FC = () => {
                         </h3>
                       </div>
                       <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                        Permanently clear selected subjects, tasks, calendar schedules, or study items.
+                        Clear selected subjects, tasks, calendar schedules or study items. {isSitesBuild&&'Saved backups are kept separately.'}
                       </p>
                     </div>
                     <button
@@ -706,7 +457,7 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   <dialog
-                    ref={resetDialog}
+                    ref={resetDialog} aria-label="Reset workspace data"
                     className="m-auto w-[min(440px,calc(100vw-2rem))] rounded-xl p-0 bg-[var(--bg-elevated)] text-[var(--text-primary)] backdrop:bg-black/60 shadow-xl"
                     style={{ border: '1px solid var(--border-subtle)' }}
                   >
@@ -725,6 +476,7 @@ export const SettingsView: React.FC = () => {
                       </button>
                     </div>
                     <div className="p-5 space-y-3">
+                      {isSitesBuild&&<p className="pref-note">This permanently removes selected items from the current workspace. Existing backups are unchanged.</p>}
                       <label className="flex items-center gap-2.5 text-[13px] font-medium cursor-pointer pb-2 border-b border-[var(--border-subtle)]">
                         <input
                           type="checkbox"
@@ -791,14 +543,14 @@ export const SettingsView: React.FC = () => {
 
           {/* 6. UPDATES & ABOUT */}
           {section === 'updates' && (
-            <div className="space-y-6">
+            <div className="pref-about space-y-6" data-pref="about">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-                    Updates &amp; About
+                  <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                    <Info className="size-4 text-[var(--ink)]"/> Updates &amp; About
                   </h2>
                   <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-                    StudyFlow v{update.currentVersion}{nativeUpdates && ' · Signed Windows x64 releases from GitHub.'}
+                    StudyFlow v{update.currentVersion}{isSitesBuild && ' · Private browser preview'}{nativeUpdates && ' · Signed Windows x64 releases from GitHub.'}
                   </p>
                 </div>
                 {nativeUpdates && <button
@@ -818,7 +570,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {!nativeUpdates ? (
-                <p role="status" className="text-sm text-[var(--text-secondary)]">{updateMessage}</p>
+                <p role="status" className="text-sm text-[var(--text-secondary)]">{isSitesBuild?'This private preview updates when you reload after a new version is published. Windows updates are managed in the desktop app.':updateMessage}</p>
               ) : <>
               <div
                 className="rounded-xl p-4 space-y-3"
@@ -936,7 +688,7 @@ export const SettingsView: React.FC = () => {
               </>}
 
               {/* Changelog & GitHub Links */}
-              <section className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+              <section data-pref="changes" className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
                     Changelog · v{RELEASE_CHANGELOG[0].version}
