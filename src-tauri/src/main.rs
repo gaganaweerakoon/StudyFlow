@@ -105,30 +105,79 @@ fn update_assistant_key(provider: String, key: Option<String>) -> Result<(), Str
 }
 
 #[derive(Default)]
-struct ActiveChat(std::sync::Mutex<Option<(String, Option<tokio::sync::oneshot::Sender<()>>)>>);
+struct ActiveChat(
+    std::sync::Mutex<Option<(String, Option<tokio::sync::oneshot::Sender<()>>)>>,
+    #[cfg(feature = "offline")] std::sync::Mutex<Option<ReviewedChat>>,
+);
+
+// The trusted webview checks the live permission epoch and actual body again
+// between staging and dispatch. Never persist the request or include a key.
+#[cfg(feature = "offline")]
+struct ReviewedChat {
+    id: String,
+    request: Value,
+    staged: std::time::Instant,
+}
+
+#[cfg(feature = "offline")]
+#[tauri::command]
+fn stage_assistant_chat(
+    state: State<'_, ActiveChat>,
+    id: String,
+    request: Value,
+) -> Result<(), String> {
+    if id.is_empty() || !request.is_object() {
+        return Err("Invalid review.".into());
+    }
+    let mut pending = state.1.lock().map_err(|error| error.to_string())?;
+    *pending = Some(ReviewedChat { id, request, staged: std::time::Instant::now() });
+    Ok(())
+}
+
+#[cfg(feature = "offline")]
+fn consume_review(pending: &mut Option<ReviewedChat>, id: &str, request: &Value) -> Result<(), String> {
+    if pending.as_ref().is_some_and(|review| review.id == id) {
+        if let Some(review) = pending.take() {
+            if &review.request == request && review.staged.elapsed() < std::time::Duration::from_secs(10) {
+                return Ok(());
+            }
+        }
+    }
+    Err("Missing, changed or expired request review.".into())
+}
 
 #[tauri::command]
 async fn assistant_chat(
     state: State<'_, ActiveChat>,
     id: String,
-    request: studyflow_assistant::ChatRequest,
+    request: Value,
     key: Option<String>,
     events: tauri::ipc::Channel<Value>,
 ) -> Result<(), String> {
-    #[cfg(windows)]
-    let key = credentials::read(request.provider_id())?.or(key);
-    let key = key.ok_or("Add the API key for this provider in AI Settings.")?;
-    let (cancel, cancelled) = tokio::sync::oneshot::channel();
-    {
+    // Register cancellation before releasing the review lock. Cancellation
+    // takes these locks in the same order and cannot miss a staged request.
+    let (request, key, cancelled) = {
+        #[cfg(feature = "offline")]
+        let mut pending = state.1.lock().map_err(|error| error.to_string())?;
+        #[cfg(feature = "offline")]
+        consume_review(&mut pending, &id, &request)?;
+        let request: studyflow_assistant::ChatRequest =
+            serde_json::from_value(request).map_err(|_| "Invalid chat request.")?;
         let mut active = state.0.lock().map_err(|error| error.to_string())?;
         if active.is_some() {
             return Err("A reply is already in progress.".into());
         }
+        #[cfg(windows)]
+        let key = credentials::read(request.provider_id())?.or(key);
+        let key = key.ok_or("Add the API key for this provider in AI Settings.")?;
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
         *active = Some((id, Some(cancel)));
-    }
+        (request, key, cancelled)
+    };
     let result = tokio::select! {
-        result = studyflow_assistant::stream(request, key, |event| events.send(event).map_err(|error| error.to_string())) => result,
+        biased;
         _ = cancelled => Err("Reply stopped.".into()),
+        result = studyflow_assistant::stream(request, key, |event| events.send(event).map_err(|error| error.to_string())) => result,
     };
     *state.0.lock().map_err(|error| error.to_string())? = None;
     result
@@ -136,6 +185,13 @@ async fn assistant_chat(
 
 #[tauri::command]
 fn cancel_assistant_chat(state: State<'_, ActiveChat>, id: String) -> Result<(), String> {
+    #[cfg(feature = "offline")]
+    {
+        let mut pending = state.1.lock().map_err(|error| error.to_string())?;
+        if pending.as_ref().is_some_and(|review| review.id == id) {
+            *pending = None;
+        }
+    }
     let mut active = state.0.lock().map_err(|error| error.to_string())?;
     if active
         .as_ref()
@@ -217,6 +273,7 @@ fn main() {
         save_snapshot,
         inspect_legacy_backup,
         recognize_pdf_page,
+        stage_assistant_chat,
         assistant_chat,
         assistant_saved_providers,
         update_assistant_key,
@@ -282,4 +339,25 @@ fn main() {
     builder
         .run(tauri::generate_context!())
         .expect("failed to start StudyFlow");
+}
+
+#[cfg(all(test, feature = "offline"))]
+#[test]
+fn native_review_is_exact_short_lived_and_single_use() {
+    let body = serde_json::json!({"prompt": "test"});
+    let stage = || Some(ReviewedChat {
+        id: "turn".into(),
+        request: body.clone(),
+        staged: std::time::Instant::now(),
+    });
+    let mut pending = stage();
+    assert!(consume_review(&mut pending, "other", &body).is_err());
+    assert!(consume_review(&mut pending, "turn", &body).is_ok());
+    assert!(consume_review(&mut pending, "turn", &body).is_err());
+    pending = stage();
+    assert!(consume_review(&mut pending, "turn", &Value::Null).is_err());
+    assert!(pending.is_none());
+    pending = stage();
+    pending.as_mut().unwrap().staged -= std::time::Duration::from_secs(11);
+    assert!(consume_review(&mut pending, "turn", &body).is_err());
 }

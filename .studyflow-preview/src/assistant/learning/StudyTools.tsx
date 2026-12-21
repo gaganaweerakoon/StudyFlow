@@ -195,7 +195,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
         (chunk) => {
           body = chunk;
           setProgress(body.length);
-          if (checkpoint && !storageFailed && chunk.includes('}')) {
+          if (remember && policy.history && checkpoint && !storageFailed && chunk.includes('}')) {
             const steps = partialSteps(chunk, draft.excerpts);
             if (steps.length >= 2 && steps.length > completed) {
               const save = { title, steps: steps.map(({ quote, source, ...step }) => step) };

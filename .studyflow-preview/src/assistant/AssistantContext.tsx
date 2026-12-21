@@ -1,3 +1,5 @@
+import type { startTurn } from './intelligence/controller/index.ts';
+type IntelligenceTurn = ReturnType<typeof startTurn> | null;
 import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
 import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF, confirmOnline } from './pipBoundary';
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
@@ -339,7 +341,7 @@ const createId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().t
 const noHistorySubscription = () => () => {};
 const noUnsavedHistory = () => false;
 
-function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "unbound") {
+function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: DesktopHistory, browserScope = "unbound", intelligence?: IntelligenceTurn) {
   const app = useApp();
   const auth = useAuth();
   const accountScope = computeAccountScope({
@@ -385,7 +387,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function sendChat(request: ChatRequest, key: string | undefined, signal: AbortSignal,
     options?: Parameters<typeof streamChat>[3]) {
-    return streamChat(request, key, signal, options, recordAttempt);
+    const dispatch = authorize(request, signal);
+    return streamChat(dispatch.payload, key, dispatch.signal, {
+      ...options, beforeDispatch() {
+        options?.beforeDispatch();
+        dispatch.guard();
+      }, checkResult: dispatch.check,
+    }, row => { if (!dispatch.signal.aborted && !active.temporary) recordAttempt(row); });
   }
 
   const [geminiHealth, setGeminiHealth] = useState<'responded' | 'failed'>();
@@ -523,13 +531,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [dashboardOverview, setDashboardOverview] = useState<DashboardAiOverview | null>(null);
   const [dashboardOverviewLoading, setDashboardOverviewLoading] = useState(false);
   const [dashboardOverviewError, setDashboardOverviewError] = useState('');
+  const localOnly = intelligence !== undefined && intelligence?.scope.transport !== 'reviewed-remote';
   const pipPrivacy = useMemo(
-    () => normalizePipPrivacy(app.preferences.pipPrivacy),
-    [app.preferences.pipPrivacy],
+    () => {
+      const policy = normalizePipPrivacy(app.preferences.pipPrivacy);
+      if (intelligence) {
+        for (const channel of ['notes', 'files', 'study', 'memory', 'history'] as const)
+          policy[channel] &&= intelligence.allowed[channel];
+      }
+      return normalizePipPrivacy(policy);
+    },
+    [app.preferences.pipPrivacy, intelligence],
   );
   const updatePipPrivacy = useCallback(
     (patch: Partial<PipPrivacySettings>) => {
-      const next = normalizePipPrivacy({ ...pipPrivacy, ...patch });
+      const next = normalizePipPrivacy({ ...app.preferences.pipPrivacy, ...patch });
       app.updatePreferences({ pipPrivacy: next });
     },
     [app, pipPrivacy],
@@ -621,6 +637,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   activeIdRef.current = activeId;
 
   useEffect(() => {
+    if (localOnly) return;
     let cancelled = false;
     if (isTauri()) {
       void invoke<Provider[] | null>('assistant_saved_providers')
@@ -658,7 +675,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [localOnly]);
 
   useEffect(() => {
     if (app.route !== 'assistant' && app.route !== 'settings') setLastPage(app.route);
@@ -801,6 +818,66 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, [busy, companionBusy, conversations, companionThread, desktopHistory, scopedHistoryKey, scopedCompanionKey, serializeConversations]);
 
   const active = conversations.find((chat) => chat.id === activeId) ?? conversations[0];
+  const lifetime = useMemo(() => ({ controller: new AbortController() }), [policyVersion, activeId, intelligence]);
+  useLayoutEffect(() => {
+    if (lifetime.controller.signal.aborted) lifetime.controller = new AbortController();
+    const revoke = () => {
+      lifetime.controller.abort();
+      activeRequest.current?.abort();
+      companionRequest.current?.abort();
+    };
+    intelligence?.signal.addEventListener('abort', revoke, { once: true });
+    return () => {
+      intelligence?.signal.removeEventListener('abort', revoke);
+      lifetime.controller.abort();
+    };
+  }, [lifetime, intelligence]);
+  const offlineMessage = 'Local-only turn. Online generation is unavailable.';
+  function checkIdentity() {
+    intelligence?.check();
+    if (intelligence && (intelligence.scope.profile !== browserScope ||
+        (intelligence.scope.retention === 'temporary' && !active.temporary)))
+      throw new Error('Open the selected profile and chat before continuing.');
+  }
+  function currentTurn() {
+    if (lifetime.controller.signal.aborted || !stillMounted() || activeIdRef.current !== activeId) return false;
+    try { checkIdentity(); return true; } catch { return false; }
+  }
+  function requireRemote() {
+    if (localOnly) throw new Error(offlineMessage);
+    lifetime.controller.signal.throwIfAborted();
+    checkIdentity();
+    if (!stillMounted() || policyStamp.current !== policyVersion || activeIdRef.current !== activeId)
+      throw new Error('Pip permissions changed.');
+  }
+
+  function authorize<T extends object>(input: T, source?: AbortSignal) {
+    requireRemote();
+    const epoch = scopeEpochRef.current;
+    const signal = AbortSignal.any([lifetime.controller.signal, ...(source ? [source] : []),
+      ...(intelligence ? [intelligence.signal] : [])]);
+    const body = JSON.stringify(input);
+    const payload: T = JSON.parse(body);
+    let confirmed = false;
+    function check() {
+      signal.throwIfAborted();
+      requireRemote();
+      if (scopeEpochRef.current !== epoch || JSON.stringify(payload) !== body)
+        throw new Error('Review the changed request again.');
+    }
+    function guard() {
+      check();
+      if (intelligence) intelligence.beforeDispatch(body);
+      else if (!confirmed) {
+        // A legacy online action needs explicit permission even for classification.
+        confirmed = window.confirm('Send this request online?\n' + body);
+        if (!confirmed) throw new Error('Online request declined.');
+      }
+      check();
+    }
+    return { payload, signal, guard, check };
+  }
+
   const cooldownUntil = cooldowns.current[settings.provider] ?? 0;
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - cooldownTick) / 1000));
   useEffect(() => {
@@ -1194,6 +1271,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     persistSteps = false,
     exactPlan = false,
   ) {
+    if (!currentTurn() || active.temporary) throw new Error('This review expired.');
     if (edits.length > 1 && edits.some(isCalendarRemoval)) return {
       temporary: false, saved: false, appliedSummaries: [], links: [],
       failedSummaries: [calendarRemovalBatchGuidance],
@@ -1248,6 +1326,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
     try {
       for (let i = 0; i < edits.length; i++) {
+        if (!currentTurn()) break;
         const edit = edits[i];
         const chosen = selection ? selectedReviewAction(edit, selection[i]) : true;
         if (chosen === false) continue;
@@ -1434,6 +1513,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       pdfNoteRegenerateProvenance?: PdfNoteTurnProvenance;
     },
   ) {
+    try { checkIdentity(); } catch { setNotice('This turn is no longer available.'); return; }
     const typed = (overridePrompt ?? draft).trim();
     const editionCaps = getEditionCapabilities();
     if (editionCaps.pipTodayBrief) {
@@ -1447,7 +1527,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const includeWorkspace = includeContext && (options?.turnContext?.includeWorkspace ?? true);
     const rawExcluded = [...new Set([...(options?.turnContext?.excludedChannels ?? []), ...dismissedChannels])];
-    const activePrivacy = permittedSources(currentApp.current.preferences.pipPrivacy, includeWorkspace, rawExcluded);
+    const activePrivacy = permittedSources(pipPrivacy, includeWorkspace, rawExcluded);
+    if (active.temporary) activePrivacy.history = false;
     const activeExcluded = effectiveExcludedChannels(rawExcluded, activePrivacy);
     const notesAllowed = activePrivacy.notes;
     if (blockedNoteRequest(typed, notesAllowed, options?.sourceNoteId)) { setNotice(NOTES_OFF); return; }
@@ -1926,6 +2007,31 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       return;
     }
+    if (localOnly) {
+      if (!focusIntent) { setNotice(offlineMessage); return; }
+      if (busy || activeRequest.current || active.temporary || overridePrompt !== undefined ||
+          options?.sourceNoteId || currentAttachments.length || !includeWorkspace || !activePrivacy.study ||
+          inline.ambiguousSubjects || inline.unitToken || inline.chapter || activeExcluded.includes('focus') ||
+          focusEpoch === undefined || !focusAuthority() || !isIdleForPipFocus(focusBaseline)) {
+        setNotice(PIP_FOCUS_GUIDANCE);
+        return;
+      }
+      const binding: PipFocusBinding = {
+        intent: focusIntent, baseline: focusBaseline, workspaceEpoch: focusEpoch, timerEpoch: focusTimerEpoch,
+        pomodoroMinutes: focusPomodoro, explicitSubjectId: focusInput.subjectDeclared ? inline.subject?.id : undefined,
+        stillAuthorized: () => {
+          try { checkIdentity(); } catch { return false; }
+          return !lifetime.controller.signal.aborted && focusAuthority();
+        },
+      };
+      const edit = parseWorkspaceEdit(JSON.stringify({
+        action: 'start_focus_session', mode: focusIntent.mode, minutes: focusIntent.minutes,
+        taskTitle: focusIntent.titleText ?? 'Focused Study Session',
+      }), currentApp.current, false, false, binding);
+      if (!edit) { setNotice(PIP_FOCUS_GUIDANCE); return; }
+      finishCommand({ localCommand: true, text: 'Review the timer before starting.', edit });
+      return;
+    }
     const requestedSourceId = notesAllowed ? options?.sourceNoteId : undefined;
     const useNoteSources = notesAllowed && (includeWorkspace || explicitChannelsForTurn.includes('notes') || Boolean(requestedSourceId));
     const explicitSourceId = requestedSourceId ?? (useNoteSources && currentPage === 'notes' && !selection?.scope.subjectId
@@ -2216,6 +2322,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       workspaceScope: workspaceScopeRef.current,
     };
     const isA04BoundaryStillValid = (requireNotesAllowed = true) => {
+      if (!currentTurn()) return false;
       if (!a04MountedRef.current || control.signal.aborted) return false;
       if (activeRequest.current !== control || requestSeqRef.current !== capturedA04Guard.requestId) return false;
       if (activeIdRef.current !== capturedA04Guard.chatId) return false;
@@ -4471,7 +4578,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       setTodayView(null);
     }
-    const policy = permittedSources(currentApp.current.preferences.pipPrivacy, includeContextRef.current, dismissedChannelsRef.current);
+    if (intelligence?.scope.retention === 'temporary') { setCompanionNotice('Open a regular chat to use Companion.'); return; }
+    if (localOnly) { setCompanionNotice(offlineMessage); return; }
+    if (!currentTurn()) return;
+    const policy = permittedSources(pipPrivacy, includeContextRef.current, dismissedChannelsRef.current);
     if (blockedNoteRequest(typed, policy.notes)) { setCompanionNotice(NOTES_OFF); return; }
     if (getCompanionSaveGate() !== 'current' || !typed || companionBusy || companionRequest.current || !available) return;
     if (cooldownUntil > Date.now()) {
@@ -5013,7 +5123,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   // Unified local Companion outreach & scheduled follow-up delivery loop (persist-before-notify)
   const runCompanionOutreachCheck = useCallback(async () => {
-    if (getEditionCapabilities().localCompanionSync) return;
+    if (intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
     if (getCompanionSaveGate() !== 'current') return;
     if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current || Date.now() - lastStudyReply.current < 120_000) return;
     if (!stillMounted()) return;
@@ -5262,10 +5372,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       outreachInFlight.current = false;
     }
-  }, [busy, companionBusy, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
+  }, [intelligence, busy, companionBusy, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
 
   useEffect(() => {
-    if (getEditionCapabilities().localCompanionSync) return;
+    if (intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
     const first = window.setTimeout(() => {
       void runCompanionOutreachCheck();
     }, 0);
@@ -5337,8 +5447,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   const refreshDashboardOverview = useCallback(async () => {
     if (dashboardOverviewLoading) return;
+    if (intelligence && !intelligence.allowed.study) { setDashboardOverviewError('Study access is off.'); return; }
+    if (localOnly) { setDashboardOverviewError(offlineMessage); return; }
     if (!includeContext || !pipPrivacy.study) { setDashboardOverviewError('Study access is off.'); return; }
-    if (!confirmOnline(pipPrivacy)) return;
+    if (!currentTurn() || !confirmOnline(pipPrivacy)) return;
     const epoch = scopeEpochRef.current;
     setDashboardOverviewLoading(true);
     setDashboardOverviewError('');
@@ -5369,7 +5481,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const geminiModel = settings.models.gemini || PROVIDERS.gemini.model;
       const result = await fetchDashboardOverview(
         { diagnosticsJson, clockLabel: clock.label, model: geminiModel },
-        keys.current.gemini, undefined, recordAttempt,
+        keys.current.gemini, lifetime.controller.signal, recordAttempt, authorize,
       );
       if (!stillMounted() || epoch !== scopeEpochRef.current) return;
       setDashboardOverview(result.overview);
@@ -5384,9 +5496,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       setDashboardOverviewLoading(false);
     }
-  }, [includeContext, pipPrivacy, dashboardOverviewLoading, recordAttempt, settings.models.gemini, settings.timezone]);
+  }, [lifetime, includeContext, pipPrivacy, dashboardOverviewLoading, recordAttempt, settings.models.gemini, settings.timezone]);
 
   async function generate(kind: StudyGenerationKind, prompt: string, source: string): Promise<unknown> {
+    requireRemote();
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
@@ -5487,7 +5600,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const ownsAccount = () => a04MountedRef.current && memoryScopeRef.current === binding.owner;
     const ownsChat = () => ownsAccount() && activeIdRef.current === binding.chatId;
-    const ownsTurn = () => ownsChat() && includeContextRef.current &&
+    const ownsTurn = () => currentTurn() && ownsChat() && includeContextRef.current &&
       scopeEpochRef.current === binding.scopeEpoch &&
       currentApp.current.getTaskWorkspaceEpoch() === binding.workspaceEpoch &&
       Boolean(conversationsRef.current.find(item => item.id === binding.chatId)?.messages
@@ -5542,6 +5655,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   async function reviewProgress(summary: ProgressSummary, area: ProgressReviewArea, scopeTitle: string,
     sourceTitle: string | undefined, instructions: string, control: AbortController) {
+    requireRemote();
+    if (!pipPrivacy.study) throw new Error('Study access is off.');
     if (!available || !configured.includes('gemini')) throw new Error('Configure Gemini in Pip Settings to generate a review.');
     if (activeRequest.current) throw new Error('Wait for the current Pip request to finish.');
     activeRequest.current = control;
@@ -5555,7 +5670,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: instructions.trim().slice(0, 500) || 'Review my selected study progress.',
         study: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
       });
-      const activePrefPrivacy = normalizePipPrivacy(currentApp.current.preferences.pipPrivacy);
+      const activePrefPrivacy = pipPrivacy;
       const consent = activePrefPrivacy.confirmBeforeSend
         ? await review(progressSnap, control.signal, activePrefPrivacy, 'progress')
         : activePrefPrivacy;
@@ -5603,6 +5718,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string, image?: ChatRequest["image"],
     lesson?: { model: string; level: NonNullable<ChatRequest["thinkingLevel"]>; progress: (body: string) => void }): Promise<T> {
+    requireRemote();
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
@@ -5688,6 +5804,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   async function generateText(prompt: string, contextText = ''): Promise<string> {
+    requireRemote();
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
@@ -5753,6 +5870,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       onMeta?: (meta: { detectedLanguage?: string; removedFigures: string[]; keptFigures: string[] }) => void;
     },
   ): Promise<{ markdown: string; detectedLanguage?: string; removedFigures: string[]; keptFigures: string[] }> {
+    requireRemote();
+    if (intelligence && (!pipPrivacy.notes || (options?.figures?.length && !pipPrivacy.files)))
+      throw new Error('Note or file access is off.');
     const provider: Provider = 'gemini';
     const geminiModel = settings.models.gemini || PROVIDERS.gemini.model;
     const key = keys.current.gemini;
@@ -5818,7 +5938,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             model: geminiModel,
           },
           key,
-          control.signal,
+          control.signal, authorize,
         )) {
           if (event.type === 'meta') {
             latestMeta = {
@@ -6324,9 +6444,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             return;
           }
         }
-        if (!stillMounted() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
+        if (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
         const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview), exactPlan);
-        if (!stillMounted() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
+        if (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);
@@ -6514,14 +6634,16 @@ type UsageEntryStatus = 'complete' | 'stopped' | 'error';
 const AssistantContext = createContext<ReturnType<typeof useAssistantController> | null>(null);
 
 type AssistantProviderProps = {
+  // Omitted for legacy UI. An intelligence session without a grant is local.
+  intelligence?: IntelligenceTurn;
   children: ReactNode;
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
   browserScope?: string;
 };
 
-function MountedAssistantProvider({ children, desktopUsage, desktopHistory, browserScope }: AssistantProviderProps) {
-  const assistant = useAssistantController(desktopUsage, desktopHistory, browserScope);
+function MountedAssistantProvider({ children, desktopUsage, desktopHistory, browserScope, intelligence }: AssistantProviderProps) {
+  const assistant = useAssistantController(desktopUsage, desktopHistory, browserScope, intelligence);
   return <AssistantContext.Provider value={assistant}>{children}</AssistantContext.Provider>;
 }
 
@@ -6555,8 +6677,10 @@ export function AssistantProvider(input: AssistantProviderProps) {
   const scope = pipScope(auth.user?.uid, input.browserScope, desktopHistory ?
     { owner, workspace: desktopHistory.workspaceScope ?? 'desktop-workspace' } : undefined);
   const [temporary] = useState(createId);
-  const props = { ...input, browserScope: scope ?? 'temporary.' + temporary };
-  const key = JSON.stringify([props.browserScope, app.getTaskWorkspaceEpoch?.()]);
+  const props = { ...input,
+    intelligence: Object.hasOwn(input, 'intelligence') ? input.intelligence ?? null : undefined,
+    browserScope: scope ?? 'temporary.' + temporary };
+  const key = JSON.stringify([props.browserScope, app.getTaskWorkspaceEpoch?.(), props.intelligence?.scope.turn]);
 
   if (desktopHistory?.attachRemountAccount) {
     return <BoundDesktopAssistantProvider key={key} {...props}
