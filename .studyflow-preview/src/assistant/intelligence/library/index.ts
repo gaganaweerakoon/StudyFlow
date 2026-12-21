@@ -41,7 +41,7 @@ export function createLibrary(resolve: (key: PageKey) => SelectedSource | undefi
       || (crop !== undefined && (!Array.isArray(crop) || crop.length !== 4 || !validCrop(crop)))) {
       throw new TypeError('Invalid page selection');
     }
-    const bounds = crop && Object.freeze([...crop] as const);
+    const bounds: Crop | undefined = crop && Object.freeze([crop[0], crop[1], crop[2], crop[3]] as const);
     const key = Object.freeze({ profile, id, revision, kind, pageIndex, origin, crop: bounds });
     const source = resolve(key);
     if (!source || source.profile !== profile || source.note.id !== id || source.revision !== revision) {
