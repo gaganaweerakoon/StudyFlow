@@ -1,3 +1,4 @@
+import { WorkDialog } from '../work/Controls';
 import { isPhone, usePhone } from '../shell/usePhone';
 import { PhoneIntro } from '../shell/PhoneIntro';
 import {PlannerNavigator} from '../planner/PlannerNavigator'
@@ -7,7 +8,7 @@ import {Tabs,TabsList,TabsTrigger} from '../ui/tabs'
 import {Badge} from '../ui/badge'
 import './planner.css';
 import '../planner/plannerViews.css'
-import {DayEvent,DaySummary,MonthGrid,Agenda} from '../planner/PlannerViews'
+import {DayEvent,DaySummary,MonthGrid,Agenda,BlockDots} from '../planner/PlannerViews'
 import { describeTimezone } from '../../utils/timezones';
 import { useCalendarZone } from '../../study/calendarZone';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -136,7 +137,7 @@ export const PlannerView: React.FC = () => {
   const setSelectedSessionId = (id: string | null) => {
     selectSession(id);
     if (id) setCollapsed(false);
-    if (id && railButton.current?.offsetWidth) setRailOpen(true);
+    if (id && railButton.current?.offsetWidth) setRailOpen(!phone);
     if (id) rail.current?.scrollTo(0, 0);
   };
   useEffect(() => {
@@ -286,7 +287,8 @@ export const PlannerView: React.FC = () => {
     };
   }, [weekDays, anchorDate, todayIso]);
 
-  const displayedDays = viewMode === 'week' ? weekDays : [activeDayObj];
+  const weekGrid = viewMode === 'week' && !phone;
+  const displayedDays = weekGrid ? weekDays : [activeDayObj];
 
   // Layout map for visible week (for filtered rendering) and full sessions (for accurate workload & conflict checks)
   const filteredBlocksByDate = useMemo(
@@ -372,7 +374,7 @@ export const PlannerView: React.FC = () => {
     if(left<axis||left+day.offsetWidth>viewport.clientWidth){
       viewport.scrollLeft+=left-(viewport.clientWidth+axis-day.offsetWidth)/2
     }
-  },[viewMode,anchorDate])
+  },[viewMode,anchorDate,phone])
 
   const scrollToNow = () => {
     const el = gridScrollRef.current;
@@ -734,7 +736,7 @@ export const PlannerView: React.FC = () => {
     return (
       <div
         key={`${ses.id}-${continued ? 'cont' : 'main'}`}
-        draggable={!continued}
+        draggable={!phone && !continued}
         onDragStart={(e) => {
           e.stopPropagation();
           e.dataTransfer.setData('text/plain', ses.id);
@@ -751,11 +753,11 @@ export const PlannerView: React.FC = () => {
       >
         <button type="button" className="absolute inset-0 cursor-pointer rounded-lg"
           onClick={() => setSelectedSessionId(ses.id)}
-          onDoubleClick={() => openSessionEditor(ses)}
+          onDoubleClick={phone ? undefined : () => openSessionEditor(ses)}
           aria-label={`${ses.title}, ${formatHourLabel(from)} to ${formatHourLabel(to % 24)}${continued ? ', continued' : ''}`}
-          title={`${ses.title} · ${formatHourLabel(from)}–${formatHourLabel(to % 24)}${ses.location?' · '+ses.location:''} · ${ses.status} · Click to inspect, double-click to edit`}
+          title={`${ses.title} · ${formatHourLabel(from)}–${formatHourLabel(to % 24)}${ses.location?' · '+ses.location:''} · ${ses.status}${phone?'':' · Click to inspect, double-click to edit'}`}
         />
-        {viewMode==='day' ? <DayEvent session={ses} subject={sub} from={from} to={to}
+        {!weekGrid ? <DayEvent session={ses} subject={sub} from={from} to={to}
           height={heightPx} continued={continued} alarm={hasAlarm}/> :
         <div aria-hidden="true" className="pointer-events-none px-2 py-1 select-none">
           <div className="flex items-center gap-1 min-w-0">
@@ -805,7 +807,7 @@ export const PlannerView: React.FC = () => {
         </div>}
 
         {/* Bottom resize handle (+30m on click) */}
-        {!continued && (
+        {!phone && !continued && (
           <button
             type="button"
             className="absolute bottom-0 inset-x-0 h-2.5 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
@@ -827,6 +829,197 @@ export const PlannerView: React.FC = () => {
   };
 
   const weeklyGoalPct = weekSummary.totalStudyHours > 0 ? Math.min(100, Math.round((weekSummary.completedHours / weekSummary.totalStudyHours) * 100)) : 0;
+
+  const inspector = selectedSession && (
+    <section
+      aria-label="Selected session details"
+      className="session-inspector rounded-xl p-4 space-y-3"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-strong)',
+      }}
+    >
+      {(() => {
+        const sub = subjects.find((s) => s.id === selectedSession.subjectId);
+        const linkedTaskId = selectedSession.linkedTaskId;
+        const study = isStudyBlock(selectedSession);
+        const endHour = (selectedSession.startHour + selectedSession.durationHours) % 24;
+        const alarmSummary = [
+          selectedSession.alarms?.advanceNoticeMin
+            ? `${selectedSession.alarms.advanceNoticeMin}m before`
+            : '',
+          selectedSession.alarms?.ringAtStart ? 'Start alarm' : '',
+          selectedSession.alarms?.remindAtBedtime ? 'Bedtime reminder' : '',
+          selectedSession.alarms?.wakeAtEnd ? 'Wake alarm' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        return (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)]">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: study
+                        ? sub?.color ?? 'var(--accent)'
+                        : 'var(--text-muted)',
+                    }}
+                  />
+                  <span className="truncate">
+                    {study
+                      ? sub
+                        ? `${sub.code} · ${sub.name}`
+                        : 'Study Session'
+                      : selectedSession.blockType === 'sleep'
+                        ? 'Sleep Block'
+                        : 'Free Time'}
+                  </span>
+                </div>
+                <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)] mt-1 leading-snug">
+                  {selectedSession.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSessionId(null)}
+                aria-label="Close session inspector"
+                className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 text-[12px] text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2">
+                <CalendarIcon className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                <span>{formatFullDate(selectedSession.date)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                <span className="font-mono-num tabular-nums">
+                  {formatHourLabel(selectedSession.startHour)} – {formatHourLabel(endHour)} ·{' '}
+                  {formatDurationCompact(selectedSession.durationHours)}
+                </span>
+              </div>
+              {selectedSession.location && (
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  <span className="truncate">{selectedSession.location}</span>
+                </div>
+              )}
+              {alarmSummary && (
+                <div className="flex items-center gap-2">
+                  <Bell className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  <span>{alarmSummary}</span>
+                </div>
+              )}
+            </div>
+
+            {linkedTaskId && tasks.some(task => task.id === linkedTaskId) && (
+              <button
+                type="button"
+                onClick={() => openPlannerLinkedTask(selectedSession.id, linkedTaskId)}
+                className="text-[12px] text-[var(--accent)] hover:underline"
+              >
+                Open task
+              </button>
+            )}
+
+            {selectedSession.notes && (
+              <p
+                className="text-[12px] text-[var(--text-secondary)] p-2.5 rounded-lg leading-relaxed"
+                style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
+              >
+                {selectedSession.notes}
+              </p>
+            )}
+
+            {/* Primary Focus Action for study sessions */}
+            {study && (
+              <button
+                type="button"
+                onClick={() => handleStartFocus(selectedSession.id)}
+                className="w-full py-2 rounded-lg text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-95"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+              >
+                <Play className="w-3.5 h-3.5" /> Start Focus Session
+              </button>
+            )}
+
+            {/* Quick Inspector Controls */}
+            <div
+              className="pt-1.5"
+              style={{ borderTop: '1px solid var(--border-subtle)' }}
+            >
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="text-[var(--text-muted)]">Duration</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleResizeDuration(selectedSession, -0.5)}
+                    className="px-2 py-0.5 rounded text-[11.5px] font-mono-num hover:bg-[var(--bg-surface-hover)]"
+                    style={{ border: '1px solid var(--border-subtle)' }}
+                  >
+                    −30m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResizeDuration(selectedSession, 0.5)}
+                    className="px-2 py-0.5 rounded text-[11.5px] font-mono-num hover:bg-[var(--bg-surface-hover)]"
+                    style={{ border: '1px solid var(--border-subtle)' }}
+                  >
+                    +30m
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => toggleCompleted(selectedSession)}
+                  className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                  style={{ border: '1px solid var(--border-subtle)' }}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  {selectedSession.status === 'completed' ? 'Reopen' : 'Complete'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSessionEditor(selectedSession)}
+                  className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                  style={{ border: '1px solid var(--border-subtle)' }}
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateNextDay(selectedSession)}
+                  className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                  style={{ border: '1px solid var(--border-subtle)' }}
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copy +1d
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteSession(selectedSession.id);
+                    setSelectedSessionId(null);
+                  }}
+                  className="py-1.5 px-2 rounded-lg text-[12px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center gap-1.5 transition-colors"
+                  style={{ border: '1px solid var(--border-subtle)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                </button>
+              </div>
+            </div>
+          </>
+        );
+      })()}
+    </section>
+  );
 
   return (
     <div className="planner" data-reduced-motion={reduceMotion}>
@@ -879,6 +1072,20 @@ export const PlannerView: React.FC = () => {
               aria-label={collapsed?'Show planning tools':'Hide planning tools'}
               onClick={()=>setCollapsed(value=>!value)}><PanelRight/></Button>
           </div>
+          {phone && viewMode==='week' && (
+            <div className="phone-week" role="group" aria-label="Days of this week">
+              {weekDays.map(day => {
+                const blocks = filteredBlocksByDate.get(day.date) ?? [];
+                return <button key={day.date} type="button" aria-pressed={anchorDate===day.date}
+                  aria-current={day.isToday?'date':undefined}
+                  aria-label={formatFullDate(day.date)+' · '+blocks.length+(blocks.length===1?' block':' blocks')}
+                  onClick={() => setAnchorDate(day.date)}>
+                  <span>{day.short}</span><b>{day.num}</b>
+                  <BlockDots blocks={blocks} subjects={subjects}/>
+                </button>
+              })}
+            </div>
+          )}
           {phone && (viewMode==='day'||viewMode==='week') &&
             <button type="button" className="pl-hours-switch" aria-pressed={allHours} onClick={()=>setAllHours(value=>!value)}>
               {allHours?'Fit schedule':'Show all 24 hours'}
@@ -890,13 +1097,13 @@ export const PlannerView: React.FC = () => {
               onMouseDown={e=>{if(e.button===1){e.preventDefault();setScale(1)}}}
               onKeyDown={e=>{if(e.key==='0'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();setScale(1)}}}
               className="h-full overflow-auto overscroll-contain">
-              <div className={viewMode === 'week' ? 'min-w-[588px]' : 'min-w-[340px]'}>
+              <div className={weekGrid ? 'min-w-[588px]' : phone ? '' : 'min-w-[340px]'}>
                 {/* Sticky Day Headers + Daily Workload Indicator */}
                 <div
                   ref={headerRef} className="pl-days sticky top-0 z-20 grid"
                   style={{
                     gridTemplateColumns:
-                      viewMode === 'week' ? 'var(--pl-axis) repeat(7, minmax(0, 1fr))' : '72px 1fr',
+                      weekGrid ? 'var(--pl-axis) repeat(7, minmax(0, 1fr))' : '72px 1fr',
                     borderBottom: '1px solid var(--border-subtle)',
                     backgroundColor: 'var(--bg-surface-subtle)',
                   }}
@@ -908,7 +1115,7 @@ export const PlannerView: React.FC = () => {
                     const loadHrs = getWorkloadForDate(d.date);
                     const completedHrs = plannedBlocksForDay(sessions, d.date).filter(block => block.session.status === 'completed').reduce((sum, block) => sum + block.to - block.from, 0);
                     const loadPct = loadHrs > 0 ? Math.min(100, Math.round(completedHrs / loadHrs * 100)) : 0;
-                    if(viewMode==='day')return <DaySummary key={d.date} planned={loadHrs} completed={completedHrs}
+                    if(!weekGrid)return <DaySummary key={d.date} planned={loadHrs} completed={completedHrs}
                       count={layoutCalendarDay(sessions,d.date).length} add={()=>openQuickCreate(d.date,10,1)}
                       label={`Add block on ${d.short} ${d.num}`}/>
                     const isFocusedDay = d.date === anchorDate;
@@ -991,7 +1198,7 @@ export const PlannerView: React.FC = () => {
                   className="grid relative"
                   style={{
                     gridTemplateColumns:
-                      viewMode === 'week' ? 'var(--pl-axis) repeat(7, minmax(0, 1fr))' : '72px 1fr',
+                      weekGrid ? 'var(--pl-axis) repeat(7, minmax(0, 1fr))' : '72px 1fr',
                     height: hours.length * hourHeight,
                   }}
                 >
@@ -1134,197 +1341,7 @@ export const PlannerView: React.FC = () => {
             className="planner-toggle items-center justify-center gap-1 text-xs py-1">
             <X size={14} /> Close panel
           </button>
-          {/* Selected Session Quick Inspector */}
-          {selectedSession && (
-            <section
-              aria-label="Selected session details"
-              className="rounded-xl p-4 space-y-3"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-strong)',
-              }}
-            >
-              {(() => {
-                const sub = subjects.find((s) => s.id === selectedSession.subjectId);
-                const linkedTaskId = selectedSession.linkedTaskId;
-                const study = isStudyBlock(selectedSession);
-                const endHour = (selectedSession.startHour + selectedSession.durationHours) % 24;
-                const alarmSummary = [
-                  selectedSession.alarms?.advanceNoticeMin
-                    ? `${selectedSession.alarms.advanceNoticeMin}m before`
-                    : '',
-                  selectedSession.alarms?.ringAtStart ? 'Start alarm' : '',
-                  selectedSession.alarms?.remindAtBedtime ? 'Bedtime reminder' : '',
-                  selectedSession.alarms?.wakeAtEnd ? 'Wake alarm' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
-
-                return (
-                  <>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)]">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: study
-                                ? sub?.color ?? 'var(--accent)'
-                                : 'var(--text-muted)',
-                            }}
-                          />
-                          <span className="truncate">
-                            {study
-                              ? sub
-                                ? `${sub.code} · ${sub.name}`
-                                : 'Study Session'
-                              : selectedSession.blockType === 'sleep'
-                                ? 'Sleep Block'
-                                : 'Free Time'}
-                          </span>
-                        </div>
-                        <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)] mt-1 leading-snug">
-                          {selectedSession.title}
-                        </h2>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSessionId(null)}
-                        aria-label="Close session inspector"
-                        className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="space-y-1.5 text-[12px] text-[var(--text-secondary)]">
-                      <div className="flex items-center gap-2">
-                        <CalendarIcon className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                        <span>{formatFullDate(selectedSession.date)}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                        <span className="font-mono-num tabular-nums">
-                          {formatHourLabel(selectedSession.startHour)} – {formatHourLabel(endHour)} ·{' '}
-                          {formatDurationCompact(selectedSession.durationHours)}
-                        </span>
-                      </div>
-                      {selectedSession.location && (
-                        <div className="flex items-center gap-2">
-                          <MapPin className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                          <span className="truncate">{selectedSession.location}</span>
-                        </div>
-                      )}
-                      {alarmSummary && (
-                        <div className="flex items-center gap-2">
-                          <Bell className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                          <span>{alarmSummary}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {linkedTaskId && tasks.some(task => task.id === linkedTaskId) && (
-                      <button
-                        type="button"
-                        onClick={() => openPlannerLinkedTask(selectedSession.id, linkedTaskId)}
-                        className="text-[12px] text-[var(--accent)] hover:underline"
-                      >
-                        Open task
-                      </button>
-                    )}
-
-                    {selectedSession.notes && (
-                      <p
-                        className="text-[12px] text-[var(--text-secondary)] p-2.5 rounded-lg leading-relaxed"
-                        style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
-                      >
-                        {selectedSession.notes}
-                      </p>
-                    )}
-
-                    {/* Primary Focus Action for study sessions */}
-                    {study && (
-                      <button
-                        type="button"
-                        onClick={() => handleStartFocus(selectedSession.id)}
-                        className="w-full py-2 rounded-lg text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-95"
-                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                      >
-                        <Play className="w-3.5 h-3.5" /> Start Focus Session
-                      </button>
-                    )}
-
-                    {/* Quick Inspector Controls */}
-                    <div
-                      className="pt-1.5"
-                      style={{ borderTop: '1px solid var(--border-subtle)' }}
-                    >
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="text-[var(--text-muted)]">Duration</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleResizeDuration(selectedSession, -0.5)}
-                            className="px-2 py-0.5 rounded text-[11.5px] font-mono-num hover:bg-[var(--bg-surface-hover)]"
-                            style={{ border: '1px solid var(--border-subtle)' }}
-                          >
-                            −30m
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleResizeDuration(selectedSession, 0.5)}
-                            className="px-2 py-0.5 rounded text-[11.5px] font-mono-num hover:bg-[var(--bg-surface-hover)]"
-                            style={{ border: '1px solid var(--border-subtle)' }}
-                          >
-                            +30m
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => toggleCompleted(selectedSession)}
-                          className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-                          style={{ border: '1px solid var(--border-subtle)' }}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          {selectedSession.status === 'completed' ? 'Reopen' : 'Complete'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openSessionEditor(selectedSession)}
-                          className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-                          style={{ border: '1px solid var(--border-subtle)' }}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateNextDay(selectedSession)}
-                          className="py-1.5 px-2 rounded-lg text-[12px] font-medium inline-flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
-                          style={{ border: '1px solid var(--border-subtle)' }}
-                        >
-                          <Copy className="w-3.5 h-3.5" /> Copy +1d
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            deleteSession(selectedSession.id);
-                            setSelectedSessionId(null);
-                          }}
-                          className="py-1.5 px-2 rounded-lg text-[12px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center gap-1.5 transition-colors"
-                          style={{ border: '1px solid var(--border-subtle)' }}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Remove
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                );
-              })()}
-            </section>
-          )}
+          {!phone && inspector}
 
           <PlannerNavigator key={navigatorReset} anchor={anchorDate} today={todayIso}
             showWeek={viewMode==='week'||viewMode==='agenda'&&agendaScope==='week'} pick={navigateTo}/>
@@ -1514,6 +1531,12 @@ export const PlannerView: React.FC = () => {
           )}
         </aside>
       </div>
+
+      {phone && inspector && (
+        <WorkDialog label="Study block" onDismiss={() => setSelectedSessionId(null)}>
+          {inspector}
+        </WorkDialog>
+      )}
 
       {/* Edit Session Modal */}
       <dialog

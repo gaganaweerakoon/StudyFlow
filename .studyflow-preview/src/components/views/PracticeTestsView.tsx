@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { PhoneIntro } from '../shell/PhoneIntro';
 import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover';
 import { Plus, ChevronDown, Ellipsis, FolderTree, ChartNoAxesCombined, X, FileText } from 'lucide-react';
@@ -42,6 +43,7 @@ import { formatTimerSeconds, gradePracticeTest } from '../../utils/studyLogic';
 const AssistantMarkdown = lazy(() => import('../../assistant/AssistantMarkdown'));
 
 export const PracticeTestsView: React.FC = () => {
+  const phone = usePhone();
   const { quizzes, studyResourceToOpen, setStudyResourceToOpen, subjects, deleteQuiz, saveTestDraft, updateQuizLinks, recordQuizScore, pushToast, notes, setSelectedNoteId, setRoute, openStudyLab } = useApp();
 
   const [creating,setCreating]=useState(false);
@@ -62,6 +64,10 @@ export const PracticeTestsView: React.FC = () => {
   const shortMarks=Object.fromEntries(Object.entries(marks).map(([id,mark])=>[id,mark.correct]));
   const [pastAttempt, setPastAttempt] = useState<PracticeAttempt>();
   const [submitted, setSubmitted] = useState(false);
+  const session = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (phone && activeQuizId) session.current?.closest('main')?.scrollTo(0, 0);
+  }, [phone, activeQuizId, questionIdx, submitted]);
   const [organizingQuizId, setOrganizingQuizId] = useState<string | null>(null);
   const [openHistoryId, setOpenHistoryId] = useState<string | null>(null);
 
@@ -153,7 +159,7 @@ export const PracticeTestsView: React.FC = () => {
     });
     setConfirmSubmit(false);
     setSubmitted(true);
-    pushToast(`Test graded · ${result.correctCount}/${result.totalCount} marks`);
+    if (!phone) pushToast(`Test graded · ${result.correctCount}/${result.totalCount} marks`);
   };
 
   const surfaceStyle: React.CSSProperties = {
@@ -169,7 +175,7 @@ export const PracticeTestsView: React.FC = () => {
     const sub = subjects.find((s) => s.id === activeQuiz.subjectId);
 
     return (
-      <div className="work learning assessment-session pb-6 max-w-4xl mx-auto">
+      <div ref={session} className="work learning assessment-session pb-6 max-w-4xl mx-auto">
         <div className="work-header">
           <Button variant="ghost" size="sm"
             type="button"
@@ -186,13 +192,13 @@ export const PracticeTestsView: React.FC = () => {
         </div>
 
         {/* Score Breakdown Header */}
-        <div className="rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-center" style={surfaceStyle}>
-          <div>
+        <div className="practice-score rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-center" style={surfaceStyle}>
+          <PhoneIntro kind="practice">
             <div className="text-[12px] text-[var(--text-muted)]">{sub?.code} · Results Summary</div>
             <h1 className="font-display text-[19px] font-semibold text-[var(--text-primary)] mt-0.5">
               {activeQuiz.title}
             </h1>
-          </div>
+          </PhoneIntro>
           <div className="flex flex-wrap items-baseline gap-2 md:justify-center">
             <span className="font-mono-num text-[34px] font-semibold text-[var(--text-primary)]">
               {score}%
@@ -259,7 +265,8 @@ export const PracticeTestsView: React.FC = () => {
           setSelectedNoteId(activeQuiz.sourceNoteId!);setRoute('notes');
         }}>Open source note · {activeQuiz.sourceSection}</button>}
         {/* Question-by-Question Review */}
-        <div className="rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
+        <div className="practice-feedback rounded-xl divide-y divide-[var(--border-subtle)]" style={surfaceStyle}>
+          {phone && <h2>Answer review</h2>}
           {questions.map((q, idx) => {
             const liveQuestion = activeQuiz.questions.find((item) => item.id === q.id) ?? q;
             const explanationText = liveQuestion.explanation || q.explanation;
@@ -275,7 +282,8 @@ export const PracticeTestsView: React.FC = () => {
                       <AssistantMarkdown text={q.prompt} />
                     </Suspense>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="answer-tools flex items-center gap-2 shrink-0">
+                    {phone && <strong>{isCorrect ? 'Correct' : given ? 'Incorrect' : 'Skipped'}</strong>}
                     <button
                       type="button"
                       onClick={() =>
@@ -300,7 +308,7 @@ export const PracticeTestsView: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <div className="text-[12px] text-[var(--text-secondary)]">
+                <div className="given-answer text-[12px] text-[var(--text-secondary)]">
                   Your answer:{' '}
                   <strong className={isCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                     {given || '(Unanswered)'}
@@ -332,9 +340,13 @@ export const PracticeTestsView: React.FC = () => {
     const answeredCount = Object.values(answers).filter((v) => v.trim().length > 0).length;
 
     return (
-      <div className="work learning assessment-session pb-6">
+      <div ref={session} className="work learning assessment-session pb-6">
         {/* Timed Test Header */}
-        <div className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={surfaceStyle}>
+        {phone && <PhoneIntro kind="practice">
+          <h1>{activeQuiz.title}</h1>
+          <p>{sub?.code} · {activeQuiz.difficulty}</p>
+        </PhoneIntro>}
+        <div className="practice-bar rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={surfaceStyle}>
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="icon-sm"
               type="button"
@@ -346,12 +358,12 @@ export const PracticeTestsView: React.FC = () => {
             >
               <ArrowLeft className="w-4 h-4" />
             </Button>
-            <div>
+            {phone ? null : <div>
               <div className="text-[11.5px] text-[var(--text-muted)]">{sub?.code} · {activeQuiz.difficulty}</div>
               <div className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                 {activeQuiz.title}
               </div>
-            </div>
+            </div>}
           </div>
 
           <div className="work-actions">
@@ -373,7 +385,7 @@ export const PracticeTestsView: React.FC = () => {
           <Card className="practice-question lg:col-span-9">
             <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
               <span>Question {questionIdx + 1} of {activeQuiz.questions.length}</span>
-              <span>Topic: {q.topic}</span>
+              <span>{phone ? q.topic : 'Topic: '+q.topic}</span>
             </div>
 
             <div className="font-display text-[17px] font-medium text-[var(--text-primary)] leading-snug note-markdown">
@@ -384,6 +396,7 @@ export const PracticeTestsView: React.FC = () => {
 
             {q.type !== 'short' && q.options ? (
               <div className="space-y-2.5">
+                {phone && q.type==='multi' && <p>Select all that apply</p>}
                 {q.options.map((opt, idx) => {
                   const chosen = (answers[q.id] ?? '').split(/\r?\n/).filter(Boolean);
                   const selected = q.type === 'multi' ? chosen.includes(opt) : answers[q.id] === opt;

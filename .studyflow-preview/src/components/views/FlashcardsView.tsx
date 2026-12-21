@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { PhoneIntro } from '../shell/PhoneIntro';
 import { CardQuestions } from '../subjects/SubjectPanels';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -100,6 +101,7 @@ function RiskLabel({ risk }: { risk: RetentionRiskLevel }) {
 }
 
 export const FlashcardsView: React.FC = () => {
+  const phone = usePhone();
   const {
     decks,
     studyResourceToOpen,
@@ -384,11 +386,18 @@ export const FlashcardsView: React.FC = () => {
       setShowHint(false);
       if (cardIndex + 1 >= deckCards.length) {
         setSessionDone(true);
-        pushToast('Revision session completed!');
+        if (!phone) pushToast('Revision session completed!');
       } else {
         setCardIndex((i) => i + 1);
       }
     };
+
+    const undoRating = undoIndex!==null && <Button variant="outline" size="sm" aria-label="Undo last rating" onClick={()=>{
+      setUndoIndex(null);
+      if(!undoReview(reviewSession.epoch)){pushToast('The deck changed. This rating can no longer be undone.');return}
+      setCardIndex(undoIndex);setSessionDone(false);setShowHint(false);setFlipped(true);
+      setReviewedInSession(n=>Math.max(0,n-1));
+    }}>{phone?'Undo':'Undo last rating'}</Button>;
 
     return (
       <div className="work learning flash-review max-w-3xl mx-auto py-2 pb-8">
@@ -406,25 +415,25 @@ export const FlashcardsView: React.FC = () => {
             <ArrowLeft className="w-4 h-4" /> Back to decks
           </button>
           <div className="text-[12.5px] font-mono-num text-[var(--text-muted)]">
-            {sub?.code} · Card {Math.min(cardIndex + 1, deckCards.length)} / {deckCards.length}
+            {sub?.code} · {phone ? '' : 'Card '}{Math.min(cardIndex + 1, deckCards.length)} / {deckCards.length}
           </div>
+          {phone && undoRating}
         </div>
 
-        <div className="flex flex-wrap gap-2 justify-between items-center text-sm text-[var(--text-secondary)]">
+        {phone && <PhoneIntro kind="flashcards">
+          <h1>{deck?.title}</h1>
+          <p>{reviewSession.ids ? 'Scheduled review' : 'Practice'} · Ratings set the next review</p>
+        </PhoneIntro>}
+        {!phone && <div className="flex flex-wrap gap-2 justify-between items-center text-sm text-[var(--text-secondary)]">
           <span>{reviewSession.ids ? 'Scheduled review' : 'Practice'} · Ratings update your review schedule.</span>
-          {undoIndex!==null && <Button variant="outline" size="sm" onClick={()=>{
-            setUndoIndex(null);
-            if(!undoReview(reviewSession.epoch)){pushToast('The deck changed. This rating can no longer be undone.');return}
-            setCardIndex(undoIndex);setSessionDone(false);setShowHint(false);setFlipped(true);
-            setReviewedInSession(n=>Math.max(0,n-1));
-          }}>Undo last rating</Button>}
-        </div>
+          {undoRating}
+        </div>}
         {/* Progress Bar */}
         <Progress aria-label="Review progress" style={tone(sub?.color)}
           value={sessionDone ? 100 : Math.round((cardIndex / Math.max(1, deckCards.length)) * 100)} />
 
         {sessionDone || !currentCard ? (
-          <div className="rounded-2xl p-10 text-center space-y-4" style={surfaceStyle}>
+          <div className="review-complete rounded-2xl p-10 text-center space-y-4" style={surfaceStyle}>
             <div
               className="w-12 h-12 rounded-full mx-auto flex items-center justify-center"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
@@ -465,7 +474,7 @@ export const FlashcardsView: React.FC = () => {
         ) : (
           <>
             {/* 3D Flipping Flashcard */}
-            <div className="perspective-1200">
+            <div className="perspective-1200" key={currentCard.id}>
               <button
                 type="button"
                 onClick={() => setFlipped((f) => !f)}
@@ -485,7 +494,7 @@ export const FlashcardsView: React.FC = () => {
                   }}
                 >
                   <div className="flex items-center justify-between text-[12px] text-[var(--text-muted)]">
-                    <span>Question · {deck?.title}</span>
+                    <span>Question{!phone && ' · '+deck?.title}</span>
                     <span className="font-mono-num capitalize">{currentCard.mastery}</span>
                   </div>
                   <div onScroll={revealScroll} className="quiet-scroll overflow-y-auto font-display text-[19px] font-medium text-[var(--text-primary)] leading-snug text-center px-4 note-markdown">
@@ -529,7 +538,7 @@ export const FlashcardsView: React.FC = () => {
             </div>
 
             {/* Controls & Spaced Repetition Grading */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="review-controls flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -591,7 +600,7 @@ export const FlashcardsView: React.FC = () => {
                     onClick={event => { if (event.detail <= 1) handleRate(btn.id); }}
                     className="flash-rating"
                   >
-                    <span style={{ color: btn.color }}>{btn.label}</span>
+                    <span style={{ color: phone ? `color-mix(in srgb, ${btn.color} 65%, var(--text-primary))` : btn.color }}>{btn.label}</span>
                     <span className="font-mono-num text-[10.5px] text-[var(--text-muted)]">{btn.sub}</span>
                   </Button>
                 ))}

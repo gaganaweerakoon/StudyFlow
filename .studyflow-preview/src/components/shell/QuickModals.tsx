@@ -1032,7 +1032,7 @@ export const QuickModals: React.FC = () => {
       {/* Subtle Non-Intrusive Toast Stack */}
       {toasts.length > 0 && (
         <div
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none max-w-[calc(100vw-2rem)]"
+          className="study-toasts fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none max-w-[calc(100vw-2rem)]"
           aria-live="polite"
         >
           {toasts.map((t) => (

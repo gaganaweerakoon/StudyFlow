@@ -1,0 +1,136 @@
+@media (max-width:600px) {
+  body .study-toasts { bottom:calc(72px + env(safe-area-inset-bottom)); width:max-content; }
+  body .study-toasts>div { padding:9px 12px; font-size:13px; border-radius:13px; }
+  .sf-workspace .phone-intro h1 { overflow-wrap:anywhere; }
+
+  /* Keep all five destinations in reach, even with a long course name. */
+  .sf-workspace .subject-heading nav button { min-height:40px; }
+  .sf-workspace .subject-heading nav [aria-label="Switch subject"] { overflow:hidden; white-space:normal; overflow-wrap:anywhere; }
+  .sf-workspace .subject-heading nav .work-actions { gap:3px; flex:none; }
+  .sf-workspace .subject-heading nav .work-actions button { width:39px; justify-content:center; background:var(--bg-surface); }
+  .sf-workspace .subject-workspace .subject-tabs [role=tablist] {
+    display:grid; grid-template-columns:1.28fr repeat(4,1fr); gap:0;
+  }
+  .sf-workspace .subject-workspace .subject-tabs [role=tab] {
+    padding:0; font-size:clamp(12px,3.5vw,14px); min-height:42px; justify-content:center;
+  }
+  .sf-workspace .subject-workspace .work-tasks .phone-intro { display:none; }
+  .sf-workspace .subject-workspace .sy-bar { gap:7px; }
+  .sf-workspace .subject-workspace .sy-bar :is(.sy-search,.sy-segment,button[data-slot=button]) { min-height:39px; }
+  .sf-workspace .subject-workspace .sy-search { flex:1 1 60%; }
+  .sf-workspace .subject-workspace .sy-search input { font-size:16px; min-width:0; }
+  .sf-workspace .subject-workspace .sy-segment { flex:1 0 64%; justify-content:space-around; }
+  .sf-workspace .subject-workspace .sy-segment button { flex:1; justify-content:center; padding:0 5px; }
+  .sf-workspace .subject-workspace .sy-bar>button[aria-label="View options"] { min-width:39px; padding-inline:6px; }
+  .sf-workspace .subject-workspace .sy-split { flex:1; }
+  .sf-workspace .subject-workspace .sy-split button:first-child { flex:1; }
+  .sf-workspace .subject-workspace .sy-bar>button:last-child { min-width:38px; }
+  .sf-workspace .subject-workspace .sy-drag { display:none; }
+  .sf-workspace .subject-workspace .sy-actions button { width:34px; height:38px; }
+  .sf-workspace .subject-workspace .sy-row-controls .sy-chevron { width:34px; height:40px; }
+  .sf-workspace .subject-workspace .sy-table col:first-child { width:53px!important; }
+  .sf-workspace .subject-workspace .sy-table [data-col=actions] { padding-inline:2px; }
+  .sf-workspace .subject-workspace .sy-table .sy-text button { line-height:1.4; color:var(--text-primary); }
+  .sf-workspace .subject-workspace .sy-table .sy-extra { margin:2px 0; font-size:12px; }
+  .sf-workspace .subject-workspace .sy-table .sy-name { gap:4px; }
+  .sf-workspace .subject-workspace .sy-chapter .sy-name { padding-left:10px; }
+  body .chapter-sheet header { background:linear-gradient(135deg,var(--accent-soft),var(--bg-surface)); }
+  body .chapter-sheet .sheet-stats>div { flex-basis:100%; }
+  body .chapter-sheet .rating { flex:1 0 100%; justify-content:space-between; }
+  body .chapter-sheet .lesson-topic .rating { flex:1; margin-left:24px; }
+  body .chapter-sheet .rating button { height:38px; width:40px; min-width:0; flex:1; }
+  body .chapter-sheet .rating button:before { width:80%; }
+  body .chapter-sheet button[aria-label^="Delete topic"],body .chapter-sheet button[aria-label="Close chapter"] { min-width:40px; height:40px; }
+  body .chapter-sheet footer { position:sticky; bottom:0; background:var(--bg-surface); }
+  body .chapter-sheet :is(footer,.topic-add) button { min-height:40px; }
+  .sf-workspace .subject-workspace .sy-table thead { display:none; }
+  .sf-workspace .sy-text>button { min-height:34px; text-align:left; }
+  body :is(.subject-switch,.sy-menu) [role^=menuitem] { min-height:42px; }
+
+  /* Reading and writing remain available when formatting is folded away. */
+  .sf-workspace .note-workspace .note-mode { width:100%; order:-1; justify-content:space-between; }
+  .sf-workspace .note-workspace .note-mode>button {
+    width:auto; min-height:40px; gap:5px; padding-inline:12px; font-size:14px;
+    color:var(--accent-text); background:var(--accent-soft); border-radius:10px; font-weight:600;
+  }
+  .sf-workspace .note-ribbon .note-mode [aria-label="Note view"] { border-left:0; padding-left:3px; }
+  .sf-workspace .note-ribbon .note-mode [role=tab] { padding-inline:12px; }
+  .sf-workspace .note-ribbon [data-slot=tabs]:has([aria-label="Ribbon tabs"]),
+  .sf-workspace .note-ribbon [aria-label="Ribbon tabs"] { width:100%; }
+  .sf-workspace .note-workspace .nt-document-title { padding-bottom:8px; }
+  .sf-workspace .note-workspace .nt-document-title input { font-size:18px; min-height:36px; }
+  .sf-workspace .note-workspace .note-document:has(.note-commands)>.phone-intro { display:none; }
+  .sf-workspace .note-workspace .note-commands button { min-height:36px; }
+  .sf-workspace .note-workspace .note-commands [aria-label=Formatting] button:has(svg) { min-width:36px; }
+  .sf-workspace .note-workspace .note-commands { overscroll-behavior:contain; }
+  .sf-workspace .note-document .note-ribbon [aria-label="Note view"] button { min-width:68px; }
+
+  /* Leave room for all four ratings on short phones. */
+  .sf-workspace .flash-review { padding-top:0; gap:10px; }
+  .sf-workspace .flash-review>div:first-child button { min-height:38px; font-size:14px; }
+  .sf-workspace .flash-review>div:first-child { flex-wrap:wrap; gap:4px; }
+  .sf-workspace .flash-review .flash-rating span:first-child { font-weight:650; }
+  .sf-workspace .flash-review .perspective-1200>button { min-height:clamp(204px,calc(100dvh - 465px),390px); }
+  .sf-workspace .flash-review .backface-hidden { gap:12px; overflow-wrap:anywhere; }
+  .sf-workspace .flash-review .backface-hidden .quiet-scroll { max-height:none; padding-inline:0; }
+  .sf-workspace .flash-review .review-controls { gap:8px; }
+  .sf-workspace .flash-review .review-controls>div:first-child { gap:6px; }
+  .sf-workspace .flash-review .review-controls>div:first-child button { min-height:40px; min-width:40px; }
+  .sf-workspace .flash-review .review-controls>button { min-height:42px; }
+  .sf-workspace .flash-review .flash-rating span:last-child { font-size:12px; }
+  .sf-workspace .flash-review .review-complete { padding:24px 14px; }
+  .sf-workspace .flash-review .review-complete button { padding-inline:10px; min-height:42px; }
+
+  .sf-workspace .assessment-session .practice-bar {
+    position:sticky; top:0; z-index:5; padding:6px 9px; gap:6px; box-shadow:var(--shadow-subtle);
+  }
+  .sf-workspace .practice-bar .work-actions { flex:1; justify-content:space-between; flex-wrap:wrap; }
+  .sf-workspace .practice-bar button,.sf-workspace .practice-question button,
+  .sf-workspace .practice-nav button { min-height:40px; }
+  .sf-workspace .practice-question .practice-option { min-height:48px; padding:10px 12px; border-radius:12px; }
+  .sf-workspace .practice-option[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--accent); }
+  .sf-workspace .practice-question>div:last-child { padding-top:12px; }
+  .sf-workspace .practice-question input { font-size:16px; }
+  .sf-workspace .practice-nav>div:last-child { grid-template-columns:repeat(auto-fit,minmax(41px,1fr)); }
+  .sf-workspace .assessment-session .practice-score { padding:10px; gap:10px; }
+  .sf-workspace .practice-score>div:not(.phone-intro) { padding-inline:6px; }
+  .sf-workspace .practice-score button { color:var(--accent-text)!important; font-size:13px; white-space:normal; min-height:38px; }
+  .sf-workspace .practice-feedback { overflow-wrap:anywhere; }
+  .sf-workspace .practice-feedback h2 { padding:14px; font-weight:650; }
+  .sf-workspace .practice-feedback .answer-tools { width:100%; font-size:13px; color:var(--text-secondary); }
+  .sf-workspace .practice-feedback .answer-tools svg { order:-1; }
+  .sf-workspace .practice-feedback .answer-tools button { font-size:12px; margin-left:auto; min-height:36px; }
+  .sf-workspace .practice-feedback .given-answer { font-size:14px; }
+  .sf-workspace .practice-feedback .note-markdown { font-size:15px; }
+  .sf-workspace .practice-feedback .note-markdown>span { display:block; font-size:12px; margin-bottom:4px; }
+
+  body .planner dialog:has(.session-inspector) { padding:0 0 env(safe-area-inset-bottom); }
+  body .planner dialog .session-inspector { border:0!important; border-radius:0; padding:18px; overflow-wrap:anywhere; }
+  body .planner dialog .session-inspector>div:first-child { padding:12px; border-radius:14px; background:var(--accent-soft); }
+  body .planner .session-inspector button { min-height:42px; min-width:42px; font-size:14px; border-radius:11px; }
+  body .planner .session-inspector button svg { width:17px; height:17px; }
+  body .planner .session-inspector>div:last-child button { padding-inline:12px; }
+  body .planner .session-inspector>div:nth-child(2) { font-size:14px; line-height:1.55; }
+
+  /* A whole week fits above one full-width timeline. */
+  .sf-workspace .phone-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding:4px 6px 8px; gap:2px; }
+  .sf-workspace .phone-week button,.sf-workspace .phone-date {
+    display:grid; justify-items:center; align-content:center; gap:3px; font-size:12px;
+    line-height:1.25; color:var(--text-secondary); min-width:0; padding-block:7px; border-radius:12px;
+  }
+  .sf-workspace :is(.phone-week,.phone-date) b { font-size:15px; color:var(--text-primary); }
+  .sf-workspace .phone-week [aria-pressed=true],.sf-workspace .phone-date[data-anchor=true] {
+    background:var(--accent-soft); color:var(--accent-text); box-shadow:inset 0 0 0 1px var(--accent-border);
+  }
+  .sf-workspace :is(.phone-week button,.phone-date)[aria-current=date] b { color:var(--accent-text); text-decoration:underline; }
+  .sf-workspace :is(.phone-week,.phone-date) i { display:flex; gap:3px; min-height:5px; }
+  .sf-workspace :is(.phone-week,.phone-date) i span { width:5px; height:5px; border-radius:50%; }
+  .sf-workspace .planner-month .pv-month-grid { grid-template-rows:none!important; grid-auto-rows:50px; padding:5px; }
+  .sf-workspace .planner-month .phone-date[data-outside=true] { opacity:.45; }
+  .sf-workspace .planner-calendar[data-mode=week] .planner-event { box-shadow:inset 4px 0 var(--course); }
+  .sf-workspace .planner-calendar[data-mode=week] .planner-event[data-study=true] {
+    background:color-mix(in srgb,var(--course) 10%,var(--bg-surface))!important;
+  }
+  .sf-workspace .planner-calendar .pv-filters input { font-size:16px; min-height:40px; }
+  .sf-workspace .planner-calendar .pv-list button[aria-label] { min-height:40px; }
+}

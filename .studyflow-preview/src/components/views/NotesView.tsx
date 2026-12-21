@@ -796,7 +796,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {/* PANEL 2: Note Workspace with Collapsible Office/Paint Ribbon */}
       {activeNote ? (
         <div className="note-document flex-1 flex flex-col min-w-0 min-h-0 relative">
-          {phone && !mobileLibrary && !distractionFree && <PhoneIntro kind="notes"><h1>Notes</h1><p>{activeSubject?.name || folderLabel}</p></PhoneIntro>}
+          {phone && !mobileLibrary && !distractionFree && <PhoneIntro kind="notes"><h1>Notes</h1><p>{activeSubject?.name || folderLabel} · {saveState}</p></PhoneIntro>}
           <div
             className="note-document-header px-3 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0"
           >
@@ -1149,7 +1149,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                     onSelect={handleSyncSelection}
                     onKeyUp={handleSyncSelection}
                     onMouseUp={handleSyncSelection}
-                    placeholder="Start writing in Markdown, use the ribbon above for formatting, math, tables, or drawings, or open Files to attach a PDF…"
+                    placeholder={phone ? 'Start writing… Tap Tools for formatting or drawings.' : 'Start writing in Markdown, use the ribbon above for formatting, math, tables, or drawings, or open Files to attach a PDF…'}
                     aria-label="Note markdown editor"
                     onScroll={revealScroll} className="quiet-scroll flex-1 w-full min-h-0 resize-none bg-transparent leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                     style={{

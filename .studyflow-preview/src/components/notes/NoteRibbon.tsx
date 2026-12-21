@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import {Popover,PopoverTrigger,PopoverContent} from '../ui/popover';
 import {ChevronDown as ParagraphArrow} from 'lucide-react';
 import { WorkDialog } from '../work/Controls';
@@ -147,6 +148,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
 
   const imageInputRef = useRef<HTMLInputElement>(null);
 
+  const phone = usePhone();
   const reading = viewMode === 'preview';
   const showCommands = !collapsed && (!reading || activeTab === 'view');
 
@@ -254,7 +256,7 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
 
       {/* Ribbon Tab Strip */}
       <div className="px-3 py-1 flex flex-wrap items-center justify-between gap-1">
-        <Tabs value={showCommands ? activeTab : ''} onValueChange={tab => handleTabClick(tab as RibbonTab)}>
+        {(!phone || showCommands) && <Tabs value={showCommands ? activeTab : ''} onValueChange={tab => handleTabClick(tab as RibbonTab)}>
           <TabsList aria-label="Ribbon tabs">
             <TabsTrigger value="home">Home</TabsTrigger>
             <TabsTrigger value="insert">Insert</TabsTrigger>
@@ -263,8 +265,8 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
             }}>Draw</TabsTrigger>
             <TabsTrigger value="view">View</TabsTrigger>
           </TabsList>
-        </Tabs>
-        <div className="flex items-center gap-1.5">
+        </Tabs>}
+        <div className="note-mode flex items-center gap-1.5">
           <Tabs value={viewMode} onValueChange={mode => {
             setOpenPopover(null);
             if (mode === 'preview' && drawActive) onToggleDrawActive(false);
@@ -282,10 +284,12 @@ export const NoteRibbon: React.FC<NoteRibbonProps> = ({
               if (reading && activeTab !== 'view') handleTabClick('view');
               else onToggleCollapsed();
             }}
+            aria-expanded={showCommands}
             aria-label={!showCommands ? 'Expand ribbon' : 'Collapse ribbon'}
             title={!showCommands ? 'Expand ribbon' : 'Collapse ribbon'}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
+            {phone && 'Tools'}
             {!showCommands ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
           </button>
         </div>

@@ -1,3 +1,4 @@
+import {usePhone} from '../shell/usePhone'
 import {useLayoutEffect,useRef,type CSSProperties} from 'react'
 import {AlertCircle,Bell,CheckCircle2,Clock,Coffee,Edit3,Moon,Play,Plus,Repeat,RotateCcw,Search,X} from 'lucide-react'
 import {Badge} from '../ui/badge'
@@ -58,9 +59,16 @@ export function DayEvent({session,subject,from,to,continued,height,alarm}:{
   </div>
 }
 
+export function BlockDots({blocks,subjects}:{blocks:ReturnType<typeof layoutCalendarDay>;subjects:Subject[]}){
+  return <i aria-hidden="true">{blocks.slice(0,3).map(({session},index)=>
+    <span key={index} style={{background:subjects.find(s=>s.id===session.subjectId)?.color || 'currentColor'}}/>
+  )}</i>
+}
+
 export function MonthGrid({anchor,today,subjects,selected,inspect,create,openDay,sessions,visible}:CalendarProps&{
   openDay:(date:string)=>void;sessions:StudySession[];visible:StudySession[]
 }){
+  const phone=usePhone()
   const month=anchor.slice(0,7)
   const start=getWeekStart(month+'-01')
   const count=addDays(start,35).startsWith(month)?42:35
@@ -80,6 +88,13 @@ export function MonthGrid({anchor,today,subjects,selected,inspect,create,openDay
         const date=addDays(start,index), name=formatFullDate(date),outside=!date.startsWith(month)
         const blocks=outside?[]:layoutCalendarDay(visible,date)
         const hours=outside?0:layoutCalendarDay(sessions,date).reduce((sum,b)=>sum+(isStudyBlock(b.session)?b.to-b.from:0),0)
+        if(phone) return <button type="button" key={date} className="phone-date"
+          data-anchor={anchor===date} data-outside={outside} aria-current={today===date?'date':undefined}
+          aria-label={'Open '+name+' in Day view'+(blocks.length?' · '+blocks.length+(blocks.length===1?' block':' blocks'):'')}
+          onClick={()=>openDay(date)}>
+          <b>{parseIso(date).getDate()}</b>
+          <BlockDots blocks={blocks} subjects={subjects}/>
+        </button>
         return <div key={date} className="pv-cell" data-compact={blocks.length>2} data-outside={outside} data-anchor={anchor===date} data-today={today===date}>
           <div className="pv-cell-head">
             <button className="pv-date" aria-label={'Open '+name+' in Day view'} aria-current={today===date?'date':undefined}

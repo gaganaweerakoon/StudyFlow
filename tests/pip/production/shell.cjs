@@ -178,6 +178,18 @@ module.exports = async ({page,click,read,assert}) => {
   await page.getByRole('dialog',{name:'More in StudyFlow'}).getByText('Notes',{exact:true}).click();
   await page.locator('.sf-workspace[data-screen=notes]').waitFor();
   await capture('notes-phone');
+  const editor = page.getByLabel('Note markdown editor');
+  if (!await editor.isVisible()) await page.getByText('Lab journal',{exact:true}).first().click();
+  await editor.waitFor();
+  await tap('Expand ribbon');
+  await page.getByRole('tablist',{name:'Ribbon tabs'}).waitFor();
+  await tap('Collapse ribbon');
+  assert.equal(await page.getByRole('tablist',{name:'Ribbon tabs'}).count(),0);
+  await editor.fill((await editor.inputValue())+'\nThermal equilibrium');
+  await page.getByRole('tab',{name:'Read',exact:true}).click();
+  await page.locator('.note-document').getByText(/Thermal equilibrium/).first().waitFor();
+  await page.getByRole('tab',{name:'Edit',exact:true}).click();
+  assert.match(await editor.inputValue(),/Thermal equilibrium/);
   const destinations = [
     ['Planner','planner'],['Subjects','subjects'],['Flashcards','flashcards'],['Practice tests','practice'],
     ['Exams','exams'],['Goals','goals'],['Analytics','analytics'],['Study lab','lab'],
@@ -202,6 +214,19 @@ module.exports = async ({page,click,read,assert}) => {
       for(const name of ['week','month','agenda','day']) {
         await page.getByRole('tab',{name:new RegExp('^'+name+'$','i')}).click();
         await page.getByRole('tabpanel',{name:name+' calendar'}).waitFor();
+        if(name==='week') {
+          const days=page.locator('.phone-week button');
+          assert.equal(await days.count(),7);
+          await days.nth(2).click();
+          assert.equal(await days.nth(2).getAttribute('aria-pressed'),'true');
+          assert.ok(await page.getByLabel('Calendar hours').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        }
+        if(name==='month') {
+          const dates=page.locator('.planner-month .phone-date');
+          assert.ok(await dates.count()>=35);
+          await dates.first().click();
+          await page.getByRole('tabpanel',{name:'day calendar'}).waitFor();
+        }
       }
     }
     if(screen==='goals') {

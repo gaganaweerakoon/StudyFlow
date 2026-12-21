@@ -1,3 +1,4 @@
+import {usePhone} from '../shell/usePhone';
 import {useEffect,useState,useRef,type ReactNode} from 'react';
 import {getCoreRowModel,getExpandedRowModel,useReactTable,type Table as TableModel,type ColumnDef,type ExpandedState,type VisibilityState} from '@tanstack/react-table';
 import {AlertDialog,DropdownMenu as Menu} from 'radix-ui';
@@ -121,6 +122,7 @@ export function ChapterLibraryTable({courses}:{courses:(Props & {library:Library
 
 export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,add,open,edit,remove}:Props){
  const app=useApp();
+ const phone=usePhone() && !library;
  const [localArchived,archive]=useState(false);
  const archived=library?.archived??localArchived;
  const [query,search]=useState('');
@@ -304,7 +306,7 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
      ch?<span className="sy-number">{n.number}</span>:<b>{n.number}</b>}
     <div className="sy-text">
      {editing&&draft.kind==='rename'?entryForm():topic?<span className="sy-topic-title" data-done={topic.completed}>{n.name}</span>:
-      ch?<button className="sy-title" aria-expanded={isOpen(n)} onClick={()=>toggle(n)}><strong>{n.name}</strong></button>:
+      ch?<button className="sy-title" aria-haspopup={phone?'dialog':undefined} aria-expanded={phone?undefined:isOpen(n)} onClick={()=>phone?open(ch.id):toggle(n)}><strong>{n.name}</strong></button>:
       <button aria-expanded={isOpen(n)} onClick={()=>toggle(n)}>{n.name}</button>}
      {width<885&&!topic&&<details className="sy-extra"><summary>{m.done}/{m.total} topics · {m.total?m.progress+'%':'No progress'}</summary>
        {cell(n,'status')} · {m.rating?m.rating+'/5':'Unrated'}{cell(n,'rating')}</details>}
@@ -366,7 +368,7 @@ export function SyllabusWorkspace({sub,widthOverride,library,target,clearTarget,
    </TableRow>
   })}</TableBody>);
  const list=<TableFrame table={table} width={width} sort={sort} desc={desc} sortBy={sortBy}>{bodies}</TableFrame>;
- const options=<ActionMenu label="View options" trigger={<Button aria-label="View options" variant="outline" size="sm"><SlidersHorizontal/>View<ChevronDown/></Button>}>
+ const options=<ActionMenu label="View options" trigger={<Button aria-label="View options" variant="outline" size="sm"><SlidersHorizontal/>{!phone && <>View<ChevronDown/></>}</Button>}>
   <Menu.Label>Sort chapters within units</Menu.Label>
   <Menu.RadioGroup value={sort} onValueChange={v=>sortBy(v as Sort)}>
    {Object.entries(sorts).map(([id,label])=><Menu.RadioItem value={id} key={id}>{label}<Menu.ItemIndicator><Check/></Menu.ItemIndicator></Menu.RadioItem>)}

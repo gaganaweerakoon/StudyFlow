@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../../assistant/AssistantContext';
 import type { NavRoute } from '../../types/studyflow';
 import './phone.css';
+import './phoneStudy.css';
 
 export function PhoneSheet({title, close, children}:{ title:string; close:()=>void; children:ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);

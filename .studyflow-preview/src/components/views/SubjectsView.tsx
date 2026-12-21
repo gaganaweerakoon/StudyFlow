@@ -1,3 +1,4 @@
+import { usePhone } from '../shell/usePhone';
 import { PhoneIntro } from '../shell/PhoneIntro';
 import { AlertDialog, DropdownMenu, Tabs } from 'radix-ui';
 import { Button } from '../ui/button';
@@ -64,6 +65,7 @@ function detailTab(id:string|null):DetailTab {
 }
 
 export const SubjectsView: React.FC = () => {
+  const phone = usePhone();
   const {
     subjects,
     sessions,
@@ -768,6 +770,15 @@ export const SubjectsView: React.FC = () => {
       <header><h2>Study stats</h2><Button variant="ghost" size="icon-sm" aria-label="Close study stats" onClick={()=>setStatsOpen(false)}><X/></Button></header>
       <SyllabusSummary sub={activeSubject} progress={prog} weekly={weeklyProgress(activeSubject.id)}/>
     </aside></WorkDialog>;
+    const actions = (
+      <div className="work-actions">
+        <Button className="stats-toggle" size="icon-sm" aria-label="Study stats" title="Study stats" variant="ghost" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
+          onClick={()=>setStatsOpen(!statsOpen)}><ChartNoAxesColumn/></Button>
+        <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
+          onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
+          onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
+      </div>
+    );
     const changeTab = (tab:DetailTab) => navigateSubject(activeSubject.id,tab);
 
     return (
@@ -784,29 +795,24 @@ export const SubjectsView: React.FC = () => {
                 </DropdownMenu.Item>)}
               </DropdownMenu.Content>
             </DropdownMenu.Root>
+            {phone && actions}
           </nav>
         </div>
         <header className="subject-heading">
           <div className="subject-identity">
-            <span className="syllabus-icon"><Icon className="size-5" /></span>
-            <div>
+            {!phone && <span className="syllabus-icon"><Icon className="size-5" /></span>}
+            <PhoneIntro kind="subjects">
               <h1>{activeSubject.name}</h1>
               <p>{[activeSubject.archived && 'Archived',activeSubject.instructor,
                 activeSubject.currentGrade && 'Grade '+activeSubject.currentGrade,activeSubject.targetGrade && 'Target '+activeSubject.targetGrade,
                 nextExam && (daysToExam===0 ? 'Exam today' : 'Next exam in '+daysToExam+(daysToExam===1?' day':' days'))].filter(Boolean).join(' · ')}</p>
-            </div>
+            </PhoneIntro>
           </div>
           <div className="subject-completion">
             <div><span><b>{prog.completed}/{prog.total}</b> topics</span><strong>{prog.percent}%</strong></div>
             <Progress value={prog.percent} aria-label="Overall syllabus completion"/>
           </div>
-          <div className="work-actions">
-            <Button className="stats-toggle" size="icon-sm" aria-label="Study stats" title="Study stats" variant="ghost" aria-expanded={statsOpen} aria-controls={statsOpen?'study-stats':undefined}
-              onClick={()=>setStatsOpen(!statsOpen)}><ChartNoAxesColumn/></Button>
-            <SyllabusActions title={activeSubject.name} archived={activeSubject.archived}
-              onEdit={()=>openEditSubjectModal(activeSubject)} onArchive={()=>toggleArchiveSubject(activeSubject.id)}
-              onDelete={()=>setDeleteTarget({kind:'subject',subject:activeSubject})}/>
-          </div>
+          {!phone && actions}
         </header>
         <Tabs.Root className="subject-tabs work-scope" value={activeTab} onValueChange={v=>changeTab(parseTab(v))}>
           <Tabs.List aria-label="Subject detail tabs">
@@ -816,7 +822,8 @@ export const SubjectsView: React.FC = () => {
               ['flashcards','Flashcards',subCards.length], ['performance','Performance'],
             ] as const).map(([id,label,count])=>
               <Tabs.Trigger key={id} value={id} aria-label={count===undefined ? label : `${label} (${count})`}>
-                {label}{count!==undefined && <span>{count}</span>}
+                {phone && id==='flashcards' ? 'Cards' : phone && id==='performance' ? 'Scores' : label}
+                {!phone && count!==undefined && <span>{count}</span>}
               </Tabs.Trigger>
             )}
           </Tabs.List>
