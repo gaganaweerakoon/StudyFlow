@@ -298,10 +298,11 @@ export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
 }
 export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
   const log=data.logs.find(l=>l.id===run);
-  if(data.timer||log?.handoff?.to!=='android')return {};
+  const continuation='handoff:'+run;
+  if(data.timer||log?.handoff?.to!=='android'||data.logs.some(row=>row.id===continuation))return {};
   return {
     logs:data.logs.map(l=>l===log?{...l,handoff:undefined}:l),
-    timer:{id:id(),title:log.title,subject:log.subject,task:log.task,start:now,since:now,spent:0,mode:'paused',target:log.handoff.remainingMs},
+    timer:{id:continuation,title:log.title,subject:log.subject,task:log.task,start:now,since:now,spent:0,mode:'paused',target:log.handoff.remainingMs},
   }
 }
 export function finish(data: Data, run: string, now: number, complete: boolean, transfer=false): Partial<Data> {
@@ -311,6 +312,7 @@ export function finish(data: Data, run: string, now: number, complete: boolean, 
   if (ms < 1000) return {};
   const log = {
     id: run,
+    sync:{startedAtMs:t.start,endedAtMs:now,mode:t.target?'Countdown':'Stopwatch'},
     ...(transfer&&t.target>ms?{handoff:{to:'windows' as const,remainingMs:t.target-ms}}:{}),
     title: t.title,
     task: t.task,

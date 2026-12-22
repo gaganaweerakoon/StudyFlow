@@ -1,3 +1,4 @@
+import {validateFiles} from './files';
 import {categories} from '../../companion/records';
 import {decodePhone,encodePhone,project} from './projection';
 import {backup,copies,type workspace} from './storage';
@@ -13,6 +14,19 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
   if(!state.peer||state.pc!==pc||state.rev!==rev||state.receipt||state.baseline===tx)
     throw Error('Refresh the phone before preparing changes.');
   const next=decodePhone(raw);
+  await validateFiles(next.notes);
+  if(!reviewed){
+    for(const log of next.logs){
+      const prior=source.logs.find(row=>row.id===log.id);
+      if(JSON.stringify(prior?.handoff)!==JSON.stringify(log.handoff))
+        throw Error('Review timer transfers first.');
+    }
+    const prior=JSON.parse(await encodePhone(source)).notes;
+    const assets=(rows:typeof prior)=>rows.filter((n:Data['notes'][number])=>n.assets.length)
+      .map((n:Data['notes'][number])=>[n.id,n.assets]).sort(([a]:string[],[b]:string[])=>a.localeCompare(b));
+    if(JSON.stringify(assets(prior))!==JSON.stringify(assets(JSON.parse(raw).notes)))
+      throw Error('Review attachment changes first.');
+  }
   if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
   const selected=Object.keys(choices);
   if(reviewed){

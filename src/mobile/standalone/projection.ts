@@ -1,3 +1,4 @@
+import {validateFiles} from './files';
 import {categories} from '../../companion/records';
 import {empty,schema,type Data} from './model';
 import {backup,restore} from './storage';
@@ -9,7 +10,8 @@ export function project(data:Data){
     reviews:data.reviews,removedOccurrences:data.removedOccurrences??[]} as
     Pick<Data,typeof categories[number]|'reviews'|'removedOccurrences'>;
 }
-export function encodePhone(data:Data){
+export async function encodePhone(data:Data){
+  await validateFiles(data.notes);
   return backup({...empty(),...project(data)});
 }
 export function decodePhone(raw:string){
