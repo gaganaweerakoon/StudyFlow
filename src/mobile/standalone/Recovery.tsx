@@ -23,7 +23,7 @@ export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string
   }
   async function clear(){
     const scope=selected.map(name=>name+' ('+counts[name]+')').join(', ');
-    const sync=data.lan?' These deletions will also sync to Windows when connected.':'';
+    const sync=data.lan?' Review both workspaces before syncing again.':'';
     if(clearing||!selected.length||!confirm('Delete '+scope+' after creating a recovery copy?'+sync))return;
     setClearing(true);
     try {
@@ -32,7 +32,7 @@ export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string
         report('Records changed while backing up. Review the counts and try again.');
         return;
       }
-      save(resetSelected(data,selected));
+      save({...resetSelected(data,selected),lan:undefined},true);
       select([]);
       report('Removed the selected records. A recovery copy is available.');
     }catch{failed()}finally{setClearing(false)}

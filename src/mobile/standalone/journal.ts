@@ -1,0 +1,65 @@
+import {categories} from '../../companion/records';
+import type {Data} from './model';
+
+export interface Stage {
+  tx:string; raw:string; rev:number; peer:string; pc:string; selected:string[];
+}
+export interface Journal {
+  phone:string;
+  rev:number;
+  peer?:string;
+  pc?:string;
+  baseline?:string;
+  resetRev?:number;
+  stage?:Stage;
+  receipt?:string;
+  pending:{id:string;key:string;deleted:boolean;rev:number}[];
+}
+export function freshJournal():Journal {
+  return {phone:crypto.randomUUID(),rev:0,pending:[]};
+}
+
+async function equal(a:unknown,b:unknown){
+  if(JSON.stringify(a)!==JSON.stringify(b))return false;
+  if(!a || !b || typeof a!=='object'||typeof b!=='object'||!('assets' in a)||!('assets' in b))return true;
+  const left=a.assets as {file:Blob}[],right=b.assets as {file:Blob}[];
+  for(let i=0;i<left.length;i++){
+    const x=left[i].file,y=right[i].file;
+    if(x===y)continue;
+    if(x.type!==y.type||x.size!==y.size)return false;
+    const bytes=new Uint8Array(await x.arrayBuffer()),other=new Uint8Array(await y.arrayBuffer());
+    if(!bytes.every((v,j)=>other[j]===v))return false;
+  }
+  return true;
+}
+export async function recordChanges(journal:Journal,before:Data,after:Data,restore=false){
+  const next=structuredClone(journal);
+  if(restore){
+    // Keep old operations for recovery, but never send old tombstones into a new history.
+    next.baseline=undefined;
+    next.rev++;
+  }
+  const entries:Journal['pending']=[];
+  for(const category of categories){
+    const prior=new Map(before[category].map(row=>[row.id,row] as const));
+    for(const row of after[category]){
+      if(!await equal(prior.get(row.id),row))
+        entries.push({id:crypto.randomUUID(),key:category+'/'+row.id,deleted:false,rev:next.rev+1});
+      prior.delete(row.id);
+    }
+    for(const id of prior.keys())entries.push({id:crypto.randomUUID(),key:category+'/'+id,deleted:true,rev:next.rev+1});
+  }
+  if(entries.length){
+    next.rev++;
+    next.pending=next.pending.concat(entries);
+  }
+  if(restore){
+    next.resetRev=next.rev;
+  }
+  return next;
+}
+export function deletions(journal:Journal){
+  if(!journal.baseline)return [];
+  const last=new Map(journal.pending.filter(op=>op.rev>(journal.resetRev??-1)).map(op=>[op.key,op.deleted]));
+  return [...last].filter(([,deleted])=>deleted).map(([key])=>key);
+}

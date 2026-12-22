@@ -43,7 +43,7 @@ export type Entry = { page: Route; id?: string; parent?: string };
 interface Context {
   exchange: ReturnType<typeof import('./Exchange').useLanExchange>;
   data: Data;
-  save: (patch: Partial<Data>) => void;
+  save: (patch: Partial<Data>, restore?:boolean) => void;
   go: (page: Route, id?: string, parent?: string) => void;
   back: () => void;
   entry: Entry;

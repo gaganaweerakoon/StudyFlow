@@ -117,13 +117,13 @@ function Shell({ store }: { store: Store }) {
   const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
   const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
-  function save(patch: Partial<Data>) {
+  function save(patch: Partial<Data>, restore=false) {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     set(next);
     const token = ++seq.current;
     report('Saving…');
-    store.write(next).then(
+    store.write(next,restore).then(
       (committed) => {
         setDurable(committed);
         if (token === seq.current) report('');
