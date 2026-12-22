@@ -14,12 +14,22 @@ function windows(action,input=''){
   await phone.click('More');
   await phone.click('Settings');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'Android scanner');
+  await phone.wait("!!window.StudyFlowLan",'Android LAN bridge');
   const code=JSON.parse(windows('invite'));
   // Android emulator routes the host through this private gateway.
   code.hosts=['10.0.2.2'];
   await phone.run("window.dispatchEvent(new CustomEvent('studyflow-scan',{detail:{code:"+JSON.stringify(JSON.stringify(code))+"}}))");
   await phone.click('Confirm PC');
-  const digits=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'phone challenge');
+  let digits;
+  try {
+    digits=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'phone challenge');
+  } catch(error) {
+    console.error('Pairing state',await phone.run(`(()=>{
+      const body=document.body.innerText;
+      return ['Scan Windows QR code','PC unavailable','Check the code','Confirm PC','Waiting for confirmation','Connected via LAN','Scan a fresh'].filter(label=>body.includes(label))
+    })()`));
+    throw error;
+  }
   windows('confirm',digits);
   try{
     await confirmReview(phone);
