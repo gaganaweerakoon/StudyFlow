@@ -64,3 +64,19 @@ test('handoff retires the original run, transfers only remaining time and cannot
  Object.assign(data,accepted,{timer:null});
  assert.deepEqual(takeHandoff(data,'run',11003),{});
 });
+
+import {durableRecords} from './desktopExchange';
+test('durable reply tolerates a reward write but rejects a concurrent study edit',async()=>{
+  let snapshot={subjects:[],tasks:[],goals:[],sessions:[],notes:[],folders:[],decks:[],flashcards:[],exams:[],quizzes:[],focusHistory:[]} as unknown as WorkspaceSnapshot;
+  let writes=0;
+  const host=()=>({snapshot,apply(){assert.fail('no merge replay')},async save(){
+    if(!writes++){
+      snapshot={...snapshot,xpPoints:10};
+      throw Error('Workspace changed or is still saving. Retry after it is saved.');
+    }
+  }});
+  const {raw}=await durableRecords(host);
+  assert.equal(writes,2);
+  snapshot={...snapshot,tasks:[{id:'local',title:'independent edit',description:'',dueDate:'2026-12-22'} as WorkspaceSnapshot['tasks'][number]]};
+  await assert.rejects(durableRecords(host,raw),/Windows save changed/);
+});
