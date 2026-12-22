@@ -1,3 +1,4 @@
+import { load, persist } from './records';
 import {freshJournal,recordChanges,type Journal} from './journal';
 import { initial, schema, type Data, type Note } from './model';
 
@@ -75,8 +76,7 @@ export async function workspace() {
           try {
             value = next ?? initial();
             newRevision = revision + 1;
-            if (!draftOnly) store.put({ ...value, draft: 'separate' }, 'data');
-            store.put(value.draft, 'draft');
+            if (value !== committed) persist(store, committed, value, draftOnly);
             store.put(newRevision, 'revision');
           } catch (error) {
             invalid = error;
@@ -84,32 +84,16 @@ export async function workspace() {
           }
         } else {
           newRevision = saved;
-          const read = store.get('data');
-          read.onsuccess = () => {
-            try {
-              if (read.result?.draft !== 'separate') {
-                value = schema.parse(read.result);
-                // Split existing drafts atomically. Invalidate older handles so
-                // they cannot overwrite a new draft with their inline copy.
-                store.put({ ...value, draft: 'separate' }, 'data');
-                store.put(value.draft, 'draft');
-                store.put(++newRevision, 'revision');
-                return;
-              }
-              const draft = store.get('draft');
-              draft.onsuccess = () => {
-                try {
-                  value = schema.parse({ ...read.result, draft: draft.result });
-                } catch (error) {
-                  invalid = error;
-                  tx.abort();
-                }
-              };
-            } catch (error) {
-              invalid = error;
-              tx.abort();
+          load(store, (snapshot, legacy) => {
+            value = snapshot;
+            if (legacy) {
+              persist(store, undefined, snapshot);
+              store.put(++newRevision, 'revision');
             }
-          };
+          }, error => {
+            invalid = error;
+            tx.abort();
+          });
         }
       };
     });
