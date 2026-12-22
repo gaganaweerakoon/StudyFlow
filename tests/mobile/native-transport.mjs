@@ -40,7 +40,8 @@ globalThis.FileReader=class {
  }
 };
 const host=()=>({snapshot:hostData,revision,apply:next=>{hostData=next},save:async()=>{},
-  commit:async(next,events)=>{
+  commit:async(next,events,valid)=>{
+    valid();
     const data=structuredClone(next);
     update(events);
     hostData=data;
@@ -84,12 +85,15 @@ async function open(){
  if(!reviewOpen){await phone.click('More');await phone.click('Settings')}
  return phone;
 }
-const serve=setInterval(()=>void serveWorkspace(host),300);
+const serve=setInterval(()=>void serveWorkspace(host),100);
 let phone;
 try{
  const invitation=await invite();
  if(process.env.LOOPBACK){
-   await (await import('./loopback.mjs')).loopback(invitation,call);
+   await (await import('./loopback.mjs')).loopback(invitation,call,host,()=>{
+     hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title:'Windows edit'}:t)};
+     revision++;
+   });
  }else if(process.env.HOST_ONLY){
    console.log('Verified native claim QR encoding and decoding.');
  }else{
