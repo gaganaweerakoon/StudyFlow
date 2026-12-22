@@ -110,7 +110,7 @@ To move your work, select **Export SQLite Database**. Keep the resulting `.study
 
 ## Mobile UI preview
 
-[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. This preview uses [the Pip ZIP](previews/pip/pip.zip) with sample data in browser storage.
+[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. This preview uses [the Pip ZIP](previews/pip/pip.zip) with browser storage. Choose independent setup for an empty workspace or use demo code `482716` for sample data. Settings → Connected devices lets you retry the pairing walkthrough without replacing existing records. QR decoding uses jsQR 1.4.0 (license inside the archive). Native desktop synchronization is unavailable in this browser preview.
 
 Run `npm run build:mobile` to extract and verify the static site in an empty `previews/pip/dist` directory. Serve that directory at the root of a dedicated origin. The phone frame loads `app.html` and the original assets directly.
 
