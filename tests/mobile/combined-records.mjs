@@ -34,3 +34,21 @@ test('desktop metadata survives mobile editing, restore and repeat sync',async()
   const journal=await recordChanges({...freshJournal(),baseline:'b'},edited,{...edited,reviews:{},removedOccurrences:[]});
   assert.deepEqual(deletions(journal).sort(),['exceptions/week','reviews/2026-02-02']);
 });
+
+import {assetIds,compactAssets,expandAssets} from '../../src/companion/assets.ts';
+import {receiveFiles,uploadFiles} from '../../src/mobile/standalone/files.ts';
+test('assets-v1 mobile and desktop agree on exact data URLs, cache and missing stages',async()=>{
+  const file='data:application/pdf;base64,'+Buffer.from('%PDF-1.7\n'+'x'.repeat(310000)+'\n%%EOF').toString('base64');
+  const raw=JSON.stringify({notes:[{id:'note',assets:[{id:'file',name:'same.pdf',file,ink:[]}]}]});
+  const ids=await assetIds(raw);
+  const sent=await uploadFiles(raw,ids);
+  assert.ok(sent.length<500);
+  assert.equal(await expandAssets(sent,raw),raw);
+  assert.equal(await expandAssets(await uploadFiles(raw,[]),raw),raw);
+  const received=await compactAssets(raw,ids);
+  assert.equal(await receiveFiles(received,raw),raw);
+  await assert.rejects(receiveFiles(received,'{"notes":[]}'),/Missing/);
+  const corrupt=JSON.parse(await compactAssets(raw,[]));
+  corrupt.notes[0].assets[0].file+='A';
+  await assert.rejects(receiveFiles(JSON.stringify(corrupt),raw),/checksum/);
+});

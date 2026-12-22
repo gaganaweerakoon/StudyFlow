@@ -30,7 +30,7 @@ export function Focus() {
   const end = t?.mode === 'paused' || left <= 0 ? '' : new Date(now + left).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <>
-      {!t&&data.logs.filter(l=>l.handoff?.to==='android').map(l=><button key={l.id} onClick={()=>save(takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
+      {!t&&data.logs.filter(l=>l.handoff?.to==='android'&&!data.lanClaims?.includes(l.id)&&!data.logs.some(row=>row.id==='handoff:'+l.id)).map(l=><button key={l.id} onClick={()=>save(takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
       <button type="button" className="focus-settings"  onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
       {t ? (
         <section className="center focus-card">

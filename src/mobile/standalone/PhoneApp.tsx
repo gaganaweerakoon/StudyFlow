@@ -120,6 +120,7 @@ function Shell({ store }: { store: Store }) {
   const editor = editors.includes(page);
   function save(patch: Partial<Data>, restore=false) {
     const next = { ...latest.current, ...patch };
+    if(restore)next.lanClaims=latest.current.lanClaims;
     latest.current = next;
     set(next);
     const token = ++seq.current;

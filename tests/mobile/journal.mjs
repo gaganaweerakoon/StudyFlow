@@ -77,3 +77,12 @@ test('restart at prepare and apply, duplicate commit, later edit and missing ack
   assert.equal(final.data.tasks[0].title,'later');
   assert.equal(final.journal().receipt,undefined);
 });
+
+test('claimed transfer IDs survive restores and stay out of portable backups',async()=>{
+  const store=await workspace();
+  await store.write({...store.data,lanClaims:['already-claimed']});
+  const claimed=await workspace();
+  assert.ok(!(await backup(claimed.data)).includes('already-claimed'));
+  await claimed.write(empty(),true);
+  assert.deepEqual((await workspace()).data.lanClaims,['already-claimed']);
+});

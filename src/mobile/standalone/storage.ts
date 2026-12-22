@@ -115,7 +115,12 @@ export async function workspace() {
     // An already committed transaction cannot be aborted, so reject the stale
     // snapshot instead of overwriting the newer committed records.
     if(applying)applying.abort();
-    return enqueue(async()=>transaction(snapshot,await recordChanges(journal,committed,snapshot,restore)));
+    return enqueue(async()=>{
+      // Claims are device-owned, even when restoring a pre-handoff backup.
+      if(committed.lanClaims?.length)
+        snapshot.lanClaims=[...new Set([...committed.lanClaims,...(snapshot.lanClaims??[])])];
+      return transaction(snapshot,await recordChanges(journal,committed,snapshot,restore));
+    });
   }
   // A protocol transition is serialized with ordinary saves. Recheck the
   // durable revision inside the queue, including after an earlier failed write.
@@ -146,6 +151,7 @@ export async function backup(data: Data) {
     ...data,
     notifications: false,
     lan:undefined,
+    lanClaims:undefined,
     notes: await Promise.all(data.notes.map(encode)),
     draft: data.draft && (await encode(data.draft)),
   });
@@ -168,6 +174,7 @@ export function restore(raw: string) {
     }
   }
   delete json.lan;
+  delete json.lanClaims;
   return schema.parse(json);
 }
 

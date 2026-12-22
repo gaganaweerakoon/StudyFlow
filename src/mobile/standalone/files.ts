@@ -29,3 +29,43 @@ export async function validateFiles(notes:Data['notes']){
     }
   }
 }
+
+// Keep references within one snapshot or prepared transaction. A restart
+// resolves commit references only from its durable stage.
+type WireFile={file:string;sha256?:string};
+function assets(packet:{notes:{assets:WireFile[]}[]}){
+  return packet.notes.flatMap(note=>note.assets);
+}
+async function checksum(file:string){
+  if(!file.startsWith('data:'))throw Error('Missing attachment data.');
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(file));
+  return btoa(String.fromCharCode(...new Uint8Array(hash)));
+}
+export async function uploadFiles(raw:string,known:string[]){
+  const packet=JSON.parse(raw);
+  const remote=new Set(known);
+  for(const asset of assets(packet)){
+    asset.sha256=await checksum(asset.file);
+    if(remote.has(asset.sha256))asset.file='sha256:'+asset.sha256;
+  }
+  return JSON.stringify(packet);
+}
+export async function receiveFiles(raw:string,local:string){
+  const packet=JSON.parse(raw);
+  const references=new Map<string,string>();
+  for(const asset of assets(packet)){
+    const expected=asset.sha256;
+    if(!expected)throw Error('Missing attachment checksum.');
+    if(asset.file.startsWith('sha256:')){
+      if(!references.size)for(const entry of assets(JSON.parse(local))){
+        references.set(await checksum(entry.file),entry.file);
+      }
+      const file=references.get(expected);
+      if(!file||asset.file!=='sha256:'+expected)throw Error('Missing staged file. Reconnect to retry.');
+      asset.file=file;
+    }
+    if(await checksum(asset.file)!==expected)throw Error('Attachment checksum failed.');
+    delete asset.sha256;
+  }
+  return JSON.stringify(packet);
+}

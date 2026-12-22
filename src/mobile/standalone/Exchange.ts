@@ -1,3 +1,4 @@
+import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge} from './transactions';
 import {useEffect,useRef,useState} from 'react';
 import {native} from './Lan';
@@ -128,7 +129,8 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.action==='snapshot'){
           if(state.stage)await store.transition(state.rev,j=>{delete j.stage});
           report('Checking pending changes…');
-          const raw=await encodePhone(source.data);
+          const local=await encodePhone(source.data);
+          const raw=client.supportsFiles?await uploadFiles(local,reply.assets??[]):local;
           check();
           reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
           check();
@@ -141,6 +143,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.action==='prepare'){
           writable();
           const tx=reply.tx;
+          if(client.supportsFiles)reply.raw=await receiveFiles(reply.raw,await encodePhone(source.data));
           await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable);
           check();
           const active=await native('status',{},signal);
@@ -155,6 +158,11 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
           const tx=reply.tx;
           if(state.receipt!==tx){
+            if(client.supportsFiles){
+              const stage=store.journal().stage;
+              if(!stage||stage.tx!==tx)throw Error('Missing prepared files. Recovery required.');
+              reply.raw=await receiveFiles(reply.raw,stage.raw);
+            }
             const committed=await applyCommit(store,reply,writable);
             if(source.current()===source.data)adopt(committed);
           }

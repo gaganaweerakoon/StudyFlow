@@ -20,7 +20,8 @@ const header=z.object({
   phoneRev:revision,pcRev:revision,baseline:id.nullable(),capabilities:z.array(id),
 });
 const response=z.discriminatedUnion('action',[
-  header.extend({action:z.enum(['snapshot','live','pending'])}),
+  header.extend({action:z.literal('snapshot'),assets:z.array(id).optional()}),
+  header.extend({action:z.enum(['live','pending'])}),
   header.extend({action:z.literal('review'),plan}),
   header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice)}),
   header.extend({action:z.literal('commit'),tx:id,raw:z.string()}),
@@ -38,6 +39,8 @@ export class Client {
   private session:string|null=null;
   private failed=false;
   private busy=false;
+  private files=false;
+  get supportsFiles(){return this.files}
   constructor(readonly phone:string,private pc:string|null,private request:Parameters<typeof transfer>[1],
     readonly signal:AbortSignal){}
   async send(phoneRev:number,baseline:string|null,action:Action){
@@ -46,7 +49,7 @@ export class Client {
     try{
       const packet={...action,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
-        ...(action.action==='hello'?{capabilities}:{})};
+        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1']}:{})};
       const parsed=response.safeParse(await transfer(packet,this.request,this.signal));
       if(!parsed.success)throw Error('Incompatible Windows client. Update both devices.');
       const r=parsed.data;
@@ -59,6 +62,9 @@ export class Client {
       if(r.action==='review' && (r.plan.phoneRev!==phoneRev || r.plan.pcRev!==r.pcRev ||
          new Set(r.plan.rows.map(row=>row.id)).size!==r.plan.rows.length))
         throw Error('Stale or ambiguous review.');
+      const negotiated=r.capabilities.includes('assets-v1');
+      if(this.session&&this.files!==negotiated)throw Error('Attachment capability changed.');
+      this.files=negotiated;
       this.session=r.session;
       this.pc=r.pc;
       this.seq++;

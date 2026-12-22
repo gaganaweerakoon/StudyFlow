@@ -149,6 +149,7 @@ export const schema = z
     decks: z.array(z.object(base)),
     cards: z.array(card),
     reviews: z.record(day, num),
+    lanClaims:z.array(key).optional(),
     removedOccurrences:z.array(key).optional(),
     quizzes: z.array(quiz),
     attempts: z.array(quiz.extend({ date: day, score: num, quizId: key })),
@@ -299,8 +300,9 @@ export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
 export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
   const log=data.logs.find(l=>l.id===run);
   const continuation='handoff:'+run;
-  if(data.timer||log?.handoff?.to!=='android'||data.logs.some(row=>row.id===continuation))return {};
+  if(data.lanClaims?.includes(run)||data.timer||log?.handoff?.to!=='android'||data.logs.some(row=>row.id===continuation))return {};
   return {
+    lanClaims:[...(data.lanClaims??[]),run],
     logs:data.logs.map(l=>l===log?{...l,handoff:undefined}:l),
     timer:{id:continuation,title:log.title,subject:log.subject,task:log.task,start:now,since:now,spent:0,mode:'paused',target:log.handoff.remainingMs},
   }
