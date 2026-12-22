@@ -2,7 +2,7 @@ import {categories} from '../../companion/records';
 import type {Data} from './model';
 
 export interface Stage {
-  tx:string; raw:string; rev:number; peer:string; pc:string; selected:string[];
+  tx:string; raw:string; rev:number; peer:string; pc:string; selected:string[]; choices:Record<string,string>; planId:string;
 }
 export interface Journal {
   phone:string;
@@ -13,6 +13,8 @@ export interface Journal {
   resetRev?:number;
   stage?:Stage;
   receipt?:string;
+  receiptRev?:number;
+  applied?:string[];
   pending:{id:string;key:string;deleted:boolean;rev:number}[];
 }
 export function freshJournal():Journal {

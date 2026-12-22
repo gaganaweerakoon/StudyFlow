@@ -1,3 +1,4 @@
+import {prepare,applyCommit,acknowledge} from './transactions';
 import {useEffect,useRef,useState} from 'react';
 import {native} from './Lan';
 import {encodeRecords,pick} from '../../companion/records';
@@ -8,7 +9,7 @@ import {deletions} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Decision={plan:Plan;choices:Record<string,Choice>};
-export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>Data,editor:boolean){
+export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>Data,editor:boolean,adopt:(data:Data)=>void){
   const [status,report]=useState('Offline');
   const [busy,wait]=useState(false);
   const [plan,show]=useState<Plan>();
@@ -26,13 +27,14 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     let stopped=false,running=false;
     let control=new AbortController();
     let connection:Client|undefined;
-    let pin='',last=0;
+    let pin='',last=0,live=false;
     let timer:number;
     let delay=500;
     function interrupt(){
       control.abort();
       control=new AbortController();
       connection=undefined;
+      live=false;
       show(undefined);
       clearTimeout(timer);
     }
@@ -89,19 +91,49 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           await store.transition(state.rev,j=>{check();j.pc=pc;j.peer=pin});
           check();
         }
+        if(hello&&state.receipt&&reply.baseline===state.receipt&&reply.action!=='commit'){
+          await acknowledge(store,state.receipt);
+        }
         if(reply.action==='snapshot'){
+          if(state.stage)await store.transition(state.rev,j=>{delete j.stage});
           report('Checking pending changes…');
           const raw=await encodeRecords(pick(source.data));
           check();
           reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
           check();
         }
+        if(reply.action==='prepare'){
+          const tx=reply.tx;
+          await prepare(store,source.data,reply,live&&Date.now()-last<3000,check);
+          check();
+          const active=await native('status',{},signal);
+          if(active.pin!==pin||active.confirm)throw Error('Pairing changed.');
+          check();
+          reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx});
+          check();
+          if(reply.action!=='commit')throw Error('Commit uncertain. Reconnecting.');
+        }
+        if(reply.action==='commit'){
+          const active=await native('status',{},signal);
+          if(active.pin!==pin||active.confirm)throw Error('Pairing changed.');
+          const tx=reply.tx;
+          if(state.receipt!==tx){
+            const committed=await applyCommit(store,reply,check);
+            if(source.current()===source.data)adopt(committed);
+          }
+          signal.throwIfAborted();
+          const applied=store.journal();
+          reply=await client.send(applied.rev,tx,{action:'ack',tx});
+          if(reply.baseline!==tx)throw Error('Waiting for Windows receipt.');
+          await acknowledge(store,tx);
+          show(undefined);
+        }
         last=Date.now();
         delay=500;
         switch(reply.action){
-          case 'review':show(reply.plan);report('Review pending changes.');break;
+          case 'review':live=false;show(reply.plan);report('Review pending changes.');break;
           case 'pending':report('Awaiting review');break;
-          case 'live':show(undefined);report('Live');break;
+          case 'live':live=true;show(undefined);report('Live');break;
           default:throw Error('Recovery required. No phone records changed.');
         }
       }catch(error){

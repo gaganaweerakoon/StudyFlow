@@ -23,11 +23,13 @@ export async function workspace() {
   let revision = 0;
   let journal:Journal;
   let committed:Data;
-  function transaction(next?: Data, nextJournal?:Journal) {
+  let applying:IDBTransaction|undefined;
+  function transaction(next?: Data, nextJournal?:Journal, remote=false) {
     return new Promise<Data>((ok, fail) => {
       // Android/WebView can kill the renderer shortly after backgrounding.
       // Prefer disk-durable completion over relaxed write acknowledgements.
       const tx = db.transaction('phone', 'readwrite', { durability: 'strict' });
+      if(remote)applying=tx;
       const store = tx.objectStore('phone');
       let value: Data;
       let state:Journal;
@@ -35,16 +37,20 @@ export async function workspace() {
       let conflict = false;
       let invalid: unknown;
       tx.oncomplete = () => {
+        if(remote)applying=undefined;
         journal=state;
         committed=value;
         revision = newRevision;
         ok(value);
       };
-      tx.onabort = () => fail(
+      tx.onabort = () => {
+        if(remote)applying=undefined;
+        fail(
         invalid ?? new Error(conflict
           ? 'Phone data changed in another window. Reopen to continue.'
           : 'Phone storage is full or unavailable.'),
       );
+      };
       const request = store.get('revision');
       request.onsuccess = () => {
         const saved = request.result;
@@ -105,6 +111,10 @@ export async function workspace() {
   }
   async function write(next: Data, restore=false) {
     const snapshot = schema.parse(next);
+    // Abort an in-flight remote replacement if the editor changes its source.
+    // An already committed transaction cannot be aborted, so reject the stale
+    // snapshot instead of overwriting the newer committed records.
+    if(applying)applying.abort();
     return enqueue(async()=>transaction(snapshot,await recordChanges(journal,committed,snapshot,restore)));
   }
   // A protocol transition is serialized with ordinary saves. Recheck the
@@ -114,7 +124,7 @@ export async function workspace() {
       if(journal.rev!==expected)throw Error('Phone changed. Refresh the review.');
       const state=structuredClone(journal);
       const next=change(state,committed);
-      return transaction(next?schema.parse(next):committed,state);
+      return transaction(next?schema.parse(next):committed,state,!!next);
     });
   }
   return {data,write,transition,journal:()=>structuredClone(journal)};
@@ -188,7 +198,7 @@ export const copies={
     const row=store.get('copy:'+time);
     row.onsuccess=()=>done(row.result);
   })),
-  add:(data:Data,automatic=false)=>recovery<void>((store,done)=>{
+  add:(data:Data,automatic=false)=>recovery<number>((store,done)=>{
     const keys=store.getAllKeys(range());
     keys.onsuccess=()=>{
       const last=Number(String(keys.result.at(-1)??'copy:0').slice(5));
@@ -197,7 +207,7 @@ export const copies={
         store.put(data,'copy:'+time);
         for(const key of keys.result.slice(0,-7))store.delete(key);
       }
-      done();
+      done(time);
     };
   }),
 };

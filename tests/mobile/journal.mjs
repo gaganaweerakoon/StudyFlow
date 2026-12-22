@@ -46,3 +46,34 @@ test('upgrade, rapid edits, stale writers, aborted transactions, reopen and rese
   assert.ok(!raw.includes(state.phone));
   assert.deepEqual(restore(raw),old);
 });
+
+import {prepare,applyCommit,acknowledge} from '../../src/mobile/standalone/transactions.ts';
+import {encodeRecords,pick} from '../../src/companion/records.ts';
+test('restart at prepare and apply, duplicate commit, later edit and missing ack',async()=>{
+  const phone=await workspace();
+  const rev=phone.journal().rev;
+  await phone.transition(rev,j=>{j.peer='pin';j.pc='windows'});
+  const updated={...phone.data,tasks:[{...phone.data.tasks[0],title:'PC'}]};
+  const key='tasks/'+updated.tasks[0].id;
+  const packet={phoneRev:rev,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
+    reviewed:true,raw:await encodeRecords(pick(updated))};
+  const check=()=>{};
+  await assert.rejects(prepare(phone,phone.data,{...packet,reviewed:false},false,check));
+  await prepare(phone,phone.data,packet,false,check);
+  const ready=await workspace();
+  assert.equal(ready.journal().stage.tx,packet.tx);
+  assert.notEqual(ready.data.tasks[0].title,'PC');
+  await assert.rejects(applyCommit(ready,{...packet,raw:'{}'},check));
+  await applyCommit(ready,packet,check);
+  const committed=await workspace();
+  assert.equal(committed.data.tasks[0].title,'PC');
+  assert.equal(committed.journal().receipt,packet.tx);
+  await assert.rejects(applyCommit(committed,packet,check));
+  await committed.write({...committed.data,tasks:[{...updated.tasks[0],title:'later'}]});
+  await assert.rejects(acknowledge(committed,'wrong'));
+  await acknowledge(committed,packet.tx);
+  const final=await workspace();
+  assert.equal(final.journal().pending.filter(x=>x.key===key).length,1);
+  assert.equal(final.data.tasks[0].title,'later');
+  assert.equal(final.journal().receipt,undefined);
+});
