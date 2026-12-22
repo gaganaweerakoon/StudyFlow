@@ -108,9 +108,15 @@ Open **Settings → Data & Backup** to back up now, open the backup folder or pr
 
 To move your work, select **Export SQLite Database**. Keep the resulting `.studyflow.sqlite` file private. On the other PC, choose **Import SQLite Database**, compare the incoming record counts and confirm the replacement. Restoring replaces study records and rewards. Pip chat history and API keys stay on each device. JSON is available under **Other export options** for archiving.
 
+## Mobile UI preview
+
+[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. This preview uses [the Pip ZIP](previews/pip/pip.zip) with sample data in browser storage.
+
+Run `npm run build:mobile` to extract and verify the static site in an empty `previews/pip/dist` directory. Serve that directory at the root of a dedicated origin. The phone frame loads `app.html` and the original assets directly.
+
 ## Android companion
 
-The [Android project](android/) and [browser preview](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
+The [Android project](android/) and [Android test harness](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
 
 ## Run locally
 
