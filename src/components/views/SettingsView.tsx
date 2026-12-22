@@ -1,3 +1,4 @@
+import { DesktopPairing } from '../../companion/DesktopPairing';
 import { accentInk } from '../../utils/appearance';
 import { SettingsSwitch } from '../ui/SettingsSwitch';
 import { TypeSettings } from '../shell/WorkspaceAppearance';
@@ -619,6 +620,7 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
 
+              {isTauri() && <DesktopPairing/>}
               {editionCaps.localBackupImport ? (
                 <OfflineImport />
               ) : (

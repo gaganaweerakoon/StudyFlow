@@ -1,3 +1,4 @@
+import { usePhone } from './shared';
 import {useEffect,useState} from 'react';
 
 declare global {
@@ -33,6 +34,7 @@ export function Lan(){
   const [busy,wait]=useState(false);
   const [qr,scan]=useState('');
   const bridge=window.StudyFlowLan;
+  const {exchange,data,save}=usePhone();
   useEffect(()=>{
     if(!bridge)return;
     let stopped=false;
@@ -67,6 +69,7 @@ export function Lan(){
     wait(true);
     try{
       const result=await native(action,{qr});
+      if(result.removed)save({lan:undefined});
       scan('');
       report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
     }catch(e){report(String(e))}
@@ -78,6 +81,18 @@ export function Lan(){
     {device?.pc ? <>
       <strong>{device.pc}</strong>
       {device.confirm && <p>Confirm this code on your PC only if it matches · {device.confirm}</p>}
+      {!device.confirm && <>
+        <small>Last study sync · {data.lan?new Date(data.lan.at).toLocaleString():'Never'}</small>
+        <p role="status">{exchange.status}</p>
+        {exchange.summary && <p>{exchange.summary}</p>}
+        {exchange.conflicts.map(c=><section key={c.version}>
+          <strong>{c.key.split('/')[0]} · conflicting edits</strong>
+          <button onClick={()=>exchange.choose(c.version,'phone')}>Keep phone · {c.phone}</button>
+          <button onClick={()=>exchange.choose(c.version,'pc')}>Keep Windows · {c.pc}</button>
+        </section>)}
+        {!exchange.conflicts.length && <button disabled={exchange.busy} onClick={exchange.sync}>{exchange.summary?'Back up both and enable sync':data.lan?'Sync now':'Review workspaces'}</button>}
+        {data.lan && <button onClick={()=>save({lan:undefined})}>Pause live sync and require review</button>}
+      </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>
     </> : qr ? <>

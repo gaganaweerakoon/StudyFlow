@@ -39,6 +39,7 @@ export const titles = {
 export type Route = keyof typeof titles;
 export type Entry = { page: Route; id?: string; parent?: string };
 interface Context {
+  exchange: ReturnType<typeof import('./Exchange').useLanExchange>;
   data: Data;
   save: (patch: Partial<Data>) => void;
   go: (page: Route, id?: string, parent?: string) => void;

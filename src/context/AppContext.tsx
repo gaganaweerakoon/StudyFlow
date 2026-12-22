@@ -210,6 +210,8 @@ interface AppContextValue {
   saveWorkspace: () => Promise<void>;
   saveStudyRecord?: (row: FocusHistoryItem, original:FocusHistoryItem|undefined, complete:boolean)=>Promise<void>;
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
+  companionWorkspace: WorkspaceSnapshot;
+  applyCompanionRecords:(next:WorkspaceSnapshot)=>void;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
   recoveryPending: () => boolean;
@@ -4256,6 +4258,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         saveWorkspace,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
+        companionWorkspace:snapshot,
+        applyCompanionRecords:(next)=>{
+          if(latestSnapshotRef.current!==snapshot || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current || !mountedWorkspaceRef.current || !workspace) throw Error('Workspace busy');
+          flushSync(()=>{
+            setSubjects(next.subjects);
+            setTasks(next.tasks);
+            setSessions(next.sessions);
+            setNotes(next.notes);
+            setGoals(next.goals);
+            setDecks(next.decks);
+            setFlashcards(next.flashcards);
+            setExams(next.exams);
+            setQuizzes(next.quizzes);
+            setFocusHistory(next.focusHistory);
+          });
+        },
         confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         recoveryPending: () => goalLinkWritesPendingNow() || latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current,

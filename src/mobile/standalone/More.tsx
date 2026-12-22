@@ -193,7 +193,7 @@ export function Settings() {
               onClick={async () => {
                 if (confirm('Replace all current phone data and any running timer with this backup?')) {
                   try{await copies.add(data)}catch{report('Could not save a safety copy. Restore cancelled.');return}
-                  save({ ...pending,preferences:pending.preferences, notifications: data.notifications });
+                  save({ ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications });
                   review(undefined);
                   go('Today');
                 }
@@ -211,7 +211,7 @@ export function Settings() {
               confirm('Erase the active workspace, files, chats and timer? Local recovery copies are retained.') &&
               confirm('This cannot be undone. Erase this workspace?')
             ) {
-              save({...empty(),preferences:undefined});
+              save({...empty(),lan:undefined,preferences:undefined});
               go('Today');
             }
           }}

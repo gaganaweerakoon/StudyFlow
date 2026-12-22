@@ -1,3 +1,4 @@
+import { useLanExchange } from './Exchange';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
 import { PhoneNavigation } from './PhoneNavigation';
@@ -127,6 +128,7 @@ function Shell({ store }: { store: Store }) {
       },
     );
   }
+  const exchange=useLanExchange(data,!status,save,()=>latest.current);
   function go(page: Route, id?: string, parent?: string) {
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
@@ -290,7 +292,7 @@ function Shell({ store }: { store: Store }) {
         return (
           <Phone.Provider
             key={item.page + ':' + item.id}
-            value={{ entry: item, data, save, go, back, date, selectDate, start, now }}
+            value={{ exchange, entry: item, data, save, go, back, date, selectDate, start, now }}
           >
             <main hidden={i !== stack.length - 1} data-page={item.page}>
               <div className="content">

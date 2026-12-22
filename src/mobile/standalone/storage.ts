@@ -106,6 +106,7 @@ export async function backup(data: Data) {
   return JSON.stringify({
     ...data,
     notifications: false,
+    lan:undefined,
     notes: await Promise.all(data.notes.map(encode)),
     draft: data.draft && (await encode(data.draft)),
   });
@@ -127,6 +128,7 @@ export function restore(raw: string) {
       });
     }
   }
+  delete json.lan;
   return schema.parse(json);
 }
 

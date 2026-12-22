@@ -1,3 +1,4 @@
+import { serveWorkspace } from './desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -35,6 +36,14 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
 export function PublishCompanionCalendar() {
   const { sessions, subjects, focusClock, preferences, applyPhoneFocusAction, confirmCompanionSnapshot,
     canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, commitPhoneFocusSwitch, companionSwitchReceipts } = useApp();
+  const {companionWorkspace,applyCompanionRecords}=useApp();
+  const host=useRef({snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot});
+  host.current={snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot};
+  useEffect(()=>{
+    if(!isTauri())return;
+    const timer=setInterval(()=>void serveWorkspace(()=>host.current).catch(()=>{}),1200);
+    return ()=>clearInterval(timer);
+  },[]);
   const commandHandler = useRef(applyPhoneFocusAction);
   commandHandler.current = applyPhoneFocusAction;
   const switchHandler = useRef(commitPhoneFocusSwitch);
@@ -183,11 +192,11 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Sync your desktop schedule and focus timer over local Wi-Fi with the StudyFlow mobile companion.
+          Pair on your local network to sync study records and note files. Review both workspaces on Android before enabling changes. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 
-      {link?.candidate && <div role="status">Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
+      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
