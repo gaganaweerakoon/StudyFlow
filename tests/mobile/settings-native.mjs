@@ -62,7 +62,23 @@ for(const [i,name] of ['general','appearance','notifications','pip','backup','up
   await select(section,String(i));
   await shot('settings-'+name);
 }
+async function expand(title,name){
+  const label=JSON.stringify(title);
+  await evaluate(`(()=>{const s=[...document.querySelectorAll('main:not([hidden]) summary')].find(x=>x.textContent.startsWith(${label}));s.parentElement.open=true;s.scrollIntoView({block:'start'})})()`);
+  await shot(name);
+}
+await expand('What’s New','updates-changelog');
+await select(section,'4');
+await expand('Portable SQLite database','backup-sqlite');
+await expand('Reset Data','backup-reset');
+assert.ok(await evaluate("document.body.innerText.includes('Calendar (0)')"));
+await select(section,'3');
+await expand('API Usage & Rate Limits','pip-limits');
+await expand('View usage','pip-usage');
+const toneSelector="main:not([hidden]) select:not([aria-label])";
+await select(toneSelector,'Formal and precise');
 await select(section,'0');
+await expand('Keyboard shortcuts','general-shortcuts');
 await evaluate("document.querySelector('main:not([hidden]) [data-page],main:not([hidden]) section:last-child').scrollIntoView({block:'end'})");
 await shot('pairing-entry');
 await select(section,'1');
@@ -77,6 +93,9 @@ assert.equal(await evaluate("document.querySelector('.phone').dataset.theme"),'m
 await shot('theme-after-restart');
 console.log('Installed Android WebView verified Compact, six Settings sections and midnight theme after process restart');
 await settings();
+await select(section,'3');
+assert.equal(await evaluate("document.querySelector("+JSON.stringify(toneSelector)+").value"),"Formal and precise");
+console.log('New Pip tone persisted and nested Settings opened on Android');
 await select(section,'4');
 await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText==='Back up now').click()");
 await sleep(1200);
