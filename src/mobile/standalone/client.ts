@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {transfer} from './transfer';
 
 export const capabilities=['review','receipts','tombstones'];
-const id=z.string().min(1).max(512);
+const id=z.string().min(1).max(256);
 const revision=z.number().int().nonnegative();
 const choice=z.enum(['pc','phone','merge','both']);
 export type Choice=z.infer<typeof choice>;
@@ -22,7 +22,7 @@ const header=z.object({
 const response=z.discriminatedUnion('action',[
   header.extend({action:z.enum(['snapshot','live','pending'])}),
   header.extend({action:z.literal('review'),plan}),
-  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:z.string(),choices:z.record(id,choice)}),
+  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice)}),
   header.extend({action:z.literal('commit'),tx:id,raw:z.string()}),
   header.extend({action:z.literal('error'),error:z.string()}),
 ]);
@@ -55,6 +55,7 @@ export class Client {
          r.seq!==this.seq || r.phoneRev!==phoneRev || !capabilities.every(c=>r.capabilities.includes(c)))
         throw Error('Windows identity, capabilities or revision changed.');
       if(r.action==='error')throw Error(r.error);
+      if(r.action==="commit" && action.action!=="hello" && (action.action!=="ready" || r.tx!==action.tx))throw Error("Unexpected commit.");
       if(r.action==='review' && (r.plan.phoneRev!==phoneRev || r.plan.pcRev!==r.pcRev ||
          new Set(r.plan.rows.map(row=>row.id)).size!==r.plan.rows.length))
         throw Error('Stale or ambiguous review.');

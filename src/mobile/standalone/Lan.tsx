@@ -89,13 +89,7 @@ export function Lan(){
       {!device.confirm && <>
         <small>Last study sync · {data.lan?new Date(data.lan.at).toLocaleString():'Never'}</small>
         <p role="status">{exchange.status}</p>
-        {exchange.summary && <p>{exchange.summary}</p>}
-        {exchange.conflicts.map(c=><section key={c.version}>
-          <strong>{c.key.split('/')[0]} · conflicting edits</strong>
-          <button onClick={()=>exchange.choose(c.version,'phone')}>Keep phone · {c.phone}</button>
-          <button onClick={()=>exchange.choose(c.version,'pc')}>Keep Windows · {c.pc}</button>
-        </section>)}
-        {!exchange.conflicts.length && <button disabled={exchange.busy} onClick={exchange.sync}>{exchange.summary?'Back up both and enable sync':data.lan?'Sync now':'Review workspaces'}</button>}
+        <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
         {data.lan && <button onClick={()=>save({lan:{...data.lan!,paused:!data.lan!.paused}})}>{data.lan.paused?"Resume live sync":"Pause live sync"}</button>}
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>

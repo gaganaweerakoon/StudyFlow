@@ -133,7 +133,7 @@ function Shell({ store }: { store: Store }) {
       },
     );
   }
-  const exchange=useLanExchange(data,!status,save,()=>latest.current);
+  const exchange=useLanExchange(data,!status,store,()=>latest.current,editor);
   function go(page: Route, id?: string, parent?: string) {
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
