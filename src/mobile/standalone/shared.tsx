@@ -215,6 +215,14 @@ export function Checklist({
           </button>
         </div>
       ))}
+      {name==='Syllabus'&&rows.map(r=><details key={r.id}>
+        <summary>Organize · {r.title}</summary>
+        {(['unit','chapter'] as const).map(k=><label key={k}>{k==='unit'?'Unit':'Chapter'}
+          <input value={r[k]??''} onChange={e=>change(rows.map(row=>row.id===r.id?{...r,[k]:e.target.value}:row))}/></label>)}
+        <label>Confidence<select value={r.confidence??3} onChange={e=>change(rows.map(row=>row.id===r.id?{...r,confidence:+e.target.value}:row))}>
+          {[1,2,3,4,5].map(n=><option key={n}>{n}</option>)}
+        </select></label>
+      </details>)}
       <div className="row">
         <input
           aria-label={'New ' + name}

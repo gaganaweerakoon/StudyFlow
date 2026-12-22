@@ -24,7 +24,7 @@ test('desktop mapping retains unsupported fields, transfers records and handles 
  const state={tasks:[],sessions:[],subjects:[],goals:[],notes:[],folders:[],exams:[],quizzes:[],flashcards:[],decks:[],focusHistory:[]} as unknown as WorkspaceSnapshot;
  const seed=empty();
  seed.tasks.push({...freshTask('Math'),subject:'s'});
- seed.subjects.push({id:'s',title:'Math',topics:[{id:'p',title:'Limits',done:true}],color:'#abcdef'});
+ seed.subjects.push({id:'s',title:'Math',topics:[{id:'p',title:'Limits',done:true,unit:'Calculus',chapter:'Basics',confidence:4}],color:'#abcdef'});
  seed.goals.push({id:'g',title:'Pass',subject:'s',deadline:'2027-01-01',milestones:[]});
  seed.logs.push({id:'l',title:'Study',subject:'s',ms:30000,date:'2026-12-22',task:'',rating:3});
  seed.notes.push({id:'n',title:'සිංහල',body:'text',folder:'Math',subject:'s',assets:[],ink:[]});

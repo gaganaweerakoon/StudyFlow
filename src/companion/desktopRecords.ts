@@ -29,7 +29,7 @@ export function toPhone(w:Workspace):Records{
     d.tasks.push({id:'event:'+e.id,title:e.title,subject:e.subjectId||'',date:e.date,time:[Math.floor(n/60),n%60].map(v=>String(v).padStart(2,'0')).join(':'),minutes:minutes(e.durationHours*60),goal:'',done:e.status==='completed',series:e.seriesId??'',details:e.notes??'',priority:'Normal'});
   }
   d.goals=w.goals.map(g=>({id:g.id,title:g.title,subject:g.subjectId??'',deadline:day(g.deadline)||'1970-01-01',milestones:g.milestones.map(m=>({id:m.id,title:m.label,done:m.done}))}));
-  d.subjects=w.subjects.map(s=>({id:s.id,title:s.name,color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#5044d7',topics:s.chapters.flatMap(c=>c.topics.map(t=>({id:t.id,title:t.title,done:t.completed})))}));
+  d.subjects=w.subjects.map(s=>({id:s.id,title:s.name,color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#5044d7',topics:s.chapters.flatMap(c=>c.topics.map(t=>({id:t.id,title:t.title,done:t.completed,confidence:t.confidence,unit:s.units?.find(u=>u.id===c.unitId)?.title,chapter:c.title})))}));
   d.decks=w.decks.map(v=>({id:v.id,title:v.title,subject:v.subjectId??''}));
   d.cards=w.flashcards;
   d.exams=w.exams.map(e=>({id:e.id,title:e.title,subject:e.subjectId??'',date:e.date,time:e.time?.slice(0,5)??'',room:e.room??'',grade:extras(e).phoneGrade??''}));
@@ -63,13 +63,20 @@ export async function fromPhone(w:Workspace,records:Records):Promise<Workspace>{
     return {...p,id,title:t.title,subjectId:t.subject,dayIndex:(new Date(t.date+'T12:00').getDay()+6)%7,date:t.date,startHour:h+m/60,durationHours:t.minutes/60,status:t.done?'completed':p?.status==='missed'?'missed':'upcoming',notes:t.details};
   });
   out.subjects=adapt('subjects',d.subjects,w.subjects,(s,p)=>{
-    const chapters=(p?.chapters??[]).map(c=>({...c,topics:c.topics.flatMap(t=>{
-      const a=s.topics.find(a=>a.id===t.id);
-      return a?[{...t,title:a.title,completed:a.done}]:[];
-    })}));
-    const fresh=s.topics.filter(t=>!chapters.some(c=>c.topics.some(v=>v.id===t.id)));
-    if(fresh.length) chapters.push({id:crypto.randomUUID(),title:'Phone topics',topics:fresh.map(t=>({id:t.id,title:t.title,completed:t.done,difficulty:'medium',confidence:3,revisionStatus:t.done?'mastered':'not_started'}))});
-    return {code:s.title.slice(0,6),instructor:'',icon:'brain',totalHours:0,weeklyTargetHours:1,lastStudied:'',nextExamDate:'',nextExamTitle:'',currentGrade:'',targetGrade:'',...p,id:s.id,name:s.title,color:s.color,chapters};
+    const units=[...(p?.units??[])];
+    const chapters=(p?.chapters??[]).map(c=>({...c,topics:c.topics.filter(()=>false)}));
+    for(const t of s.topics){
+      const original=p?.chapters.find(c=>c.topics.some(v=>v.id===t.id));
+      const topic=original?.topics.find(v=>v.id===t.id);
+      const unitName=t.unit?.trim();
+      let unit=units.find(u=>u.title===unitName);
+      if(unitName&&!unit){unit={id:crypto.randomUUID(),title:unitName};units.push(unit)}
+      const title=t.chapter?.trim()||'Phone topics';
+      let chapter=chapters.find(c=>c.id===original?.id&&c.unitId===unit?.id&&c.title===title)??chapters.find(c=>c.title===title&&c.unitId===unit?.id);
+      if(!chapter){chapter={id:crypto.randomUUID(),title,unitId:unit?.id,topics:[]};chapters.push(chapter)}
+      chapter.topics.push({difficulty:'medium',revisionStatus:t.done?'mastered':'not_started',...topic,id:t.id,title:t.title,completed:t.done,confidence:t.confidence??3});
+    }
+    return {code:s.title.slice(0,6),instructor:'',icon:'brain',totalHours:0,weeklyTargetHours:1,lastStudied:'',nextExamDate:'',nextExamTitle:'',currentGrade:'',targetGrade:'',...p,id:s.id,name:s.title,color:s.color,units,chapters};
   });
   out.goals=adapt('goals',d.goals,w.goals,(g,p)=>({category:'tasks',current:g.milestones.filter(m=>m.done).length,target:g.milestones.length||1,unit:'milestones',...p,id:g.id,title:g.title,subjectId:g.subject,deadline:g.deadline,milestones:g.milestones.map(m=>({date:g.deadline,...p?.milestones.find(v=>v.id===m.id),id:m.id,label:m.title,done:m.done}))}));
   out.exams=adapt('exams',d.exams,w.exams,(e,p)=>({weightPercent:0,prepProgress:0,targetGrade:'',syllabusTopics:[],mockHistory:[],...p,id:e.id,title:e.title,subjectId:e.subject,date:e.date,time:e.time,room:e.room,phoneGrade:e.grade}));

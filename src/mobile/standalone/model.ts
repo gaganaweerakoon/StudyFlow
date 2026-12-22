@@ -49,7 +49,8 @@ const text = z.string(),
   minutes = z.int().min(1).max(600);
 const time = text.regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/);
 const base = { id: key, title: key, subject: text };
-const check = z.object({ id: key, title: key, done: z.boolean() });
+const check = z.object({ id: key, title: key, done: z.boolean(),
+  chapter:text.optional(),unit:text.optional(),confidence:z.number().int().min(1).max(5).optional() });
 const task = z.object({
   ...base,
   date: day,
@@ -275,7 +276,7 @@ export function repeat(t: Task, count: number, days: number) {
   const series = count > 1 ? id() : t.series;
   return Array.from({ length: count }, (_, i) => ({
     ...t,
-    id: i ? id() : t.id,
+    id: i ? (t.id.startsWith('event:')?'event:':'')+id() : t.id,
     series,
     date: shift(t.date, i * days),
   }));

@@ -326,7 +326,7 @@ export function TaskEditor() {
   const { entry, data, save } = usePhone();
   const old = data.tasks.find((t) => t.id === entry.id);
   const [t, set] = useState(
-    () => old || { ...freshTask('', entry.parent), time: entry.parent ? '09:00' : '' },
+    () => old || { ...freshTask('', entry.parent), ...(entry.parent?{id:'event:'+id()}:{}), time: entry.parent ? '09:00' : '' },
   );
   const [days, interval] = useState(0),
     [count, times] = useState(4);
@@ -353,8 +353,8 @@ export function TaskEditor() {
         <input type="date" required value={t.date} onChange={(e) => patch({ date: e.target.value })} />
       </label>
       <label>
-        Start time (optional)
-        <input type="time" value={t.time} onChange={(e) => patch({ time: e.target.value })} />
+        {t.id.startsWith('event:')?'Start time · Planner event':'Start time (optional)'}
+        <input type="time" required={t.id.startsWith('event:')} value={t.time} onChange={(e) => patch({ time: e.target.value })} />
       </label>
       <label>
         Minutes
@@ -491,6 +491,7 @@ export function Collections() {
                     >
                       {c.done ? <Check /> : <Circle />}
                       {c.title}
+                      {subject && (c.unit || c.chapter || c.confidence) && <small>{[c.unit,c.chapter,c.confidence&&('Confidence '+c.confidence+'/5')].filter(Boolean).join(' · ')}</small>}
                     </button>
                   ))}
                   {!all.length && (
