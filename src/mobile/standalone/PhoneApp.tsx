@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
 import { PhoneNavigation } from './PhoneNavigation';
-import { workspace } from './storage';
+import { workspace, copies } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
@@ -90,6 +90,11 @@ function Shell({ store }: { store: Store }) {
   const [status, report] = useState('');
   const [durable, setDurable] = useState(store.data);
   usePhoneReminders(durable);
+  const [backupError,backupFailed]=useState(false);
+  useEffect(()=>{
+    if(durable.preferences?.automatic) copies.add(durable,true).then(()=>backupFailed(false),()=>backupFailed(true));
+    else backupFailed(false);
+  },[durable]);
   const [menuOpen, setMenuOpen] = useState(false);
   const latest = useRef(data),
     seq = useRef(0);
@@ -279,6 +284,7 @@ function Shell({ store }: { store: Store }) {
           <button onClick={() => save({})}>Retry</button>
         </div>
       )}
+      {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => {
         const Screen = screens[item.page];
         return (

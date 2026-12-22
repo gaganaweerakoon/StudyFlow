@@ -129,3 +129,44 @@ export function restore(raw: string) {
   }
   return schema.parse(json);
 }
+
+// Separate keys in the existing store keep old workspaces readable without a version upgrade.
+async function recovery<T>(run:(store:IDBObjectStore,done:(v:T)=>void)=>void):Promise<T>{
+  const db=await new Promise<IDBDatabase>((ok,fail)=>{
+    const req=indexedDB.open('studyflow-standalone',1);
+    req.onsuccess=()=>ok(req.result);
+    req.onerror=()=>fail(req.error);
+  });
+  try{
+    return await new Promise<T>((ok,fail)=>{
+      const tx=db.transaction('phone','readwrite',{durability:'strict'});
+      let result:T;
+      tx.oncomplete=()=>ok(result);
+      tx.onabort=()=>fail(tx.error);
+      run(tx.objectStore('phone'),v=>{result=v});
+    });
+  }finally{db.close()}
+}
+const range=()=>IDBKeyRange.bound('copy:','copy;');
+export const copies={
+  list:()=>recovery<number[]>((store,done)=>{
+    const keys=store.getAllKeys(range());
+    keys.onsuccess=()=>done(keys.result.map(k=>Number(String(k).slice(5))).reverse());
+  }),
+  read:async(time:number)=>schema.parse(await recovery<unknown>((store,done)=>{
+    const row=store.get('copy:'+time);
+    row.onsuccess=()=>done(row.result);
+  })),
+  add:(data:Data,automatic=false)=>recovery<void>((store,done)=>{
+    const keys=store.getAllKeys(range());
+    keys.onsuccess=()=>{
+      const last=Number(String(keys.result.at(-1)??'copy:0').slice(5));
+      const time=Math.max(Date.now(),last+1);
+      if(!automatic||time-last>=900000){
+        store.put(data,'copy:'+time);
+        for(const key of keys.result.slice(0,-7))store.delete(key);
+      }
+      done();
+    };
+  }),
+};

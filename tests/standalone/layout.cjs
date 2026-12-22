@@ -88,6 +88,7 @@ async function test() {
           await nav('More').click();
           await tap(/^Settings/);
         }
+        await input('Settings section').selectOption('1');
         await input(/^Theme/).selectOption('dark');
         await input(/Text size/).selectOption('1.5');
         await nav(v8 ? 'Home' : 'Today').click();
@@ -142,6 +143,7 @@ async function test() {
         else await tap(new RegExp('^' + name));
         await check(name);
         if (name === 'Settings') {
+          await input('Settings section').selectOption('5');
           await tap('Updates & About');
           await check('about');
           await tap('Back');

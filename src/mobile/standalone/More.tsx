@@ -1,3 +1,5 @@
+import { Recovery } from './Recovery';
+import { copies } from './storage';
 import { Preferences } from './Preferences';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, CalendarDays, ChevronRight, Plus, ShieldCheck, FileText } from 'lucide-react';
@@ -70,6 +72,7 @@ declare global {
 }
 export function Settings() {
   const { data, save, go } = usePhone();
+  const [tab,openTab]=useState(0);
   const [status, report] = useState(''),
     [pending, review] = useState<Data>();
   useEffect(() => {
@@ -95,11 +98,14 @@ export function Settings() {
   }
   return (
     <>
-      <label>Settings section<select defaultValue="General" onChange={e=>document.getElementById('prefs-'+e.target.selectedIndex)?.scrollIntoView({block:'start'})}>
-      {['General','Appearance','Notifications','Pip','Data & Backup','Updates & About'].map(label=><option key={label}>{label}</option>)}</select></label>
-      <h2 id="prefs-0">General</h2>
+      <label>Settings section<select aria-label="Settings section" value={tab} onChange={e=>openTab(e.target.selectedIndex)}>
+      {['General','Appearance','Notifications','Pip','Data & Backup','Updates & About'].map((label,i)=><option value={i} key={label}>{label}</option>)}</select></label>
+      {tab===0 && <>
+      <h2>General</h2>
       <Preferences group="General"/>
-      <h2 id="prefs-1">Appearance</h2>
+      </>}
+      {tab===1 && <>
+      <h2>Appearance</h2>
       <label>
         Theme
         <select value={data.theme} onChange={(e) => save({ theme: e.target.value as Data['theme'] })}>
@@ -121,7 +127,9 @@ export function Settings() {
         </select>
       </label>
       <Preferences group="Appearance"/>
-      <h2 id="prefs-2">Notifications</h2>
+      </>}
+      {tab===2 && <>
+      <h2>Notifications</h2>
       <label>
         Break length
         <select value={data.breakMinutes} onChange={(e) => save({ breakMinutes: +e.target.value })}>
@@ -134,10 +142,15 @@ export function Settings() {
       </label>
       <ReminderSettings enabled={data.notifications} change={(notifications) => save({ notifications })} />
       <Preferences group="Notifications"/>
-      <h2 id="prefs-3">Pip</h2>
+      </>}
+      {tab===3 && <>
+      <h2>Pip</h2>
       <Preferences group="Pip"/>
-      <h2 id="prefs-4">Data &amp; Backup</h2>
+      </>}
+      {tab===4 && <>
+      <h2>Data &amp; Backup</h2>
       <section>
+        <Recovery review={review} report={report}/>
         <h2>Local data</h2>
         <p>
           {data.tasks.length} tasks · {data.notes.length} notes · {data.logs.length} sessions
@@ -175,9 +188,10 @@ export function Settings() {
             <button onClick={() => review(undefined)}>Cancel</button>
             <button
               className="danger"
-              onClick={() => {
+              onClick={async () => {
                 if (confirm('Replace all current phone data and any running timer with this backup?')) {
-                  save({ ...pending, notifications: data.notifications });
+                  try{await copies.add(data)}catch{report('Could not save a safety copy. Restore cancelled.');return}
+                  save({ ...pending,preferences:pending.preferences, notifications: data.notifications });
                   review(undefined);
                   go('Today');
                 }
@@ -192,7 +206,7 @@ export function Settings() {
           className="danger"
           onClick={() => {
             if (
-              confirm('Erase all standalone data, including files, chats and any timer?') &&
+              confirm('Erase the active workspace, files, chats and timer? Local recovery copies are retained.') &&
               confirm('This cannot be undone. Erase this workspace?')
             ) {
               save({...empty(),preferences:undefined});
@@ -203,9 +217,12 @@ export function Settings() {
           Erase workspace
         </button>
       </section>
-      <h2 id="prefs-5">Updates &amp; About</h2>
+      </>}
+      {tab===5 && <>
+      <h2>Updates &amp; About</h2>
       <Link to="Updates" icon={Info} />
       <details><summary>What’s New</summary>Compact layout, local profile, appearance and reminder preferences.</details>
+      </>}
     </>
   );
 }

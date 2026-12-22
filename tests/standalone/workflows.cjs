@@ -193,7 +193,9 @@ async function test() {
     await click('Apply task');
     await see((await v8()) ? 'Task added' : 'applied');
     await moreDestination('Settings');
+    await field('Settings section').selectOption('1');
     await field(/^Theme/).selectOption('dark');
+    await field('Settings section').selectOption('4');
     const download = p.waitForEvent('download');
     await click('Export backup');
     const file = await (await download).path();
@@ -204,6 +206,7 @@ async function test() {
     assert.equal(json.notes[0].assets[0].ink.length, 1);
     await click('Erase workspace');
     await moreDestination('Settings');
+    await field('Settings section').selectOption('4');
     await field('Restore phone backup').setInputFiles({
       name: 'backup.json',
       mimeType: 'application/json',

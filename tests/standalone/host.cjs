@@ -118,12 +118,14 @@ async function test() {
       await nav('More').click();
       await tap(/^Settings/);
     }
+    await field('Settings section').selectOption('4');
     await field('Restore phone backup').setInputFiles({
       name: 'unrecognized.json',
       mimeType: 'application/json',
       buffer: Buffer.from('{}'),
     });
     await p.getByText(/left intact/).waitFor();
+    await field('Settings section').selectOption('5');
     await tap('Updates & About');
     await tap('Check for updates');
     await p.getByText(/No Android release source/).waitFor();

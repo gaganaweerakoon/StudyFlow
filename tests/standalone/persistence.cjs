@@ -51,6 +51,7 @@ async function test() {
 
     await button(page, 'More').click();
     await button(page, /^Settings/).click();
+    await page.getByLabel('Settings section').selectOption('2');
     await page.getByRole('checkbox', { name: 'Study, focus and break reminders' }).check();
     await button(page, 'Allow Android notifications').click();
     await page.getByText('Android notifications: allowed').waitFor();
@@ -80,6 +81,7 @@ async function test() {
     await button(stale, /^Settings/).click();
     await button(page, 'Pause').click();
     await page.waitForFunction(() => window.alarms.at(-1)?.length === 0);
+    await stale.getByLabel('Settings section').selectOption('1');
     await stale.getByLabel('Theme').selectOption('midnight');
     await stale.getByText('Not saved. Check storage or another open window.').waitFor();
     assert.equal((await db(page)).theme, 'light');
