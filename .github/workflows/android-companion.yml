@@ -207,7 +207,7 @@ jobs:
       contents: read
     env:
       OFFLINE_INSTALLER: '1'
-    if: inputs.offline_pair == true && github.ref == 'refs/heads/integration/compact-lan'
+    if: inputs.offline_pair == true && github.ref == 'refs/heads/integration/lan-ui'
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -220,13 +220,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51013691509
+          run-id: 51100158221
           name: StudyFlow-Offline-Windows-x64-Installer
           path: candidate
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 51006045934
+          run-id: 51100548156
           name: studyflow-android-preview
           path: phone
       - name: Test packaged peers on the disposable Windows host
