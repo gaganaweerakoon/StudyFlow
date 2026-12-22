@@ -84,10 +84,17 @@ export function Today() {
   const timer = data.timer;
   const heading = timer?.title || top?.title || 'Ready to study?';
   const blocksLeft = due.filter((task) => !task.done && task.time).length;
+  let streak=0;
+  if(data.preferences?.streak) {
+    const days=new Set(data.logs.filter(l=>l.ms>0).map(l=>l.date));
+    for(let date=days.has(day)?day:shift(day,-1); days.has(date);date=shift(date,-1)) streak++;
+  }
   const focusedMinutes = Math.floor(total / 60000);
   return (
     <>
-      <section className="home-day" aria-label="Today at a glance">
+      {data.preferences?.name && <h2>Welcome, {data.preferences.name}</h2>}
+      {data.preferences?.streak && <small>Focus streak · {streak} days</small>}
+      <section className="home-day"  aria-label="Today at a glance">
         <button onClick={() => go('Focus')}><Timer /><span>Focus today</span><strong>{Math.floor(focusedMinutes / 60)}h {focusedMinutes % 60}m</strong></button>
         <button onClick={() => go('Tasks')}><ClipboardList /><span>Open tasks</span><strong>{open.length}</strong></button>
         <button onClick={() => go('Plan')}><CalendarDays /><span>Blocks left</span><strong>{blocksLeft}</strong></button>

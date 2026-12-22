@@ -1,0 +1,63 @@
+import { usePhone } from './shared';
+import { fonts, defaults } from './model';
+
+export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' | 'Notifications'}) {
+  const {data,save}=usePhone();
+  const prefs=data.preferences ?? defaults;
+  function change(patch:Partial<typeof prefs>) { save({preferences:{...prefs,...patch}}) }
+  function toggle(key:keyof typeof prefs,label:string) {
+    return <label className="row"><input type="checkbox" checked={Boolean(prefs[key])} onChange={e=>change({[key]:e.target.checked})}/>{label}</label>
+  }
+  function choose(key:keyof typeof prefs,label:string,choices:readonly string[]) {
+    return <label>{label}<select value={String(prefs[key])} onChange={e=>change({[key]:e.target.value})}>{choices.map(c=><option key={c}>{c}</option>)}</select></label>
+  }
+  if(group==='General') return <section>
+    <h2>Workspace profile</h2>
+    {(['name','field','email'] as const).map((k,i)=><label key={k}>{['Display name','Field or program','Email · Local profile only'][i]}<input type={i===2?'email':'text'} maxLength={120} value={prefs[k]} onChange={e=>change({[k]:e.target.value})}/></label>)}
+    <h2>Language and region</h2>
+    {choose('language','App language',['English (US)','English (UK)'])}
+    <small>Menus use English. Home dates use your language preference. Schedules follow Android time ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</small>
+    <h2>Startup and accessibility</h2>
+    {toggle('reopen','Reopen last active view')}
+    {toggle('motion','Reduce motion')}
+    {toggle('contrast','Stronger text contrast')}
+    <details><summary>Keyboard shortcuts</summary>Use Tab and Shift + Tab to move between controls, Enter to activate and Ctrl + Z to undo typing. Windows sign-in startup is desktop only.</details>
+  </section>
+  if(group==='Pip') return <section>
+    <h2>Customize Pip</h2>
+    {choose('tone','Reply tone',['Balanced','Direct and concise','Warm and encouraging'])}
+    <p>Local commands use tasks, exams and focus history on this phone. Requests sent online and tokens used are both zero. Gemini, online model settings, language mixing and proactive check-ins are unavailable in this local mode.</p>
+    <button disabled={!data.chats.length} onClick={()=>{if(confirm('Delete all saved Pip conversations?'))save({chats:[]})}}>Clear saved conversations ({data.chats.length})</button>
+  </section>
+  if(group==='Notifications') return <section>
+    <h2>Study reminders</h2>
+    {!window.StudyFlowAlarms && <p>Scheduled alerts require the Android app.</p>}
+    {toggle('sessions','Session start and timer reminders')}
+    {toggle('exams','Exam readiness alerts one week ahead')}
+    {toggle('weekly','Sunday evening analytics reminder')}
+    <small>Enable Android reminders to receive alerts. Android notification channels control sounds.</small>
+    <button onClick={async()=>{
+      try {
+        const audio=new AudioContext();
+        await audio.resume();
+        const osc=audio.createOscillator(),gain=audio.createGain();
+        gain.gain.value=.15;
+        gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.6);
+        osc.connect(gain).connect(audio.destination);
+        osc.onended=()=>void audio.close();
+        osc.start();osc.stop(audio.currentTime+.65);
+      } catch {alert('Audio unavailable')}
+    }}>Test chime</button>
+  </section>
+  return <>
+    <label>Accent color<input type="color" value={prefs.accent || '#5044d7'} onChange={e=>change({accent:e.target.value})}/></label>
+    {toggle('smart','Smart accent during subject focus')}
+    {choose('font','Interface font',['StudyFlow default',...fonts])}
+    {choose('mono','Numbers and code',fonts.slice(3))}
+    {choose('corners','Panel corners',['Straight','Standard','Rounded'])}
+    {choose('density','Layout density',['Compact','Comfortable'])}
+    {toggle('streak','Show focus streak on Dashboard')}
+    <section>Study session <code>01:25:00</code></section>
+    <button onClick={()=>save({scale:1,preferences:{...prefs,font:defaults.font,mono:defaults.mono,corners:defaults.corners}})}>Reset text and corners</button>
+  </>
+}

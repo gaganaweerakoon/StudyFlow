@@ -1,3 +1,4 @@
+import { Preferences } from './Preferences';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, CalendarDays, ChevronRight, Plus, ShieldCheck, FileText } from 'lucide-react';
 import { PipMark } from './PipMark';
@@ -94,8 +95,11 @@ export function Settings() {
   }
   return (
     <>
-      <Link to="Updates" icon={Info} />
-      <h2>Appearance</h2>
+      <label>Settings section<select defaultValue="General" onChange={e=>document.getElementById('prefs-'+e.target.selectedIndex)?.scrollIntoView({block:'start'})}>
+      {['General','Appearance','Notifications','Pip','Data & Backup','Updates & About'].map(label=><option key={label}>{label}</option>)}</select></label>
+      <h2 id="prefs-0">General</h2>
+      <Preferences group="General"/>
+      <h2 id="prefs-1">Appearance</h2>
       <label>
         Theme
         <select value={data.theme} onChange={(e) => save({ theme: e.target.value as Data['theme'] })}>
@@ -109,13 +113,15 @@ export function Settings() {
       <label>
         Text size
         <select value={data.scale} onChange={(e) => save({ scale: +e.target.value })}>
-          {[1, 1.15, 1.3, 1.5].map((s) => (
+          {[...new Set([.9,.95,1,1.05,1.1,1.15,1.2,1.25,1.3,1.5,data.scale])].map((s) => (
             <option value={s} key={s}>
               {Math.round(s * 100)}%
             </option>
           ))}
         </select>
       </label>
+      <Preferences group="Appearance"/>
+      <h2 id="prefs-2">Notifications</h2>
       <label>
         Break length
         <select value={data.breakMinutes} onChange={(e) => save({ breakMinutes: +e.target.value })}>
@@ -127,6 +133,10 @@ export function Settings() {
         </select>
       </label>
       <ReminderSettings enabled={data.notifications} change={(notifications) => save({ notifications })} />
+      <Preferences group="Notifications"/>
+      <h2 id="prefs-3">Pip</h2>
+      <Preferences group="Pip"/>
+      <h2 id="prefs-4">Data &amp; Backup</h2>
       <section>
         <h2>Local data</h2>
         <p>
@@ -185,7 +195,7 @@ export function Settings() {
               confirm('Erase all standalone data, including files, chats and any timer?') &&
               confirm('This cannot be undone. Erase this workspace?')
             ) {
-              save(empty());
+              save({...empty(),preferences:undefined});
               go('Today');
             }
           }}
@@ -193,6 +203,9 @@ export function Settings() {
           Erase workspace
         </button>
       </section>
+      <h2 id="prefs-5">Updates &amp; About</h2>
+      <Link to="Updates" icon={Info} />
+      <details><summary>What’s New</summary>Compact layout, local profile, appearance and reminder preferences.</details>
     </>
   );
 }
@@ -251,11 +264,13 @@ export function Pip() {
             ? agenda.slice(0, 5).map((t) => [t.date + (t.time ? ' ' + t.time : ''), t.title].join(' · ')).join('\n') ||
               'No open tasks. Try “Add task: Read chapter 1”.'
             : 'I can list your next tasks and deadlines, summarize focus progress, or suggest a task. Type “Add task: ” followed by its title.';
+    const tone=data.preferences?.tone;
+    const response=tone==='Warm and encouraging' ? 'Let’s take it one step at a time. '+reply : tone==='Direct and concise' ? reply.split('Try “')[0] : reply;
     const conversation = chat ?? { id: id(), title: 'New conversation', messages: [] };
     const next = {
       ...conversation,
       title: conversation.messages.length ? conversation.title : ask.slice(0, 80),
-      messages: [...conversation.messages, { ask, reply, proposal }],
+      messages: [...conversation.messages, { ask, reply:response, proposal }],
     };
     save({ chats: chat ? put(data.chats, next) : [next, ...data.chats] });
     set('');

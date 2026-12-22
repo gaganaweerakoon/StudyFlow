@@ -105,9 +105,24 @@ const message = z.object({
   proposal: task.optional(),
   decision: z.enum(['applied', 'dismissed']).optional(),
 });
+export const fonts = ['DM Sans','Plus Jakarta Sans','Lora','JetBrains Mono','Roboto Mono','Source Code Pro'] as const;
+const preferences=z.object({
+  name:text.max(120).default(''),field:text.max(120).default(''),email:text.max(120).default(''),
+  language:z.enum(['English (US)','English (UK)']).default('English (US)'),
+  reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
+  accent:z.union([color,z.literal('')]).default(''), smart:z.boolean().default(false),
+  font:z.enum(['StudyFlow default',...fonts]).default('StudyFlow default'),
+  mono:z.enum(fonts).default('JetBrains Mono'),
+  corners:z.enum(['Straight','Standard','Rounded']).default('Standard'),
+  density:z.enum(['Compact','Comfortable']).default('Compact'),streak:z.boolean().default(false),
+  sessions:z.boolean().default(true), exams:z.boolean().default(false), weekly:z.boolean().default(false),
+  tone:z.enum(['Balanced','Direct and concise','Warm and encouraging']).default('Balanced'),
+});
+export const defaults=preferences.parse({});
 export const schema = z
   .object({
     version: z.literal(1),
+    preferences:preferences.optional(),
     theme: z.enum(themes),
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,

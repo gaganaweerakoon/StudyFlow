@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
 import { PhoneNavigation } from './PhoneNavigation';
 import { workspace } from './storage';
-import { today, id, elapsed, clock, pretty, type Data, type Task } from './model';
+import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
 import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
@@ -49,6 +49,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
+const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
 export function PhoneApp() {
@@ -78,7 +79,14 @@ function Shell({ store }: { store: Store }) {
   const [data, set] = useState(store.data),
     [date, selectDate] = useState(today);
   const [now, tick] = useState(Date.now),
-    [stack, nav] = useState<Entry[]>([{ page: 'Today' }]);
+    [stack, nav] = useState<Entry[]>(()=>{
+      const initial:Entry[]=[{page:'Today'}];
+      try {
+        const last=localStorage.getItem('phone.last') as Route;
+        if(store.data.preferences?.reopen && resumable.includes(last) && last!=='Today') initial.push({page:last});
+      } catch { /* storage disabled */ }
+      return initial;
+    });
   const [status, report] = useState('');
   const [durable, setDurable] = useState(store.data);
   usePhoneReminders(durable);
@@ -87,7 +95,16 @@ function Shell({ store }: { store: Store }) {
     seq = useRef(0);
   const entry = stack.at(-1)!,
     page = entry.page;
+  const prefs=data.preferences ?? defaults;
+  useEffect(()=>{
+    try {
+      if(!prefs.reopen) localStorage.removeItem('phone.last');
+      else if(resumable.includes(page)) localStorage.setItem('phone.last',page);
+    } catch { /* offline storage disabled */ }
+  },[prefs.reopen,page]);
   const active = data.timer;
+  const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
+  const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
   function save(patch: Partial<Data>) {
     const next = { ...latest.current, ...patch };
@@ -233,7 +250,10 @@ function Shell({ store }: { store: Store }) {
       className="phone"
       data-large={data.scale >= 1.3}
       data-theme={data.theme}
-      style={{ fontSize: data.scale + 'rem' }}
+      data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
+      style={{ fontSize: data.scale * (prefs.density==='Compact'?.875:1) + 'rem',fontFamily:font,
+        ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
+        ...(accent?{'--primary':accent,'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
       <div className={showBanner ? 'top phone-banner' : 'top'}>
         {!root && (
@@ -243,7 +263,7 @@ function Shell({ store }: { store: Store }) {
         )}
         {root && !showBanner && <img alt="" src={logo} width={29} />}
         <div className="phone-banner-title grow">
-          {page === 'Today' && <small className="home-date"><CalendarDays size={14} />{pretty(today())}</small>}
+          {page === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
           <strong>{page === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[page]}</strong>
           {pipPage && <small>On device</small>}
         </div>

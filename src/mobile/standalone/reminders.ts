@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Data } from './model';
+import { shift, type Data } from './model';
 
 type Alert = { id: string; title: string; time: number; exact: false };
 type AlarmBridge = {
@@ -70,14 +70,29 @@ export function useNotificationPermission() {
   return allowed;
 }
 
-export function usePhoneReminders({ notifications, timer, breakMinutes, tasks }: Data) {
+export function extraAlerts(exams:Data['exams'],prefs:Data['preferences'],now:number):Alert[] {
+  const list:Alert[]=[];
+  if(prefs?.exams) for(const exam of exams) {
+    const time=new Date(shift(exam.date,-7)+'T'+(exam.time||'09:00')).getTime();
+    if(time>now) list.push({id:'standalone-exam-'+exam.id.slice(0,180),title:'An exam is one week away',time,exact:false});
+  }
+  if(prefs?.weekly) {
+    const date=new Date(now);
+    date.setHours(19,0,0,0);
+    date.setDate(date.getDate()+(7-date.getDay())%7);
+    if(date.getTime()<=now)date.setDate(date.getDate()+7);
+    for(let i=0;i<4;i++,date.setDate(date.getDate()+7)) list.push({id:'standalone-week-'+i,title:'Review your week in Analytics',time:date.getTime(),exact:false});
+  }
+  return list.sort((a,b)=>a.time-b.time).slice(0,16);
+}
+export function usePhoneReminders({ notifications, timer, breakMinutes, tasks, exams, preferences }: Data) {
   const prior = useRef<string | undefined>(undefined);
   const allowed = useNotificationPermission();
   useEffect(() => {
     const bridge = window.StudyFlowAlarms;
     if (!bridge) return;
     const entries = notifications && allowed
-      ? phoneAlerts({ timer, breakMinutes, tasks }, Date.now())
+      ? [...(preferences?.sessions===false?[]:phoneAlerts({ timer, breakMinutes, tasks }, Date.now())),...extraAlerts(exams,preferences,Date.now())]
       : [];
     const json = JSON.stringify(entries);
     // Clear a pre-existing native schedule on launch if an opt-out was
@@ -88,5 +103,5 @@ export function usePhoneReminders({ notifications, timer, breakMinutes, tasks }:
     } catch {
       // Platform bridge failure must not block offline data or focus actions.
     }
-  }, [notifications, allowed, timer, breakMinutes, tasks]);
+  }, [notifications, allowed, timer, breakMinutes, tasks, exams, preferences]);
 }

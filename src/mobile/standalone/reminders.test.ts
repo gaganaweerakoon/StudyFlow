@@ -40,3 +40,16 @@ test('older phone workspaces and missing platform permission default to reminder
   assert.equal(notificationsAllowed({ ...bridge, status: () => 'denied' }), false);
   assert.equal(notificationsAllowed({ ...bridge, status: () => '{"notifications":true}' }), true);
 });
+
+test('exam alerts and weekly reminders are optional and omit private details', async () => {
+  const {extraAlerts}=await import('./reminders');
+  const {defaults}=await import('./model');
+  const exams=[{id:'exam',title:'Private',room:'A',subject:'',grade:'',date:'2026-12-22',time:'09:00'}];
+  const now=new Date('2026-12-13T20:00').getTime();
+  assert.deepEqual(extraAlerts(exams,undefined,now),[]);
+  const entries=extraAlerts(exams,{...defaults,exams:true,weekly:true},now);
+  assert.equal(entries.length,5);
+  assert.equal(entries[0].time,new Date('2026-12-15T09:00').getTime());
+  assert.equal(entries[1].time,new Date('2026-12-20T19:00').getTime());
+  assert.ok(!JSON.stringify(entries).includes('Private'));
+});

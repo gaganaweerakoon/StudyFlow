@@ -1126,3 +1126,25 @@ body:has(.phone),
 .phone .home-schedule header button svg {
   display: inline;
 }
+
+.phone[data-motion=true] * { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+.phone[data-contrast=true] { --text-secondary:var(--text-primary); --text-muted:var(--text-primary) }
+.phone[data-contrast=true] :focus-visible { outline:3px solid currentColor; outline-offset:2px }
+.phone[data-corners=Straight] :is(section,button,input,textarea,select) { border-radius:2px }
+.phone[data-corners=Rounded] :is(section,button,input,textarea,select) { border-radius:22px }
+.phone code { font-family:var(--font-mono) }
+.phone[data-density=Compact] .top { min-height:50px; padding:1px 12px; gap:6px }
+.phone[data-density=Compact] .top strong { font-size:1.32em }
+.phone[data-density=Compact] :is(section,form,.content,.editor) { gap:.6em }
+.phone[data-density=Compact] .content { padding:10px 12px calc(14px + env(safe-area-inset-bottom)) }
+.phone[data-density=Compact] :is(section,.link,.stats) { padding:.72em }
+.phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em; min-height:48px }
+.phone[data-density=Compact] :is(label,small) { font-size:.92em; line-height:1.5 }
+.phone[data-density=Compact] label :is(input,select,textarea) { font-size:1.08em }
+.phone[data-density=Compact] nav.phone-navigation { padding:1px 4px max(env(safe-area-inset-bottom),2px) }
+.phone[data-density=Compact] .phone-navigation button { min-height:48px; padding:1px 0; gap:1px; font-size:.86em }
+.phone[data-density=Compact] button svg.lucide { width:18px; height:18px }
+.phone[data-density=Compact] .phone-nav-icon { height:22px; width:36px }
+.phone [data-page=Settings] input[type=checkbox] { flex:none; width:48px; appearance:auto; accent-color:var(--primary) }
+.phone [data-page=Settings] summary { cursor:pointer; display:flex; align-items:center; text-decoration:underline }
+.phone[data-density=Compact] .top .plain { margin-left:-6px; padding:4px }
