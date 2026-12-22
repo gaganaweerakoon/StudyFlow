@@ -33,6 +33,8 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
   const [confirming,confirm]=useState(false);
   const [limit,more]=useState(25);
   const selected=Object.keys(choices).length;
+  const counts=new Map<string,number>();
+  for(const row of plan.rows)counts.set(row.kind,(counts.get(row.kind)??0)+1);
   useEffect(()=>{
     const sheet=dialog.current!;
     const dismissed=sessionStorage.getItem('sync.deferred')===plan.id;
@@ -51,6 +53,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
       <h2>{confirming?'Confirm selected changes':'Review sync'}</h2>
       <p>This phone ↔ {peer}</p>
       <small>Last sync · {last?new Date(last).toLocaleString():'Never'}</small>
+      <p>{[...counts].map(([kind,n])=>kind+' '+n).join(' · ')}</p>
       <p>{selected} selected · {plan.rows.length-selected} deferred</p>
       {confirming?<><p>Apply only these choices on both devices? Selected deletions will remove records.</p>
         {plan.rows.filter(row=>Object.hasOwn(choices,row.id)).map(row=>
@@ -61,6 +64,8 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
         {plan.rows.slice(0,limit).map(row=><section key={row.id}>
           <strong>{row.kind} · {String(row.phone?.title??row.pc?.title??row.key)}</strong>
           <small>{row.key}</small>
+          <p>{row.source==='phone'?'Phone → Windows':row.source==='pc'?'Windows → phone':
+            row.source==='merge'?'Changes on both devices':'Choose which version to keep'}</p>
           {row.reason&&<p>{row.reason}</p>}
           <Difference row={row}/>
           <label>Action

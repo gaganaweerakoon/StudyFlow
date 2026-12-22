@@ -11,7 +11,7 @@ const plan=z.object({
   id,pcRev:revision,phoneRev:revision,
   rows:z.array(z.object({
     id,key:id,kind:z.enum(['add','edit','move','delete','conflict','unsupported']),
-    pc:record,phone:record,options:z.array(choice),reason:z.string().optional(),
+    pc:record,phone:record,source:choice.optional(),options:z.array(choice),reason:z.string().optional(),
   })).min(1),
 });
 export type Plan=z.infer<typeof plan>;

@@ -144,7 +144,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           writable();
           const tx=reply.tx;
           if(client.supportsFiles)reply.raw=await receiveFiles(reply.raw,await encodePhone(source.data));
-          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable);
+          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan);
           check();
           const active=await native('status',{},signal);
           if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
@@ -171,13 +171,17 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           reply=await client.send(applied.rev,tx,{action:'ack',tx});
           if(reply.baseline!==tx)throw Error('Waiting for Windows receipt.');
           await acknowledge(store,tx);
+          currentPlan=undefined;
           show(undefined);
         }
         last=Date.now();
         delay=500;
         switch(reply.action){
           case 'review':live=false;currentPlan=reply.plan;show(reply.plan);report('Review pending changes.');break;
-          case 'pending':report('Awaiting review');break;
+          case 'pending':
+            if(currentPlan?.phoneRev===store.journal().rev)show(currentPlan);
+            report('Awaiting review');
+            break;
           case 'live':live=true;currentPlan=undefined;show(undefined);report('Live');break;
           default:throw Error('Recovery required. No phone records changed.');
         }

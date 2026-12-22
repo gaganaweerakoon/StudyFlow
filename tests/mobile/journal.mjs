@@ -59,7 +59,11 @@ test('restart at prepare and apply, duplicate commit, later edit and missing ack
     reviewed:true,raw:await encodePhone(updated)};
   const check=()=>{};
   await assert.rejects(prepare(phone,phone.data,{...packet,reviewed:false},false,check));
-  await prepare(phone,phone.data,packet,false,check);
+  const plan={id:'plan',phoneRev:rev,rows:[{id:key,key,options:['pc','phone']}]};
+  await assert.rejects(prepare(phone,phone.data,packet,false,check,{...plan,id:'expired'}));
+  const injected=await encodePhone({...updated,tasks:[...updated.tasks,freshTask('deferred')]});
+  await assert.rejects(prepare(phone,phone.data,{...packet,raw:injected},false,check,plan),/Deferred/);
+  await prepare(phone,phone.data,packet,false,check,plan);
   const ready=await workspace();
   assert.equal(ready.journal().stage.tx,packet.tx);
   assert.notEqual(ready.data.tasks[0].title,'PC');

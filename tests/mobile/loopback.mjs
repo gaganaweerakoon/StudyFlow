@@ -70,10 +70,10 @@ export async function loopback(invitation,call,host,edit){
     client=new Client(identity,'pc-1',send,new AbortController().signal);
     return request({action:'hello',receipt:phone.journal().receipt});
   };
-  async function commit(proposal,interrupt=false){
+  async function commit(proposal,interrupt=false,plan){
     assert.equal(proposal.action,'prepare');
     if(client.supportsFiles)proposal.raw=await receiveFiles(proposal.raw,await encodePhone(phone.data));
-    await prepare(phone,phone.data,proposal,!proposal.reviewed,check);
+    await prepare(phone,phone.data,proposal,!proposal.reviewed,check,plan);
     const tx=proposal.tx;
     let result=await request({action:'ready',tx});
     assert.equal(result.action,'commit');
@@ -102,7 +102,7 @@ export async function loopback(invitation,call,host,edit){
     const {id:planId,pcRev,rows}=review.plan;
     assert.equal(rows.length,2);
     const choices=Object.fromEntries(rows.map(row=>[row.id,row.pc?'pc':'phone']));
-    await commit(await request({action:'decide',planId,pcRev,choices}),true);
+    await commit(await request({action:'decide',planId,pcRev,choices}),true,review.plan);
     assert.equal(phone.data.tasks.length,2);
     assert.equal(host().snapshot.tasks.length,2);
     const refresh=await request({action:'poll'});
@@ -151,7 +151,7 @@ export async function loopback(invitation,call,host,edit){
     const approved=await request({action:'decide',planId:proposal.plan.id,pcRev:proposal.plan.pcRev,choices:{'notes/synthetic-note':'phone'}});
     assert.equal(approved.action,'prepare');
     assert.ok(approved.raw.length<50000);
-    await commit(approved);
+    await commit(approved,false,proposal.plan);
     assert.equal(host().snapshot.notes.length,1);
     assert.deepEqual(phone.data.notes[0].assets[0].ink,note.assets[0].ink);
     const next=await restart();
