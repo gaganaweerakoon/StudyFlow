@@ -103,9 +103,9 @@ export function Settings() {
       <label>Settings section<select aria-label="Settings section" value={tab} onChange={e=>openTab(e.target.selectedIndex)}>
       {['General','Appearance','Notifications','Pip','Data & Backup','Updates & About'].map((label,i)=><option value={i} key={label}>{label}</option>)}</select></label>
       {tab===0 && <>
+      <Lan/>
       <h2>General</h2>
       <Preferences group="General"/>
-      <Lan/>
       </>}
       {tab===1 && <>
       <h2>Appearance</h2>

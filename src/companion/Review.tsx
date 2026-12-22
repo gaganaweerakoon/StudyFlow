@@ -26,7 +26,7 @@ const useView = () => useSyncExternalStore(reviews.subscribe, reviews.read);
 export function SyncStatus() {
   const v = useView();
   return (
-    <div className="space-y-2 text-sm" aria-live="polite">
+    <div className="sync-status space-y-2 text-sm" aria-live="polite">
       <p>
         Workspace sync · {v.state.replaceAll('-', ' ')} {v.message}
       </p>
@@ -111,7 +111,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
         role="dialog"
         aria-modal="true"
         aria-label="Review workspace changes"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 rounded-2xl bg-white p-5 text-sm text-slate-900 shadow-xl"
+        className="sync-modal flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 rounded-2xl p-5 text-sm shadow-xl"
       >
         <h2 className="text-lg font-semibold">
           {summary ? 'Confirm selected changes' : 'Review workspace changes'}
@@ -133,6 +133,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
           </label>
         )}
         <div className="min-h-0 overflow-y-auto">
+          {!visible.length && <p role="status">No changes match this filter.</p>}
           {visible.map((r) => (
             <article className="space-y-2 border-t py-3" key={r.id}>
               <p className="break-words font-semibold">
@@ -141,7 +142,8 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
               {r.reason && <p>{r.reason}</p>}
               {details(r)}
               {summary ? (
-                <strong>{labels[selected[r.id]]}</strong>
+                <strong>{((selected[r.id] === 'pc' && !r.pc) || (selected[r.id] === 'phone' && !r.phone))
+                  ? 'Confirm deletion' : labels[selected[r.id]]}</strong>
               ) : (
                 <label>
                   Decision{' '}

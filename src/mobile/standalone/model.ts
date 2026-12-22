@@ -114,7 +114,7 @@ const message = z.object({
 });
 export const fonts = ['DM Sans','Plus Jakarta Sans','Lora','JetBrains Mono','Roboto Mono','Source Code Pro'] as const;
 const preferences=z.object({
-  name:text.max(120).default(''),field:text.max(120).default(''),email:text.max(120).default(''),
+  quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(120).default(''),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
   accent:z.union([color,z.literal('')]).default(''), smart:z.boolean().default(false),

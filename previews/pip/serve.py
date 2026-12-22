@@ -3,15 +3,14 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from build import build
 
 if __name__ == "__main__":
     with TemporaryDirectory() as root:
-        with ZipFile(Path(__file__).with_name("pip.zip")) as archive:
-            archive.extractall(root)
+        build(Path(root))
         handler = partial(SimpleHTTPRequestHandler, directory=root)
         with ThreadingHTTPServer(("127.0.0.1", 47831), handler) as server:
-            print("Pip demo with sample data at http://127.0.0.1:47831/")
+            print("StudyFlow mobile UI at http://127.0.0.1:47831/")
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

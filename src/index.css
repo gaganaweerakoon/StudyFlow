@@ -564,3 +564,35 @@ select option {
   .sf-primary-nav > div:not(:last-child) { margin-block-end: 6px; }
   .sf-primary-nav button { padding-block: 4px; min-height: 30px; }
 }
+
+/* Workspace sync review */
+.sync-modal, .sync-status {
+  background: var(--bg-surface, white);
+  color: var(--text-primary, #182136);
+  overflow-wrap: anywhere;
+}
+.sync-modal { border: 1px solid var(--border-subtle, #ddd); }
+.sync-modal article, .sync-status {
+  background: var(--bg-surface-subtle, #f5f6fb);
+  border: 1px solid var(--border-subtle, #ddd);
+  border-radius: 14px;
+  padding: 14px;
+  margin-block: 8px;
+}
+.sync-modal pre, .sync-modal select, .sync-modal button:not(:last-child), .sync-status button {
+  background: var(--bg-surface, white);
+  color: var(--text-primary, #182136);
+  border: 1px solid var(--border-strong, #bbc0cc);
+  border-radius: 9px;
+  max-width: 100%;
+  padding: 8px 12px;
+}
+.sync-modal select, .sync-modal button, .sync-status button { min-height: 38px; cursor: pointer; }
+.sync-modal :is(select,button):focus-visible, .sync-status button:focus-visible {outline: 2px solid var(--accent,#5548e7);outline-offset:2px}
+.sync-modal button:disabled {cursor:not-allowed}
+.sync-modal [role=alert] {border-inline-start:4px solid #ef5666;padding-inline:12px}
+@media(max-width:600px) {
+  .sync-modal article .grid {grid-template-columns:1fr}
+  .sync-modal {padding:12px;gap:8px}
+  .sync-modal > div:last-child {gap:6px}
+}

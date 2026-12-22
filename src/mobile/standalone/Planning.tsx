@@ -139,9 +139,9 @@ export function Today() {
                 </span>
               </>
             ) : (
-              !timer && <span>Start with a 25 minute session.</span>
+              !timer && <span>Start with a {data.preferences?.quickMinutes??25} minute session.</span>
             )}
-            <button onClick={() => (timer ? go('Focus') : start(top || freshTask('Focus'), !top))}>
+            <button onClick={() => (timer ? go('Focus') : start(top || {...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}, !top))}>
               <Play size={18} />
               {timer ? 'Return to timer' : 'Start focus'}
             </button>

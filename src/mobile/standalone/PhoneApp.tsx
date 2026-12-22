@@ -1,3 +1,4 @@
+import { Welcome } from './Welcome';
 import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
@@ -59,6 +60,7 @@ const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focu
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
 export function PhoneApp() {
+  const [setup,done]=useState(()=>window.StudyFlowLan && !localStorage.getItem('phone.welcome')?'welcome':'ready');
   const [store, set] = useState<Store>(),
     [failed, fail] = useState(false);
   useEffect(() => {
@@ -79,14 +81,21 @@ export function PhoneApp() {
         )}
       </div>
     );
-  return <Shell store={store} />;
+  if(setup==='welcome')return <Welcome initial={store.data} complete={async(pair,name,theme,quickMinutes)=>{
+    const data=await store.write({...store.data,theme,preferences:{...(store.data.preferences??defaults),name,quickMinutes}});
+    localStorage.setItem('phone.welcome','1');
+    set({...store,data});
+    done(pair?'pair':'ready');
+  }}/>;
+  return <Shell store={store} pair={setup==='pair'} />;
 }
-function Shell({ store }: { store: Store }) {
+function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const [data, set] = useState(store.data),
     [date, selectDate] = useState(today);
   const [now, tick] = useState(Date.now),
     [stack, nav] = useState<Entry[]>(()=>{
       const initial:Entry[]=[{page:'Today'}];
+      if(pair)return [...initial,{page:'Settings'}];
       try {
         const last=localStorage.getItem('phone.last') as Route;
         if(store.data.preferences?.reopen && resumable.includes(last) && last!=='Today') initial.push({page:last});

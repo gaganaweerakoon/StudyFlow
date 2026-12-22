@@ -64,6 +64,11 @@ for i in $(seq 1 15); do
   if adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
      adb exec-out cat /sdcard/studyflow-qa.xml > "$evidence/first-launch.xml" &&
      grep -Eq "$ready" "$evidence/first-launch.xml"; then break; fi
+  if tap "$evidence/first-launch.xml" 'Continue without pairing.*'; then
+    adb exec-out screencap -p > "$evidence/setup.png"
+  else
+    tap "$evidence/first-launch.xml" 'Skip for now' || true
+  fi
   if grep -Fq 'Pixel Launcher isn' "$evidence/first-launch.xml" && grep -Fq 'package="android"' "$evidence/first-launch.xml"; then
     echo 'Disposable Android emulator launcher is busy. Selecting Wait.'
     tap "$evidence/first-launch.xml" Wait || true

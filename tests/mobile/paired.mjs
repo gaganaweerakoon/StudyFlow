@@ -6,6 +6,8 @@ function windows(action,input=''){
 }
 {
   const phone=await attach(9223);
+  await phone.click('Continue without pairing');
+  await phone.click('Skip for now');
   await phone.click('Add task');
   await phone.run("(()=>{const e=document.querySelector('main:not([hidden]) input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Native LAN record');e.dispatchEvent(new Event('input',{bubbles:true}))})()");
   await phone.click('Save task');

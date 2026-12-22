@@ -16,7 +16,7 @@ function FocusDial({ value, status, fraction = 1, end }: { value: string; status
 }
 export function Focus() {
   const { data, now, save, start, go } = usePhone();
-  const [task, set] = useState(() => freshTask('Focus'));
+  const [task, set] = useState(() => ({...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}));
   const [complete, mark] = useState(false);
   const t = data.timer;
   const rest = t?.mode === 'break';
