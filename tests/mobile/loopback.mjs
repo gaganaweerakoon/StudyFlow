@@ -46,6 +46,11 @@ export async function loopback(invitation,call,host,edit){
   await call('approve',confirm);
   const {pairId}=await send('ping');
   assert.ok(pairId&&pairId===(await call('receive')).peer);
+  if(process.env.BROWSER_LAN){
+    await (await import('./browser-lan.mjs')).browserLan(send,pairId,host,edit);
+    assert.ok((await send('revoke')).removed);
+    return;
+  }
   const {workspace}=await import('../../src/mobile/standalone/storage.ts');
   const {prepare,applyCommit,acknowledge}=await import('../../src/mobile/standalone/transactions.ts');
   globalThis.localStorage={getItem:()=>null};

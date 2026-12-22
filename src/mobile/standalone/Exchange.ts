@@ -64,6 +64,11 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       }
       try{
         const device=await native('status',{},signal);
+        signal.throwIfAborted();
+        if(!decision&&connection&&source.data!==source.current()){
+          delay=100;
+          return;
+        }
         check();
         if(device.pin&&device.confirm)await native('ping',{},signal);
         if(!device.pin||device.confirm){
@@ -103,6 +108,14 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt}:decision?
           {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'});
+        // A local save can finish during a metadata-only heartbeat. Its reply
+        // carries no records or decision. Keep the ordered session and poll the
+        // new durable revision, without applying anything from the old one.
+        if(!hello&&!decision&&reply.action==='live'&&source.data!==source.current()){
+          signal.throwIfAborted();
+          delay=100;
+          return;
+        }
         check();
         if(!state.pc){
           const pc=reply.pc;
