@@ -15,7 +15,7 @@ export type Request = Header & { pc:string|null; session:string|null } & (
   {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]} |
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
-export type Result = {action:'snapshot'|'live'|'pending'} | {action:'review'; plan:Plan} |
+export type Result = {action:'snapshot';assets?:string[]}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
   {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices} |
   {action:'commit'; tx:string; raw:string} | {action:'error'; error:string};
 export type Reply = Header & { pc:string; session:string; pcRev:number; capabilities:string[] } & Result;

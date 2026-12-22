@@ -12,6 +12,7 @@ type Extras = {
   phoneGrade?: string;
   phoneFolder?: string;
   phoneAssets?: WireAsset[];
+  phonePdfId?: string;
   phoneInk?: Data['notes'][number]['ink'];
   phoneAttempts?: Data['attempts'];
 };
@@ -175,17 +176,11 @@ function attempt(q: Workspace['quizzes'][number], a: PracticeAttempt, index: num
 }
 export function files(note: NoteItem): WireAsset[] {
   const files = extras(note).phoneAssets ?? [];
-  if (!note.pdf) return files;
-  const id = files.find((f) => f.file.startsWith('data:application/pdf;'))?.id ?? 'pdf-' + note.id;
-  return [
-    ...files.filter((f) => f.id !== id),
-    {
-      id,
-      name: note.pdf.name,
-      file: 'data:application/pdf;base64,' + note.pdf.data,
-      ink: files.find((f) => f.id === id)?.ink ?? [],
-    },
-  ];
+  const previous=extras(note).phonePdfId??files.find(f=>f.file.startsWith('data:application/pdf;'))?.id;
+  if (!note.pdf) return files.filter(f=>f.id!==previous);
+  const id=previous??'pdf-'+note.id;
+  const pdf={id,name:note.pdf.name,file:'data:application/pdf;base64,'+note.pdf.data,ink:files.find(f=>f.id===id)?.ink??[]};
+  return files.some(f=>f.id===id)?files.map(f=>f.id===id?pdf:f):[...files,pdf];
 }
 export function toPhone(w: Workspace): Records {
   const d = empty();
@@ -572,6 +567,7 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
       updatedAt: new Date().toISOString(),
       phoneFolder: n.folder,
       phoneAssets: assets,
+      phonePdfId:pdf?.id,
       phoneInk: n.ink,
       pdf:
         pdf && data

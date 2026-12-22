@@ -1,3 +1,4 @@
+import { assetIds, compactAssets, expandAssets } from './assets';
 import { Coordinator, type Journal, type Boundary } from './coordinator';
 import { canonical, index } from './reconciliation';
 import { Session } from './session';
@@ -44,6 +45,9 @@ let active: Session | undefined;
 let running = false;
 let paused = typeof localStorage !== 'undefined' && localStorage.getItem('studyflow-lan-paused') === '1';
 let coordinator: Coordinator | undefined;
+let useAssets = false;
+let localFiles = '';
+let phoneFiles: string[] = [];
 let saved: WorkspaceSnapshot | undefined;
 type View = { state: State; plan?: Plan; at?: number; message?: string; deciding?: boolean };
 let view: View = { state: paused ? 'paused' : 'offline' };
@@ -87,6 +91,8 @@ function interrupt(reason: 'interrupted' | 'paused' | 'revoked' = 'interrupted')
   active?.interrupt(reason);
   active = undefined;
   coordinator = undefined;
+  localFiles = '';
+  phoneFiles = [];
   saved = undefined;
   notify({ state: paused ? 'paused' : reason });
 }
@@ -147,7 +153,7 @@ function boundary(
       saved = source.snapshot;
       return { raw, journal };
     },
-    backup: () => native('safety_copy', {...binding,revision:owner.journal.revision}),
+    backup: () => native('safety_copy', { ...binding, revision: owner.journal.revision }),
     async persist(state, content) {
       const { revision, serial } = owner.journal;
       const update = { ...binding, revision, serial, state };
@@ -195,18 +201,42 @@ export async function serveWorkspace(host: () => Host) {
         active?.interrupt();
         active = new Session(peer, journal.pc, q, Date.now());
         coordinator = new Coordinator(journal);
+        useAssets = q.capabilities.includes('assets-v1');
+        localFiles = '';
+        phoneFiles = [];
         notify({ state: 'connecting' });
       }
       if (!active || !coordinator) throw Error('Open a new session.');
       const owner = coordinator;
       const io = boundary(host, binding, stamp, owner);
       const reply = await active.exchange(peer, q, async (current) => {
-        const result = await owner.handle(current, io);
+        if (current.action === 'snapshot') {
+          const raw = useAssets ? await expandAssets(current.raw, localFiles) : current.raw;
+          phoneFiles = await assetIds(raw);
+          current = { ...current, raw };
+          localFiles = '';
+        }
+        let result = await owner.handle(current, io);
+        if (result.action === 'snapshot') {
+          const { raw } = await durableRecords(host);
+          const assets = await assetIds(raw);
+          if (useAssets) {
+            localFiles = raw;
+            result = { ...result, assets };
+          }
+        }
+        if (useAssets && (result.action === 'prepare' || result.action === 'commit')) {
+          const known = result.action === 'prepare' ? phoneFiles : await assetIds(result.raw);
+          result = { ...result, raw: await compactAssets(result.raw, known) };
+        }
         const journal = owner.journal;
         return { result, pcRev: journal.pcRev, baseline: journal.state.baseline ?? null };
       });
       if (stamp !== epoch) throw Error('Interrupted.');
-      await respond(reply, q.action === 'ack');
+      await respond(
+        useAssets ? { ...reply, capabilities: [...capabilities, 'assets-v1'] } : reply,
+        q.action === 'ack',
+      );
       if (active && epoch === stamp)
         notify({
           state: active.state,

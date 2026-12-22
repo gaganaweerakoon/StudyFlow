@@ -100,7 +100,16 @@ function checkLinks(before: Index, after: Index) {
 function summary(row: Item | undefined) {
   if (!row) return null;
   if (!Array.isArray(row.assets)) return row;
-  return { ...row, assets: row.assets.map(({ file, ...rest }) => ({ ...rest, size: file.length })) };
+  return {
+    ...row,
+    assets: row.assets.map(({ file, ...rest }) => {
+      const comma = file.indexOf(',');
+      const bytes =
+        Math.floor(((file.length - comma - 1) * 3) / 4) -
+        (file.endsWith('==') ? 2 : file.endsWith('=') ? 1 : 0);
+      return { ...rest, bytes, type: file.slice(5, comma - 7) };
+    }),
+  };
 }
 function destructive(old: Item, next: Item) {
   for (const field of ['assets', 'topics', 'milestones', 'questions', 'ink']) {
@@ -117,6 +126,22 @@ function destructive(old: Item, next: Item) {
       return true;
   }
   return ['body', 'details', 'back', 'front'].some((k) => old[k] && !next[k]);
+}
+function overlap(row: Item, other: Index) {
+  const a = row.sync as { startedAtMs?: number; endedAtMs?: number } | undefined;
+  if (a?.startedAtMs === undefined || a.endedAtMs === undefined) return false;
+  for (const [key, log] of Object.entries(other)) {
+    if (!key.startsWith('logs/') || log.id === row.id) continue;
+    const b = log.sync as typeof a;
+    if (
+      b?.startedAtMs !== undefined &&
+      b.endedAtMs !== undefined &&
+      a.startedAtMs < b.endedAtMs &&
+      b.startedAtMs < a.endedAtMs
+    )
+      return true;
+  }
+  return false;
 }
 export function differences(
   pc: Index,
@@ -192,6 +217,18 @@ export function differences(
       reason = 'Different versions of the same record';
       if (!referenced.has(key) && /^(tasks|notes|cards)\//.test(key) && !key.startsWith('tasks/event:'))
         options.push('both');
+    }
+    if (key.startsWith('notes/') && !equal(a?.assets ?? [], b?.assets ?? [])) {
+      const left = Array.isArray(a?.assets) ? a.assets : [];
+      const right = Array.isArray(b?.assets) ? b.assets : [];
+      const replaced = left.some((x) => right.some((y) => x.id === y.id && x.file !== y.file));
+      reason = replaced
+        ? 'Attachment bytes will be replaced. Check the selected version.'
+        : 'Review changed attachments or annotations before applying.';
+    }
+    if (key.startsWith('logs/') && ((a && overlap(a, phone)) || (b && overlap(b, pc)))) {
+      kind = 'conflict';
+      reason = 'Independent study sessions overlap. Including both counts both durations.';
     }
     if (key.startsWith('exceptions/') || (key.startsWith('logs/') && (a?.handoff || b?.handoff)))
       reason = 'Confirm schedule exception or timer transfer';

@@ -1,3 +1,4 @@
+import {acceptHandoff} from '../../../src/companion/handoff';
 import {publishRows} from '../../../src/companion/coordinator';
 import { commitAction, feedback, previewAction, type StudyAction } from '../assistant/intelligence/actions';
 import { commitRecovery, project as projectPractice, readRecovery,
@@ -2181,7 +2182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       }
       if (base.manualDurationOverride && !base.running && base.elapsedSeconds === 0 && !base.pausedFocus) {
         return stampRunningWallClock(
-          { ...base, running: true, startedAtMs: now, runId: undefined, calendarSessionId: null, mobileRunId: undefined },
+          { ...base, running: true, startedAtMs: now, runId: base.runId?.startsWith("handoff:") ? base.runId : undefined, calendarSessionId: null, mobileRunId: undefined },
           now,
         );
       }
@@ -4674,20 +4675,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         triggerCompleteFocusSession,
         submitFocusCompletion,
         takePhoneHandoff:(id)=>{
-          const row=focusHistory.find(l=>l.id===id);
-          if(!row || row.handoff?.to!=='windows'||focusTimer.running||focusTimer.elapsedSeconds||focusTimer.pausedFocus||
-            focusTimer.phase==='break'||focusTimer.completionModalOpen||phoneSwitchWrite.current||workspaceReplacementRef.current||
-            studyResetWriting.current||localReplacementWriting.current||latestPlannerFocusTimer.current!==focusTimer){
-            pushToast('Finish the current focus session or break before accepting.');return;
+          const claim=acceptHandoff(focusHistory,focusTimer,preferences,id);
+          if(!claim || phoneSwitchWrite.current || workspaceReplacementRef.current || studyResetWriting.current ||
+            localReplacementWriting.current || latestPlannerFocusTimer.current!==focusTimer ||
+            latestFocusTimerOrder.current.through!==issuedFocusTimerDispatch.current ||
+            latestSnapshotRef.current!==snapshot || inFlightA04CommitRef.current){
+            pushToast('Finish the current session or break, or check for a previous transfer.');return;
           }
-          const seconds=Math.ceil(row.handoff.remainingMs/1000);
           flushSync(()=>{
+            setPreferences(prev=>({...prev,lanClaims:claim.lanClaims}));
             setFocusHistory(prev=>prev.map(l=>l.id===id?{...l,handoff:undefined}:l));
-            setFocusTimer(prev=>({...prev,runId:undefined,mobileRunId:undefined,startedAtMs:undefined,phaseStartedAtMs:undefined,
-              mode:'Custom',phase:'focus',running:false,taskId:row.taskId,taskTitle:row.taskTitle,subjectId:row.subjectId,calendarSessionId:null,
-              totalSeconds:seconds,secondsLeft:seconds,elapsedSeconds:0,manualDurationOverride:true}));
+            setFocusTimer(claim.timer);
           });
-          pushToast('Remaining time is ready in Focus. Start when ready.');
+          void saveLatestOrdinaryWorkspace().then(
+            ()=>pushToast('Remaining time is ready in Focus. Start when ready.'),
+            ()=>pushToast('Transfer not saved. Check local storage before starting.')
+          );
         },
         dismissFocusCompletion,
         pendingSessionPrompt,
