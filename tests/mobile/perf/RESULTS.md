@@ -3,8 +3,8 @@
 Branch `perf/android` starts at `integration/lan-ui` commit `96d02cd`.
 Measurements use the production Android web bundle in Linux Chromium
 156.0.8078.79, 360 × 740 CSS pixels, with synthetic IndexedDB profiles.
-The Cloud host has a four-CPU quota and 16 GiB limit. No installed APK,
-Android emulator, physical phone or live PC pair was used. The results
+The Cloud host has a four-CPU quota and 16 GiB limit. The browser measurements exclude
+installed APKs, Android emulators, physical phones and live PC pairs. The results
 support smaller logical writes and fewer redundant renders. They do not
 establish device performance or a physical disk-write ratio.
 
@@ -51,6 +51,23 @@ Issue #114 requires installed startup measurements before changing loading.
 | Task Blob references by size | 80 MiB | 0 |
 | Web asset bytes | 6,265,370 | 5,450,206 |
 
+## Debug APK comparison
+
+The Android 35 standalone debug APK shrank by **629,998 bytes (11.8%)**.
+Both builds used Java 17, Gradle 8.11.1, SDK 35 and build tools 35.0.0.
+Both passed `apksigner verify`. All packaged web files matched the respective
+Vite output, and all 61 archive entries outside `assets/` were byte-identical.
+See [the APK measurements and SHA-256 values](apk.jsonl). Local debug
+signatures vary between machines. Installed storage and release APK size
+still require separate measurements.
+
+| Measurement | Base `96d02cd` | Candidate `5a5e178` |
+| --- | ---: | ---: |
+| Debug APK bytes | 5,319,424 | 4,689,426 |
+| Packaged assets | 208 | 168 |
+| Compressed web bytes | 3,596,823 | 2,973,654 |
+| Compressed TTF and WOFF bytes | 624,307 | 0 |
+
 ## Other checks
 
 - **#115** Five draft edits with Home and expanded Tasks mounted caused 910
@@ -76,7 +93,7 @@ Issue #114 requires installed startup measurements before changing loading.
 - **#121** The standalone build omitted 20 WOFF and 20 TTF fallbacks totaling
   816,780 bytes. All 20 KaTeX faces loaded, a formula rendered and all 102
   WebP assets decoded offline. One WOFF2 face is inlined. Check older WebViews,
-  all themes and compressed and installed package sizes on Android.
+  all themes and installed size on Android.
 - **#122** In ten drawer cycles, normal-motion open / close / route medians
   changed from 59 / 54 / 60 ms to 53 / 53 / 53 ms. Reduced-motion medians
   rose from 94 / 85 / 76 ms to 117 / 118 / 136 ms. Intervals above 17 ms

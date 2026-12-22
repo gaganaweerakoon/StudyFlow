@@ -70,3 +70,19 @@ the logged revision. Host-to-Home includes ADB and debugger attachment, so
 corroborate with a device trace before attributing any change to app code.
 The run prints the sample count, median and p95 for each condition.
 Use the same runner on both revisions with separate fresh emulators.
+
+## Compare debug packages
+
+Use clean checkouts of both revisions, the same debug key, Java 17,
+Gradle 8.11.1, SDK 35 and build tools 35.0.0 with apksigner on PATH.
+In each checkout, install the locked dependencies, build the standalone
+web output as above, then run `gradle -p android :app:assembleDebug`.
+From the candidate checkout run the comparison with the baseline path.
+
+```sh
+python3 tests/mobile/perf/apk.py /path/to/base .
+```
+
+The probe verifies signatures, checks every web file against its packaged
+bytes and rejects changes outside the assets directory. The revision labels
+come from the checkout heads. Keep both checkouts unchanged after building.
