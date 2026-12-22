@@ -86,3 +86,22 @@ python3 tests/mobile/perf/apk.py /path/to/base .
 The probe verifies signatures, checks every web file against its packaged
 bytes and rejects changes outside the assets directory. The revision labels
 come from the checkout heads. Keep both checkouts unchanged after building.
+
+## Interrupted offline upgrade
+
+Build the standalone web output in a separate checkout of `96d02cd` and in
+the candidate checkout. Run from the candidate with both builds on disk.
+
+```sh
+node tests/mobile/perf/upgrade.mjs /path/to/base/android/build/web
+```
+
+The test serves both builds from local files at the same intercepted origin.
+It creates a persistent Chromium profile, completes independent onboarding
+and saves a task, timer and draft with a text file using the original app.
+It interrupts migration at the revision write and checks the Retry screen,
+the original journal, the absence of partial rows and reopening in the old
+app. It then upgrades successfully and opens the new app twice to check
+that the revision advances exactly once and the committed data survives.
+This checks rollback of a failed migration. After a successful migration,
+returning to the old app requires a portable backup and a separate profile.
