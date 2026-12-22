@@ -127,6 +127,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
   const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
+  // Never acknowledge a previously failed workspace edit via a draft-only save.
+  const needsFullSave = useRef(false);
   function save(patch: Partial<Data>, restore=false) {
     const next = { ...latest.current, ...patch };
     if(restore)next.lanClaims=latest.current.lanClaims;
@@ -134,10 +136,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     set(next);
     const token = ++seq.current;
     report('Saving…');
-    store.write(next,restore).then(
+    const draftOnly = !restore && !needsFullSave.current &&
+      Object.keys(patch).length === 1 && 'draft' in patch;
+    if (!draftOnly) needsFullSave.current = true;
+    const request = draftOnly ? store.writeDraft(next.draft) : store.write(next, restore);
+    request.then(
       (committed) => {
         setDurable(committed);
         if (token === seq.current) {
+          needsFullSave.current = false;
           report('');
           window.dispatchEvent(new Event('studyflow-lan-saved'));
         }

@@ -24,7 +24,7 @@ export async function workspace() {
   let journal:Journal;
   let committed:Data;
   let applying:IDBTransaction|undefined;
-  function transaction(next?: Data, nextJournal?:Journal, remote=false) {
+  function transaction(next?: Data, nextJournal?:Journal, remote=false, draftOnly=false) {
     return new Promise<Data>((ok, fail) => {
       // Android/WebView can kill the renderer shortly after backgrounding.
       // Prefer disk-durable completion over relaxed write acknowledgements.
@@ -59,7 +59,9 @@ export async function workspace() {
           tx.abort();
           return;
         }
-        if(nextJournal){
+        if(draftOnly){
+          state=journal;
+        }else if(nextJournal){
           state=nextJournal;
           store.put(state,'sync-v2');
         }else{
@@ -73,7 +75,8 @@ export async function workspace() {
           try {
             value = next ?? initial();
             newRevision = revision + 1;
-            store.put(value, 'data');
+            if (!draftOnly) store.put({ ...value, draft: 'separate' }, 'data');
+            store.put(value.draft, 'draft');
             store.put(newRevision, 'revision');
           } catch (error) {
             invalid = error;
@@ -84,7 +87,24 @@ export async function workspace() {
           const read = store.get('data');
           read.onsuccess = () => {
             try {
-              value = schema.parse(read.result);
+              if (read.result?.draft !== 'separate') {
+                value = schema.parse(read.result);
+                // Split existing drafts atomically. Invalidate older handles so
+                // they cannot overwrite a new draft with their inline copy.
+                store.put({ ...value, draft: 'separate' }, 'data');
+                store.put(value.draft, 'draft');
+                store.put(++newRevision, 'revision');
+                return;
+              }
+              const draft = store.get('draft');
+              draft.onsuccess = () => {
+                try {
+                  value = schema.parse({ ...read.result, draft: draft.result });
+                } catch (error) {
+                  invalid = error;
+                  tx.abort();
+                }
+              };
             } catch (error) {
               invalid = error;
               tx.abort();
@@ -122,6 +142,13 @@ export async function workspace() {
       return transaction(snapshot,await recordChanges(journal,committed,snapshot,restore));
     });
   }
+  // Drafts are local and never generate sync operations. Validate before
+  // queuing, then apply to the latest successful commit in queue order.
+  async function writeDraft(draft: Data['draft']) {
+    const snapshot = schema.shape.draft.parse(draft);
+    if (applying) applying.abort();
+    return enqueue(() => transaction({ ...committed, draft: snapshot }, undefined, false, true));
+  }
   // A protocol transition is serialized with ordinary saves. Recheck the
   // durable revision inside the queue, including after an earlier failed write.
   function transition(expected:number,change:(state:Journal,current:Data)=>Data|void){
@@ -132,7 +159,7 @@ export async function workspace() {
       return transaction(next?schema.parse(next):committed,state,!!next);
     });
   }
-  return {data,write,transition,journal:()=>structuredClone(journal)};
+  return {data,write,writeDraft,transition,journal:()=>structuredClone(journal)};
 }
 export function dataUrl(file: Blob) {
   return new Promise<string>((ok, fail) => {

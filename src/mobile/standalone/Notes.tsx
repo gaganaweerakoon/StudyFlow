@@ -245,7 +245,11 @@ export default function Notes() {
   const body = useRef<HTMLTextAreaElement>(null);
   const old = data.notes.find((n) => n.id === entry.id);
   function open(n?: Note) {
-    if (data.draft && data.draft.id !== n?.id) {
+    if (data.draft && data.draft.id === n?.id) {
+      go('Note');
+      return;
+    }
+    if (data.draft) {
       if (!confirm('Replace your current unsaved draft?')) return;
     }
     save({
