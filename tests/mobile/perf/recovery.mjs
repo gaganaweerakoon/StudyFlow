@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import readPhone from './read-phone.cjs';
 
-export async function populate() {
+export async function populate(onboard = true) {
   const wait = async probe => {
     for (let i = 0; i < 300; i++) {
       const value = probe();
@@ -27,8 +27,10 @@ export async function populate() {
     await action();
     await result;
   };
-  await click('Continue without pairing');
-  await click('Skip for now');
+  if (onboard) {
+    await click('Continue without pairing');
+    await click('Skip for now');
+  }
   await click('Add task');
   await input('input', 'Recovery task');
   await saved(() => click('Save task'));

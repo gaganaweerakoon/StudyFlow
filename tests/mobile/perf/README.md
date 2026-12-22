@@ -62,3 +62,11 @@ ANDROID_SERIAL=emulator-5554 node tests/mobile/perf/emulator.mjs android/app/bui
 The emulator test requires CDP Page.crash support. A missing recovery screen
 fails the test. Launch logs include host and debugger overhead. Verify enabled
 system alarms, physical storage pressure and upgrades separately.
+
+The emulator runner records onboarding separately, then repeats cold launch
+and first navigation to Tasks and Notes for an empty profile and a small
+populated one. Set `RUNS=20` for acceptance measurements. Build the APK from
+the logged revision. Host-to-Home includes ADB and debugger attachment, so
+corroborate with a device trace before attributing any change to app code.
+The run prints the sample count, median and p95 for each condition.
+Use the same runner on both revisions with separate fresh emulators.

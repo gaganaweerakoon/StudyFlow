@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { populate, probe, validate } from './recovery.mjs';
+import { firstNavigation, summary } from './launch.mjs';
 import { origin } from './fixture.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const profile = await mkdtemp('android/build/recovery-');
@@ -27,7 +28,13 @@ async function open() {
 }
 try {
   let page = await launch();
-  await page.evaluate(populate);
+  await page.getByRole('button', { name: 'Continue without pairing' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.waitForSelector('.home-day');
+  const first = await page.evaluate(firstNavigation);
+  assert.ok(first.tasks > 0 && first.notes > 0);
+  assert.deepEqual(summary([4, 1, 3, 2]), { n: 4, median: 2.5, p95: 4 });
+  await page.evaluate(populate, false);
   const initial = await page.evaluate(probe);
   validate(initial);
   const check = async () => {
@@ -42,6 +49,9 @@ try {
   await page.close();
   page = await open();
   await check();
+  const populated = await page.evaluate(firstNavigation);
+  assert.ok(populated.tasks > 0 && populated.notes > 0);
+  console.log({ first, populated });
   console.log('Unpaired renderer crash and reopen preserved confirmed state.');
   const click = name => page.getByRole('button', { name, exact: true }).first().click();
   await click('More');
