@@ -1,3 +1,4 @@
+import { NoteFiles } from '../../companion/NoteFiles';
 import { buildExcerptPrompt, excerptFromSelection, excerptFromText, MAX_NOTE_EXCERPT, selectionActions, type NoteExcerpt, type SelectionAction } from '../../utils/noteSelection';
 import { NoteFolderTree } from './NoteFolderTree';
 import { SyllabusLinkPicker } from '../syllabus/SyllabusLinkPicker';
@@ -1573,7 +1574,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 </div>
               )}
 
-              {/* Attached Files Section */}
+              <NoteFiles key={activeNote.id+JSON.stringify((activeNote as {phoneAssets?:{id:string}[]}).phoneAssets?.map(a=>a.id))} note={activeNote} update={updateNote} notify={pushToast}/>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">

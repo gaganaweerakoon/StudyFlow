@@ -274,7 +274,7 @@ export function previewV2(json: string, owner: Owner, current?: PortableV2Curren
   }
   if (current && (!nonnegative(current.revision) || current.session.signal.aborted ||
       ownerKey(current.session) !== ownerKey(owner))) throw new Error(LOCAL_RECOVERY_STALE);
-  const warnings = [];
+  const warnings: string[] = [];
   if (missing.notes) warnings.push('Local notes and their contents are unavailable in this backup.');
   if (missing.uploadedFiles || missing.noteResourceLinks) warnings.push('Uploaded files and linked note resources are unavailable in this backup.');
   const preview: PortableV2Preview = Object.freeze({

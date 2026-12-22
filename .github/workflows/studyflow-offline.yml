@@ -187,7 +187,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Explore the redesigned dashboard, planner, focus timer, syllabus table, notes, flashcards and exam calendar."
+              notes = "StudyFlow v$version — Pair Android on your local network, review both workspaces and resolve conflicting edits."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{

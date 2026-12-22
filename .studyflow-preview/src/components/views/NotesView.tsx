@@ -1,3 +1,4 @@
+import { NoteFiles } from '../../../../src/companion/NoteFiles';
 import { Ellipsis } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -1430,7 +1431,7 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
                 </div>
               )}
 
-              {/* Attached files Section */}
+              <NoteFiles key={activeNote.id+JSON.stringify((activeNote as {phoneAssets?:{id:string}[]}).phoneAssets?.map(a=>a.id))} note={activeNote} update={updateNote} notify={pushToast}/>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
