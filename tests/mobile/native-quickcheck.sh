@@ -32,26 +32,6 @@ adb install "$apk" | tee "$evidence/install.txt"
 adb shell am start -W -n "$pkg/$component" | tee "$evidence/cold-start.txt"
 grep -q '^Status: ok' "$evidence/cold-start.txt"
 [[ -n "$(adb shell pidof "$pkg" | tr -d '\r')" ]]
-ready='(text|content-desc)="(Today|Add task|Home|Pip|Tasks|Ready to study\?|Start focus|Quick focus)"'
-for i in $(seq 1 15); do
-  if adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
-     adb exec-out cat /sdcard/studyflow-qa.xml > "$evidence/first-launch.xml" &&
-     grep -Eq "$ready" "$evidence/first-launch.xml"; then break; fi
-  sleep 2
-done
-adb exec-out screencap -p > "$evidence/first-launch.png"
-grep -Eq "$ready" "$evidence/first-launch.xml"
-if grep -qi 'Could not open phone storage' "$evidence/first-launch.xml"; then
-  echo 'Standalone storage failed' >&2
-  exit 1
-fi
-# Optional route: an independently verifiable synthetic write on the disposable
-# profile. Keep APK install/launch evidence even if the UI selectors change.
-record="QApersistence$(date +%s)"
-dump() {
-  adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
-  adb exec-out cat /sdcard/studyflow-qa.xml > "$1"
-}
 tap() {
   local xml=$1 regex=$2 kind=${3:-}
   local coords
@@ -78,6 +58,30 @@ PYXML
   ) || return 1
   read -r left top <<<"$coords"
   adb shell input tap "$left" "$top"
+}
+ready='(text|content-desc)="(Today|Add task|Home|Pip|Tasks|Ready to study\?|Start focus|Quick focus)"'
+for i in $(seq 1 15); do
+  if adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
+     adb exec-out cat /sdcard/studyflow-qa.xml > "$evidence/first-launch.xml" &&
+     grep -Eq "$ready" "$evidence/first-launch.xml"; then break; fi
+  if grep -Fq 'Pixel Launcher isn' "$evidence/first-launch.xml" && grep -Fq 'package="android"' "$evidence/first-launch.xml"; then
+    echo 'Disposable Android emulator launcher is busy. Selecting Wait.'
+    tap "$evidence/first-launch.xml" Wait || true
+  fi
+  sleep 2
+done
+adb exec-out screencap -p > "$evidence/first-launch.png"
+grep -Eq "$ready" "$evidence/first-launch.xml"
+if grep -qi 'Could not open phone storage' "$evidence/first-launch.xml"; then
+  echo 'Standalone storage failed' >&2
+  exit 1
+fi
+# Optional route: an independently verifiable synthetic write on the disposable
+# profile. Keep APK install/launch evidence even if the UI selectors change.
+record="QApersistence$(date +%s)"
+dump() {
+  adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
+  adb exec-out cat /sdcard/studyflow-qa.xml > "$1"
 }
 save_attempt=false
 if [[ "${QA_PERSISTENCE:-0}" = 1 ]]; then
