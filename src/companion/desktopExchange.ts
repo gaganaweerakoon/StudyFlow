@@ -1,6 +1,8 @@
+import {Session} from './session';
+import {capabilities,limits,request,type Request,type Result} from './protocol';
 import {invoke} from '@tauri-apps/api/core';
-import {toPhone,fromPhone} from './desktopRecords';
-import {decodeRecords,digest,encodeRecords,pack,unpack} from './records';
+import {toPhone} from './desktopRecords';
+import {encodeRecords,pack,unpack} from './records';
 import type {WorkspaceSnapshot} from '../domain/workspaceTypes';
 
 interface Incoming{peer:string;generation:string;packet:string|null}
@@ -27,31 +29,88 @@ export async function durableRecords(host:()=>Host, expected?:string){
   }
 }
 
+interface Journal {
+  pc:string; pcRev:number; revision:number; epoch:number; serial:number;
+  changes:{key:string;deleted:boolean;revision:number}[];
+  state:{phone?:string;baseline?:string};
+}
+const native=<T>(action:string,events?:object)=>invoke<T>('local_companion',{action,events});
+let active:Session|undefined;
 let running=false;
+let paused=false;
+let epoch=0;
+
+function interrupt(reason:'interrupted'|'paused'|'revoked'='interrupted'){
+  epoch++;
+  active?.interrupt(reason);
+  active=undefined;
+}
+
+export function watchWorkspace(host:()=>Host) {
+  const reset=()=>interrupt();
+  const events=['pageshow','pagehide','offline','online'] as const;
+  for(const event of events)window.addEventListener(event,reset);
+  document.addEventListener('visibilitychange',reset);
+  const timer=setInterval(()=>{
+    if(active&&!active.valid(Date.now()))interrupt();
+    if(!document.hidden&&!paused)void serveWorkspace(host).catch(reset);
+  },100);
+  return ()=>{
+    clearInterval(timer);
+    for(const event of events)window.removeEventListener(event,reset);
+    document.removeEventListener('visibilitychange',reset);
+    reset();
+  };
+}
+
+async function handle(q:Request,journal:Journal):Promise<Result>{
+  if(q.action==='hello')return {action:'snapshot'};
+  // Fail closed until a versioned reconciliation can be verified.
+  throw Error('Review required. Both workspaces are unchanged.');
+}
+
+let journal:Journal;
 export async function serveWorkspace(host:()=>Host){
-  if(running)return;
+  if(running||paused)return;
   running=true;
-  try{
-    const link=await invoke<Incoming|null>('local_companion',{action:'receive'});
-    if(!link?.packet)return;
-    const {peer,generation}=link;
-    async function respond(value:object){
-      await invoke('local_companion',{action:'respond',events:{peer,generation,packet:pack(JSON.stringify(value))}});
+  const stamp=epoch;
+  try {
+    const link=await native<Incoming|null>('receive');
+    if(!link||active&&link.peer!==active.peer){
+      if(active)interrupt('revoked');
+      return;
     }
+    if(!link.packet||epoch!==stamp)return;
+    const {peer,generation}=link;
+    const binding={peer,generation};
+    async function respond(value:object,synced=false){
+      const packet=pack(JSON.stringify(value));
+      if(packet.length>limits.packet)throw Error('Transfer too large. Both copies retained.');
+      await native('respond',{...binding,packet,synced});
+    }
+    let q:Request|undefined;
     try{
-      const request=JSON.parse(unpack(link.packet));
-      const {source,raw}=await durableRecords(host);
-      const version=await digest(raw);
-      if(request.action==='read')return await respond({raw,version});
-      if(request.action!=='commit'||request.version!==version)throw Error('Windows changed. Refreshing before merge.');
-      const next=await fromPhone(source.snapshot,decodeRecords(request.raw));
-      const actual=await encodeRecords(toPhone(next));
-      if(request.first)await invoke('local_companion',{action:'safety_copy',events:{peer,generation}});
-      const active=await invoke<Incoming|null>('local_companion',{action:'receive'});
-      if(active?.peer!==peer||active?.generation!==generation||host().snapshot!==source.snapshot)throw Error('Workspace changed. Retrying.');
-      if(actual!==raw)source.apply(next);
-      const {raw:stored}=await durableRecords(host,actual);
-      await respond({raw:stored,committed:true});
-    }catch(e){await respond({error:String(e).slice(0,220)})}
+      q=request(JSON.parse(unpack(link.packet)));
+      if(q.action==='hello'){
+        await host().save();
+        journal=await native<Journal>('lan_state',binding);
+        if(stamp!==epoch||journal.state.phone&&journal.state.phone!==q.phone)throw Error('Pairing changed.');
+        active?.interrupt();
+        active=new Session(peer,journal.pc,q,Date.now());
+      }
+      if(!active)throw Error('Open a new session.');
+      const reply=await active.exchange(peer,q,async current=>{
+        const result=await handle(current,journal);
+        return {result,pcRev:journal.pcRev,baseline:journal.state.baseline??null};
+      });
+      if(stamp!==epoch)throw Error('Interrupted.');
+      await respond(reply,reply.action==='live'&&q.action==='ack');
+    }catch(e){
+      const error=e instanceof Error?e.message.slice(0,180):'Could not confirm sync. Retry.';
+      const session=active?.id??'expired';
+      interrupt();
+      await respond({v:2,action:'error',error,capabilities,requestId:q?.requestId,seq:q?.seq,
+        pc:journal?.pc??'unknown',pcRev:journal?.pcRev??0,phone:q?.phone,phoneRev:q?.phoneRev,session,baseline:null});
+    }
   }finally{running=false}
 }

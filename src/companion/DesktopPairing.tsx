@@ -1,4 +1,4 @@
-import { serveWorkspace } from './desktopExchange';
+import { watchWorkspace } from './desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -41,8 +41,7 @@ export function PublishCompanionCalendar() {
   host.current={snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot};
   useEffect(()=>{
     if(!isTauri())return;
-    const timer=setInterval(()=>void serveWorkspace(()=>host.current).catch(()=>{}),1200);
-    return ()=>clearInterval(timer);
+    return watchWorkspace(()=>host.current);
   },[]);
   const commandHandler = useRef(applyPhoneFocusAction);
   commandHandler.current = applyPhoneFocusAction;

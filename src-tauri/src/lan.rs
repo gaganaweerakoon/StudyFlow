@@ -34,6 +34,18 @@ pub async fn local_companion(
                 if let Some(focus) = focus { companion.publish_focus(focus)?; }
                 Ok(Value::Null)
             }
+            "lan_state" | "lan_update" => {
+                let update = events.ok_or("Missing session")?;
+                let peer = companion.workspace("binding", update.clone())?;
+                let peer = peer.as_str().ok_or("Pairing changed")?;
+                let database = app.state::<crate::WorkspaceDatabase>();
+                let mut store = studyflow_storage::Storage::open(&database.0).map_err(|e|e.to_string())?;
+                if action=="lan_state" {
+                    return store.lan_state(peer).map_err(|e|e.to_string())
+                }
+                store.lan_update(&update).map_err(|e|e.to_string())?;
+                Ok(Value::Null)
+            }
             "safety_copy" => {
                 let current = companion.workspace("receive",Value::Null)?;
                 let expected = events.ok_or("Missing pairing")?;

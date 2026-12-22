@@ -1,4 +1,4 @@
-import { serveWorkspace } from '../../../src/companion/desktopExchange';
+import { watchWorkspace } from '../../../src/companion/desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -12,8 +12,7 @@ export function LocalWorkspaceSync(){
   host.current={snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot};
   useEffect(()=>{
     if(!isTauri())return;
-    const timer=setInterval(()=>void serveWorkspace(()=>host.current).catch(()=>{}),1200);
-    return ()=>clearInterval(timer);
+    return watchWorkspace(()=>host.current);
   },[]);
   return null;
 }

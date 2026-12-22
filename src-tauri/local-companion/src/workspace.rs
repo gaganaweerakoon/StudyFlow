@@ -27,6 +27,13 @@ impl Companion {
         }
         let Some(peer)=state.identity.phone.as_ref().filter(|p|p.workspace) else{return Ok(Value::Null)};
         let peer=STANDARD.encode(hash(peer.token_hash));
+        if action=="binding" {
+            let x=&state.exchange;
+            if payload["peer"]!=peer || payload["generation"]!=x.generation || x.inbound.is_none() {
+                return Err("Device or request changed".into())
+            }
+            return Ok(json!(peer))
+        }
         let x=&mut state.exchange;
         if action=="receive" {
             return Ok(json!({"peer":peer,"generation":x.generation,"packet":x.inbound}))
@@ -36,6 +43,7 @@ impl Companion {
         x.outbound=packet.to_string();
         x.response_id=x.generation.clone();
         x.inbound=None;
+        if payload["synced"]==true {state.last_sync=Some(unix_seconds());}
         Ok(Value::Null)
     }
 }
@@ -66,10 +74,9 @@ impl Server {
         }
         x.seen=Some(Instant::now());
         match req["action"].as_str() {
-            Some("workspace_ack")=>{
-                self.last_sync=Some(unix_seconds());
-                json!({"connected":true})
-            }
+            Some("workspace_ping")=>json!({"connected":true,"pairId":STANDARD.encode(hash(hash(key)))}),
+            // Transport-level ack cannot mark a workspace synchronized.
+            Some("workspace_ack")=>json!({"connected":true}),
             Some("workspace_revoke")=>{
                 let previous=self.identity.phone.take();
                 if let Err(e)=write_identity(&self.path,&self.identity){self.identity.phone=previous;return json!({"error":e})}
@@ -78,10 +85,16 @@ impl Server {
                 json!({"removed":true})
             }
             Some("workspace_put")=>{
-                let Some(id)=req["generation"].as_str().filter(|s|s.len()==36) else{return json!({"error":"Invalid transaction"})};
-                let Some(chunk)=req["chunk"].as_str().filter(|s|s.is_ascii() && s.len()<=CHUNK) else{return json!({"error":"Invalid chunk"})};
+                let Some(id)=req["generation"].as_str().filter(|s|s.len()==36 && Uuid::parse_str(s).is_ok()) else{return json!({"error":"Invalid transaction"})};
+                let Some(chunk)=req["chunk"].as_str().filter(|s|!s.is_empty() && s.is_ascii() && s.len()<=CHUNK) else{return json!({"error":"Invalid chunk"})};
                 if x.response_id==id || (x.generation==id && x.inbound.is_some()){return json!({"accepted":true})}
-                if req["offset"]==0 { x.inbound=None;x.upload.clear(); x.generation=id.into(); }
+                if req["offset"]==0 {
+                    x.inbound=None;
+                    x.upload.clear();
+                    x.generation=id.into();
+                    x.outbound.clear();
+                    x.response_id.clear();
+                }
                 if x.generation!=id || req["offset"]!=x.upload.len() || x.upload.len()+chunk.len()>LIMIT{return json!({"error":"Restart transfer"})}
                 x.upload.push_str(chunk);
                 if req["final"]==true { x.inbound=Some(std::mem::take(&mut x.upload)); }
@@ -122,6 +135,12 @@ mod tests {
         assert_eq!(call(&pc,upload)["accepted"],true);
         let mut data=pc.workspace("receive",Value::Null).unwrap();
         assert_eq!(data["packet"],"YQ==");
+        assert_eq!(call(&pc,ping.clone())["pairId"],data["peer"]);
+        assert_eq!(pc.workspace("binding",data.clone()).unwrap(),data["peer"]);
+        let wrong=json!({"peer":"wrong","generation":generation});
+        assert!(pc.workspace("binding",wrong).is_err());
+        call(&pc,json!({"key":key,"action":"workspace_ack"}));
+        assert!(pc.status().unwrap()["lastSync"].is_null());
         data["packet"]=json!("Yg==");
         pc.workspace("respond",data).unwrap();
         assert_eq!(call(&pc,json!({"key":key,"action":"workspace_get","generation":generation}))["chunk"],"Yg==");
