@@ -78,3 +78,13 @@ elif action=='file':
         data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
     note=next(x for x in data['notes'] if x['title']=='Transfer check')
     assert base64.b64decode(note['phoneAssets'][0]['file'].split(',')[1])==b'a'*280000
+elif action=='handoff':
+    click('Settings')
+    if not locate('Continue from Android',True):
+        click('Data & Backup')
+    locate('Continue from Android')
+    snap('windows-handoff')
+    click('Continue from Android')
+    click('Focus Timer')
+    locate('Start focus')
+    snap('windows-remainder')

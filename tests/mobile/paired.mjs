@@ -64,9 +64,39 @@ function windows(action,input=''){
     await phone.shot('resolved');
     await settings();
     console.log('Concurrent deletion and offline rename resolved after reconnect');
+    await phone.click('Tasks');
+    await phone.click('Start Windows test task');
+    await phone.run("window.confirm=message=>message.startsWith('Save elapsed time here')");
+    await phone.click('Finish here and hand off to Windows');
+    await settings();
+    await phone.click('Sync now');
+    await phone.wait("document.body.innerText.includes('records checked')",'handoff synced');
+    windows('handoff');
+    console.log('Windows accepted remaining focus from Android');
+
   }
   await phone.click('Unpair both devices');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');
   console.log('Native QR payload, matching challenge, safety backups, phone task on Windows and unpair verified');
+  if(process.env.OFFLINE_INSTALLER){
+    const backup=async()=>phone.run(`(()=>{const e=document.querySelector('select[aria-label="Settings section"]');e.value='4';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await backup();
+    await phone.click('Back up now');
+    await phone.wait("document.body.innerText.includes('Saved a local recovery copy')",'backup');
+    await phone.click('Tasks');await phone.click('Edit Windows test task');
+    await phone.run("window.confirm=message=>message.startsWith('Delete this item?')");
+    await phone.click('Delete');
+    await phone.wait("!document.body.innerText.includes('Windows test task')",'removed test task');
+    await phone.click('More');await phone.click('Settings');
+    await backup();
+    await phone.wait(`(()=>{const d=[...document.querySelectorAll('details')].find(e=>e.textContent.includes('Restore backup'));if(!d?.querySelector('button'))return false;d.open=true;d.querySelector('button').click();return true})()`,'manual copy');
+    await phone.wait("document.body.innerText.includes('Review backup')",'review');
+    await phone.run("window.confirm=message=>message.startsWith('Replace all current phone data')");
+    await phone.click('Replace local data');
+    await phone.click('Tasks');
+    await phone.wait("document.body.innerText.includes('Windows test task')",'restored task');
+    await phone.shot('restored');
+    console.log('Android manual backup, deletion and recovery passed');
+  }
   phone.close();
 }
