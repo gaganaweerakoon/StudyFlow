@@ -36,7 +36,7 @@ export async function attach(port){
   }
   async function click(label){
     const name=JSON.stringify(label);
-    await wait("(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.offsetWidth&&(b.ariaLabel==="+name+"||b.innerText.trim().split('\\n')[0]==="+name+"));if(!b)return false;b.scrollIntoView({block:'center'});b.click();return true})()",label);
+    await wait("(()=>{const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.offsetWidth&&(b.ariaLabel==="+name+"||b.innerText.trim().split('\\n')[0]==="+name+"));if(!b)return false;b.scrollIntoView({block:'center'});b.click();return true})()",label);
     await sleep(800);
   }
   async function shot(name){

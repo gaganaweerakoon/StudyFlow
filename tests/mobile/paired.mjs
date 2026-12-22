@@ -21,7 +21,13 @@ function windows(action,input=''){
   windows('confirm',digits);
   await phone.click('Review workspaces');
   await phone.click('Back up both and enable sync');
-  await phone.wait("document.body.innerText.includes('records checked')",'first sync');
+  try{
+    await phone.wait("document.body.innerText.includes('records checked')",'first sync');
+  }catch(e){
+    await phone.shot('first-merge-diagnostic');
+    console.error(await phone.run("[...document.querySelectorAll('main:not([hidden]) [role=status]')].map(e=>e.innerText.replace(/[0-9]{6,}/g,'…').slice(0,180))"));
+    throw e;
+  }
   await phone.shot('android-sync');
   windows('verify');
   if(process.env.OFFLINE_INSTALLER){
