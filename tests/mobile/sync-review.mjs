@@ -1,0 +1,53 @@
+// Serve the standalone Android web build on loopback port 4179. Synthetic bridge only.
+import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.PLAYWRIGHT_CORE||'playwright-core');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
+try{
+  const page=await browser.newPage({viewport:{width:320,height:568}});
+  page.setDefaultTimeout(60000);
+  page.on('pageerror',error=>console.error(error));
+  await page.addInitScript(()=>{
+    window.actions=[];
+    let reply='';
+    window.StudyFlowLan={request(id,raw){
+      const q=JSON.parse(raw);
+      let result={pc:'Test PC',pin:'pin',pairId:'pair',connected:true};
+      if(q.action==='put'){
+        const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(q.chunk),c=>c.charCodeAt(0))));
+        window.actions.push(p);
+        const plan={id:'plan',pcRev:1,phoneRev:p.phoneRev,rows:Array.from({length:120},(_,i)=>({
+          id:'tasks/'+i,key:'tasks/'+i,kind:'conflict',phone:{title:'පාඩම '+i},pc:null,options:['pc','phone']
+        }))};
+        const response={...p,pc:'workspace',pcRev:1,session:'session',capabilities:['review','receipts','tombstones'],
+          action:p.action==='hello'?'snapshot':p.action==='snapshot'?'review':'pending',plan};
+        reply=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(response))));
+        result={accepted:true};
+      }
+      if(q.action==='get')result={chunk:reply,final:true};
+      queueMicrotask(()=>dispatchEvent(new CustomEvent('studyflow-workspace',{detail:{id,...result}})));
+    }};
+  });
+  await page.goto('http://127.0.0.1:4179/');
+  const dialog=page.locator('dialog[data-sync-review]');
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('select').count(),25);
+  await dialog.getByText('Show more changes').click();
+  assert.equal(await dialog.locator('select').count(),50);
+  await dialog.locator('select').first().selectOption('pc');
+  await page.setViewportSize({width:568,height:320});
+  await page.evaluate(()=>window.studyFlowBack());
+  await dialog.waitFor({state:'hidden'});
+  await page.waitForTimeout(1100);
+  assert.equal(await dialog.isVisible(),false);
+  await page.getByText('Review sync · 120').click();
+  await dialog.getByText('Review selection').click();
+  const decisions=()=>page.evaluate(()=>window.actions.filter(p=>p.action==='decide'));
+  assert.deepEqual(await decisions(),[]);
+  await dialog.getByText('Confirm and apply').click();
+  await page.waitForFunction(()=>window.actions.some(p=>p.action==='decide'));
+  const sent=await decisions();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].planId,'plan');
+  assert.deepEqual(sent[0].choices,{'tasks/0':'pc'});
+  console.log('Chromium synthetic review passed',browser.version());
+}finally{await browser.close()}

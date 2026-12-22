@@ -1,3 +1,4 @@
+import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
@@ -148,6 +149,8 @@ function Shell({ store }: { store: Store }) {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }
   function leave() {
+    const sheet=document.querySelector('dialog[data-sync-review][open]');
+    if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
     if (menuOpen) {
       setMenuOpen(false);
       return true;
@@ -296,6 +299,9 @@ function Shell({ store }: { store: Store }) {
           <button onClick={() => save({})}>Retry</button>
         </div>
       )}
+      {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
+        peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
+        busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}

@@ -25,6 +25,8 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       return;
     }
     let stopped=false,running=false;
+    let queued:Decision|undefined;
+    let currentPlan:Plan|undefined;
     let control=new AbortController();
     let connection:Client|undefined;
     let pin='',last=0,live=false;
@@ -35,6 +37,8 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       control=new AbortController();
       connection=undefined;
       live=false;
+      queued=undefined;
+      currentPlan=undefined;
       show(undefined);
       clearTimeout(timer);
     }
@@ -80,7 +84,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           connection=new Client(state.phone,state.pc??null,native,signal);
         }
         const client=connection;
-        if(decision&&decision.plan.phoneRev!==state.rev)throw Error('Review expired.');
+        if(decision&&(decision.plan.id!==currentPlan?.id||decision.plan.pcRev!==currentPlan.pcRev||decision.plan.phoneRev!==state.rev))throw Error('Review expired.');
         if(decision)wait(true);
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt}:decision?
@@ -131,9 +135,9 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         last=Date.now();
         delay=500;
         switch(reply.action){
-          case 'review':live=false;show(reply.plan);report('Review pending changes.');break;
+          case 'review':live=false;currentPlan=reply.plan;show(reply.plan);report('Review pending changes.');break;
           case 'pending':report('Awaiting review');break;
-          case 'live':live=true;show(undefined);report('Live');break;
+          case 'live':live=true;currentPlan=undefined;show(undefined);report('Live');break;
           default:throw Error('Recovery required. No phone records changed.');
         }
       }catch(error){
@@ -144,7 +148,11 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         }
       }finally{
         running=false;
-        if(!stopped){wait(false);schedule(delay)}
+        if(!stopped&&queued){
+          const next=queued;
+          queued=undefined;
+          void run(next);
+        }else if(!stopped){wait(false);schedule(delay)}
       }
     }
     function reset(){
@@ -152,7 +160,10 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       report('Interrupted');
       schedule(0);
     }
-    trigger.current=decision=>void run(decision);
+    trigger.current=decision=>{
+      if(decision&&running){queued=decision;wait(true)}
+      else void run(decision);
+    };
     document.addEventListener('visibilitychange',reset);
     window.addEventListener('offline',reset);
     window.addEventListener('online',reset);
