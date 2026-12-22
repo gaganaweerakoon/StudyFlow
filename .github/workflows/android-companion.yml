@@ -182,7 +182,7 @@ jobs:
         run: |
           if ((Get-FileHash pc/studyflow.exe).Hash -ne (Get-Content pc/SHA256.txt)) { throw 'Windows hash mismatch' }
           if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
-          npm install --prefix tests/mobile --no-save --ignore-scripts jsqr@1.4.0 pngjs@7.0.0
+          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
           ./tests/mobile/windows-lan.ps1
       - uses: actions/upload-artifact@v4
         if: always()
