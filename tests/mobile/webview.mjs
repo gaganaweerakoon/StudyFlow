@@ -46,3 +46,29 @@ export async function attach(port){
   }
   return {run,click,wait,shot,close:()=>socket.close()};
 }
+
+// The disposable profile is seeded by the caller. Require the expected
+// selection and an explicit final confirmation for every reviewed transfer.
+export async function confirmReview(phone,side){
+  await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
+  const selected=await phone.run(`(()=>{
+    const sheet=document.querySelector('dialog[data-sync-review]');
+    const choices=[...sheet.querySelectorAll('select')];
+    const side=${JSON.stringify(side??'')};
+    if(!choices.length||choices.some(c=>c.value||c.disabled||
+      (side?![...c.options].some(o=>o.value===side):c.options.length!==2)))return false;
+    for(const c of choices){
+      c.value=side||c.options[1].value;
+      c.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    return true;
+  })()`);
+  if(!selected)throw Error('Unexpected review options in synthetic workspace');
+  await phone.click('Review selection');
+  await phone.click('Confirm and apply');
+  await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'review dismissed after commit');
+  if(!await phone.run("document.body.innerText.includes('Windows companion')")){
+    await phone.click('More');await phone.click('Settings');
+  }
+  await phone.wait("[...document.querySelectorAll('main:not([hidden]) [role=status]')].some(e=>e.innerText==='Live')",'durable receipt');
+}

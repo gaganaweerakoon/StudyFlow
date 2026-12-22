@@ -6,7 +6,9 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const pkg='io.github.gaganaweerakoon.studyflow.mobilepreview4';
 const out='out/android-qa/';
 const adb=(...args)=>execFileSync('adb',['-s',process.env.ANDROID_SERIAL,...args],{maxBuffer:12e6});
-assert.equal(adb('shell','getprop','ro.boot.qemu').toString().trim(),'1');
+assert.ok(['ro.boot.qemu', 'ro.kernel.qemu'].some(property =>
+  adb('shell', 'getprop', property).toString().trim() === '1'
+), 'Run only on a disposable Android emulator');
 let socket,n=0;
 async function connect(){
   for(let retry=0;retry<30;retry++){

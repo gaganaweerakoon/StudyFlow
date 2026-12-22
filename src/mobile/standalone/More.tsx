@@ -196,7 +196,7 @@ export function Settings() {
                    report('Saving…');
                   try{await copies.add(data)}catch{report('Could not save a safety copy. Restore cancelled.');return}
                    report('');
-                  save({ ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications });
+                  save({ ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications },true);
                   review(undefined);
                   go('Today');
                 }
@@ -214,7 +214,7 @@ export function Settings() {
               confirm('Erase the active workspace, files, chats and timer? Local recovery copies are retained.') &&
               confirm('This cannot be undone. Erase this workspace?')
             ) {
-              save({...empty(),lan:undefined,preferences:undefined});
+              save({...empty(),lan:undefined,preferences:undefined},true);
               go('Today');
             }
           }}

@@ -1,104 +1,240 @@
+import {uploadFiles,receiveFiles} from './files';
+import {prepare,applyCommit,acknowledge} from './transactions';
 import {useEffect,useRef,useState} from 'react';
 import {native} from './Lan';
-import {categories,decodeRecords,digest,encodeRecords,marks,pack,pick,reconcile,unpack,type Conflict} from '../../companion/records';
+import {encodePhone} from './projection';
 import type {Data} from './model';
-import {copies} from './storage';
+import type {workspace} from './storage';
+import {Client,type Plan,type Choice} from './client';
+import {deletions} from './journal';
 
-export async function roundTrip(packet:object,request=native){
-  const generation=crypto.randomUUID();
-  const payload=pack(JSON.stringify(packet));
-  const size=256*1024;
-  if(payload.length>48*1024*1024)throw Error('Transfer is too large. Sync paused without removing files.');
-  for(let offset=0;offset<payload.length;offset+=size){
-    const result=await request('put',{generation,offset,chunk:payload.slice(offset,offset+size),final:offset+size>=payload.length});
-    if(!result.accepted)throw Error('Confirm both devices to continue.');
-  }
-  let reply='';
-  for(let i=0;i<240;i++){
-    const result=await request('get',{generation,offset:reply.length});
-    if(result.chunk!==undefined){
-      reply+=result.chunk;
-      if(result.final){
-        const value=JSON.parse(unpack(reply));
-        if(value.error)throw Error(value.error);
-        if(typeof value.raw!=='string')throw Error('Invalid Windows response');
-        return value as {raw:string;version?:string;committed?:boolean};
-      }
-    }else{
-      if(i>36)break;
-      await new Promise(ok=>setTimeout(ok,400));
+type Store=Awaited<ReturnType<typeof workspace>>;
+type Decision={plan:Plan;choices:Record<string,Choice>};
+export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>Data,editor:boolean,adopt:(data:Data)=>void){
+  const [status,report]=useState('Offline');
+  const [busy,wait]=useState(false);
+  const [plan,show]=useState<Plan>();
+  const [peer,name]=useState('');
+  const latest=useRef({data,saved,current,editor});
+  latest.current={data,saved,current,editor};
+  const trigger=useRef<(decision?:Decision)=>void>(()=>{});
+  const paused=!!data.lan?.paused;
+  useEffect(()=>{
+    if(!window.StudyFlowLan||paused){
+      report(paused?'Paused':'Offline');
+      show(undefined);
+      return;
     }
-  }
-  throw Error('Windows did not respond. Open StudyFlow on both devices.');
-}
-
-export function useLanExchange(data:Data,saved:boolean,save:(patch:Partial<Data>)=>void,current:()=>Data){
-  const [status,report]=useState(''),[busy,setBusy]=useState(false),[summary,show]=useState('');
-  const [conflicts,setConflicts]=useState<Conflict[]>([]);
-  const choices=useRef<Record<string,'phone'|'pc'>>({});
-  const review=useRef('');
-  const running=useRef(false);
-  const live=useRef(true);
-  const ack=useRef(data.lan?.at);
-  useEffect(()=>{
-    if(!saved||!data.lan||!window.StudyFlowLan||ack.current===data.lan.at)return;
-    ack.current=data.lan.at;
-    void native('ack').catch(()=>report('Saved locally. Retrying on LAN.'));
-  },[saved,data.lan]);
-  const latest=useRef({data,saved,current,save});
-  latest.current={data,saved,current,save};
-  async function sync(manual=true){
-    if(!window.StudyFlowLan||running.current)return;
-    const start=latest.current;
-    const source=start.data;
-    if(!manual&&(!source.lan||source.lan.paused))return;
-    if(document.querySelector('main:not([hidden]) :is(.editor,[data-dirty=true])'))return;
-    if(source!==start.current()||!start.saved){report('Waiting for the phone save.');return}
-    running.current=true;
-    setBusy(true);
-    try{
-      const device=await native('status');
-      if(device.empty&&source.lan){start.save({lan:undefined});return}
-      if(!device.pin||device.confirm)throw Error('Pair and confirm both devices.');
-      const base=source.lan?.peer===device.pin?source.lan:undefined;
-      if(!base&&!manual)return;
-      const pc=await roundTrip({action:'read'});
-      const remote=decodeRecords(pc.raw),local=pick(source);
-      const {result,conflicts}=await reconcile(local,remote,base,choices.current);
-      if(conflicts.length){
-        setConflicts(conflicts);
-        report('Resolve both versions in Settings before syncing.');
+    let stopped=false,running=false,suspended=false;
+    let queued:Decision|undefined;
+    let currentPlan:Plan|undefined;
+    let control=new AbortController();
+    let connection:Client|undefined;
+    let pin='',pair='',last=0,live=false;
+    let timer:number;
+    let delay=500;
+    function interrupt(){
+      control.abort();
+      control=new AbortController();
+      connection=undefined;
+      live=false;
+      queued=undefined;
+      currentPlan=undefined;
+      show(undefined);
+      clearTimeout(timer);
+    }
+    function schedule(ms:number){
+      clearTimeout(timer);
+      if(!stopped&&!suspended&&!document.hidden)timer=window.setTimeout(()=>void run(),ms);
+    }
+    async function run(decision?:Decision){
+      if(stopped||running||suspended||document.hidden)return;
+      const source=latest.current;
+      if(!source.saved||source.data!==source.current()){
+        report('Waiting for the phone save.');
+        schedule(500);
         return;
       }
-      const raw=await encodeRecords(result);
-      const expected=await digest(device.pin+pc.version+await encodeRecords(local));
-      if(!base&&review.current!==expected){
-        review.current=expected;
-        show(categories.map(k=>k+' '+local[k].length+' / '+remote[k].length).join(' · '));
-        report('Phone / Windows counts. Merge the records and files below, keeping both recovery copies. Changes and deletions sync automatically while both apps are open.');
-        return;
+      if(connection&&(Date.now()-last>=3000||Date.now()<last))interrupt();
+      running=true;
+      const signal=control.signal;
+      function check(){
+        signal.throwIfAborted();
+        if(source.data!==source.current()||!latest.current.saved||document.hidden)
+          throw Error('Phone changed. Rechecking both workspaces.');
       }
-      if(source!==start.current()||!live.current)throw Error('Phone changed. Refresh before syncing.');
-      if(!base)await copies.add(source);
-      if(source.timer&&result.logs.some(l=>l.id===source.timer?.id))throw Error('Finish the active timer before syncing.');
-      const response=raw===pc.raw&&base?pc:await roundTrip({action:'commit',version:pc.version,first:!base,raw});
-      const baseline={pc:await marks(decodeRecords(response.raw)),phone:await marks(result)};
-      const active=await native('status');
-      if(source!==start.current()||!live.current||device.pin!==active.pin)throw Error('Phone changed. Rechecking both copies.');
-      if(!base||JSON.stringify(base.pc)!==JSON.stringify(baseline.pc)||JSON.stringify(base.phone)!==JSON.stringify(baseline.phone)){
-        start.save({...result,lan:{peer:device.pin,at:Date.now(),paused:base?.paused,...baseline}});
-      }else await native('ack');
-      show('');review.current='';choices.current={};setConflicts([]);report('Connected · records checked '+new Date().toLocaleTimeString());
-    }catch(e){report(String(e))}
-    finally{running.current=false;setBusy(false)}
-  }
-  useEffect(()=>{
-    live.current=true;
-    const timer=setInterval(()=>{if(!document.hidden&&!conflicts.length)void sync(false)},8000);
-    return ()=>{live.current=false;clearInterval(timer)};
-  },[conflicts.length]);
-  return {status,busy,summary,conflicts,sync:()=>void sync(),choose:(version:string,side:'phone'|'pc')=>{
-    choices.current[version]=side;
-    setConflicts(list=>list.filter(c=>c.version!==version));
-  }};
+      try{
+        const device=await native('status',{},signal);
+        signal.throwIfAborted();
+        if(!decision&&connection&&source.data!==source.current()){
+          delay=100;
+          return;
+        }
+        check();
+        if(device.pin&&device.confirm)await native('ping',{},signal);
+        if(!device.pin||device.confirm){
+          interrupt();
+          report(device.confirm?'Waiting for confirmation':'Offline');
+          delay=2000;
+          return;
+        }
+        name(device.pc??'Windows');
+        let state=store.journal();
+        if(connection&&(pin!==device.pin||pair!==device.pairId))throw Error('Pairing changed.');
+        const hello=!connection;
+        if(!connection){
+          if(decision)throw Error('Review expired.');
+          report('Connecting…');
+          const ping=await native('ping',{},signal);
+          check();
+          if(!ping.connected||!ping.pairId||(device.pairId&&device.pairId!==ping.pairId))
+            throw Error('Confirm a compatible Windows peer.');
+          pair=ping.pairId;
+          pin=device.pin;
+          const binding=pin+'|'+pair;
+          if(state.peer&&state.peer!==binding){
+            // A new confirmed QR pairing has no shared history with the old pair.
+            await store.transition(state.rev,j=>{
+              check();
+              delete j.pc;delete j.peer;delete j.stage;delete j.baseline;
+              delete j.receipt;delete j.applied;delete j.receiptRev;
+            });
+            state=store.journal();
+          }
+          connection=new Client(state.phone,state.pc??null,native,signal);
+        }
+        const client=connection;
+        if(decision&&(decision.plan.id!==currentPlan?.id||decision.plan.pcRev!==currentPlan.pcRev||decision.plan.phoneRev!==state.rev))throw Error('Review expired.');
+        if(decision)wait(true);
+        let reply=await client.send(state.rev,state.baseline??null,hello?
+          {action:'hello',receipt:state.receipt}:decision?
+          {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'});
+        // A local save can finish during a metadata-only heartbeat. Its reply
+        // carries no records or decision. Keep the ordered session and poll the
+        // new durable revision, without applying anything from the old one.
+        if(!hello&&!decision&&reply.action==='live'&&source.data!==source.current()){
+          signal.throwIfAborted();
+          delay=100;
+          return;
+        }
+        check();
+        if(!state.pc){
+          const pc=reply.pc;
+          await store.transition(state.rev,j=>{check();j.pc=pc;j.peer=pin+"|"+pair});
+          check();
+        }
+        if(hello&&state.receipt&&reply.baseline===state.receipt&&reply.action!=='commit'){
+          await acknowledge(store,state.receipt);
+        }
+        if(reply.action==='snapshot'){
+          if(state.stage)await store.transition(state.rev,j=>{delete j.stage});
+          report('Checking pending changes…');
+          const local=await encodePhone(source.data);
+          const raw=client.supportsFiles?await uploadFiles(local,reply.assets??[]):local;
+          check();
+          reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
+          check();
+        }
+        function writable(){
+          check();
+          if(latest.current.editor||document.querySelector('main:not([hidden]) [data-dirty=true]'))
+            throw Error('Finish the active editor before applying changes.');
+        }
+        if(reply.action==='prepare'){
+          writable();
+          const tx=reply.tx;
+          if(client.supportsFiles)reply.raw=await receiveFiles(reply.raw,await encodePhone(source.data));
+          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan);
+          check();
+          const active=await native('status',{},signal);
+          if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
+          check();
+          reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx});
+          check();
+          if(reply.action!=='commit')throw Error('Commit uncertain. Reconnecting.');
+        }
+        if(reply.action==='commit'){
+          const active=await native('status',{},signal);
+          if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
+          const tx=reply.tx;
+          if(state.receipt!==tx){
+            if(client.supportsFiles){
+              const stage=store.journal().stage;
+              if(!stage||stage.tx!==tx)throw Error('Missing prepared files. Recovery required.');
+              reply.raw=await receiveFiles(reply.raw,stage.raw);
+            }
+            const committed=await applyCommit(store,reply,writable);
+            if(source.current()===source.data)adopt(committed);
+          }
+          signal.throwIfAborted();
+          const applied=store.journal();
+          reply=await client.send(applied.rev,tx,{action:'ack',tx});
+          if(reply.baseline!==tx)throw Error('Waiting for Windows receipt.');
+          await acknowledge(store,tx);
+          currentPlan=undefined;
+          show(undefined);
+        }
+        last=Date.now();
+        delay=500;
+        switch(reply.action){
+          case 'review':live=false;currentPlan=reply.plan;show(reply.plan);report('Review pending changes.');break;
+          case 'pending':
+            if(currentPlan?.phoneRev===store.journal().rev)show(currentPlan);
+            report('Awaiting review');
+            break;
+          case 'live':live=true;currentPlan=undefined;show(undefined);report('Live');break;
+          default:throw Error('Recovery required. No phone records changed.');
+        }
+      }catch(error){
+        if(!signal.aborted){
+          interrupt();
+          report(String(error));
+          delay=Math.min(15000,delay*2);
+        }
+      }finally{
+        running=false;
+        if(!stopped&&queued){
+          const next=queued;
+          queued=undefined;
+          void run(next);
+        }else if(!stopped){wait(false);schedule(delay)}
+      }
+    }
+    function reset(){
+      interrupt();
+      report('Interrupted');
+      schedule(0);
+    }
+    function suspend(){suspended=true;interrupt();report('Interrupted')}
+    function resume(){suspended=false;reset()}
+    function edited(){if(!running)schedule(100)}
+    window.addEventListener('studyflow-lan-pause',suspend);
+    window.addEventListener('studyflow-lan-reset',resume);
+    window.addEventListener('studyflow-lan-saved',edited);
+    trigger.current=decision=>{
+      if(decision&&running){queued=decision;wait(true)}
+      else void run(decision);
+    };
+    document.addEventListener('visibilitychange',reset);
+    window.addEventListener('offline',reset);
+    window.addEventListener('online',reset);
+    window.addEventListener('pagehide',reset);
+    window.addEventListener('pageshow',reset);
+    schedule(0);
+    return ()=>{
+      stopped=true;
+      window.removeEventListener('studyflow-lan-pause',suspend);
+      window.removeEventListener('studyflow-lan-reset',resume);
+      window.removeEventListener('studyflow-lan-saved',edited);
+      interrupt();
+      trigger.current=()=>{};
+      document.removeEventListener('visibilitychange',reset);
+      window.removeEventListener('offline',reset);
+      window.removeEventListener('online',reset);
+      window.removeEventListener('pagehide',reset);
+      window.removeEventListener('pageshow',reset);
+    };
+  },[paused,store]);
+  useEffect(()=>{if(!saved)show(undefined)},[saved]);
+  return {status,busy,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
 }

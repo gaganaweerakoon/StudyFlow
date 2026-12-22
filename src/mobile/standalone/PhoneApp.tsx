@@ -1,3 +1,4 @@
+import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
@@ -117,23 +118,31 @@ function Shell({ store }: { store: Store }) {
   const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
   const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
-  function save(patch: Partial<Data>) {
+  function save(patch: Partial<Data>, restore=false) {
     const next = { ...latest.current, ...patch };
+    if(restore)next.lanClaims=latest.current.lanClaims;
     latest.current = next;
     set(next);
     const token = ++seq.current;
     report('Saving…');
-    store.write(next).then(
+    store.write(next,restore).then(
       (committed) => {
         setDurable(committed);
-        if (token === seq.current) report('');
+        if (token === seq.current) {
+          report('');
+          window.dispatchEvent(new Event('studyflow-lan-saved'));
+        }
       },
       () => {
         if (token === seq.current) report('Not saved. Check storage or another open window.');
       },
     );
   }
-  const exchange=useLanExchange(data,!status,save,()=>latest.current);
+  const exchange=useLanExchange(data,!status,store,()=>latest.current,editor,(committed)=>{
+    latest.current=committed;
+    set(committed);
+    setDurable(committed);
+  });
   function go(page: Route, id?: string, parent?: string) {
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
@@ -144,6 +153,8 @@ function Shell({ store }: { store: Store }) {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }
   function leave() {
+    const sheet=document.querySelector('dialog[data-sync-review][open]');
+    if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
     if (menuOpen) {
       setMenuOpen(false);
       return true;
@@ -292,6 +303,9 @@ function Shell({ store }: { store: Store }) {
           <button onClick={() => save({})}>Retry</button>
         </div>
       )}
+      {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
+        peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
+        busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}

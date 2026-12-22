@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import math from 'remark-math';
 import katex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import { allowed } from './storage';
+import { allowed, MAX_ATTACHMENT_BYTES } from './storage';
 import { id, put, type Note, type Stroke, type Asset } from './model';
 import { usePhone, List, SubjectName, SubjectSelect, Search } from './shared';
 import type { PdfDocument } from '../../notes/pdf';
@@ -343,8 +343,8 @@ export default function Notes() {
               const file = e.target.files?.[0];
               e.target.value = '';
               if (!file) return;
-              if (!allowed.test(file.type) || file.size > 20 * 1024 * 1024) {
-                report('Choose a supported file up to 20 MiB.');
+              if (!file.size || !allowed.test(file.type) || file.size > MAX_ATTACHMENT_BYTES) {
+                report('Choose a non-empty supported file up to 20 MiB.');
                 return;
               }
               report('');
