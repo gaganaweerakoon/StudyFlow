@@ -4,7 +4,7 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 [Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android preview](#android-companion) · [Development](#development)
 
-![Dashboard showing 1 hour 20 minutes of focus today, the weekly plan, two remaining sessions and a quick-start timer](docs/screenshots/dashboard.jpg)
+![StudyFlow 2.2 dashboard with planned versus actual study time, today’s sessions, and the quick-start focus timer](docs/screenshots/dashboard.jpg)
 
 ## Install or update
 
@@ -22,21 +22,34 @@ The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/lates
 
 ## Feature tour
 
-The screenshots show the previous Offline interface in Light and Midnight themes with sample study records.
+Screenshots show the StudyFlow 2.2.0 desktop layout in the browser preview, using built-in sample data. Windows-only controls are described in the steps below.
 
 ### Plan a week
 
 Drag an unscheduled task into **Study Planner**. Switch between Day, Week, Month and Agenda views, edit recurring sessions, and compare the workload across subjects. Leave **Counts toward study time** off for meals or breaks.
 
-![Weekly planner with Chemistry, Physics and Combined Mathematics blocks alongside weekly study load and unscheduled tasks](docs/screenshots/planner.jpg)
+![Study Planner in Week view with color-coded study blocks, a month navigator, and unscheduled tasks](docs/screenshots/planner.jpg)
 
 Use **Subjects** to organize chapters and topics. Track due dates in **Tasks**, link a task to a milestone in **Goals**, and check upcoming deadlines in **Exams**.
+
+![Subjects and Courses showing Chemistry, Physics, and Combined Mathematics with syllabus progress](docs/screenshots/subjects.jpg)
+
+<details>
+<summary>Chapter table, goals, and exams</summary>
+
+![Syllabus table with collapsible subjects and chapter progress](docs/screenshots/syllabus.jpg)
+
+![Goals and Targets with progress bars and linked milestones](docs/screenshots/goals.jpg)
+
+![Exams view showing upcoming exams beside the calendar](docs/screenshots/exams.jpg)
+
+</details>
 
 ### Record a focus session
 
 Choose **Scheduled** to use the time left in a block, **Pomodoro** for cycles, or **Custom** for a different duration. The floating Windows timer keeps pause and resume controls visible while you work in another app.
 
-![Midnight theme with a scheduled Complex numbers timer and editable History entries](docs/screenshots/focus.jpg)
+![Focus Timer with a scheduled vectors session, timer controls, and today’s sessions](docs/screenshots/focus.jpg)
 
 If StudyFlow closes mid-session, resume from the saved checkpoint or keep the elapsed time. In **Focus Timer → History**, use **Log study time** or **Edit** to correct a record while leaving the linked task open.
 
@@ -44,14 +57,16 @@ If StudyFlow closes mid-session, resume from the saved checkpoint or keep the el
 
 Write Markdown and equations in **Notes**. Use **Split** to compare the source with the rendered page, or switch to **Read** to follow lesson links. Attach PDFs, annotate pages and use the Draw tab for handwritten work.
 
-![Notes in Split mode showing a chemistry example with a Markdown table and rendered concentration equations](docs/screenshots/notes.jpg)
+![Notes workspace with folders, an Atomic structure note, and rendered equations](docs/screenshots/notes.jpg)
 
 Review flashcards with **Again**, **Hard**, **Good** or **Easy**. **Retention Intelligence** estimates recall over the next 14 days and helps you schedule short reviews. Use timed **Practice Tests** to check weak topics.
 
 <details>
-<summary>See the recall forecast and deck breakdown</summary>
+<summary>See flashcards and practice tests</summary>
 
-![Flashcard recall forecast with a 14-day forgetting curve and deck-level review risks](docs/screenshots/flashcards.jpg)
+![Flashcards with deck retention, review status, and subject filters](docs/screenshots/flashcards.jpg)
+
+![Practice Tests with subject filters, attempts, and average score](docs/screenshots/practice.jpg)
 
 </details>
 
@@ -59,12 +74,12 @@ Review flashcards with **Again**, **Hard**, **Good** or **Easy**. **Retention In
 
 **Analytics** compares planned and recorded hours, breaks time down by subject and shows how long your focus sessions lasted. In **Achievements**, inspect the requirements for each tier, pin up to three awards and unlock titles and accessories for Pip.
 
-![Achievements showing a Bronze Deep Focus Craft medal and progress toward Silver](docs/screenshots/achievements.jpg)
+![Achievements collection showing medal tiers and the requirements for the first milestone](docs/screenshots/achievements.jpg)
 
 <details>
 <summary>See the weekly analytics report</summary>
 
-![Weekly analytics with 14 hours 40 minutes recorded, a subject breakdown and a distribution of session lengths](docs/screenshots/analytics.jpg)
+![Weekly analytics with planned and recorded hours, a subject breakdown, and a session length chart](docs/screenshots/analytics.jpg)
 
 </details>
 
@@ -75,7 +90,7 @@ Open **AI Assistant → Today** for the current session, upcoming work and verif
 <details>
 <summary>See Pip’s local Today view</summary>
 
-![Pip Today showing a Physics session with an Open recording button and 80 minutes of verified focus](docs/screenshots/pip.jpg)
+![Pip’s Today panel showing the current study session, planned time, and local study summary](docs/screenshots/pip.jpg)
 
 </details>
 
@@ -85,20 +100,13 @@ Under **Settings → Appearance**, try DM Sans, Plus Jakarta Sans or Lora. JetBr
 
 **Smart Accent** is off by default. Turn it on in Appearance to follow your current subject. A running or paused focus session takes priority, followed by the subject in view or the current study block. Your chosen accent appears when there’s no active subject. You can also change panel corners, increase text contrast and reduce motion.
 
-![Appearance in Midnight with Plus Jakarta Sans, Source Code Pro, 110% zoom and Smart Accent enabled](docs/screenshots/appearance.jpg)
+![Appearance settings with theme, accent colors, typography, and layout options](docs/screenshots/appearance.jpg)
 
 ### Back up and restore
 
 Open **Settings → Data & Backup** to back up now, open the backup folder or preview a restore. StudyFlow keeps the latest SQLite copy and up to seven earlier versions. It saves separate safety copies before an import, restore or update.
 
 To move your work, select **Export SQLite Database**. Keep the resulting `.studyflow.sqlite` file private. On the other PC, choose **Import SQLite Database**, compare the incoming record counts and confirm the replacement. Restoring replaces study records and rewards. Pip chat history and API keys stay on each device. JSON is available under **Other export options** for archiving.
-
-<details>
-<summary>See the backup and recovery controls</summary>
-
-![Data and Backup settings with automatic backups, verification status and SQLite export and import controls](docs/screenshots/backup.jpg)
-
-</details>
 
 ## Android companion
 
