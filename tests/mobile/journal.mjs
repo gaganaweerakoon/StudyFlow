@@ -90,3 +90,27 @@ test('claimed transfer IDs survive restores and stay out of portable backups',as
   await claimed.write(empty(),true);
   assert.deepEqual((await workspace()).data.lanClaims,['already-claimed']);
 });
+
+test('reviewing a phone file uses persisted field order and byte equality',async()=>{
+  const store=await workspace();
+  const file=new Blob(['same bytes'],{type:'text/plain'});
+  const draft={id:'n',title:'Note',subject:'',body:'',folder:'',assets:[{id:'f',file,name:'text.txt',ink:[]}],ink:[]};
+  const source={...store.data,notes:[draft]};
+  await store.write(source);
+  const {rev,pc}=store.journal();
+  const previous=globalThis.FileReader;
+  globalThis.FileReader=class {
+    async readAsDataURL(blob){
+      this.result='data:'+blob.type+';base64,'+Buffer.from(await blob.arrayBuffer()).toString('base64');
+      this.onload();
+    }
+  };
+  try{
+    const raw=await encodePhone((await workspace()).data);
+    const key='notes/n';
+    const plan={id:'note-plan',pcRev:4,phoneRev:rev,rows:[{id:key,key,options:['phone']}]};
+    await prepare(store,source,{raw,pc,phoneRev:rev,pcRev:4,reviewed:true,tx:'note-tx',
+      choices:{[key]:'phone'},planId:plan.id},false,()=>{},plan);
+    assert.equal((await workspace()).journal().stage.tx,'note-tx');
+  }finally{globalThis.FileReader=previous}
+});

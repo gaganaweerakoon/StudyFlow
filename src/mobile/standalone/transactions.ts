@@ -4,12 +4,15 @@ import {decodePhone,encodePhone,project} from './projection';
 import {backup,copies,type workspace} from './storage';
 import {freshJournal,recordChanges} from './journal';
 import type {Client,Plan} from './client';
-import type {Data} from './model';
+import {schema,type Data} from './model';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Reply=Awaited<ReturnType<Client['send']>>;
 export async function prepare(store:Store,source:Data,reply:Extract<Reply,{action:'prepare'}>,
   live:boolean,check:()=>void,plan?:Plan){
+  // Editors construct fields in UI order. Compare the same validated shape
+  // as IndexedDB and the decoded peer, including File versus Blob wrappers.
+  source=schema.parse(source);
   const {phoneRev:rev,tx,pc,raw,choices,planId,reviewed}=reply;
   const state=store.journal();
   if(!state.peer||state.pc!==pc||state.rev!==rev||state.receipt||state.baseline===tx)
