@@ -35,6 +35,7 @@ import { createServer } from 'vite';
 const [configFile, port, cacheDir] = process.argv.slice(2);
 const server = await createServer({
   configFile, cacheDir, mode: 'test',
+  ...(configFile==='vite.android.config.ts' ? {build:{outDir:'pilot-web'}} : {}),
   server: { host: '127.0.0.1', port: Number(port), strictPort: true },
 });
 await server.listen();
