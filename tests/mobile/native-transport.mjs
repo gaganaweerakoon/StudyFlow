@@ -80,7 +80,9 @@ try{
  }else if(process.env.HOST_ONLY){
    console.log('Verified native claim QR encoding and decoding.');
  }else{
-   assert.equal(adb('shell','getprop','ro.boot.qemu'),'1');
+   assert.ok(['ro.boot.qemu', 'ro.kernel.qemu'].some(property =>
+     adb('shell', 'getprop', property).toString().trim() === '1'
+   ), 'Run only on a disposable Android emulator');
    adb('shell','cmd','connectivity','airplane-mode','disable');
    adb('shell','svc','wifi','enable');
    await sleep(2500);
