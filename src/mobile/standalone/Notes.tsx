@@ -25,43 +25,71 @@ export function Paper({
   const [status, report] = useState(asset ? 'Opening PDF…' : '');
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ratio, size] = useState(0.77);
+  const file = asset?.file;
+  const [opened, setOpened] = useState<{ file: Blob; doc: PdfDocument }>();
   useEffect(() => {
-    if (!asset) return;
-    let closed = false,
-      doc: PdfDocument | undefined;
-    const paint = async () => {
-      const api = await import('../../vendor/pdf.min.mjs');
-      api.GlobalWorkerOptions.workerSrc = import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs';
-      const file: PdfDocument = await api.getDocument({
-        data: new Uint8Array(await asset.file.arrayBuffer()),
-        isEvalSupported: false,
-      }).promise;
-      if (closed) {
-        void file.destroy();
-        return;
-      }
-      doc = file;
-      const sheet = await doc.getPage(page);
-      const unit = sheet.getViewport({ scale: 1 });
-      const viewport = sheet.getViewport({ scale: Math.min(1400 / unit.width, 2000 / unit.height) });
-      const surface = canvas.current;
-      if (!surface || closed) return;
-      surface.width = viewport.width;
-      surface.height = viewport.height;
-      size(viewport.width / viewport.height);
-      pages(file.numPages);
-      await sheet.render({ canvasContext: surface.getContext('2d'), viewport }).promise;
-      if (!closed) report('');
+    if (!file) return;
+    let closed = false;
+    let loading: { promise: Promise<PdfDocument>; destroy(): Promise<void> } | undefined;
+    const release = () => {
+      void loading?.destroy().catch(() => {});
+      loading = undefined;
     };
+    setOpened(undefined);
+    turn(1);
+    pages(1);
+    scale(1);
+    draw(undefined);
     report('Opening PDF…');
-    paint().catch(() => {
+    async function open(source: Blob) {
+      const api = await import('../../vendor/pdf.min.mjs');
+      if (closed) return;
+      api.GlobalWorkerOptions.workerSrc = import.meta.env.BASE_URL + 'pdfjs/pdf.worker.min.mjs';
+      const data = new Uint8Array(await source.arrayBuffer());
+      if (closed) return;
+      const task = api.getDocument({ data, isEvalSupported: false });
+      loading = task;
+      const doc = await task.promise;
+      if (closed) return;
+      pages(doc.numPages);
+      setOpened({ file: source, doc });
+    }
+    open(file).catch(() => {
+      release();
       if (!closed) report('Cannot display this PDF. Try an unlocked file.');
     });
     return () => {
       closed = true;
-      void doc?.destroy();
+      release();
     };
-  }, [asset?.file, page]);
+  }, [file]);
+  useEffect(() => {
+    const surface = canvas.current;
+    if (!opened || opened.file !== file || !surface) return;
+    let cancelled = false;
+    let render: { cancel(): void } | undefined;
+    report('Opening PDF…');
+    draw(undefined);
+    opened.doc.getPage(page).then(async sheet => {
+      if (cancelled) return;
+      const unit = sheet.getViewport({ scale: 1 });
+      const viewport = sheet.getViewport({ scale: Math.min(1400 / unit.width, 2000 / unit.height) });
+      surface.width = viewport.width;
+      surface.height = viewport.height;
+      size(viewport.width / viewport.height);
+      const task = sheet.render({ canvasContext: surface.getContext('2d'), viewport });
+      render = task;
+      await task.promise;
+      if (!cancelled) report('');
+    }).catch(() => {
+      if (!cancelled) report('Cannot display this PDF. Try an unlocked file.');
+    });
+    return () => {
+      cancelled = true;
+      render?.cancel();
+      surface.width = surface.height = 0;
+    };
+  }, [file, opened, page]);
   const point = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
     const r = e.currentTarget.getBoundingClientRect();
     return [
