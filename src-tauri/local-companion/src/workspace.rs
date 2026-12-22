@@ -7,6 +7,7 @@ pub(super) struct Exchange {
     upload: String,
     generation: String,
     inbound: Option<String>,
+    received: Option<Instant>,
     outbound: String,
     response_id: String,
 }
@@ -15,6 +16,20 @@ const LIMIT:usize=48*1024*1024;
 const CHUNK:usize=256*1024;
 
 impl Companion {
+    // Serialize revocation and generation replacement with the short durable
+    // commit. No LAN request is issued while the SQLite transaction is open.
+    pub fn with_workspace<T>(&self, payload:&Value, commit:impl FnOnce()->Result<T,String>)->Result<T,String>{
+        let state=self.state.lock().map_err(|e|e.to_string())?;
+        let phone=state.identity.phone.as_ref().filter(|p|p.workspace).ok_or("Pairing revoked")?;
+        let x=&state.exchange;
+        if payload["peer"]!=STANDARD.encode(hash(phone.token_hash)) ||
+           payload["generation"]!=x.generation || x.inbound.is_none() ||
+           !x.received.is_some_and(|t| t.elapsed()<Duration::from_secs(3)) {
+            return Err("Session expired before save".into())
+        }
+        commit()
+    }
+
     pub fn workspace(&self, action:&str, payload:Value)->Result<Value,String>{
         let mut state=self.state.lock().map_err(|e|e.to_string())?;
         if action=="approve" {
@@ -97,7 +112,7 @@ impl Server {
                 }
                 if x.generation!=id || req["offset"]!=x.upload.len() || x.upload.len()+chunk.len()>LIMIT{return json!({"error":"Restart transfer"})}
                 x.upload.push_str(chunk);
-                if req["final"]==true { x.inbound=Some(std::mem::take(&mut x.upload)); }
+                if req["final"]==true { x.received=Some(Instant::now());x.inbound=Some(std::mem::take(&mut x.upload)); }
                 json!({"accepted":true})
             }
             Some("workspace_get") if req["generation"]==x.response_id && !x.response_id.is_empty()=>{
@@ -142,10 +157,16 @@ mod tests {
         call(&pc,json!({"key":key,"action":"workspace_ack"}));
         assert!(pc.status().unwrap()["lastSync"].is_null());
         data["packet"]=json!("Yg==");
-        pc.workspace("respond",data).unwrap();
+        assert_eq!(pc.with_workspace(&data,||Ok(7)).unwrap(),7);
+        let mut stale=data.clone();
+        stale["generation"]=json!(Uuid::new_v4().to_string());
+        assert!(pc.with_workspace::<()>(&stale,||panic!("stale commit")).is_err());
+        pc.workspace("respond",data.clone()).unwrap();
+        assert!(pc.with_workspace::<()>(&data,||panic!("replayed commit")).is_err());
         assert_eq!(call(&pc,json!({"key":key,"action":"workspace_get","generation":generation}))["chunk"],"Yg==");
         assert_eq!(call(&pc,json!({"key":key,"action":"workspace_revoke"}))["removed"],true);
         assert_eq!(call(&pc,ping)["revoked"],true);
+        assert!(pc.with_workspace::<()>(&data,||panic!("revoked commit")).is_err());
         std::fs::remove_file(path).unwrap();
     }
 }

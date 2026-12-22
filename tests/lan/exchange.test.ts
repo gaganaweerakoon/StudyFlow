@@ -298,3 +298,56 @@ test('real desktop packet path rejects legacy and commits one exact reviewed ver
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('failure before save, lost commit and delayed ack never advance an unconfirmed ancestor',async()=>{
+  const f=fixture();
+  await f.connect();
+  const prepare=await f.decide({'tasks/y':'phone','tasks/x':'pc'});
+  assert.equal(prepare.action,'prepare');
+  const {tx}=prepare;
+  f.stats.failSave=true;
+  await assert.rejects(f.send('ready',{tx}),/disk full/);
+  assert.equal(f.db.state.committed,undefined);
+  assert.equal(f.db.state.baseline,undefined);
+  assert.deepEqual(index(f.saved),index(raw(x)));
+  f.stats.failSave=false;
+  const review=await f.connect();
+  assert.equal(review.action,'review');
+  await assert.rejects(f.send('ready',{tx}));
+  const retry=await f.decide({'tasks/y':'phone','tasks/x':'pc'});
+  assert.equal(retry.action,'prepare');
+  const committed=await f.send('ready',{tx:retry.tx});
+  assert.equal(committed.action,'commit');
+  assert.equal(f.db.state.baseline,undefined);
+  assert.equal(f.stats.content,1);
+  assert.deepEqual(await f.connect(),committed);
+  await assert.rejects(f.send('ack',{tx,baseline:tx}));
+  assert.equal(f.db.state.baseline,undefined);
+  f.edit(raw({...x,title:'newer'},y));
+  // Phone has saved its receipt, but its ack never arrived before restart.
+  assert.equal((await f.send('hello',{receipt:retry.tx,baseline:retry.tx,phoneRev:2})).action,'snapshot');
+  assert.equal(f.db.state.baseline,retry.tx);
+  assert.equal(f.db.state.ancestor?.['tasks/x'].title,'First');
+  assert.equal(index(f.saved)['tasks/x'].title,'newer');
+  assert.equal(f.stats.content,1);
+});
+
+test('newer phone edits and PC edits while prepared invalidate stale results',async()=>{
+  const f=fixture();
+  await f.connect();
+  const p=await f.decide({'tasks/y':'phone'});
+  assert.equal(p.action,'prepare');
+  f.edit(raw({...x,title:'newer'}));
+  await assert.rejects(f.send('ready',{tx:p.tx}),/changed/);
+  assert.equal(f.stats.content,0);
+  await f.connect();
+  const next=await f.decide({'tasks/y':'phone'});
+  assert.equal(next.action,'prepare');
+  await f.send('ready',{tx:next.tx});
+  f.editPhone(raw({...y,title:'edited while offline'}));
+  const recovery=await f.connect();
+  assert.equal(recovery.action,'review');
+  assert.equal(f.db.state.baseline,undefined);
+  assert.equal(index(f.phone)['tasks/y'].title,'edited while offline');
+  assert.equal(index(f.saved)['tasks/y'].title,'Second');
+});

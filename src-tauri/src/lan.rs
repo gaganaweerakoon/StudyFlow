@@ -43,18 +43,16 @@ pub async fn local_companion(
                 if action=="lan_state" {
                     return store.lan_state(peer).map_err(|e|e.to_string())
                 }
-                store.lan_update(&update).map_err(|e|e.to_string())?;
+                companion.with_workspace(&update, || store.lan_update(&update).map_err(|e|e.to_string()))?;
                 Ok(Value::Null)
             }
             "safety_copy" => {
-                let current = companion.workspace("receive",Value::Null)?;
                 let expected = events.ok_or("Missing pairing")?;
-                if current.is_null() || current["peer"] != expected["peer"] || current["generation"] != expected["generation"] {
-                    return Err("Pairing changed".into());
-                }
+                let revision = expected["revision"].as_u64().ok_or("Missing reviewed revision")?;
+                companion.with_workspace(&expected, || Ok(()))?;
                 let database = app.state::<crate::WorkspaceDatabase>();
                 let dest=database.0.with_file_name(format!("before-lan-{}.sqlite",uuid::Uuid::new_v4()));
-                studyflow_storage::Storage::open(&database.0).and_then(|store|store.backup_verified(&dest)).map_err(|e|e.to_string())?;
+                studyflow_storage::Storage::open(&database.0).and_then(|store|store.lan_backup(&dest,revision)).map_err(|e|e.to_string())?;
                 Ok(Value::Null)
             }
             "approve" | "receive" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),

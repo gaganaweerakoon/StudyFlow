@@ -173,6 +173,35 @@ pub(super) fn record(
 }
 
 impl Storage {
+    /// Reopen the copy independently of the live connection. A quick_check
+    /// alone cannot establish that the copy contains the reviewed version.
+    pub fn lan_backup(&self, path: &Path, expected: u64) -> Result<(), StorageError> {
+        let source = self
+            .load(Document::Workspace)?
+            .ok_or(StorageError::InvalidDocument)?;
+        if source.revision != expected {
+            return Err(StorageError::Conflict);
+        }
+        self.backup_verified(path)?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|f| f.sync_all())
+            .map_err(|_| StorageError::InvalidDocument)?;
+        let copy = Self(Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?);
+        let check = copy
+            .load(Document::Workspace)?
+            .ok_or(StorageError::InvalidDocument)?;
+        if check.revision != expected || check.data != source.data || revision(&self.0)? != expected
+        {
+            return Err(StorageError::Conflict);
+        }
+        Ok(())
+    }
+
     pub fn lan_state(&self, peer: &str) -> Result<Value, StorageError> {
         let db = self.0.unchecked_transaction()?;
         let (id, rev, epoch): (String, u64, u64) = db.query_row(
@@ -300,6 +329,33 @@ mod tests {
         assert_eq!(
             reopened.load(Document::Workspace).unwrap().unwrap().data["tasks"][0]["id"],
             "a"
+        );
+    }
+
+    #[test]
+    fn verified_review_copy_remains_recoverable_after_later_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&dir.path().join("db")).unwrap();
+        let data = json!({"tasks":[{"id":"a","title":"before"}]});
+        db.save(Document::Workspace, 0, &data).unwrap();
+        let path = dir.path().join("before.sqlite");
+        assert!(db.lan_backup(&path, 0).is_err());
+        assert!(db
+            .lan_backup(&dir.path().join("unavailable/file"), 1)
+            .is_err());
+        db.lan_backup(&path, 1).unwrap();
+        db.save(Document::Workspace, 1, &json!({"tasks":[]}))
+            .unwrap();
+        assert!(db.lan_backup(&path, 2).is_err());
+        drop(db);
+        assert_eq!(
+            Storage::open(&path)
+                .unwrap()
+                .load(Document::Workspace)
+                .unwrap()
+                .unwrap()
+                .data,
+            data
         );
     }
 

@@ -38,6 +38,7 @@ async fn load_snapshot(
 
 #[tauri::command]
 async fn save_snapshot(
+    app: tauri::AppHandle,
     database: State<'_, WorkspaceDatabase>,
     document: Document,
     revision: u64,
@@ -46,9 +47,16 @@ async fn save_snapshot(
 ) -> Result<u64, String> {
     let path = database.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        Storage::open(&path)
-            .and_then(|mut storage| storage.save_with_lan(document, revision, &data, lan.as_ref()))
-            .map_err(|error| error.to_string())
+        let mut storage = Storage::open(&path).map_err(|error| error.to_string())?;
+        let mut save = || storage.save_with_lan(document, revision, &data, lan.as_ref())
+            .map_err(|error| error.to_string());
+        if let Some(update) = lan.as_ref().filter(|u| u["restore"] != true) {
+            let state = app.state::<crate::lan::LocalCompanion>();
+            let slot = state.0.lock().map_err(|e| e.to_string())?;
+            let companion = slot.as_ref().ok_or("Pairing expired")?;
+            return companion.with_workspace(update, save);
+        }
+        save()
     })
     .await
     .map_err(|error| error.to_string())?

@@ -147,7 +147,7 @@ function boundary(
       saved = source.snapshot;
       return { raw, journal };
     },
-    backup: () => native('safety_copy', binding),
+    backup: () => native('safety_copy', {...binding,revision:owner.journal.revision}),
     async persist(state, content) {
       const { revision, serial } = owner.journal;
       const update = { ...binding, revision, serial, state };
