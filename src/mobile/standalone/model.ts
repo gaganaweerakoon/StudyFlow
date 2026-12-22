@@ -127,6 +127,7 @@ export const schema = z
   .object({
     version: z.literal(1),
     preferences:preferences.optional(),
+    pinnedBadge:text.max(80).default(''),
     lan:z.object({peer:key,at:num,paused:z.boolean().optional(),pc:z.record(text,text),phone:z.record(text,text)}).optional(),
     theme: z.enum(themes),
     scale: num.min(0.9).max(1.6),
@@ -176,6 +177,7 @@ export type Check = z.infer<typeof check>;
 export function empty(): Data {
   return {
     version: 1,
+    pinnedBadge:'',
     theme: 'light',
     scale: 1,
     breakMinutes: 5,

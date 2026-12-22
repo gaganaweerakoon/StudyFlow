@@ -263,9 +263,9 @@ export function Analytics() {
   return (
     <>
       <div className="row">
-        {[7, 14, 30].map((n) => (
+        {[1, 7, 14, 30].map((n) => (
           <button key={n} aria-pressed={days === n} className="grow" onClick={() => span(n)}>
-            {n} days
+            {n===1?"Day":n+" days"}
           </button>
         ))}
       </div>
@@ -318,13 +318,24 @@ export function Analytics() {
           </>
         )}
       </section>
+      <details><summary>Patterns</summary>
+        {bars.some(b=>b.ms)?<p>Most focus · {pretty(bars.find(b=>b.ms===max)!.day)} · {duration(max)}</p>:<p>No focused days in this range.</p>}
+        <p>{bars.filter(b=>b.ms>0).length} active days · {duration(logs.reduce((n,l)=>n+l.ms,0)/days)} per day</p>
+        <p>Planned · {duration(data.tasks.filter(t=>t.time&&t.date>=start&&t.date<=end&&(!subject||t.subject===subject)).reduce((sum,t)=>sum+t.minutes*60000,0))}</p>
+      </details>
+      <details><summary>Results</summary>
+        {data.attempts.filter(a=>a.date>=start&&a.date<=end&&(!subject||a.subject===subject)).map(a=><p key={a.id}>{a.title} · {a.score}/{a.questions.length}</p>)}
+        {data.exams.filter(e=>e.grade&&e.date>=start&&e.date<=end&&(!subject||e.subject===subject)).map(e=><p key={e.id}>{e.title} · {e.grade}</p>)}
+        <small>Practice scores and graded exams in the selected period.</small>
+      </details>
       <Link to="History" icon={HistoryIcon} />
       <Link to="Achievements" icon={Award} />
     </>
   );
 }
 export function Achievements() {
-  const { data: d } = usePhone();
+  const { data: d,save } = usePhone();
+  const [earnedOnly,filter]=useState(false);
   const badges: [string, number, number][] = [
     ['First session', d.logs.length, 1],
     ['Five study days', new Set(d.logs.map((l) => l.date)).size, 5],
@@ -332,10 +343,16 @@ export function Achievements() {
     ['Ten tasks done', d.tasks.filter((t) => t.done).length, 10],
     ['Twenty reviews', Object.values(d.reviews).reduce((n, x) => n + x, 0), 20],
     ['First practice test', d.attempts.length, 1],
+    ['Syllabus explorer',d.subjects.flatMap(s=>s.topics).filter(t=>t.done).length,10],
+    ['Note keeper',d.notes.length,10],
+    ['Deck builder',d.cards.length,20],
+    ['Goal finisher',d.goals.filter(g=>g.milestones.length&&g.milestones.every(m=>m.done)).length,1],
+    ['Exam ready',d.attempts.filter(t=>t.questions.length===t.score).length,3],
   ];
   return (
     <>
-      {badges.map(([title, n, goal]) => (
+      <div className="row"><button aria-pressed={!earnedOnly} onClick={()=>filter(false)}>Collection</button><button aria-pressed={earnedOnly} onClick={()=>filter(true)}>Earned · {badges.filter(([,n,g])=>n>=g).length}</button></div>
+      {badges.filter(([,n,g])=>!earnedOnly||n>=g).map(([title, n, goal]) => (
         <section key={title}>
           <h2 className="row">
             <Award />
@@ -343,6 +360,7 @@ export function Achievements() {
           </h2>
           <progress value={n} max={goal} />
           <small>{n >= goal ? 'Earned' : n + ' / ' + goal}</small>
+          {n>=goal&&<button onClick={()=>save({pinnedBadge:d.pinnedBadge===title?'':title})}>{d.pinnedBadge===title?'Unpin':'Pin to Home'}</button>}
         </section>
       ))}
     </>

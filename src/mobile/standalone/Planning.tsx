@@ -92,6 +92,7 @@ export function Today() {
   const focusedMinutes = Math.floor(total / 60000);
   return (
     <>
+      {data.pinnedBadge && <small>★ {data.pinnedBadge}</small>}
       {data.preferences?.name && <h2>Welcome, {data.preferences.name}</h2>}
       {data.preferences?.streak && <small>Focus streak · {streak} days</small>}
       <section className="home-day"  aria-label="Today at a glance">

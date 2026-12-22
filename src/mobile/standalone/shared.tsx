@@ -8,6 +8,7 @@ export const titles = {
   Focus: 'Focus timer',
   Study: 'Study',
   Lab:'Study lab',
+  Find:'Search workspace',
   More: 'More',
   Tasks: 'Tasks',
   Goals: 'Goals',

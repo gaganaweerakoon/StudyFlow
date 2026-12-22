@@ -2,6 +2,7 @@ import { useEffect, useRef, type ComponentType } from 'react';
 import {
   Award,
   Calculator,
+  Search,
   BarChart3,
   BookOpen,
   CalendarDays,
@@ -29,6 +30,7 @@ const items: Array<[Route, string, Icon]> = [
   ['Focus', 'Focus', Timer],
 ];
 const destinations: Array<[Route, string, Icon]> = [
+  ['Find','Search workspace',Search],
   ['Plan', 'Planner', CalendarDays],
   ['Notes', 'Notes', NotebookPen],
   ['Subjects', 'Subjects', BookOpen],

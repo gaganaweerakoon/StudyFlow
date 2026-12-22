@@ -1,3 +1,4 @@
+import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -34,6 +35,7 @@ const screens = {
   Analytics,
   Achievements,
   Study: Hub,
+  Find: SearchWorkspace,
   Lab:lazy(()=>import('./StudyLab')),
   More: Hub,
   Settings,
@@ -185,6 +187,7 @@ function Shell({ store }: { store: Store }) {
     const refresh = () => tick(Date.now());
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') android();
+      if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!editor&&!menuOpen){e.preventDefault();go('Find')}
     };
     const resize = () => {
       const viewport = window.visualViewport;
