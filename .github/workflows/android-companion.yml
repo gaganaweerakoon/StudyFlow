@@ -6,7 +6,7 @@ on:
 
 # Cancel superseded builds when source files are committed in quick succession.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -150,4 +150,38 @@ jobs:
         with:
           name: studyflow-windows-preview
           path: out/windows/
+          retention-days: 7
+
+  native-pair:
+    needs: [package-preview, windows-preview]
+    if: always() && github.ref == 'refs/heads/integration/compact-lan' && needs.windows-preview.result == 'success'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: studyflow-windows-preview
+          path: pc
+      - uses: actions/download-artifact@v4
+        with:
+          name: studyflow-android-preview
+          path: phone
+      - name: Test packaged peers on the disposable Windows host
+        shell: pwsh
+        run: |
+          if ((Get-FileHash pc/studyflow.exe).Hash -ne (Get-Content pc/SHA256.txt)) { throw 'Windows hash mismatch' }
+          if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
+          npm install --prefix tests/mobile --no-save --ignore-scripts jsqr@1.4.0 pngjs@7.0.0
+          ./tests/mobile/windows-lan.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-pair-evidence
+          path: out/paired/
           retention-days: 7

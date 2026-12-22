@@ -1,12 +1,23 @@
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable Windows runner required' }
 New-Item -ItemType Directory -Force out/paired | Out-Null
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
-$env:WEBVIEW2_USER_DATA_FOLDER="$PWD/temporary-webview"
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'
+
 $desktop = Start-Process -FilePath "$PWD/pc/studyflow.exe" -PassThru
 Start-Sleep 15
+if ($desktop.HasExited) { throw "StudyFlow exited with code $($desktop.ExitCode)" }
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+$bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bitmap=New-Object Drawing.Bitmap $bounds.Width,$bounds.Height
+$graphics=[Drawing.Graphics]::FromImage($bitmap)
+$graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+$bitmap.Save("$PWD/out/paired/start.png",[Drawing.Imaging.ImageFormat]::Png)
+$graphics.Dispose()
+$bitmap.Dispose()
 node tests/mobile/paired.mjs desktop
-if ($LASTEXITCODE -ne 0) { throw 'Windows pairing surface unavailable' }
+$panel = $LASTEXITCODE
+if ($panel -ne 0) { Write-Warning 'Windows UI driver unavailable. Checking guest Android capability separately.' }
 $sdk=$env:ANDROID_HOME
 if (!$sdk) { $sdk=$env:ANDROID_SDK_ROOT }
 $env:PATH="$sdk/platform-tools;$sdk/emulator;$sdk/cmdline-tools/latest/bin;$env:PATH"
@@ -34,5 +45,6 @@ adb shell am start -W -n io.github.gaganaweerakoon.studyflow.mobilepreview4/io.g
 Start-Sleep 12
 $phonePid=(adb shell pidof io.github.gaganaweerakoon.studyflow.mobilepreview4).Trim()
 adb forward tcp:9223 "localabstract:webview_devtools_remote_$phonePid"
+if ($panel -ne 0) { throw 'Windows WebView unavailable' }
 node tests/mobile/paired.mjs pair
 if ($LASTEXITCODE -ne 0) { throw 'Native pair check failed' }

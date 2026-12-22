@@ -49,6 +49,7 @@ async function attach(port){
 }
 const desktop=await attach(9222);
 if(process.argv[2]==='desktop'){
+  if(await desktop.run("document.body.innerText.includes('Finish later')"))await desktop.click('Finish later');
   await desktop.shot('windows-home');
   await desktop.click('Open profile and settings');
   await desktop.click('Data & Backup');
