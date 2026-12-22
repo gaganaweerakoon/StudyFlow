@@ -32,6 +32,11 @@ adb install "$apk" | tee "$evidence/install.txt"
 adb shell am start -W -n "$pkg/$component" | tee "$evidence/cold-start.txt"
 grep -q '^Status: ok' "$evidence/cold-start.txt"
 [[ -n "$(adb shell pidof "$pkg" | tr -d '\r')" ]]
+if [[ "${QA_PERSISTENCE:-0}" = 1 ]]; then
+  pid=$(adb shell pidof "$pkg" | tr -d '\r')
+  adb forward tcp:9223 "localabstract:webview_devtools_remote_$pid"
+  QA_EVIDENCE="$evidence" node tests/mobile/setup-native.mjs
+fi
 tap() {
   local xml=$1 regex=$2 kind=${3:-}
   local coords
@@ -64,11 +69,6 @@ for i in $(seq 1 15); do
   if adb shell uiautomator dump /sdcard/studyflow-qa.xml >/dev/null &&
      adb exec-out cat /sdcard/studyflow-qa.xml > "$evidence/first-launch.xml" &&
      grep -Eq "$ready" "$evidence/first-launch.xml"; then break; fi
-  if tap "$evidence/first-launch.xml" 'Continue without pairing.*'; then
-    adb exec-out screencap -p > "$evidence/setup.png"
-  else
-    tap "$evidence/first-launch.xml" 'Skip for now' || true
-  fi
   if grep -Fq 'Pixel Launcher isn' "$evidence/first-launch.xml" && grep -Fq 'package="android"' "$evidence/first-launch.xml"; then
     echo 'Disposable Android emulator launcher is busy. Selecting Wait.'
     tap "$evidence/first-launch.xml" Wait || true
