@@ -83,6 +83,28 @@ try{
    assert.ok(['ro.boot.qemu', 'ro.kernel.qemu'].some(property =>
      adb('shell', 'getprop', property).toString().trim() === '1'
    ), 'Run only on a disposable Android emulator');
+   // Seed through the installed editor, independent of UIAutomator's
+   // ability to expose a WebView input or scroll its save button into view.
+   const title='QApersistence-'+Date.now();
+   phone=await open();
+   await phone.click('Tasks');
+   await phone.click('Add task');
+   await phone.wait("!!document.querySelector('main[data-page=Task]:not([hidden]) input')",'task editor');
+   await phone.run(`(()=>{
+     const e=document.querySelector('main[data-page=Task]:not([hidden]) input');
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(title)});
+     e.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);
+   await phone.click('Save task');
+   const persisted="document.body.innerText.includes("+JSON.stringify(title)+")";
+   await phone.wait(persisted,'saved task');
+   phone.close();
+   phone=await open();
+   await phone.click('Tasks');
+   await phone.wait(persisted,'same task after offline process restart');
+   await phone.shot('verified-local-task');
+   phone.close();
+   console.log('Offline synthetic task verified after Android force-stop');
    adb('shell','cmd','connectivity','airplane-mode','disable');
    adb('shell','svc','wifi','enable');
    await sleep(2500);
@@ -95,7 +117,8 @@ try{
    assert.ok(challenge===candidate.code,'Device identity');
    await call('approve',challenge);
    await confirmReview(phone);
-   assert.ok(safety&&hostData.tasks.some(t=>t.title.startsWith('QApersistence')),'Phone task');
+   assert.ok(safety,'Pre-merge safety copy');
+   assert.equal(hostData.tasks.filter(t=>t.title===title).length,1,'Exact saved phone task on PC');
    await phone.shot('android-lan');
    console.log('First merge and Android to Rust task passed');
    await phone.click('Tasks');
