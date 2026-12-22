@@ -4,6 +4,7 @@ pub mod restore;
 pub mod recovery;
 pub mod account;
 mod legacy;
+mod lan;
 #[cfg(feature = "native-note-candidate")]
 pub mod native_note_candidate;
 pub use legacy::read_legacy_backup;
@@ -108,6 +109,7 @@ impl Storage {
             1 => {}
             newer => return Err(StorageError::NewerSchema(newer)),
         }
+        lan::migrate(&migration)?;
         migration.commit()?;
         Ok(Self(connection))
     }
@@ -136,19 +138,49 @@ impl Storage {
         revision: u64,
         data: &Value,
     ) -> Result<u64, StorageError> {
+        self.save_with_lan(document, revision, data, None)
+    }
+
+    pub fn save_with_lan(
+        &mut self,
+        document: Document,
+        revision: u64,
+        data: &Value,
+        update: Option<&Value>,
+    ) -> Result<u64, StorageError> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let prior = if matches!(document, Document::Workspace) {
+            let prior: Option<String> = tx
+                .query_row(
+                    "SELECT data FROM documents WHERE name='workspace'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Some(
+                prior
+                    .map(|raw| serde_json::from_str::<Value>(&raw))
+                    .transpose()?
+                    .unwrap_or_default(),
+            )
+        } else {
+            None
+        };
         if !data.is_object() || revision >= (1_u64 << 53) - 1 {
             return Err(StorageError::InvalidDocument);
         }
         let encoded = serde_json::to_string(data)?;
         let next = revision + 1;
         let changed = if revision == 0 {
-            self.0.execute(
+            tx.execute(
                 "INSERT INTO documents (name, revision, data) VALUES (?1, ?2, ?3)
                  ON CONFLICT(name) DO NOTHING",
                 params![document.key(), next, encoded],
             )?
         } else {
-            self.0.execute(
+            tx.execute(
                 "UPDATE documents SET revision = ?2, data = ?3 WHERE name = ?1 AND revision = ?4",
                 params![document.key(), next, encoded, revision],
             )?
@@ -156,6 +188,10 @@ impl Storage {
         if changed != 1 {
             return Err(StorageError::Conflict);
         }
+        if let Some(before) = prior {
+            lan::record(&tx, &before, data, next, update)?;
+        }
+        tx.commit()?;
         Ok(next)
     }
 }

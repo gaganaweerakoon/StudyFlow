@@ -199,6 +199,15 @@ pub fn status(root: &Path) -> Result<Value> {
 fn stage(db: &Storage, dir: &Path) -> Result<(NamedTempFile, Checked)> {
     let tmp = NamedTempFile::new_in(dir)?;
     db.backup_verified(tmp.path())?;
+    // A portable backup must never carry a live peer binding, a previously
+    // approved transaction, or content still awaiting the user's decision.
+    Connection::open(tmp.path())?.execute_batch(
+        "PRAGMA trusted_schema=OFF;
+         PRAGMA secure_delete=ON;
+         DROP TABLE IF EXISTS lan_peers;
+         DROP TABLE IF EXISTS lan_changes;
+         DROP TABLE IF EXISTS lan_identity;"
+    )?;
     tmp.as_file().sync_all()?;
     let info = checked(tmp.path())?;
     Ok((tmp, info))
@@ -303,6 +312,24 @@ mod tests {
     fn sample(n: i32) -> Value {
         json!({"subjects":[{"id":"chem","name":"Chemistry"}],"tasks":[{"id":"day1","subjectId":"chem","title":"Chemical Kinetics – Day 01","status":"todo"}],"preferences":{"name":"QA"},"notes":[{"id":"n","content":"රසායන විද්‍යාව"}],"sessions":[{"id":"event","date":"2026-11-30","startHour":9,"durationHours":1}],"goals":[{"id":"g"}],"focusHistory":[{"id":"record","taskId":"day1","completedAt":"2026-11-30","durationMinutes":150}],"xpPoints":n,"achievements":{"pinned":["desk"]}})
     }
+    #[test]
+    fn portable_copy_does_not_restore_authority_or_pending_peer_content() {
+        let temp = tempfile::tempdir().unwrap();
+        let live = temp.path().join("live.sqlite");
+        let mut db = Storage::open(&live).unwrap();
+        db.save(Document::Workspace, 0, &sample(1)).unwrap();
+        db.lan_update(&json!({"peer":"pair","revision":1,"serial":0,
+            "state":{"commit":"synthetic-pending-receipt"}})).unwrap();
+        let backup = save(&live, temp.path(), 1, "backup").unwrap();
+        let copy = Storage::open(&backup).unwrap();
+        let original = db.lan_state("pair").unwrap();
+        let restored = copy.lan_state("pair").unwrap();
+        assert_ne!(original["pc"],restored["pc"]);
+        assert_eq!(restored["state"],json!({}));
+        assert_eq!(copy.load(Document::Workspace).unwrap().unwrap().data,sample(1));
+        assert_eq!(original["serial"],1);
+    }
+
     #[test]
     fn reopening_an_idle_clock_does_not_evict_distinct_history() {
         let temp = tempfile::tempdir().unwrap();

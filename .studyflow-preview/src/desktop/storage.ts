@@ -33,6 +33,14 @@ export function loadSnapshot<T>(document: SnapshotDocument) {
   return invoke<StoredSnapshot<T> | null>('load_snapshot', { document });
 }
 
+// Keep receipt metadata out of saved documents, backups and ordinary saves.
+const lanWrites = new WeakMap<object, object>();
+export function withLanWrite<T extends object>(snapshot:T, metadata:object) {
+  const write = {...snapshot};
+  lanWrites.set(write, metadata);
+  return write;
+}
+
 export function snapshotWriter<T>(
   document: SnapshotDocument,
   revision: number,
@@ -41,7 +49,7 @@ export function snapshotWriter<T>(
 ) {
   const loadImpl = ops?.load ?? ((doc: SnapshotDocument) => loadSnapshot<T>(doc));
   const saveImpl = ops?.save ?? ((doc: SnapshotDocument, rev: number, data: T) =>
-    invoke<number>('save_snapshot', { document: doc, revision: rev, data }));
+    invoke<number>('save_snapshot', { document: doc, revision: rev, data, lan: lanWrites.get(data as object) }));
 
   // Strictly exclusive to ordinary save(data) / flush(). saveExact never reads, writes, clears, or replaces this slot.
   let pending: { data: T } | undefined;

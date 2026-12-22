@@ -42,11 +42,12 @@ async fn save_snapshot(
     document: Document,
     revision: u64,
     data: Value,
+    lan: Option<Value>,
 ) -> Result<u64, String> {
     let path = database.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         Storage::open(&path)
-            .and_then(|mut storage| storage.save(document, revision, &data))
+            .and_then(|mut storage| storage.save_with_lan(document, revision, &data, lan.as_ref()))
             .map_err(|error| error.to_string())
     })
     .await

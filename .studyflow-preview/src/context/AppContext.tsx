@@ -90,7 +90,7 @@ import {
   INITIAL_XP_POINTS,
   THEME_OPTIONS,
 } from '../data/mockData';
-import { ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
+import { withLanWrite, ExactWriteBlockedError, type StoredSnapshot } from '../desktop/storage';
 import { calendarMoveMatches, type CalendarMovePlan } from '../assistant/calendarMoveProposal';
 import { goalTaskLinkMatches, type GoalTaskLinkPlan } from '../assistant/goalTaskLinkProposal';
 import { planCompanionFocusSwitch, readCompanionSwitchRequest } from '../companion/focusSwitch';
@@ -3845,7 +3845,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       taskWorkspaceReplacingRef.current = true;
       taskWorkspaceEpochRef.current += 1;
       try {
-        return await exactWriter.saveExact(next);
+        return await exactWriter.saveExact(withLanWrite(next,{restore:true}));
       } catch (error) {
         if (!exactWriter.isFenced?.()) {
           taskWorkspaceReplacingRef.current = false;
@@ -3867,7 +3867,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       workspaceReplacementRef.current = true;
       try {
         if(commit) await commit(replacement);
-        else if (exactWriter) await exactWriter.saveExact(replacement);
+        else if (exactWriter) await exactWriter.saveExact(withLanWrite(replacement,{restore:true}));
         else await workspace.writer.save(replacement);
       } catch (error) {
         taskWorkspaceReplacingRef.current = false;
