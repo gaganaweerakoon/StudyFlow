@@ -67,6 +67,10 @@ jobs:
           path: out/android/
           if-no-files-found: error
           retention-days: 7
+      - name: Compile disposable native companion for Android transport QA
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion --example lan_fixture
+          npm install --prefix tests/mobile --no-save --ignore-scripts jsqr@1.4.0 @resvg/resvg-js@2.6.2
       - name: Enable KVM for a disposable Android emulator
         shell: bash
         run: |
@@ -90,6 +94,7 @@ jobs:
           script: |
             QA_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" QA_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tests/mobile/native-quickcheck.sh out/android/StudyFlow-Mobile-debug.apk out/android-qa
             node tests/mobile/settings-native.mjs
+            QA_EVIDENCE=out/android-qa node --import tsx tests/mobile/native-transport.mjs
       - name: Require actual native run evidence
         run: |
           test -s out/android-qa/install.txt
