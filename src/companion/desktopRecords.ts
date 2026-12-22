@@ -149,7 +149,7 @@ function metadata<K extends keyof typeof fields>(k: K, row: unknown) {
   const value = (row as { sync?: unknown }).sync ?? {};
   return fields[k].parse(value) as z.output<(typeof fields)[K]>;
 }
-function extra(sync: object) {
+function extra(sync: Record<string, unknown>) {
   return Object.values(sync).some((v) => v !== undefined) ? { sync } : {};
 }
 const extras = (item: unknown) => (item ?? {}) as Extras;
