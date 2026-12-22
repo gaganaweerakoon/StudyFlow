@@ -35,7 +35,7 @@ export default function StudyLab(){
      {math&&operation==='equivalence'&&<label>Compare with<input value={expected} onChange={e=>compare(e.target.value)}/></label>}
      {math&&input.includes('$')&&<Body n={{...note,body:input}}/>}
      <button className="primary" disabled={busy||!input.trim()} onClick={run}>{busy?'Running…':'Run'}</button>
-     {result&&<pre style={{whiteSpace:'pre-wrap'}} role="status">{result}</pre>}
+     {result&&<pre role="status">{result}</pre>}
    </>}
    <button disabled={busy||(board?!ink.length:!input.trim())} onClick={()=>{save({notes:put(data.notes,note)});go('Read',note.id)}}>Save to Notes</button>
  </>

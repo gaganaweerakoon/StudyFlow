@@ -2,8 +2,8 @@ import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
-import { PhoneNavigation } from './PhoneNavigation';
+import { Timer, ArrowLeft, CalendarDays, MessagesSquare, Sparkles } from 'lucide-react';
+import { PhoneNavigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
@@ -14,7 +14,6 @@ import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { usePhoneReminders } from './reminders';
-import logo from '../../../android/web/studyflow-icon.svg';
 import './phone.css';
 
 const Notes = lazy(() => import('./Notes'));
@@ -165,8 +164,7 @@ function Shell({ store }: { store: Store }) {
   handle.current = leave;
   const root = stack.length === 1;
   const pipPage = page === 'Pip' || page === 'Chat';
-  const showBanner = page === 'Today' || page === 'Focus' || pipPage;
-  const BannerIcon = pipPage ? MessagesSquare : page === 'Focus' ? Timer : House;
+  const BannerIcon = pipPage ? MessagesSquare : pageIcon(page);
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -264,27 +262,26 @@ function Shell({ store }: { store: Store }) {
       data-large={data.scale >= 1.3}
       data-theme={data.theme}
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
-      style={{ fontSize: data.scale * (prefs.density==='Compact'?.875:1) + 'rem',fontFamily:font,
+      style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
         ...(accent?{'--primary':accent,'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
-      <div className={showBanner ? 'top phone-banner' : 'top'}>
+      <div className="top phone-banner">
         {!root && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
-        {root && !showBanner && <img alt="" src={logo} width={29} />}
         <div className="phone-banner-title grow">
           {page === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
           <strong>{page === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[page]}</strong>
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
-        {showBanner && <div className="phone-banner-decoration" aria-hidden="true">
+        <div className="phone-banner-decoration" aria-hidden="true">
           <Sparkles className="phone-banner-sparkles" />
           <span className="phone-banner-tile"><BannerIcon /></span>
-        </div>}
+        </div>
       </div>
       {status && status !== 'Saving…' && (
         <div role="alert">

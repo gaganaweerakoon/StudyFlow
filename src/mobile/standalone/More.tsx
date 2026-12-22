@@ -249,12 +249,14 @@ export function Pip() {
   const { data, entry, save, go, back } = usePhone();
   const [text, set] = useState('');
   const last = useRef<HTMLDivElement>(null);
+  const historyPanel = useRef<HTMLDetailsElement>(null);
   const chat = data.chats.find((c) => c.id === entry.id);
   useEffect(() => {
     if (chat?.messages.length && !last.current?.closest('main')?.hidden)
       last.current?.scrollIntoView({ block: 'end' });
   }, [chat?.messages.length]);
   function start() {
+    if (historyPanel.current) historyPanel.current.open = false;
     const c = { id: id(), title: 'New conversation', messages: [] };
     save({ chats: [c, ...data.chats] });
     go('Chat', c.id);
@@ -304,16 +306,18 @@ export function Pip() {
   return (
     <div className="phone-pip">
       <div className="pip-tools">
-        <details>
+        <details ref={historyPanel}>
           <summary aria-label="Chat history"><History size={17} /></summary>
           <div className="pip-history-panel">
-            <button className="primary" onClick={start}><Plus size={17} /> New conversation</button>
             <List
               items={data.chats}
               empty="No conversations yet."
               render={(conversation) => (
-                <button key={conversation.id} onClick={() => go('Chat', conversation.id)}>
-                  {conversation.title}<ChevronRight size={16} />
+                <button key={conversation.id} onClick={() => {
+                  if (historyPanel.current) historyPanel.current.open = false;
+                  go('Chat', conversation.id);
+                }}>
+                  <span>{conversation.title}</span><ChevronRight size={16} />
                 </button>
               )}
             />

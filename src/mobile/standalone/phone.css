@@ -646,7 +646,7 @@ body:has(.phone),
   background: var(--primary);
   border: 0;
 }
-.phone:is([data-theme='dark'], [data-theme='midnight'], [data-theme='ocean'], [data-theme='ember']) {
+.phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) {
   --tint: #28264e;
   --ink: #c5beff;
 }
@@ -1138,7 +1138,7 @@ body:has(.phone),
 .phone[data-density=Compact] :is(section,form,.content,.editor) { gap:.6em }
 .phone[data-density=Compact] .content { padding:10px 12px calc(14px + env(safe-area-inset-bottom)) }
 .phone[data-density=Compact] :is(section,.link,.stats) { padding:.72em }
-.phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em; min-height:48px }
+.phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em }
 .phone[data-density=Compact] :is(label,small) { font-size:.92em; line-height:1.5 }
 .phone[data-density=Compact] label :is(input,select,textarea) { font-size:1.08em }
 .phone[data-density=Compact] nav.phone-navigation { padding:1px 4px max(env(safe-area-inset-bottom),2px) }
@@ -1146,7 +1146,42 @@ body:has(.phone),
 .phone[data-density=Compact] button svg.lucide { width:18px; height:18px }
 .phone[data-density=Compact] .phone-nav-icon { height:22px; width:36px }
 .phone [data-page=Settings] input[type=checkbox] { flex:none; width:48px; appearance:auto; accent-color:var(--primary) }
-.phone [data-page=Settings] summary { cursor:pointer; display:flex; align-items:center; text-decoration:underline }
+/* Keep the compact history icon independent of full-width disclosures. */
+.phone main details:not(.pip-tools details) > summary {
+  position: relative;
+  display: block;
+  padding-inline-end: 2.4em;
+  list-style: none;
+}
+.phone main details:not(.pip-tools details) > summary::-webkit-details-marker { display: none }
+.phone main details:not(.pip-tools details) > summary::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - .4em) 1em auto auto;
+  width: .55em;
+  height: .55em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.phone main details[open]:not(.pip-tools details) > summary {
+  background: var(--tint);
+  color: var(--ink);
+  margin-bottom: .6em;
+}
+.phone main details[open]:not(.pip-tools details) > summary::after {
+  transform: translateY(.25em) rotate(225deg);
+}
+.phone main details[open]:not(.pip-tools details) > * + * { margin-top: .55em }
+.phone main details > button { width: 100% }
+.phone main pre[role=status], .phone main p[role=status]:not(:empty) {
+  padding: .85em;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.phone main pre[role=status] { font: .94em/1.55 var(--font-mono); white-space: pre-wrap }
 .phone[data-density=Compact] .top .plain { margin-left:-6px; padding:4px }
 .phone [data-page=Settings] label.row:has(input[type=checkbox]) {
   min-height:48px;
@@ -1167,3 +1202,20 @@ body:has(.phone),
 .phone[data-density=Compact] main[data-page=Settings] h2 { font-size:1.24em }
 .phone .online-review { max-height:45vh; overflow:auto; padding-inline:10px }
 .phone .online-review :is(pre,p) { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.94em }
+.phone .pip-tools details:not([open]) .pip-history-panel { display: none }
+.phone .pip-tools details[open] { flex: 1 }
+.phone .pip-tools details[open] summary { background: var(--tint); color: var(--ink) }
+.phone .pip-history-panel button { flex-wrap: nowrap }
+.phone .pip-history-panel button svg { flex: none }
+.phone > .row[role=status] {
+  padding: .5em 1em;
+  background: var(--tint);
+  color: var(--ink);
+}
+.phone .phone-save-status:not(:empty) {
+  right: 1em;
+  padding: .2em .45em;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}

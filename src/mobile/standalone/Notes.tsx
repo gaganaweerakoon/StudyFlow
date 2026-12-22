@@ -243,6 +243,10 @@ export default function Notes() {
     [drawing, pad] = useState(false),
     [error, report] = useState('');
   const body = useRef<HTMLTextAreaElement>(null);
+  const drawingToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (drawing) drawingToggle.current?.scrollIntoView({ block: 'start' });
+  }, [drawing]);
   const old = data.notes.find((n) => n.id === entry.id);
   function open(n?: Note) {
     if (data.draft && data.draft.id !== n?.id) {
@@ -332,7 +336,7 @@ export default function Notes() {
           <input value={n.folder} onChange={(e) => patch({ folder: e.target.value })} />
         </label>
         <SubjectSelect value={n.subject} onChange={(subject) => patch({ subject })} />
-        <button onClick={() => pad(!drawing)}>{drawing ? 'Close drawing' : 'Drawing'}</button>
+        <button ref={drawingToggle} aria-expanded={drawing} onClick={() => pad(!drawing)}>{drawing ? 'Close drawing' : 'Drawing'}</button>
         {drawing && <Paper ink={n.ink} change={(ink) => patch({ ink })} />}
         <label>
           Attach a PDF, image or text file
