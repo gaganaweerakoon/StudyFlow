@@ -1,3 +1,4 @@
+import { watchClock } from './clock';
 import { Welcome } from './Welcome';
 import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
@@ -211,7 +212,6 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     const widget = () => {
       if (!document.querySelector('[data-dirty="true"]')) go('Focus');
     };
-    const refresh = () => tick(Date.now());
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') android();
       if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!editor&&!menuOpen){e.preventDefault();go('Find')}
@@ -227,20 +227,16 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     Object.assign(window, { studyFlowBack: android });
     window.addEventListener('studyflow-open-focus', widget);
     window.addEventListener('keydown', escape);
-    document.addEventListener('visibilitychange', refresh);
     window.visualViewport?.addEventListener('resize', resize);
     resize();
     return () => {
-      document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('keydown', escape);
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('studyflow-open-focus', widget);
     };
   }, []);
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), active ? 1000 : 30000);
-    return () => clearInterval(timer);
-  }, [active]);
+  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick),
+    [active?.mode, active?.since]);
   useEffect(() => {
     const now = Date.now();
     const savedTimer = durable.timer;
