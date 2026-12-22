@@ -1,5 +1,14 @@
 # Android update distribution
 
+## Direct channel
+
+The release variant uses the separate application ID `io.github.gaganaweerakoon.studyflow.direct`. Install once, export a JSON backup from the preview and review the import in the new app. Keep the old app installed until the data has been verified. The two applications have independent private storage.
+
+Use the Android sealed preview workflow with the direct input enabled. A repository owner provisions ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD and ANDROID_KEY_PASSWORD in Actions secrets. Retain an independent private backup. Never substitute an ephemeral key. Increment versionCode for each subsequent release. Publish the verified StudyFlow-Android.apk as a GitHub prerelease tagged android-v followed by its numeric versionCode, keeping the Windows release latest. The feed checks the 40 most recent releases. Downloads use the fixed repository and validate the GitHub asset digest, package, version and installed signer. Android requires user consent to install. Optional checks occur on launch or reconnect.
+
+## Legacy Play channel
+
+
 Regular installations have no feed by default. The Android workflows build preview artifacts only. A branch or a CI artifact is insufficient. No background polling is enabled.
 
 1. Register each supported package with Google Play, including a distinct preview listing if preview updates are needed. Use compatible signing keys for successive installs. Ephemeral CI debug signatures cannot upgrade via Play. Leave those builds unconfigured. Publish a compatible bundle to the intended track and wait for availability before updating its metadata.

@@ -331,6 +331,9 @@ class MainActivity : Activity() {
                 webChromeClient = documents
                 addJavascriptInterface(documents!!, "PhoneFiles")
                 addJavascriptInterface(AndroidUpdates(), "AndroidUpdates")
+                if (!BuildConfig.DEBUG && packageName.endsWith(".direct")) {
+                    addJavascriptInterface(DirectUpdates(this@MainActivity, this@MainActivity::emit), "DirectUpdates")
+                }
             }
             addJavascriptInterface(AlarmBridge(this@MainActivity), "StudyFlowAlarms")
             addJavascriptInterface(UsageBridge(), "StudyFlowUsage")
