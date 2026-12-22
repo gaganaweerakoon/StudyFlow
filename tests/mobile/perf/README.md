@@ -43,3 +43,22 @@ renderer PSS, idle CPU and wakeups, active/paused/locked focus, typing, saves,
 large PDF turns, list scrolling and repeated route changes. Use physical phones
 for battery. Repeat after integration and check recovery, native pairing, Back,
 TalkBack, keyboard, alarms and widget state before accepting any device target.
+
+## Offline recovery
+
+Run `node tests/mobile/perf/restart.mjs` with the loopback server above.
+It crashes a disposable Chromium renderer, injects a quota error after a
+draft put, reopens the persistent profile and checks explicit discard.
+
+For a fresh, unlocked Android emulator, turn on airplane mode and turn off
+Wi-Fi before testing. Install adb and aapt on PATH. Use the standalone debug
+APK and Node 24. The runner refuses an existing install and leaves the new
+profile in place for inspection. Capture stdout with the APK revision.
+
+```sh
+ANDROID_SERIAL=emulator-5554 node tests/mobile/perf/emulator.mjs android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The emulator test requires CDP Page.crash support. A missing recovery screen
+fails the test. Launch logs include host and debugger overhead. Verify enabled
+system alarms, physical storage pressure and upgrades separately.

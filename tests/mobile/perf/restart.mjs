@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { populate, probe, validate } from './recovery.mjs';
+import { origin } from './fixture.mjs';
+const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+const profile = await mkdtemp('android/build/recovery-');
+let context;
+async function launch() {
+  context = await chromium.launchPersistentContext(profile, {
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium', viewport: { width: 360, height: 740 },
+  });
+  await context.route('**/*', route =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await context.addInitScript(() => {
+    window.StudyFlowLan = { request(id) {
+      dispatchEvent(new CustomEvent('studyflow-workspace', { detail: { id } }));
+    } };
+    window.StudyFlowAlarms = { status: () => '{}', replace: raw => { window.schedule = raw; return 0; } };
+  });
+  return open();
+}
+async function open() {
+  const page = await context.newPage();
+  await page.goto(origin);
+  await page.waitForSelector('#intro, .home-day');
+  return page;
+}
+try {
+  let page = await launch();
+  await page.evaluate(populate);
+  const initial = await page.evaluate(probe);
+  validate(initial);
+  const check = async () => {
+    await page.waitForSelector('.home-day');
+    await page.waitForFunction(() => window.schedule === '[]');
+    assert.deepEqual(await page.evaluate(probe), initial);
+  };
+  const session = await context.newCDPSession(page);
+  const crashed = page.waitForEvent('crash');
+  session.send('Page.crash').catch(() => {});
+  await crashed;
+  await page.close();
+  page = await open();
+  await check();
+  console.log('Unpaired renderer crash and reopen preserved confirmed state.');
+  const click = name => page.getByRole('button', { name, exact: true }).first().click();
+  await click('More');
+  await click('Notes');
+  await click('Resume draft · Untitled');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (key === 'revision') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await page.locator('textarea.writing').fill('uncommitted');
+  await page.getByText(/Not saved/).waitFor();
+  assert.deepEqual(await page.evaluate(probe), initial);
+  await context.close();
+  page = await launch();
+  await check();
+  console.log('Interrupted draft commit showed failure. Persistent restart retained the last confirmed state.');
+  await click('More');
+  await click('Notes');
+  await click('Resume draft · Untitled');
+  page.once('dialog', dialog => dialog.accept());
+  await click('Discard draft');
+  await page.waitForSelector('main[data-page=Notes]:visible');
+  await page.waitForFunction(() => document.querySelector('.phone-save-status')?.textContent === '');
+  await page.reload();
+  await click('More');
+  await click('Notes');
+  await page.getByText('New note', { exact: true }).waitFor();
+  assert.equal(await page.getByText(/Resume draft/).count(), 0);
+  console.log('Discard survived reload.');
+} finally {
+  await context?.close();
+  await rm(profile, { recursive: true, force: true });
+}
