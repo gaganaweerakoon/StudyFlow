@@ -1,0 +1,38 @@
+$ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable Windows runner required' }
+New-Item -ItemType Directory -Force out/paired | Out-Null
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
+$env:WEBVIEW2_USER_DATA_FOLDER="$PWD/temporary-webview"
+$desktop = Start-Process -FilePath "$PWD/pc/studyflow.exe" -PassThru
+Start-Sleep 15
+node tests/mobile/paired.mjs desktop
+if ($LASTEXITCODE -ne 0) { throw 'Windows pairing surface unavailable' }
+$sdk=$env:ANDROID_HOME
+if (!$sdk) { $sdk=$env:ANDROID_SDK_ROOT }
+$env:PATH="$sdk/platform-tools;$sdk/emulator;$sdk/cmdline-tools/latest/bin;$env:PATH"
+$img='system-images;android-35;google_apis;x86_64'
+sdkmanager.bat --install emulator platform-tools $img
+if ($LASTEXITCODE -ne 0) { throw 'Cannot install Android image' }
+'no' | avdmanager.bat create avd -n LAN -k $img -d pixel_4 --force
+if ($LASTEXITCODE -ne 0) { throw 'Cannot create AVD' }
+$accel='auto'
+& "$sdk/emulator/emulator.exe" -accel-check
+if ($LASTEXITCODE -ne 0) { $accel='off' }
+$emu = Start-Process "$sdk/emulator/emulator.exe" -ArgumentList @('-avd','LAN','-no-window','-no-audio','-no-snapshot','-no-boot-anim','-gpu','swiftshader_indirect','-memory','2048','-cores','2','-accel',$accel) -PassThru -RedirectStandardOutput "$PWD/out/emulator.log" -RedirectStandardError "$PWD/out/emulator.err"
+for ($i=0;$i -lt 100;$i++){
+  Start-Sleep 10
+  if ($emu.HasExited) { Get-Content out/emulator.log,out/emulator.err | Select-Object -Last 25; throw 'Emulator exited' }
+  $boot = adb shell getprop sys.boot_completed 2>$null
+  if ($boot -eq '1') { break }
+  if ($i % 6 -eq 0) { Write-Host "Waiting for guest Android boot ($i)" }
+}
+if ($boot -ne '1') { throw 'Android did not boot in the Windows VM' }
+adb shell input keyevent 82
+adb install phone/StudyFlow-Mobile-debug.apk
+if ($LASTEXITCODE -ne 0) { throw 'Phone install failed' }
+adb shell am start -W -n io.github.gaganaweerakoon.studyflow.mobilepreview4/io.github.gaganaweerakoon.studyflow.MainActivity
+Start-Sleep 12
+$phonePid=(adb shell pidof io.github.gaganaweerakoon.studyflow.mobilepreview4).Trim()
+adb forward tcp:9223 "localabstract:webview_devtools_remote_$phonePid"
+node tests/mobile/paired.mjs pair
+if ($LASTEXITCODE -ne 0) { throw 'Native pair check failed' }
