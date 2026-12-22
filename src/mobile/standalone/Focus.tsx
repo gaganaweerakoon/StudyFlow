@@ -259,6 +259,7 @@ export function Analytics() {
     const entries = logs.filter((l) => l.date === day);
     return { day, entries, ms: entries.reduce((n, l) => n + l.ms, 0) };
   });
+  const activeDays = bars.filter(b => b.ms > 0).length;
   const max = Math.max(1, ...bars.map((b) => b.ms));
   return (
     <>
@@ -320,7 +321,7 @@ export function Analytics() {
       </section>
       <details><summary>Patterns</summary>
         {bars.some(b=>b.ms)?<p>Most focus · {pretty(bars.find(b=>b.ms===max)!.day)} · {duration(max)}</p>:<p>No focused days in this range.</p>}
-        <p>{bars.filter(b=>b.ms>0).length} active days · {duration(logs.reduce((n,l)=>n+l.ms,0)/days)} per day</p>
+        <p>{activeDays} active {activeDays === 1 ? 'day' : 'days'} · {duration(logs.reduce((n,l)=>n+l.ms,0)/days)} per day</p>
         <p>Planned · {duration(data.tasks.filter(t=>t.time&&t.date>=start&&t.date<=end&&(!subject||t.subject===subject)).reduce((sum,t)=>sum+t.minutes*60000,0))}</p>
       </details>
       <details><summary>Results</summary>

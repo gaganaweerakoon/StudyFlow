@@ -66,11 +66,11 @@ export function PhoneApp() {
   }, []);
   if (!store)
     return (
-      <div className="phone">
+      <div className="phone phone-start" data-theme="light">
         {failed ? (
           <section role="alert">
-            Could not open phone storage. Existing data was left intact. Allow site storage and check
-            free space.<button onClick={() => location.reload()}>Retry</button>
+            <h2>Storage unavailable</h2>
+            <p>Existing data was left intact. Allow site storage and check free space.</p><button onClick={() => location.reload()}>Retry</button>
           </section>
         ) : (
           <p role="status">Opening StudyFlow…</p>
@@ -79,6 +79,15 @@ export function PhoneApp() {
     );
   return <Shell store={store} />;
 }
+// Choose the higher-contrast foreground for a custom or subject accent.
+function accentText(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+}
+
 function Shell({ store }: { store: Store }) {
   const [data, set] = useState(store.data),
     [date, selectDate] = useState(today);
@@ -184,7 +193,13 @@ function Shell({ store }: { store: Store }) {
     };
     const refresh = () => tick(Date.now());
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') android();
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
+        if (document.activeElement?.matches("input, textarea, select")) {
+          (document.activeElement as HTMLElement).blur();
+          return;
+        }
+        android();
+      }
       if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!editor&&!menuOpen){e.preventDefault();go('Find')}
     };
     const resize = () => {
@@ -264,7 +279,7 @@ function Shell({ store }: { store: Store }) {
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
       style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
-        ...(accent?{'--primary':accent,'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
+        ...(accent?{'--primary':accent,'--on-primary':accentText(accent),'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
       <div className="top phone-banner">
         {!root && (
@@ -284,12 +299,12 @@ function Shell({ store }: { store: Store }) {
         </div>
       </div>
       {status && status !== 'Saving…' && (
-        <div role="alert">
-          {status}
+        <div className="save-warning" role="alert">
+          <span className="grow">{status}</span>
           <button onClick={() => save({})}>Retry</button>
         </div>
       )}
-      {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
+      {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => {

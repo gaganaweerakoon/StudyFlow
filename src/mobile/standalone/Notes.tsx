@@ -416,7 +416,7 @@ export default function Notes() {
             <span>
               {r.title}
               <small>
-                {r.folder} · {r.body.slice(0, 80)}
+                {[r.folder, r.body.slice(0, 80)].filter(Boolean).join(' · ')}
               </small>
               <SubjectName value={r.subject} />
             </span>

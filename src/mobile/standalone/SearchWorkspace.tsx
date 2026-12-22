@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {ChevronRight} from 'lucide-react';
 import {List,Search,usePhone,type Route} from './shared';
 
 export function SearchWorkspace(){
@@ -22,7 +23,7 @@ export function SearchWorkspace(){
  }
  return <>
    <Search value={query} set={search}/>
-   <small>{query.trim()?rows.length+' matches':'Find notes, syllabus topics, tasks and study materials offline.'}</small>
-   {query.trim()&&<List items={rows} render={r=><button className="link" key={r.kind+r.id+r.title} onClick={()=>go(r.route,r.id)}><span className="grow">{r.title}<small>{r.kind} · {r.match}</small></span></button>}/>}
+   <small>{query.trim()?rows.length+(rows.length===1?' match':' matches'):'Find notes, syllabus topics, tasks and study materials offline.'}</small>
+   {query.trim()&&<List items={rows} render={r=><button className="link" key={r.kind+r.id+r.title} onClick={()=>go(r.route,r.id)}><span className="grow">{r.title}<small>{r.kind}{r.match && ' · '+r.match}</small></span><ChevronRight size={18}/></button>}/>}
  </>
 }

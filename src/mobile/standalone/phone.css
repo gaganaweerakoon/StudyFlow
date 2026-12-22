@@ -147,12 +147,12 @@ body:has(.phone),
 }
 .phone button:is(.primary, [aria-pressed='true'], .mini) {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, white);
   border-color: transparent;
 }
 .phone .danger {
-  color: #b42339;
-  background: #fff0f1;
+  color: var(--danger-text, #a12036);
+  background: var(--danger-bg, #fff0f1);
 }
 .phone .wide,
 .phone progress {
@@ -342,8 +342,8 @@ body:has(.phone),
 }
 .phone [role='alert'] {
   padding: 0.5em;
-  color: #901438;
-  background: #fff0f1;
+  color: var(--danger-text, #901438);
+  background: var(--danger-bg, #fff0f1);
 }
 .phone :focus-visible {
   outline: 3px solid #8377f8;
@@ -573,7 +573,7 @@ body:has(.phone),
   grid-column: 1 / -1;
 }
 .phone .phone-sheet-grid svg {
-  color: var(--primary);
+  color: var(--ink);
   width: 18px;
   height: 18px;
 }
@@ -642,13 +642,15 @@ body:has(.phone),
   box-shadow: var(--shadow-subtle);
 }
 .phone .home-focus > button {
-  color: white;
+  color: var(--on-primary, white);
   background: var(--primary);
   border: 0;
 }
 .phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) {
   --tint: #28264e;
   --ink: #c5beff;
+  --danger-text: #ffb9bf;
+  --danger-bg: #451e2a;
 }
 
 .phone main:is([data-page='Pip'], [data-page='Chat']) {
@@ -734,7 +736,7 @@ body:has(.phone),
   width: 65px;
   height: 65px;
   border-radius: 22px;
-  color: var(--primary);
+  color: var(--ink);
   background: var(--tint);
 }
 .phone .pip-mark svg {
@@ -788,7 +790,7 @@ body:has(.phone),
   align-self: end;
   max-width: 90%;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, white);
   border-radius: 17px 5px 17px 17px;
   padding: 9px 14px;
   white-space: pre-wrap;
@@ -808,7 +810,7 @@ body:has(.phone),
 .phone .pip-response h2 svg {
   width: 21px;
   height: 21px;
-  color: var(--primary);
+  color: var(--ink);
   flex: none;
 }
 .phone .pip-proposal {
@@ -839,6 +841,7 @@ body:has(.phone),
 }
 .phone .pip-composer button {
   background: var(--primary);
+  color: var(--on-primary, white);
   min-width: 48px;
 }
 @media (max-height: 470px) {
@@ -1100,7 +1103,7 @@ body:has(.phone),
   color: var(--clock-green);
 }
 .phone .focus-target .row > svg {
-  color: var(--primary);
+  color: var(--ink);
   flex: none;
 }
 .phone .focus-target h2 {
@@ -1111,7 +1114,7 @@ body:has(.phone),
 }
 .phone .home-schedule .row > svg {
   flex: none;
-  color: var(--primary);
+  color: var(--ink);
 }
 .phone .home-schedule h2 {
   font-size: 1em;
@@ -1218,4 +1221,82 @@ body:has(.phone),
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
+}
+
+/* Keep recovery controls readable when the main workspace cannot load. */
+.phone.phone-start {
+  justify-content: center;
+  align-items: center;
+  overflow: auto;
+  padding: 1em;
+}
+.phone.phone-start > section {
+  max-width: 28rem;
+  padding: 1.2em;
+  margin-block: auto;
+}
+.phone > .save-warning,
+.phone > .update-notice,
+.phone > .row[role=status] {
+  margin: .3em auto;
+  width: min(42rem, calc(100% - 24px));
+  border-radius: 14px;
+}
+.phone > .save-warning {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  padding-inline-start: 1em;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.phone.phone-start button, .phone > .save-warning button { flex: none; color: var(--text-primary) }
+.phone > .update-notice,
+.phone section.backup-review {
+  background: var(--tint);
+  color: var(--ink);
+  border: 1px solid currentColor;
+}
+.phone .backup-review button:not(.danger) { color: var(--text-primary) }
+.phone .update-result:not(:empty) {
+  display: grid;
+  gap: .6em;
+  padding: .9em;
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+.phone .online-review pre {
+  padding: .75em;
+  background: var(--bg-surface-subtle);
+  border-radius: 12px;
+}
+.phone .paper {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+}
+.phone .note-markdown:not(:empty) {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  padding: 1em;
+  border-radius: 16px;
+  line-height: 1.65;
+}
+.phone .note-markdown > :first-child { margin-block-start: 0 }
+.phone .note-markdown > :last-child { margin-block-end: 0 }
+.phone .note-markdown blockquote { border-inline-start: 3px solid var(--ink) }
+.phone .link > svg { flex: none }
+.phone .pip-proposal .wrap > button { flex: 1 1 7em }
+.phone .pip-tools details[open] .pip-history-panel {
+  padding: .6em;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  border-radius: 16px;
+}
+.phone .phone-banner-decoration { overflow: clip }
+.phone .phone-save-status:not(:empty) { z-index: 1 }
+@media (max-height: 470px) {
+  .phone .phone-banner { min-height: 48px; margin-block: 2px }
+  .phone .phone-banner-decoration, .phone .phone-banner-title small { display: none }
+  .phone[data-density] .phone-banner { padding-inline-end: 12px }
 }

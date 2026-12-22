@@ -85,7 +85,7 @@ export function Updates() {
               ? 'Retry'
               : 'Check for updates'}
           </button>
-          <div role="status">
+          <div className="update-result" role="status">
             {result?.state === 'available' ? (
               <>
                 <h3>{result.version} available</h3>

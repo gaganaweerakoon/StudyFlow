@@ -94,7 +94,7 @@ export function Today() {
     <>
       {data.pinnedBadge && <small>★ {data.pinnedBadge}</small>}
       {data.preferences?.name && <h2>Welcome, {data.preferences.name}</h2>}
-      {data.preferences?.streak && <small>Focus streak · {streak} days</small>}
+      {data.preferences?.streak && <small>Focus streak · {streak} {streak === 1 ? 'day' : 'days'}</small>}
       <section className="home-day"  aria-label="Today at a glance">
         <button onClick={() => go('Focus')}><Timer /><span>Focus today</span><strong>{Math.floor(focusedMinutes / 60)}h {focusedMinutes % 60}m</strong></button>
         <button onClick={() => go('Tasks')}><ClipboardList /><span>Open tasks</span><strong>{open.length}</strong></button>
@@ -110,7 +110,7 @@ export function Today() {
             <h2>Today's progress</h2>
             <p>{duration(total)} of focus recorded today.</p>
             <progress aria-label="Tasks done today" value={done} max={Math.max(1, due.length)} />
-            <small>{done} of {due.length} tasks completed</small>
+            <small>{done} of {due.length} {due.length === 1 ? 'task' : 'tasks'} completed</small>
           </section>
           <Link to="Analytics" icon={ArrowRight} hint="View study activity and trends" />
           <Link to="History" icon={Timer} hint="Review saved focus sessions" />

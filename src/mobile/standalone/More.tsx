@@ -37,7 +37,7 @@ export function Hub() {
         icon={NotebookPen}
         hint={data.draft ? 'Resume your draft' : 'Read, write and annotate'}
       />
-      <Link to="Flashcards" icon={Layers} hint={due + ' cards due'} />
+      <Link to="Flashcards" icon={Layers} hint={due + (due === 1 ? ' card due' : ' cards due')} />
       <Link
         to="Practice"
         icon={FileCheck2}
@@ -72,11 +72,25 @@ declare global {
     PhoneFiles?: { exportSqlite?:(base64:string)=>void; exportBackup: (json: string) => void };
   }
 }
+function workspaceCounts(data: Data) {
+  return [
+    data.tasks.length + (data.tasks.length === 1 ? ' task' : ' tasks'),
+    data.notes.length + (data.notes.length === 1 ? ' note' : ' notes'),
+    data.logs.length + (data.logs.length === 1 ? ' session' : ' sessions'),
+  ].join(' · ');
+}
 export function Settings() {
   const { data, save, go } = usePhone();
   const [tab,openTab]=useState(0);
+  const reviewPanel = useRef<HTMLElement>(null);
   const [status, report] = useState(''),
     [pending, review] = useState<Data>();
+  useEffect(() => {
+    if (pending && tab === 4) {
+      reviewPanel.current?.focus({ preventScroll: true });
+      reviewPanel.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [pending, tab]);
   useEffect(() => {
     const done = (e: Event) => report((e as CustomEvent).detail.message);
     window.addEventListener('backup-result', done);
@@ -156,7 +170,7 @@ export function Settings() {
         <Recovery review={review} report={report}/>
         <h2>Local data</h2>
         <p>
-          {data.tasks.length} tasks · {data.notes.length} notes · {data.logs.length} sessions
+          {workspaceCounts(data)}
         </p>
         <small>
           Backups include private notes, files and conversations in plain text. Keep them somewhere safe.
@@ -182,11 +196,10 @@ export function Settings() {
           />
         </label>
         {pending && (
-          <section>
+          <section className="backup-review" ref={reviewPanel} tabIndex={-1} aria-label="Review backup">
             <h3>Review backup</h3>
             <p>
-              {pending.tasks.length} tasks · {pending.notes.length} notes · {pending.logs.length}{' '}
-              sessions
+              {workspaceCounts(pending)}
             </p>
             <button onClick={() => review(undefined)}>Cancel</button>
             <button
@@ -224,7 +237,7 @@ export function Settings() {
       </section>
       </>}
       {tab===5 && <>
-      <h2>Updates &amp; About</h2>
+      <h2>App information</h2>
       <Link to="Updates" icon={Info} />
       {window.DirectUpdates||(window.AndroidUpdates&&JSON.parse(window.AndroidUpdates.installed()).origin)?
         <label className="row"><input type="checkbox" checked={!!data.preferences?.autoUpdate} onChange={e=>save({preferences:{...(data.preferences??defaults),autoUpdate:e.target.checked}})}/>Automatic update checks</label>
@@ -286,7 +299,7 @@ export function Pip() {
         : /progress|focus|studied/i.test(ask)
           ? 'Today you focused for ' +
             duration(data.logs.filter((l) => l.date === today()).reduce((n, l) => n + l.ms, 0)) +
-            '. You have ' + upcoming.length + ' open tasks.'
+            '. You have ' + upcoming.length + (upcoming.length === 1 ? ' open task.' : ' open tasks.')
           : /next|agenda|plan|tasks/i.test(ask)
             ? agenda.slice(0, 5).map((t) => [t.date + (t.time ? ' ' + t.time : ''), t.title].join(' · ')).join('\n') ||
               'No open tasks. Try “Add task: Read chapter 1”.'

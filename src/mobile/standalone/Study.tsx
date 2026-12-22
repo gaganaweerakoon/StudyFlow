@@ -3,6 +3,9 @@ import { applyExactFlashcardReview } from '../../utils/flashcardReviewHistory';
 import { id, put, today, type Quiz } from './model';
 import { Editor, Empty, List, Search, SubjectSelect, SubjectName, usePhone } from './shared';
 
+function cardCount(n: number) {
+  return n + (n === 1 ? ' card' : ' cards');
+}
 export function Flashcards() {
   const { data, entry, go, save, back } = usePhone();
   const [q, set] = useState('');
@@ -63,7 +66,7 @@ export function Flashcards() {
       <section>
         <h2>Review complete</h2>
         <p>
-          {seen.length} cards reviewed. {due.length} still due.
+          {seen.length} {seen.length === 1 ? 'card' : 'cards'} reviewed. {due.length} still due.
         </p>
         <button onClick={back}>Return to deck</button>
       </section>
@@ -134,7 +137,7 @@ export function Flashcards() {
           <button className="link" key={d.id} onClick={() => go('Deck', d.id)}>
             <span>
               {d.title}
-              <small>{data.cards.filter((c) => c.deckId === d.id).length} cards</small>
+              <small>{cardCount(data.cards.filter((c) => c.deckId === d.id).length)}</small>
             </span>
           </button>
         )}
@@ -280,7 +283,7 @@ export function Practice() {
             <section key={v.id}>
               <h2>{v.title}</h2>
               <SubjectName value={v.subject} />
-              <small>{v.questions.length} questions</small>
+              <small>{v.questions.length} {v.questions.length === 1 ? 'question' : 'questions'}</small>
               <div className="row">
                 <button className="primary grow" onClick={() => go('Take', v.id)}>
                   {v.answers.length ? 'Resume' : 'Start test'}
