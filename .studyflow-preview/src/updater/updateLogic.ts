@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.2.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,16 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.1',
+    date: '22 December 2026',
+    title: 'Android companion on your local network',
+    highlights: [
+      'Pair an Android device in Data & Backup and confirm matching codes.',
+      'Review study records and create recovery copies before the first merge.',
+      'Choose which conflicting changes to keep after working offline.',
+    ],
+  },
   {
     version: '2.2.0',
     date: '21 December 2026',

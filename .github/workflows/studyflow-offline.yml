@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6 and 2.1.7, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6 2.1.7 and 2.2.0, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -258,7 +258,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
     permissions:
       contents: read
     steps:
@@ -311,18 +311,17 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.1.7') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.2.0') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Plan your day with a redesigned dashboard, sidebar, zoomable planner and focus timer.
-          - Expand subjects, units and chapters in the syllabus table to review progress and confidence.
-          - Search notes, organize flashcards, review practice tests and browse exams in the new calendar.
-          - Keep your local workspace, keyboard shortcuts, backups and in-app updates.
+          - Pair StudyFlow for Android from Data & Backup on a trusted LAN.
+          - Confirm matching codes, review study records and create recovery copies.
+          - Resolve conflicting edits when both devices reconnect.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — A redesigned study workspace" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Android companion on your local network" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -335,7 +334,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
     steps:
       - uses: actions/checkout@v4
         with:
