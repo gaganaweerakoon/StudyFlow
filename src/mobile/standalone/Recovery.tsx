@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {defaults, type Data} from './model';
 import {usePhone} from './shared';
-import {copies} from './storage';
+import {copies,dataUrl} from './storage';
 
 export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string)=>void}) {
   const {data,save}=usePhone();
@@ -36,11 +36,35 @@ export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string
   }
   return <>
     <h2>Local backups</h2>
-    <small>Keep eight recovery copies in app storage. Removing app data deletes these copies. Export JSON for a separate copy. Desktop SQLite files are incompatible with this phone format.</small>
+    <small>Keep eight recovery copies in app storage. Removing app data deletes these copies. Export JSON for a separate copy. Use phone SQLite to move study records and attachments. Desktop databases use a different format.</small>
     <label className="row"><input type="checkbox" checked={prefs.automatic} onChange={e=>save({preferences:{...prefs,automatic:e.target.checked}})}/>Automatic backups after changes, at most every 15 minutes</label>
     <button onClick={()=>snapshot().catch(failed)}>Back up now</button>
     <details><summary>Restore backup ({list.length})</summary>
       {list.map(time=><button key={time} onClick={()=>copies.read(time).then(review,failed)}>{new Date(time).toLocaleString()}</button>)}
+    </details>
+    <details><summary>Portable SQLite database</summary>
+      <p>Phone format only. Excludes chat history, draft, active timer and profile. A restore keeps local chats and appearance and replaces study records. Finish your timer and save your draft first.</p>
+      <button onClick={async()=>{
+        try{
+          const module=await import('./sqliteBackup');
+          const bytes=await module.exportSqlite(data);
+          const file=new Blob([new Uint8Array(bytes)],{type:'application/octet-stream'});
+          if(window.PhoneFiles?.exportSqlite)window.PhoneFiles.exportSqlite((await dataUrl(file)).split(',')[1]);
+          else{
+            const link=document.createElement('a');
+            link.href=URL.createObjectURL(file);
+            link.download='StudyFlow-phone.sqlite';link.click();
+            setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+          }
+        }catch{report('Could not export the phone database.')}
+      }}>Export SQLite Database</button>
+      <label>Import SQLite Database<input type="file" accept=".sqlite,.db" disabled={!!data.timer||!!data.draft} onChange={async e=>{
+        const file=e.target.files?.[0];e.target.value='';if(!file)return;
+        try{
+          if(file.size>128*1024*1024)throw Error();
+          review(await (await import('./sqliteBackup')).readSqlite(file,data));
+        }catch{report('Select a valid StudyFlow phone SQLite file up to 128 MiB.')}
+      }}/></label>
     </details>
     <details><summary>Reset Data</summary>
       <p>Study data includes focus, goals, notes, exams, flashcards and practice. Calendar includes timed tasks. Subjects will be unlinked from retained records.</p>

@@ -16,6 +16,7 @@ internal class PhoneDocuments(
 ) : WebChromeClient(), AutoCloseable {
     private var picker: ValueCallback<Array<Uri>>? = null
     private var export: String? = null
+    private var binary = false
     private val io = Executors.newSingleThreadExecutor()
 
     override fun onShowFileChooser(
@@ -39,13 +40,17 @@ internal class PhoneDocuments(
     }
 
     @JavascriptInterface
-    fun exportBackup(json: String) = host.runOnUiThread {
+    fun exportBackup(json: String) = launchExport(json, false)
+    @JavascriptInterface
+    fun exportSqlite(raw: String) = launchExport(raw, true)
+    private fun launchExport(json: String, sqlite: Boolean) = host.runOnUiThread {
         if (export == null) {
             export = json
+            binary = sqlite
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "StudyFlow.json")
+                type = if (sqlite) "application/octet-stream" else "application/json"
+                putExtra(Intent.EXTRA_TITLE, if (sqlite) "StudyFlow-phone.sqlite" else "StudyFlow.json")
                 putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             }
             try {
@@ -66,12 +71,14 @@ internal class PhoneDocuments(
             }
             SAVE -> {
                 val raw = export
+                val sqlite = binary
                 export = null
                 if (uri == null || raw == null) report("Backup cancelled.")
                 else io.execute {
                     try {
                         val stream = checkNotNull(host.contentResolver.openOutputStream(uri, "wt"))
-                        stream.bufferedWriter().use { it.write(raw) }
+                        if (sqlite) stream.use { it.write(android.util.Base64.decode(raw, android.util.Base64.DEFAULT)) }
+                        else stream.bufferedWriter().use { it.write(raw) }
                         report("Backup saved.")
                     } catch (_: Exception) {
                         report("Backup failed. Check storage and file permissions.")

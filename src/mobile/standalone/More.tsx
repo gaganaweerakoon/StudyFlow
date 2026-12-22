@@ -69,7 +69,7 @@ export function Hub() {
 }
 declare global {
   interface Window {
-    PhoneFiles?: { exportBackup: (json: string) => void };
+    PhoneFiles?: { exportSqlite?:(base64:string)=>void; exportBackup: (json: string) => void };
   }
 }
 export function Settings() {

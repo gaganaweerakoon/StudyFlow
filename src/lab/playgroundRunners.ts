@@ -492,7 +492,7 @@ function buildOutputAssertions(
 // Lazily initialized SQL.js WebAssembly singleton
 let sqlPromise: Promise<import('sql.js').SqlJsStatic> | null = null;
 
-async function getSqlRuntime() {
+export async function getSqlRuntime() {
   if (!sqlPromise) {
     sqlPromise = (async () => {
       const [{ default: initSqlJs }, { default: wasmUrl }] = await Promise.all([
