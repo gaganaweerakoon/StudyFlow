@@ -60,6 +60,25 @@ export async function workspace() {
           tx.abort();
           return;
         }
+        if (saved === undefined) {
+          // Only initialize an empty store. Never overwrite a damaged profile.
+          const count = store.count();
+          count.onsuccess = () => {
+            if (count.result) {
+              invalid = Error('Phone storage is missing its revision.');
+              tx.abort();
+            } else proceed();
+          };
+          return;
+        }
+        if (!Number.isSafeInteger(saved) || saved < 0 || saved === Number.MAX_SAFE_INTEGER) {
+          invalid = Error('Invalid phone storage revision.');
+          tx.abort();
+          return;
+        }
+        proceed(saved);
+      };
+      function proceed(saved?: number) {
         if(draftOnly){
           state=journal;
         }else if(nextJournal){
@@ -95,7 +114,7 @@ export async function workspace() {
             tx.abort();
           });
         }
-      };
+      }
     });
   }
   let data: Data;

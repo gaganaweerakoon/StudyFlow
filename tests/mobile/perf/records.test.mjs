@@ -75,3 +75,19 @@ test('interrupted migration, single-row edit, replacement, cleanup and portable 
   assert.equal(await restored.notes[0].assets[0].file.text(), 'new');
   assert.equal(await restored.draft.assets[0].file.text(), 'old');
 });
+
+test('a missing revision never silently resets a populated profile', async () => {
+  await inspect();
+  await new Promise((resolve, reject) => {
+    const open = indexedDB.open('studyflow-standalone');
+    open.onsuccess = () => {
+      const tx = open.result.transaction('phone', 'readwrite');
+      tx.objectStore('phone').delete('revision');
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  });
+  const before = await inspect();
+  await assert.rejects(workspace(), /missing its revision/);
+  assert.deepEqual(await inspect(), before);
+});

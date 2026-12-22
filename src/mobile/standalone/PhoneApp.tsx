@@ -61,10 +61,18 @@ const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focu
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
 export function PhoneApp() {
-  const [setup,done]=useState(()=>window.StudyFlowLan && !localStorage.getItem('phone.welcome')?'welcome':'ready');
+  const [setup,done]=useState('ready');
   const [store, set] = useState<Store>(),
     [failed, fail] = useState(false);
   useEffect(() => {
+    // A blocked localStorage getter can throw before IndexedDB even opens.
+    // Route it through the existing retry screen instead of crashing React.
+    try {
+      if (window.StudyFlowLan && !localStorage.getItem('phone.welcome')) done('welcome');
+    } catch {
+      fail(true);
+      return;
+    }
     workspace()
       .then(set)
       .catch(() => fail(true));

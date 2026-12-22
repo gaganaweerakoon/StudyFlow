@@ -74,6 +74,19 @@ try {
   await page.getByText('New note', { exact: true }).waitFor();
   assert.equal(await page.getByText(/Resume draft/).count(), 0);
   console.log('Discard survived reload.');
+  const blocked = await context.newPage();
+  await blocked.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Denied', 'SecurityError'); },
+    });
+  });
+  await blocked.goto(origin);
+  await blocked.getByRole('alert').getByRole('button', { name: 'Retry' }).waitFor();
+  await blocked.close();
+  await page.reload();
+  await page.waitForSelector('.home-day');
+  assert.equal(await page.getByLabel('Edit Recovery task', { exact: true }).count(), 1);
+  console.log('Denied storage displayed Retry and left records intact.');
 } finally {
   await context?.close();
   await rm(profile, { recursive: true, force: true });
