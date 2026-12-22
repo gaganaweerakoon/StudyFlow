@@ -3,9 +3,12 @@ import type { WorkspaceSnapshot as Workspace } from '../domain/workspaceTypes';
 import { empty, type Data } from '../mobile/standalone/model';
 import { decodeRecords, encodeRecords, marks, type Records } from './records';
 import { validDay } from '../study/intervals';
-import type { QuizQuestion, PracticeAttempt, NoteItem } from '../types/studyflow';
+import type { QuizQuestion, PracticeAttempt, NoteItem, ChapterItem } from '../types/studyflow';
 
 type Extras = {
+  phoneStructure?: boolean;
+  phoneImplicitChapter?: string;
+  phoneImplicitConfidence?: boolean;
   phoneGoal?: string;
   phoneSeries?: string;
   phoneTime?: string;
@@ -28,10 +31,7 @@ const syllabus = z.object({
 });
 const topic = z.object({
   id,
-  title: text,
-  completed: flag,
   difficulty: z.enum(['easy', 'medium', 'hard']),
-  confidence: number,
   revisionStatus: z.enum(['not_started', 'in_review', 'mastered']),
 });
 const questionMeta = z.object({
@@ -176,11 +176,17 @@ function attempt(q: Workspace['quizzes'][number], a: PracticeAttempt, index: num
 }
 export function files(note: NoteItem): WireAsset[] {
   const files = extras(note).phoneAssets ?? [];
-  const previous=extras(note).phonePdfId??files.find(f=>f.file.startsWith('data:application/pdf;'))?.id;
-  if (!note.pdf) return files.filter(f=>f.id!==previous);
-  const id=previous??'pdf-'+note.id;
-  const pdf={id,name:note.pdf.name,file:'data:application/pdf;base64,'+note.pdf.data,ink:files.find(f=>f.id===id)?.ink??[]};
-  return files.some(f=>f.id===id)?files.map(f=>f.id===id?pdf:f):[...files,pdf];
+  const previous =
+    extras(note).phonePdfId ?? files.find((f) => f.file.startsWith('data:application/pdf;'))?.id;
+  if (!note.pdf) return files.filter((f) => f.id !== previous);
+  const id = previous ?? 'pdf-' + note.id;
+  const pdf = {
+    id,
+    name: note.pdf.name,
+    file: 'data:application/pdf;base64,' + note.pdf.data,
+    ink: files.find((f) => f.id === id)?.ink ?? [],
+  };
+  return files.some((f) => f.id === id) ? files.map((f) => (f.id === id ? pdf : f)) : [...files, pdf];
 }
 export function toPhone(w: Workspace): Records {
   const d = empty();
@@ -261,7 +267,24 @@ export function toPhone(w: Workspace): Records {
   d.subjects = w.subjects.map((s) => ({
     ...extra({
       archived: s.archived,
-      ...((s as { phoneStructure?: boolean }).phoneStructure ? {} : { units: s.units, chapters: s.chapters }),
+      ...(extras(s).phoneStructure
+        ? {}
+        : {
+            units: s.units,
+            // Common values have a single authority in topics. Otherwise toggling
+            // completion on the phone leaves a contradictory chapter copy.
+            chapters: s.chapters.map(({ id, title, archived, unitId, topics }) => ({
+              id,
+              title,
+              archived,
+              unitId,
+              topics: topics.map(({ id, difficulty, revisionStatus }) => ({
+                id,
+                difficulty,
+                revisionStatus,
+              })),
+            })),
+          }),
     }),
     id: s.id,
     title: s.name,
@@ -271,9 +294,14 @@ export function toPhone(w: Workspace): Records {
         id: t.id,
         title: t.title,
         done: t.completed,
-        confidence: t.confidence,
-        unit: s.units?.find((u) => u.id === c.unitId)?.title,
-        chapter: c.title,
+        confidence: extras(t).phoneImplicitConfidence && t.confidence === 3 ? undefined : t.confidence,
+        unit:
+          extras(s).phoneStructure &&
+          c.unitId === 'unit-default-' + s.id &&
+          s.units?.some((u) => u.id === c.unitId && u.title === 'General')
+            ? undefined
+            : s.units?.find((u) => u.id === c.unitId)?.title,
+        chapter: extras(t).phoneImplicitChapter === c.id && c.title === 'Phone topics' ? undefined : c.title,
       })),
     ),
   }));
@@ -435,12 +463,14 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
     const structure = metadata('subject', s);
     const units = [...(structure.units ?? p?.units ?? [])];
     const source = structure.chapters ?? p?.chapters ?? [];
-    const chapters = source.map((c) => ({ ...c, topics: c.topics.filter(() => false) }));
+    const chapters: ChapterItem[] = source.map((c) => ({ ...c, topics: [] }));
     for (const t of s.topics) {
       const original = source.find((c) => c.topics.some((v) => v.id === t.id));
       const topic = original?.topics.find((v) => v.id === t.id);
       const unitName = t.unit?.trim();
       let unit = units.find((u) => u.title === unitName);
+      if (!unitName && extras(p).phoneStructure)
+        unit = units.find((u) => u.id === 'unit-default-' + s.id && u.title === 'General');
       if (unitName && !unit) {
         unit = { id: crypto.randomUUID(), title: unitName };
         units.push(unit);
@@ -453,7 +483,7 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
         chapter = { id: crypto.randomUUID(), title, unitId: unit?.id, topics: [] };
         chapters.push(chapter);
       }
-      chapter.topics.push({
+      const mapped: ChapterItem['topics'][number] & Extras = {
         difficulty: 'medium',
         revisionStatus: t.done ? 'mastered' : 'not_started',
         ...topic,
@@ -461,7 +491,10 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
         title: t.title,
         completed: t.done,
         confidence: t.confidence ?? 3,
-      });
+        phoneImplicitChapter: t.chapter === undefined ? chapter.id : undefined,
+        phoneImplicitConfidence: t.confidence === undefined || undefined,
+      };
+      chapter.topics.push(mapped);
     }
     return {
       code: s.title.slice(0, 6),
@@ -480,7 +513,7 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
       id: s.id,
       name: s.title,
       color: s.color,
-      units,
+      units: units.length || structure.units || p?.units ? units : undefined,
       chapters,
     };
   });
@@ -567,7 +600,7 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
       updatedAt: new Date().toISOString(),
       phoneFolder: n.folder,
       phoneAssets: assets,
-      phonePdfId:pdf?.id,
+      phonePdfId: pdf?.id,
       phoneInk: n.ink,
       pdf:
         pdf && data

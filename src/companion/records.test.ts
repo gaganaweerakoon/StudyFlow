@@ -80,3 +80,28 @@ test('durable reply tolerates a reward write but rejects a concurrent study edit
   snapshot={...snapshot,tasks:[{id:'local',title:'independent edit',description:'',dueDate:'2026-12-22'} as WorkspaceSnapshot['tasks'][number]]};
   await assert.rejects(durableRecords(host,raw),/Windows save changed/);
 });
+
+test('phone-created topics stay sparse and PC chapter progress has one shared value',async()=>{
+ const w={tasks:[],sessions:[],subjects:[],goals:[],notes:[],folders:[],exams:[],quizzes:[],flashcards:[],decks:[],focusHistory:[]} as unknown as WorkspaceSnapshot;
+ const phone=empty();
+ phone.subjects.push({id:'s',title:'Science',color:'#abcdef',topics:[{id:'t',title:'Light',done:false}]});
+ const pc=await fromPhone(w,phone);
+ assert.deepEqual(await marks(toPhone(pc)),await marks(phone));
+ const {normalizeSyllabus}=await import('../utils/syllabusHierarchy');
+ pc.subjects=pc.subjects.map(normalizeSyllabus);
+ assert.deepEqual(await marks(toPhone(pc)),await marks(phone));
+ const local=pc.subjects[0];
+ const chapter=local.chapters[0];
+ chapter.topics[0].confidence=5;
+ chapter.title='Optics';
+ Object.assign(local,{phoneStructure:false});
+ const edited=toPhone(pc);
+ const topic=edited.subjects[0].topics[0];
+ assert.equal(topic.confidence,5);
+ assert.equal(topic.chapter,'Optics');
+ topic.done=true;
+ const accepted=await fromPhone(pc,edited);
+ assert.equal(accepted.subjects[0].chapters[0].id,chapter.id);
+ assert.equal(accepted.subjects[0].chapters[0].topics[0].completed,true);
+ assert.deepEqual(await marks(toPhone(accepted)),await marks(edited));
+});
