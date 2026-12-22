@@ -33,6 +33,7 @@ const screens = {
   Analytics,
   Achievements,
   Study: Hub,
+  Lab:lazy(()=>import('./StudyLab')),
   More: Hub,
   Settings,
   Updates,

@@ -8,7 +8,7 @@ import { id, put, type Note, type Stroke, type Asset } from './model';
 import { usePhone, List, SubjectName, SubjectSelect, Search } from './shared';
 import type { PdfDocument } from '../../notes/pdf';
 
-function Paper({
+export function Paper({
   asset,
   ink,
   change,
@@ -193,7 +193,7 @@ function Attachment({ a, edit }: { a: Asset; edit?: (a?: Asset) => void }) {
     </section>
   );
 }
-function Body({ n }: { n: Note }) {
+export function Body({ n }: { n: Note }) {
   return (
     <article className="note-markdown">
       <Markdown

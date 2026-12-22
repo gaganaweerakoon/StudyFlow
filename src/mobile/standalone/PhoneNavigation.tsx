@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ComponentType } from 'react';
 import {
   Award,
+  Calculator,
   BarChart3,
   BookOpen,
   CalendarDays,
@@ -36,6 +37,7 @@ const destinations: Array<[Route, string, Icon]> = [
   ['Exams', 'Exams', GraduationCap],
   ['Goals', 'Goals', Target],
   ['Analytics', 'Analytics', BarChart3],
+  ['Lab','Study lab',Calculator],
   ['History', 'Focus history', History],
   ['Achievements', 'Achievements', Award],
   ['Settings', 'Settings', Settings],

@@ -19,7 +19,7 @@ export default defineConfig({
           html
             .replace('./entry.tsx', './standalone.tsx')
             .replace(/<link .*fonts.googleapis.com.*>/, '')
-            .replace('connect-src https:;', "connect-src https:; img-src 'self' blob: data:;")
+            .replace('connect-src https:;', "connect-src 'self' https:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:;")
             .replace(' https://fonts.googleapis.com', '')
             .replace(' https://fonts.gstatic.com', ' data:'),
       },

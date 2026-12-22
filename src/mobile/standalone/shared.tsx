@@ -7,6 +7,7 @@ export const titles = {
   Plan: 'Planner',
   Focus: 'Focus timer',
   Study: 'Study',
+  Lab:'Study lab',
   More: 'More',
   Tasks: 'Tasks',
   Goals: 'Goals',
