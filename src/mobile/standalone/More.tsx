@@ -1,3 +1,4 @@
+import {AskOnline} from './Online';
 import { Lan } from './Lan';
 import { Recovery } from './Recovery';
 import { copies } from './storage';
@@ -401,6 +402,7 @@ export function Pip() {
         )}
         <div ref={last} />
       </div>
+      <AskOnline text={text}/>
       <form className="pip-composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
         <textarea
           aria-label="Message Pip"

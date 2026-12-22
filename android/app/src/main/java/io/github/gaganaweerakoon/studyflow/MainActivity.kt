@@ -91,6 +91,12 @@ class MainActivity : Activity() {
             .toString()
 
         @JavascriptInterface
+        fun openProject(releases: Boolean) = runOnUiThread {
+            val url = "https://github.com/gaganaweerakoon/StudyFlow" + if(releases) "/releases" else ""
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            catch (_: Exception) { android.widget.Toast.makeText(this@MainActivity,"No browser available",android.widget.Toast.LENGTH_SHORT).show() }
+        }
+        @JavascriptInterface
         fun openStore() = runOnUiThread {
             val listing = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
                 .setPackage("com.android.vending")
@@ -142,6 +148,46 @@ class MainActivity : Activity() {
         }
     }
 
+    private val modelWorker = Executors.newSingleThreadExecutor()
+    private val modelKey by lazy { ProtectedSettings(this,"pip") }
+    private inner class ModelBridge {
+        @JavascriptInterface fun configured(): Boolean = runCatching { modelKey.read() != null }.getOrDefault(false)
+        @JavascriptInterface fun configure(raw: String): Boolean = runCatching {
+            if(raw.isBlank()) modelKey.clear() else {
+                require(raw.length in 16..256 && raw.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+                modelKey.save(JSONObject().put("key",raw))
+            }
+            true
+        }.getOrDefault(false)
+        @JavascriptInterface fun ask(id: String, model: String, body: String) {
+            if(id.length > 64 || !model.matches(Regex("gemini-[a-z0-9.-]{3,60}")) || body.length > 8000000) return
+            modelWorker.execute {
+                val result = try {
+                    val key = requireNotNull(modelKey.read()).getString("key")
+                    val conn = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as javax.net.ssl.HttpsURLConnection
+                    try {
+                        conn.instanceFollowRedirects = false
+                        conn.connectTimeout = 10000
+                        conn.readTimeout = 45000
+                        conn.requestMethod = "POST"
+                        conn.setRequestProperty("x-goog-api-key",key)
+                        conn.setRequestProperty("Content-Type","application/json")
+                        conn.doOutput = true
+                        conn.outputStream.use { it.write(body.toByteArray()) }
+                        if (conn.responseCode != 200) JSONObject().put("error","Gemini HTTP " + conn.responseCode)
+                        else {
+                            val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                            val parts = data.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+                            val reply = (0 until parts.length()).map { parts.getJSONObject(it) }.filterNot { it.optBoolean("thought") }.joinToString("\n"){it.optString("text")}
+                            require(reply.isNotBlank())
+                            JSONObject().put("reply",reply).put("tokens",data.optJSONObject("usageMetadata")?.optInt("totalTokenCount") ?: 0)
+                        }
+                    } finally { conn.disconnect() }
+                } catch (_: Exception) { JSONObject().put("error","No Gemini reply. Check connection, model and key.") }
+                emit("pip-online-result",result.put("id",id))
+            }
+        }
+    }
     private val workspaceLink by lazy { WorkspaceLink(this) }
     private inner class WorkspaceBridge {
         @JavascriptInterface fun scan() = PairingBridge().scan()
@@ -280,6 +326,7 @@ class MainActivity : Activity() {
             if (!standalone) {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
+                addJavascriptInterface(ModelBridge(), "PhonePip")
                 addJavascriptInterface(WorkspaceBridge(), "StudyFlowLan")
                 webChromeClient = documents
                 addJavascriptInterface(documents!!, "PhoneFiles")
@@ -382,6 +429,7 @@ class MainActivity : Activity() {
         documents?.close()
         pilot?.close()
         pairingWorker.shutdownNow()
+        modelWorker.shutdownNow()
         if (!rendererLost) webView.destroy()
         super.onDestroy()
     }

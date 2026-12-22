@@ -1,3 +1,4 @@
+import {OnlineSettings} from './Online';
 import { usePhone } from './shared';
 import { fonts, defaults } from './model';
 
@@ -26,7 +27,7 @@ export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' 
   if(group==='Pip') return <section>
     <h2>Customize Pip</h2>
     {choose('tone','Reply tone',['Balanced','Direct and concise','Warm and encouraging'])}
-    <p>Local commands use tasks, exams and focus history on this phone. Requests sent online and tokens used are both zero. Gemini, online model settings, language mixing and proactive check-ins are unavailable in this local mode.</p>
+    <p>Local commands run on this phone. Chats and AI credentials stay device-only during LAN sync.</p><OnlineSettings/>
     <button disabled={!data.chats.length} onClick={()=>{if(confirm('Delete all saved Pip conversations?'))save({chats:[]})}}>Clear saved conversations ({data.chats.length})</button>
   </section>
   if(group==='Notifications') return <section>

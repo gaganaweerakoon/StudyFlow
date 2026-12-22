@@ -3,7 +3,7 @@ import { checkAndroid, type Installation, type Update } from './androidRelease';
 
 declare global {
   interface Window {
-    AndroidUpdates?: { installed(): string; openStore(): void };
+    AndroidUpdates?: { installed(): string; openStore(): void; openProject?(releases:boolean):void };
   }
 }
 const labels = {
@@ -70,7 +70,7 @@ export function Updates() {
           app.
         </p>
       )}
-      <small>Your study data stays on this device.</small>
+      {window.AndroidUpdates?.openProject && <><button onClick={()=>window.AndroidUpdates?.openProject?.(false)}>GitHub Repository</button><button onClick={()=>window.AndroidUpdates?.openProject?.(true)}>GitHub Releases</button></>}
     </section>
   );
 }
