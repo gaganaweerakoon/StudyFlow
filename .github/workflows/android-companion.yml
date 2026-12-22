@@ -89,6 +89,11 @@ jobs:
           disable-animations: true
           script: |
             QA_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" QA_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tests/mobile/native-quickcheck.sh out/android/StudyFlow-Mobile-debug.apk out/android-qa
+      - name: Require actual native run evidence
+        run: |
+          test -s out/android-qa/install.txt
+          test -s out/android-qa/first-launch.png
+          test -s out/android-qa/restart.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
