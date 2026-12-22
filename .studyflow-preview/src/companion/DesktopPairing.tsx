@@ -1,135 +1,29 @@
+import { serveWorkspace } from '../../../src/companion/desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { QrCode, Smartphone } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { StudySession } from '../types/studyflow';
-import { readCompanionStudyStatus, type CompanionEvent } from './client';
-import { companionSwitchCalendarFingerprint, companionSwitchCalendarTime } from './focusSwitch';
 
-function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  return sessions.flatMap(session => {
-    const time = companionSwitchCalendarTime(session);
-    if (!time || time.startAtMs < cutoff) return [];
-    const {startAtMs, durationMinutes}=time;
-    const type = session.blockType ?? (session.countsTowardStudy === false ? 'free' : 'study');
-    // Keep finished study rows and local settings, but the phone's next
-    // successful calendar sync must no longer schedule their reminders.
-    const studyStatus = type === 'study' ? readCompanionStudyStatus(session.status) : undefined;
-    const finishedStudy = studyStatus === 'completed' || studyStatus === 'missed';
-    return [{
-      id: session.id,
-      title: session.title,
-      subjectId: session.subjectId,
-      startAt: new Date(startAtMs).toISOString(),
-      durationMinutes,
-      type,
-      ...(studyStatus ? { studyStatus } : {}),
-      ...(studyStatus === 'upcoming' && session.countsTowardStudy !== false ? { focusSwitchFingerprint:companionSwitchCalendarFingerprint(session) } : {}),
-      ...(finishedStudy ? {} : { alarms: session.alarms }),
-    }];
-  });
-}
-
-export function PublishCompanionCalendar() {
-  const { sessions, subjects, focusClock, preferences, applyPhoneFocusAction, confirmCompanionSnapshot,
-    canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, commitPhoneFocusSwitch, companionSwitchReceipts } = useApp();
-  const commandHandler = useRef(applyPhoneFocusAction);
-  commandHandler.current = applyPhoneFocusAction;
-  const switchHandler = useRef(commitPhoneFocusSwitch);
-  switchHandler.current = commitPhoneFocusSwitch;
-  const canSwitch = useRef(canCommitPhoneFocusSwitch);
-  canSwitch.current = canCommitPhoneFocusSwitch;
-
-  // The desktop timer is authoritative. Publish immediately when its phase,
-  // running state, subject, or time anchor changes, not just once a minute.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    const publish = async () => {
-      try {
-        // Only acknowledge offline records after the corresponding workspace is saved.
-        await confirmCompanionSnapshot();
-        if (!active) return;
-        await invoke('local_companion', {
-          action: 'publish', events: calendarEvents(sessions),
-          focus: { ...focusClock, profileName: preferences.name, offlineSyncVersion: 1,
-            offlineReceipts: preferences.offlineFocusReceipts,
-            ...(canCommitPhoneFocusSwitch ? {focusSwitchVersion:1, focusSwitchAuthority:phoneFocusSwitchAuthority, focusSwitchReceipts:companionSwitchReceipts} : {}),
-            subjects: subjects.filter(s => !s.archived).slice(0, 100).map(({ id, code, name, color }) => ({ id, code, name, color })) },
-        });
-      } catch { /* The next publish retries. */ }
-    };
-    void publish();
-    const interval = window.setInterval(() => void publish(), 30_000);
-    return () => { active = false; window.clearInterval(interval); };
-  }, [sessions, subjects, focusClock, preferences.name, preferences.offlineFocusReceipts, confirmCompanionSnapshot, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts]);
-
-  // Phone commands are authenticated and queued by the TLS companion service.
-  // Drain them on the desktop UI thread so the real React timer state changes.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    let pending = false;
-    type Command = Parameters<typeof applyPhoneFocusAction>[0] | {action:'focus_switch';leaseId:string};
-    const receive = async () => {
-      if (!active || pending) return;
-      pending = true;
-      try {
-        const commands = await invoke<Command[]>('local_companion', { action: 'focus_commands' });
-        const includesSwitch=commands.some(command=>command.action==='focus_switch');
-        for (const command of commands) {
-          if (!active) break;
-          if (command.action !== 'focus_switch') {
-            // Never apply an unscoped command from the old timer after a
-            // switch. Current Rust already excludes mixed batches.
-            if (!includesSwitch) commandHandler.current(command);
-            continue;
-          }
-          if (!canSwitch.current || typeof command.leaseId !== 'string' || command.leaseId.length !== 36) continue;
-          // One use, bounded and still paired; an older drained command cannot
-          // gain fresh authority following disconnect or a different pairing.
-          const claim = await invoke<{request:unknown;expiresAtMs:number} | null>('local_companion', {
-            action:'claim_focus_switch', switchLeaseId:command.leaseId,
-          });
-          if (claim) {
-            let outcome: Awaited<ReturnType<typeof commitPhoneFocusSwitch>>='stale';
-            try {
-              if (active && canSwitch.current && Number.isSafeInteger(claim.expiresAtMs)) {
-                outcome='unverified';
-                outcome=await switchHandler.current(claim.request,claim.expiresAtMs,async()=>{
-                  if (!active || !canSwitch.current) return false;
-                  const authorized=await invoke<boolean>('local_companion',{
-                    action:'authorize_focus_switch',switchLeaseId:command.leaseId,
-                  });
-                  return active && canSwitch.current && authorized;
-                });
-              }
-            } finally {
-              await invoke('local_companion',{action:'finish_focus_switch',switchLeaseId:command.leaseId,switchOutcome:outcome});
-            }
-          }
-        }
-      } catch {
-        // The local companion may not be initialized until the PC is paired.
-      } finally {
-        pending = false;
-      }
-    };
-    void receive();
-    const interval = window.setInterval(() => void receive(), 1000);
-    return () => { active = false; window.clearInterval(interval); };
-  }, []);
-
+export function LocalWorkspaceSync(){
+  const {confirmCompanionSnapshot}=useApp();
+  const {companionWorkspace,applyCompanionRecords}=useApp();
+  const host=useRef({snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot});
+  host.current={snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot};
+  useEffect(()=>{
+    if(!isTauri())return;
+    const timer=setInterval(()=>void serveWorkspace(()=>host.current).catch(()=>{}),1200);
+    return ()=>clearInterval(timer);
+  },[]);
   return null;
 }
 
-interface LinkStatus { pc: string; phone: string | null; lastSync: number | null }
+interface LinkStatus { workspace?:boolean; online?:boolean; candidate?: {name:string;code:string}; pc: string; phone: string | null; lastSync: number | null }
 interface Invitation { qr: string; seconds: number }
 
 export function DesktopPairing() {
-  const { sessions, subjects, focusClock, preferences, confirmCompanionSnapshot, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts } = useApp();
+  const {focusHistory,takePhoneHandoff}=useApp();
+  const {confirmCompanionSnapshot}=useApp();
   const [link, setLink] = useState<LinkStatus>();
   const [qr, setQr] = useState<Invitation>();
   const [busy, setBusy] = useState(false);
@@ -161,7 +55,7 @@ export function DesktopPairing() {
     try {
       if (action === 'invite') {
         await confirmCompanionSnapshot();
-        setQr(await invoke<Invitation>('local_companion', { action, events: calendarEvents(sessions), focus: { ...focusClock, profileName: preferences.name, offlineSyncVersion: 1, offlineReceipts: preferences.offlineFocusReceipts, ...(canCommitPhoneFocusSwitch ? {focusSwitchVersion:1, focusSwitchAuthority:phoneFocusSwitchAuthority, focusSwitchReceipts:companionSwitchReceipts} : {}), subjects: subjects.filter(s => !s.archived).slice(0, 100).map(({ id, code, name, color }) => ({ id, code, name, color })) } }));
+        setQr(await invoke<Invitation>('local_companion', {action,events:[]}));
       } else if (action === 'test') {
         const result = await invoke<{ pc: string; addresses: string[]; port: number }>('local_companion', { action });
         setStatus(`${result.pc} is listening on TCP ${result.port}. Local addresses: ${result.addresses.join(', ') || 'none found'}. The phone must be able to reach one of these addresses.`);
@@ -183,10 +77,13 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Sync your desktop schedule and focus timer over local Wi-Fi with the StudyFlow mobile companion.
+          Pair on your local network to sync study records and note files. Review both workspaces on Android before enabling changes. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 
+      {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
+        <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
+      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
@@ -210,10 +107,10 @@ export function DesktopPairing() {
         <div className="space-y-3 text-[13px]">
           <p className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
             <Smartphone size={16} style={{ color: 'var(--accent)' }} />
-            <span>{link.phone}</span>
+            <span>{link.phone} {link.workspace && (link.online?'· Connected via LAN':'· Offline')}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
+            {!link.workspace && <button
               type="button"
               disabled={busy}
               onClick={() => void run('invite')}
@@ -224,7 +121,7 @@ export function DesktopPairing() {
               }}
             >
               Reconnect phone
-            </button>
+            </button>}
             <button
               type="button"
               disabled={busy}
@@ -232,7 +129,7 @@ export function DesktopPairing() {
               className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-55"
               style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
             >
-              Disconnect
+              Unpair
             </button>
           </div>
         </div>

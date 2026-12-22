@@ -353,6 +353,7 @@ export interface PracticeQuiz {
 }
 
 export interface FocusHistoryItem {
+  handoff?: {to:'android'|'windows';remainingMs:number};
   taskId?: string;
   interval?: import('../study/intervals').Past;
   startedAtMs?: number;

@@ -1007,6 +1007,8 @@ export const QuickModals: React.FC = () => {
               </div>
             </div>
 
+            {preferences.localDesktop && focusTimer.totalSeconds>(pendingFocusElapsedSeconds(focusTimer)??Infinity) &&
+              <button className="p-3" onClick={()=>submitFocusCompletion(focusRating,true)}>Save elapsed time and send the remainder to Android on next sync</button>}
             <div className="flex gap-2">
               <button
                 type="button"

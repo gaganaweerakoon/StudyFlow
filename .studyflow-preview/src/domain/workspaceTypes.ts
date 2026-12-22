@@ -167,6 +167,7 @@ export interface CompanionOutreachLedger {
 }
 
 export interface UserPreferences {
+  localDesktop?: boolean;
   pipProfile?: import('../assistant/portrait/profile').PipProfile;
   uiFont?: import('../utils/appearance').FontChoice;
   numberFont?: 'jetbrains' | 'roboto' | 'source';

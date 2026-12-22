@@ -1,3 +1,4 @@
+import { DesktopPairing } from '../../companion/DesktopPairing';
 import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -361,6 +362,7 @@ export const SettingsView: React.FC = () => {
           {/* 5. DATA & BACKUP */}
           {section === 'backup' && (
             <div data-pref="backup" className="pref-backup">
+              {isTauri() && <DesktopPairing/>}
               {!isSitesBuild&&<div>
                 <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
                   Data &amp; Backup

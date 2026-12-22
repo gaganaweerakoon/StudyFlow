@@ -6,6 +6,7 @@ mod google;
 mod google_loopback;
 #[cfg(not(feature = "offline"))]
 mod companion;
+mod lan;
 #[cfg(feature = "offline")]
 mod offline_commands;
 mod credentials;
@@ -230,13 +231,13 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(ActiveChat::default())
+        .manage(lan::LocalCompanion::default())
         .manage(focus_window::FocusOverlayState::default())
         .manage(updater::UpdaterState::default());
 
     #[cfg(not(feature = "offline"))]
     let builder = builder
         .manage(google::boundary::Boundary::default())
-        .manage(companion::LocalCompanion::default())
         .manage(google::GoogleCalendarTokenCache::default());
 
     let builder = builder
@@ -267,6 +268,7 @@ fn main() {
 
     #[cfg(feature = "offline")]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        lan::local_companion,
         offline_commands::offline_copy,
         offline_commands::backup_info,
         load_snapshot,
@@ -324,7 +326,7 @@ fn main() {
         updater::open_note_link,
         companion::companion_request,
         companion::pip_relay,
-        companion::local_companion,
+        lan::local_companion,
         google::google_sign_in,
         google::google_calendar_connect,
         google::google_calendar_cancel_sign_in,

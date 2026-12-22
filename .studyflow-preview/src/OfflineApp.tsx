@@ -1,3 +1,4 @@
+import { LocalWorkspaceSync } from './companion/DesktopPairing';
 import React from 'react';
 import { WorkspaceEffects } from './WorkspaceEffects';
 import { AppProvider, type WorkspacePersistence } from './context/AppContext';
@@ -26,6 +27,7 @@ export default function OfflineApp({
     <ErrorBoundary>
       <AppProvider workspace={workspace}>
         <WorkspaceEffects />
+        <LocalWorkspaceSync />
         <BackupSchedule />
         <InterruptedFocus />
         <AssistantProvider desktopUsage={desktopUsage} desktopHistory={desktopHistory}>
