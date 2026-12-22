@@ -90,8 +90,8 @@ let phone;
 try{
  const invitation=await invite();
  if(process.env.LOOPBACK){
-   await (await import('./loopback.mjs')).loopback(invitation,call,host,()=>{
-     hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title:'Windows edit'}:t)};
+   await (await import('./loopback.mjs')).loopback(invitation,call,host,(title='Windows edit')=>{
+     hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title}:t)};
      revision++;
    });
  }else if(process.env.HOST_ONLY){

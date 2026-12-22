@@ -3,6 +3,7 @@
 import {connect} from 'node:tls';
 import {createHash,randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {uploadFiles,receiveFiles} from '../../src/mobile/standalone/files.ts';
 import {Client} from '../../src/mobile/standalone/client.ts';
 import {encodePhone} from '../../src/mobile/standalone/projection.ts';
 import {empty,freshTask} from '../../src/mobile/standalone/model.ts';
@@ -71,12 +72,14 @@ export async function loopback(invitation,call,host,edit){
   };
   async function commit(proposal,interrupt=false){
     assert.equal(proposal.action,'prepare');
+    if(client.supportsFiles)proposal.raw=await receiveFiles(proposal.raw,await encodePhone(phone.data));
     await prepare(phone,phone.data,proposal,!proposal.reviewed,check);
     const tx=proposal.tx;
     let result=await request({action:'ready',tx});
     assert.equal(result.action,'commit');
     if(interrupt)result=await restart();
     assert.equal(result.action,'commit');
+    if(client.supportsFiles)result.raw=await receiveFiles(result.raw,phone.journal().stage.raw);
     await applyCommit(phone,result,check);
     const receipt=await request({action:'ack',tx});
     assert.equal(receipt.baseline,tx);
@@ -107,23 +110,57 @@ export async function loopback(invitation,call,host,edit){
       const live=await request({action:'snapshot',raw:await encodePhone(phone.data),deleted:[]});
       assert.equal(live.action,'live');
     }else assert.equal(refresh.action,'live');
-    const timings=[];
+    const timings={pc:[],phone:[]};
+    const samples=Number(process.env.LAN_SAMPLES??1);
+    assert.ok(Number.isSafeInteger(samples)&&samples>0&&samples<=100);
+    for(let i=0;i<samples;i++){
     for(const side of ['pc','phone']){
       const started=performance.now();
-      if(side==='pc')edit();
+      if(side==='pc')edit('Windows edit '+i);
       else {
-        await phone.write({...phone.data,tasks:phone.data.tasks.map(t=>t.title==='Synthetic'?{...t,title:'Phone edit'}:t)});
+        await phone.write({...phone.data,tasks:phone.data.tasks.map(t=>t.id===local.tasks[0].id?{...t,title:'Phone edit '+i}:t)});
         phone=await workspace();
       }
       assert.equal((await request({action:'poll'})).action,'snapshot');
       const proposed=await request({action:'snapshot',raw:await encodePhone(phone.data),deleted:[]});
       assert.equal(proposed.reviewed,false);
       await commit(proposed);
-      timings.push(Math.round(performance.now()-started));
+      timings[side].push(Math.round(performance.now()-started));
+      assert.ok(phone.data.tasks.some(t=>t.title==='Windows edit '+i));
+      if(side==='phone')assert.ok(host().snapshot.tasks.some(t=>t.title==='Phone edit '+i));
     }
-    assert.ok(phone.data.tasks.some(t=>t.title==='Windows edit'));
-    assert.ok(host().snapshot.tasks.some(t=>t.title==='Phone edit'));
+    }
+    if(samples>=20){
+      const p95=values=>[...values].sort((a,b)=>a-b)[Math.ceil(.95*values.length)-1];
+      console.log('Immediate-poll loopback p95 ms, synthetic storage',samples,p95(timings.pc),p95(timings.phone));
+    }
     assert.equal(phone.journal().pending.length,0);
+    assert.ok(client.supportsFiles);
+    const attachment=new Blob(['%PDF-1.6\n','a'.repeat(310000),'\n%%EOF'],{type:'application/pdf'});
+    const note={id:'synthetic-note',title:'Attachment',subject:'',folder:'',body:'',ink:[],assets:[
+      {id:'file',name:'same.pdf',file:attachment,ink:[{page:1,color:'#555555',points:[[1,2]],width:1}]}
+    ]};
+    await phone.write({...phone.data,notes:[note]});
+    phone=await workspace();
+    const changed=await request({action:'poll'});
+    assert.equal(changed.action,'snapshot');
+    const upload=await uploadFiles(await encodePhone(phone.data),changed.assets);
+    const proposal=await request({action:'snapshot',raw:upload,deleted:[]});
+    assert.equal(proposal.action,'review');
+    assert.equal(host().snapshot.notes.length,0);
+    const approved=await request({action:'decide',planId:proposal.plan.id,pcRev:proposal.plan.pcRev,choices:{'notes/synthetic-note':'phone'}});
+    assert.equal(approved.action,'prepare');
+    assert.ok(approved.raw.length<50000);
+    await commit(approved);
+    assert.equal(host().snapshot.notes.length,1);
+    assert.deepEqual(phone.data.notes[0].assets[0].ink,note.assets[0].ink);
+    const next=await restart();
+    assert.ok(next.assets.length);
+    const compact=await uploadFiles(await encodePhone(phone.data),next.assets);
+    assert.ok(compact.length<50000);
+    const clean=await request({action:'snapshot',raw:compact,deleted:[]});
+    assert.equal(clean.action,'live');
+    console.log('Reviewed PDF and ink, replay-safe compact reconnect passed.');
     console.log('Synthetic storage, real TLS loopback. Commit recovery and live edits passed (ms)',timings);
   }
   assert.ok((await send('revoke')).removed);
