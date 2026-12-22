@@ -733,6 +733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const [preferences, setPreferences] = useState<UserPreferences>(initial?.preferences ?? {
+    localDesktop: desktop && !workspace?.desktopSession ? true : undefined,
     onboarding: desktop ? 'open' : undefined,
     name: 'Student',
     email: '',

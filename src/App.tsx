@@ -63,7 +63,8 @@ const AuthenticatedAppGate: React.FC<{
   desktopUsage?: DesktopUsage;
   desktopHistory?: DesktopHistory;
   hasDesktopGoogleAccount?: boolean;
-}> = ({ desktopUsage, desktopHistory, hasDesktopGoogleAccount = false }) => {
+  localDesktop?: boolean;
+}> = ({ desktopUsage, desktopHistory, hasDesktopGoogleAccount = false, localDesktop = false }) => {
   const { user, authReady } = useAuth();
   const desktop = isTauri();
   const [demoMode, setDemoMode] = React.useState(
@@ -96,7 +97,7 @@ const AuthenticatedAppGate: React.FC<{
     return <AuthLoadingScreen />;
   }
 
-  if (gateState === 'locked') {
+  if (gateState === 'locked' && !(desktop && localDesktop)) {
     const landing = <AuthLandingPage onEnterDemo={() => {
       const url = new URL(window.location.href);
       url.searchParams.set('demo', '1');
@@ -127,6 +128,7 @@ function DesktopAppGate({ desktopUsage, desktopHistory }: { desktopUsage?: Deskt
     desktopUsage={desktopUsage}
     desktopHistory={desktopHistory}
     hasDesktopGoogleAccount={Boolean(preferences.googleAccount)}
+    localDesktop={preferences.localDesktop === true}
   />;
 }
 
