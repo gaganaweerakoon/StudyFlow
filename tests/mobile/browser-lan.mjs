@@ -14,6 +14,10 @@ export async function browserLan(send,pairId,host,edit){
     const gate=new Promise(ok=>{release=ok});
     await page.exposeFunction('qaRequest',async raw=>{
       const {action,...fields}=JSON.parse(raw);
+      if(process.env.TRACE_SYNC&&action==='put'&&fields.final&&!fields.offset){
+        const msg=JSON.parse(Buffer.from(fields.chunk,'base64').toString());
+        console.log(Math.floor(performance.now()),msg.action,msg.phoneRev,reviews.read().state);
+      }
       if(hold&&action==='get'){
         const result=await send(action,fields);
         if(result.final&&JSON.parse(Buffer.from(result.chunk,'base64').toString()).action==='live'){
@@ -49,6 +53,7 @@ export async function browserLan(send,pairId,host,edit){
       throw Error('Timed out during '+reviews.read().state+' '+(reviews.read().message??''));
     }
     await page.goto('http://127.0.0.1:'+(process.env.QA_PORT||4180)+'/');
+    if(process.env.TRACE_SYNC)reviews.subscribe(()=>console.log(Math.floor(performance.now()),reviews.read().state,reviews.read().message));
     const sheet=page.locator('dialog[data-sync-review]');
     await sheet.waitFor();
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
