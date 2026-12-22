@@ -76,7 +76,6 @@ await connect();
 assert.equal(await evaluate("document.querySelector('.phone').dataset.theme"),'midnight');
 await shot('theme-after-restart');
 console.log('Installed Android WebView verified Compact, six Settings sections and midnight theme after process restart');
-socket.close();
 await settings();
 await select(section,'4');
 await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText==='Back up now').click()");

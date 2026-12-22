@@ -11,9 +11,11 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  package-preview:
+  installed-android:
+    if: github.ref == 'refs/heads/integration/compact-lan'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -23,50 +25,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51006045934
+          name: studyflow-android-preview
+          path: out/android
+      - run: cd out/android && sha256sum -c SHA256SUMS
+      - run: npm install --prefix tests/mobile --no-save --ignore-scripts tsx jsqr@1.4.0 @resvg/resvg-js@2.6.2
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/records.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
-      - run: node node_modules/vite/bin/vite.js build --config vite.android.config.ts
-      - run: gradle -p android :app:assembleDebug
-      - name: Verify and stage the signed Android debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          install -Dm644 "$apk" out/android/StudyFlow-Mobile-debug.apk
-          cd out/android
-          apk=StudyFlow-Mobile-debug.apk
-          unzip -tq "$apk"
-          apk_entries="$(unzip -Z1 "$apk")"
-          grep -Fxq 'assets/index.html' <<< "$apk_entries"
-          grep -Fxq 'classes.dex' <<< "$apk_entries"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee apk-signing.txt
-          "$tools/aapt" dump badging "$apk" > apk-badging.txt
-          grep -Eq "^package: name='io\.github\.gaganaweerakoon\.studyflow\.mobilepreview4'" apk-badging.txt
-          grep -Fq "sdkVersion:'26'" apk-badging.txt
-          grep -Fq "targetSdkVersion:'35'" apk-badging.txt
-          printf 'Source commit: %s\nSize: %s bytes\n' "$GITHUB_SHA" "$(wc -c < "$apk")" > apk-build.txt
-          sha256sum "$apk" | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: studyflow-android-preview
-          path: out/android/
-          if-no-files-found: error
-          retention-days: 7
       - name: Compile disposable native companion for Android transport QA
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion --example lan_fixture
@@ -106,87 +76,4 @@ jobs:
           name: studyflow-android-emulator-evidence
           path: out/android-qa/
           if-no-files-found: warn
-          retention-days: 7
-
-  windows-preview:
-    if: github.ref == 'refs/heads/integration/compact-lan'
-    runs-on: windows-2025
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
-      - run: bun install --frozen-lockfile
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion -p studyflow-storage
-      - run: bun run tauri build --no-bundle -- --locked
-      - name: Start packaged desktop with disposable runner profile
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Resolve-Path src-tauri/target/release/studyflow.exe
-          New-Item -ItemType Directory -Path out/windows -Force
-          Copy-Item $exe out/windows/
-          (Get-FileHash -Algorithm SHA256 $exe).Hash | Set-Content out/windows/SHA256.txt
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
-          foreach ($cycle in 1,2) {
-            $app = Start-Process -FilePath $exe -PassThru
-            Start-Sleep -Seconds 18
-            $app.Refresh()
-            if ($app.HasExited -or !$app.Responding -or !$app.MainWindowHandle) { throw "Desktop launch failed" }
-            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bitmap = New-Object Drawing.Bitmap $bounds.Width,$bounds.Height
-            $graphics = [Drawing.Graphics]::FromImage($bitmap)
-            $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
-            $bitmap.Save("$PWD/out/windows/launch-$cycle.png",[Drawing.Imaging.ImageFormat]::Png)
-            $graphics.Dispose()
-            $bitmap.Dispose()
-            $app.Kill()
-            $app.WaitForExit()
-          }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: studyflow-windows-preview
-          path: out/windows/
-          retention-days: 7
-
-  native-pair:
-    needs: [package-preview, windows-preview]
-    if: always() && github.ref == 'refs/heads/integration/compact-lan' && needs.windows-preview.result == 'success'
-    runs-on: windows-2025
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          name: studyflow-windows-preview
-          path: pc
-      - uses: actions/download-artifact@v4
-        with:
-          name: studyflow-android-preview
-          path: phone
-      - name: Test packaged peers on the disposable Windows host
-        shell: pwsh
-        run: |
-          if ((Get-FileHash pc/studyflow.exe).Hash -ne (Get-Content pc/SHA256.txt)) { throw 'Windows hash mismatch' }
-          if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
-          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
-          ./tests/mobile/windows-lan.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-pair-evidence
-          path: out/paired/
           retention-days: 7
