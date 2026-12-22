@@ -9,11 +9,13 @@ export async function browserLan(send,pairId,host,edit){
     const page=await browser.newPage({viewport:{width:360,height:740}});
     page.setDefaultTimeout(30000);
     page.on('pageerror',error=>console.error(error.message));
+    let packets=0;
     let hold=false,release,arrived;
     const blocked=new Promise(ok=>{arrived=ok});
     const gate=new Promise(ok=>{release=ok});
     await page.exposeFunction('qaRequest',async raw=>{
       const {action,...fields}=JSON.parse(raw);
+      if(action!=='status')packets++;
       if(process.env.TRACE_SYNC&&action==='put'&&fields.final&&!fields.offset){
         const msg=JSON.parse(Buffer.from(fields.chunk,'base64').toString());
         console.log(Math.floor(performance.now()),msg.action,msg.phoneRev,reviews.read().state);
@@ -89,6 +91,32 @@ export async function browserLan(send,pairId,host,edit){
     await page.waitForTimeout(1500);
     assert.equal(await sheet.isVisible(),false);
     assert.equal(host().snapshot.tasks.length,2);
+    const click=name=>page.getByRole('button',{name,exact:true}).first().click();
+    async function settings(){
+      await click('More');
+      await click('Settings');
+    }
+    await settings();
+    await click('Pause live sync');
+    await until(async()=> (await window.readPhone('data')).lan?.paused);
+    await page.reload();
+    await settings();
+    await page.getByRole('button',{name:'Resume live sync'}).waitFor();
+    const pausedPackets=packets;
+    edit('Changed while paused');
+    await page.waitForTimeout(2200);
+    assert.equal(packets,pausedPackets,'Paused client continued exchanging packets');
+    const titles=()=>page.evaluate(async()=> (await window.readPhone('data')).tasks.map(t=>t.title).sort());
+    assert.deepEqual(await titles(),['From Android','Windows edit']);
+    await click('Resume live sync');
+    await sheet.waitFor();
+    assert.deepEqual(await titles(),['From Android','Windows edit']);
+    await sheet.locator('select').selectOption('pc');
+    await click('Review selection');
+    await click('Confirm and apply');
+    await until(async()=> (await window.readPhone('data')).tasks.some(t=>t.title==='Changed while paused'));
+    assert.deepEqual(await titles(),['Changed while paused','From Android']);
+    console.log('Pause persisted across reload, blocked traffic and required approval on resume');
     console.log('Chromium IndexedDB, deferred phone review, Windows approval, live edit and reload passed (ms)',elapsed,outgoing);
   }finally{await browser.close()}
 }
