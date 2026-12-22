@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { Award, History as HistoryIcon, Pause, Play, Coffee, Timer, SlidersHorizontal, Target } from 'lucide-react';
-import { freshTask, clock, elapsed, change, finish, put, today, shift, pretty, duration } from './model';
+import { takeHandoff, freshTask, clock, elapsed, change, finish, put, today, shift, pretty, duration } from './model';
 import { usePhone, Link, Editor, SubjectSelect, SubjectName, List, Empty } from './shared';
 function FocusDial({ value, status, fraction = 1, end }: { value: string; status: string; fraction?: number; end?: string }) {
   const dial = { '--focus-angle': fraction * 360 + 'deg' } as CSSProperties;
@@ -30,7 +30,8 @@ export function Focus() {
   const end = t?.mode === 'paused' || left <= 0 ? '' : new Date(now + left).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <>
-      <button type="button" className="focus-settings" onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
+      {!t&&data.logs.filter(l=>l.handoff?.to==='android').map(l=><button key={l.id} onClick={()=>save(takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
+      <button type="button" className="focus-settings"  onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
       {t ? (
         <section className="center focus-card">
           <FocusDial value={clock(left)} status={status} fraction={fraction} end={end} />
@@ -78,6 +79,9 @@ export function Focus() {
           >
             Finish & save
           </button>
+          {data.lan && !rest && left>0 && <button disabled={ms<1000} onClick={()=>{
+            if(confirm('Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?'))save(finish(data,t.id,Date.now(),false,true));
+          }}>Finish here and hand off to Windows</button>}
           <button
             className="plain danger"
             onClick={() => {

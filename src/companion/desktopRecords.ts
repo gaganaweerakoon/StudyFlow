@@ -33,7 +33,7 @@ export function toPhone(w:Workspace):Records{
   d.decks=w.decks.map(v=>({id:v.id,title:v.title,subject:v.subjectId??''}));
   d.cards=w.flashcards;
   d.exams=w.exams.map(e=>({id:e.id,title:e.title,subject:e.subjectId??'',date:e.date,time:e.time?.slice(0,5)??'',room:e.room??'',grade:extras(e).phoneGrade??''}));
-  d.logs=w.focusHistory.map(l=>({id:l.id,title:l.taskTitle||'Focus',subject:l.subjectId??'',task:l.taskId??'',date:day(l.completedAt),ms:Math.round(l.durationMinutes*60000),rating:l.qualityRating??0}));
+  d.logs=w.focusHistory.map(l=>({id:l.id,handoff:l.handoff,title:l.taskTitle||'Focus',subject:l.subjectId??'',task:l.taskId??'',date:day(l.completedAt),ms:Math.round(l.durationMinutes*60000),rating:l.qualityRating??0}));
   d.quizzes=w.quizzes.filter(q=>q.questions.length).map(q=>({id:q.id,title:q.title,subject:q.subjectId??'',questions:q.questions.map(question),answers:[]}));
   d.attempts=w.quizzes.flatMap(q=>(q.attempts??[]).map((a,i)=>extras(q).phoneAttempts?.find(t=>t.id===a.id)??attempt(q,a,i)));
   return decodeRecords(JSON.stringify({...d,notes:w.notes.map(n=>({id:n.id,title:n.title,body:n.content,folder:extras(n).phoneFolder??w.folders.find(f=>f.id===n.folderId)?.name??'',subject:n.subjectId??'',assets:files(n),ink:extras(n).phoneInk??[]}))}));
@@ -75,7 +75,7 @@ export async function fromPhone(w:Workspace,records:Records):Promise<Workspace>{
   out.exams=adapt('exams',d.exams,w.exams,(e,p)=>({weightPercent:0,prepProgress:0,targetGrade:'',syllabusTopics:[],mockHistory:[],...p,id:e.id,title:e.title,subjectId:e.subject,date:e.date,time:e.time,room:e.room,phoneGrade:e.grade}));
   out.decks=adapt('decks',d.decks,w.decks,(v,p)=>({description:'',lastReviewed:'',retentionRate:0,...p,id:v.id,title:v.title,subjectId:v.subject}));
   out.flashcards=d.cards;
-  out.focusHistory=adapt('logs',d.logs,w.focusHistory,(l,p)=>({mode:'Custom',source:'phone',...p,id:l.id,taskTitle:l.title,taskId:l.task,subjectId:l.subject,durationMinutes:l.ms/60000,completedAt:p&&day(p.completedAt)===l.date?p.completedAt:l.date+'T12:00:00.000Z',qualityRating:l.rating}));
+  out.focusHistory=adapt('logs',d.logs,w.focusHistory,(l,p)=>({mode:'Custom',source:'phone',...p,id:l.id,handoff:l.handoff,taskTitle:l.title,taskId:l.task,subjectId:l.subject,durationMinutes:l.ms/60000,completedAt:p&&day(p.completedAt)===l.date?p.completedAt:l.date,qualityRating:l.rating}));
   const wire=JSON.parse(await encodeRecords(d));
   out.notes=adapt('notes',d.notes,w.notes,(n,p)=>{
     const assets:WireAsset[]=wire.notes.find((v:NoteItem)=>v.id===n.id).assets;

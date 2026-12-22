@@ -70,7 +70,8 @@ const timer = z.object({
   mode: z.enum(['focus', 'paused', 'break']),
   target: num,
 });
-const log = z.object({ ...base, date: day, ms: num, task: text, rating: num });
+const handoff=z.object({to:z.enum(['android','windows']),remainingMs:z.number().int().min(1).max(36000000)});
+const log = z.object({ ...base,handoff:handoff.optional(), date: day, ms: num, task: text, rating: num });
 const color = text.regex(/^#[a-f0-9]{6}$/i);
 const stroke = z.object({ page: num, color, points: z.array(z.tuple([num, num])).min(1), width: num });
 const asset = z.object({ id: key, name: key, file: z.instanceof(Blob), ink: z.array(stroke) });
@@ -283,13 +284,22 @@ export function elapsed(t: Timer, now: number) {
 export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
   return { ...t, mode, spent: elapsed(t, now), since: now };
 }
-export function finish(data: Data, run: string, now: number, complete: boolean): Partial<Data> {
+export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
+  const log=data.logs.find(l=>l.id===run);
+  if(data.timer||log?.handoff?.to!=='android')return {};
+  return {
+    logs:data.logs.map(l=>l===log?{...l,handoff:undefined}:l),
+    timer:{id:id(),title:log.title,subject:log.subject,task:log.task,start:now,since:now,spent:0,mode:'paused',target:log.handoff.remainingMs},
+  }
+}
+export function finish(data: Data, run: string, now: number, complete: boolean, transfer=false): Partial<Data> {
   const t = data.timer;
   if (!t || t.id !== run || data.logs.some((l) => l.id === run)) return {};
   const ms = elapsed(t, now);
   if (ms < 1000) return {};
   const log = {
     id: run,
+    ...(transfer&&t.target>ms?{handoff:{to:'windows' as const,remainingMs:t.target-ms}}:{}),
     title: t.title,
     task: t.task,
     subject: t.subject,

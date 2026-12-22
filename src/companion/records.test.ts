@@ -45,3 +45,22 @@ test('desktop mapping retains unsupported fields, transfers records and handles 
  assert.equal(next.focusHistory[0].durationMinutes,.5);
  assert.deepEqual((await fromPhone(next,toPhone(next))).focusHistory,next.focusHistory);
 });
+
+test('handoff retires the original run, transfers only remaining time and cannot be accepted twice',async()=>{
+ const {finish,takeHandoff}=await import('../mobile/standalone/model');
+ const data=empty();
+ data.timer={id:'run',title:'Study',subject:'',task:'',mode:'focus',target:60000,start:1000,since:1000,spent:0};
+ Object.assign(data,finish(data,'run',11000,false,true));
+ assert.equal(data.timer,null);
+ assert.equal(data.logs.length,1);
+ assert.equal(data.logs[0].ms,10000);
+ assert.equal(data.logs[0].handoff?.remainingMs,50000);
+ assert.deepEqual(takeHandoff(data,'run',11001),{});
+ data.logs[0].handoff!.to='android';
+ const accepted=takeHandoff(data,'run',11002);
+ assert.equal(accepted.timer?.spent,0);
+ assert.equal(accepted.timer?.mode,'paused');
+ assert.notEqual(accepted.timer?.id,'run');
+ Object.assign(data,accepted,{timer:null});
+ assert.deepEqual(takeHandoff(data,'run',11003),{});
+});

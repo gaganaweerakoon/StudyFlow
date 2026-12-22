@@ -138,6 +138,7 @@ interface LinkStatus { candidate?: {name:string;code:string}; pc: string; phone:
 interface Invitation { qr: string; seconds: number }
 
 export function DesktopPairing() {
+  const {focusHistory,takePhoneHandoff}=useApp();
   const { sessions, subjects, focusClock, preferences, confirmCompanionSnapshot, canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, companionSwitchReceipts } = useApp();
   const [link, setLink] = useState<LinkStatus>();
   const [qr, setQr] = useState<Invitation>();
@@ -196,6 +197,8 @@ export function DesktopPairing() {
         </p>
       </div>
 
+      {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
+        <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
       {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
       {link?.pc && (
         <div

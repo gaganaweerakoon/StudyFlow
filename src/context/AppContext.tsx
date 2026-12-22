@@ -420,7 +420,8 @@ interface AppContextValue {
   openFocusOverlay: (expanded?: boolean) => Promise<void>;
   hideFocusOverlay: () => Promise<void>;
   triggerCompleteFocusSession: () => void;
-  submitFocusCompletion: (rating: number) => void;
+  submitFocusCompletion: (rating: number, handoff?:boolean) => void;
+  takePhoneHandoff:(id:string)=>void;
   dismissFocusCompletion: () => void;
   pendingSessionPrompt: PendingSessionPrompt | null;
   switchToPendingSession: () => void;
@@ -2486,7 +2487,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [pushToast, setFocusTimer]);
 
   const submitFocusCompletion = useCallback(
-    (rating: number) => {
+    (rating: number, handoff=false) => {
       if (phoneSwitchWrite.current) return;
       if (studyResetWriting.current || localReplacementWriting.current) {
         showStudyResetFocusBlock.current();
@@ -2518,6 +2519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const zone = preferences.calendarZone || getDeviceTimeZone();
       const entry: FocusHistoryItem = {
         id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
+        ...(handoff && focusTimer.totalSeconds>elapsed ? {handoff:{to:'android' as const,remainingMs:(focusTimer.totalSeconds-elapsed)*1000}}:{}),
         startedAtMs: focusTimer.startedAtMs ?? endedAt - elapsed * 1000,
         endedAtMs: endedAt,
         source: focusTimer.mobileRunId ? 'phone' : 'pc',
@@ -4455,6 +4457,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         hideFocusOverlay,
         triggerCompleteFocusSession,
         submitFocusCompletion,
+        takePhoneHandoff:(id)=>{
+          const row=focusHistory.find(l=>l.id===id);
+          if(!row || row.handoff?.to!=='windows'||focusTimer.running||focusTimer.elapsedSeconds||focusTimer.pausedFocus||
+            focusTimer.phase==='break'||focusTimer.completionModalOpen||phoneSwitchWrite.current||workspaceReplacementRef.current||
+            studyResetWriting.current||localReplacementWriting.current||latestPlannerFocusTimer.current!==focusTimer){
+            pushToast('Finish the current focus session or break before accepting.');return;
+          }
+          const seconds=Math.ceil(row.handoff.remainingMs/1000);
+          flushSync(()=>{
+            setFocusHistory(prev=>prev.map(l=>l.id===id?{...l,handoff:undefined}:l));
+            setFocusTimer(prev=>({...prev,runId:undefined,mobileRunId:undefined,startedAtMs:undefined,phaseStartedAtMs:undefined,
+              mode:'Custom',phase:'focus',running:false,taskId:row.taskId,taskTitle:row.taskTitle,subjectId:row.subjectId,calendarSessionId:null,
+              totalSeconds:seconds,secondsLeft:seconds,elapsedSeconds:0,manualDurationOverride:true}));
+          });
+          pushToast('Remaining time is ready in Focus. Start when ready.');
+        },
         dismissFocusCompletion,
         pendingSessionPrompt,
         switchToPendingSession,
