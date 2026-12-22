@@ -8,12 +8,6 @@ type AlarmBridge = {
   enableNotifications: () => void;
 };
 
-declare global {
-  interface Window {
-    StudyFlowAlarms?: AlarmBridge;
-  }
-}
-
 export function phoneAlerts(
   { timer, breakMinutes, tasks }: Pick<Data, 'timer' | 'breakMinutes' | 'tasks'>,
   now: number,

@@ -773,6 +773,17 @@ body:has(.phone),
   flex-direction: column;
   gap: 8px;
 }
+/* Keep the spoken sender label out of the visible message bubble. */
+.phone .pip-user-text .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
 .phone .pip-user-text {
   align-self: end;
   max-width: 90%;
@@ -936,6 +947,7 @@ body:has(.phone),
 }
 .phone .pip-welcome {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   text-align: start;
   justify-items: stretch;
