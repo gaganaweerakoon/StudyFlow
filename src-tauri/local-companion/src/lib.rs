@@ -1,3 +1,4 @@
+mod workspace;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rcgen::{generate_simple_self_signed, CertifiedKey};
 use rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig, ServerConnection, StreamOwned};
@@ -34,6 +35,8 @@ struct Identity {
 
 #[derive(Serialize, Deserialize)]
 struct Phone {
+    #[serde(default)]
+    workspace: bool,
     token_hash: [u8; 32],
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,6 +59,7 @@ fn unix_seconds() -> u64 {
 }
 
 struct Server {
+    exchange: workspace::Exchange,
     identity: Identity,
     path: PathBuf,
     invitation: Option<([u8; 32], Instant)>,
@@ -251,6 +255,7 @@ impl Companion {
         };
         Ok(Self {
             state: Arc::new(Mutex::new(Server {
+                exchange: Default::default(),
                 identity,
                 path,
                 invitation: None,
@@ -421,6 +426,7 @@ impl Companion {
             .render::<qrcode::render::svg::Color>()
             .min_dimensions(260, 260)
             .build();
+        if !reconnect { state.exchange=Default::default(); }
         state.invitation = (!reconnect).then(|| (hash(raw), Instant::now() + QR_LIFETIME));
         Ok(
             json!({ "qr": format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg)), "seconds": QR_LIFETIME.as_secs() }),
@@ -437,7 +443,7 @@ impl Companion {
     pub fn status(&self) -> Result<Value, String> {
         let state = self.state.lock().map_err(|error| error.to_string())?;
         Ok(
-            json!({ "pc": pc_name(), "phone": state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| &phone.name), "lastSync": state.last_sync }),
+            json!({ "candidate": state.candidate(), "pc": pc_name(), "phone": state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| &phone.name), "lastSync": state.last_sync }),
         )
     }
 
@@ -448,6 +454,7 @@ impl Companion {
             state.identity.phone = previous;
             return Err(error);
         }
+        state.exchange=Default::default();
         state.invitation = None;
         state.last_sync = None;
         state.focus_commands.clear();
@@ -474,7 +481,7 @@ fn serve(
     let mut length = [0; 4];
     stream.read_exact(&mut length)?;
     let length = u32::from_be_bytes(length) as usize;
-    if !(1..=2048).contains(&length) {
+    if !(1..=270_000).contains(&length) {
         return Ok(());
     }
     let mut request = vec![0; length];
@@ -497,6 +504,12 @@ impl Server {
         let Some(key) = request["key"].as_str().filter(|value| value.len() == 64) else {
             return json!({ "error": "Invalid StudyFlow pairing." });
         };
+        if request["action"].as_str().is_some_and(|s|s.starts_with("workspace_")){
+            return self.exchange(&request,key)
+        }
+        if self.identity.phone.as_ref().is_some_and(|p|p.workspace) || request.to_string().len()>2048 {
+            return json!({"error":"Use workspace pairing"});
+        }
         let Some(events) = self.calendar.as_ref() else {
             return json!({ "error": "Open your StudyFlow workspace on the PC, then try again." });
         };
@@ -542,6 +555,7 @@ impl Server {
                 self.identity.phone = Some(Phone {
                     token_hash: hash(&token),
                     name,
+                    workspace:false,
                     scoped_focus_controls: false,
                     pending: proposed.map(|_| PendingClaim {
                         code_hash: hash(key),

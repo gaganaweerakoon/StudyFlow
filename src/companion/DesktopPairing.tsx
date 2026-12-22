@@ -125,7 +125,7 @@ export function PublishCompanionCalendar() {
   return null;
 }
 
-interface LinkStatus { pc: string; phone: string | null; lastSync: number | null }
+interface LinkStatus { candidate?: {name:string;code:string}; pc: string; phone: string | null; lastSync: number | null }
 interface Invitation { qr: string; seconds: number }
 
 export function DesktopPairing() {
@@ -187,6 +187,7 @@ export function DesktopPairing() {
         </p>
       </div>
 
+      {link?.candidate && <div role="status">Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"

@@ -121,7 +121,7 @@ internal object LocalCompanion {
         return found.distinct().take(8)
     }
 
-    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null, switchRequest: String? = null, focusScope: String? = null): JSONObject {
+    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null, switchRequest: String? = null, focusScope: String? = null, workspace: JSONObject? = null): JSONObject {
         val endpoint = JSONObject(raw)
         val hosts = nearbyHosts(endpoint)
         val port = endpoint.getInt("port")
@@ -159,6 +159,9 @@ internal object LocalCompanion {
         if (token == null) {
             request.put("phone", listOf(Build.MANUFACTURER, Build.MODEL).distinct().joinToString(" ").take(48))
             request.put("token", endpoint.optString("token"))
+        }
+        if (workspace != null) {
+            for (field in workspace.keys()) request.put(field, workspace.get(field))
         }
         val bytes = request.toString().toByteArray(Charsets.UTF_8)
         val started = SystemClock.elapsedRealtime()
@@ -216,6 +219,7 @@ internal object LocalCompanion {
             val limit = if (localSubnet) TCP_CONNECT_TIMEOUT_MS else OFF_SUBNET_CONNECT_TIMEOUT_MS
             connectTo(host, false, limit)?.let { return it }
         }
+        if (workspace != null) return JSONObject().put("error", "PC unavailable or identity changed. Check the LAN connection.")
         // The QR can contain a VPN/virtual-adapter address. Search local LAN as fallback.
         val discovered = discoverListeners(hosts.toSet(), deadline)
         for (host in discovered) {

@@ -122,6 +122,7 @@ pub async fn local_companion(
                 if let Some(focus) = focus { companion.publish_focus(focus)?; }
                 Ok(Value::Null)
             }
+            "approve" | "receive" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),
             "focus_commands" => companion.drain_focus_commands(),
             "claim_focus_switch" => companion.claim_focus_switch(
                 switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?

@@ -142,6 +142,18 @@ class MainActivity : Activity() {
         }
     }
 
+    private val workspaceLink by lazy { WorkspaceLink(this) }
+    private inner class WorkspaceBridge {
+        @JavascriptInterface fun scan() = PairingBridge().scan()
+        @JavascriptInterface fun request(id: String, raw: String) {
+            if (id.length > 64 || raw.length > 270000) return
+            pairingWorker.execute {
+                val result = try { workspaceLink.execute(JSONObject(raw)) }
+                catch (_: Exception) { JSONObject().put("error", "Check the QR code and Android credential storage.") }
+                emit("studyflow-workspace", result.put("id",id))
+            }
+        }
+    }
     private inner class PairingBridge {
         @JavascriptInterface
         fun configurePipDelivery() = runOnUiThread { PipDeliverySettings.show(this@MainActivity) }
@@ -267,6 +279,7 @@ class MainActivity : Activity() {
             if (!standalone) {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
+                addJavascriptInterface(WorkspaceBridge(), "StudyFlowLan")
                 webChromeClient = documents
                 addJavascriptInterface(documents!!, "PhoneFiles")
                 addJavascriptInterface(AndroidUpdates(), "AndroidUpdates")

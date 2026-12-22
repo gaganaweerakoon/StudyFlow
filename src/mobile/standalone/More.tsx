@@ -1,3 +1,4 @@
+import { Lan } from './Lan';
 import { Recovery } from './Recovery';
 import { copies } from './storage';
 import { Preferences } from './Preferences';
@@ -103,6 +104,7 @@ export function Settings() {
       {tab===0 && <>
       <h2>General</h2>
       <Preferences group="General"/>
+      <Lan/>
       </>}
       {tab===1 && <>
       <h2>Appearance</h2>
