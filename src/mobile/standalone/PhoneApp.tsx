@@ -4,7 +4,7 @@ import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, memo, type ContextType, useCallback, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
 import { PhoneNavigation } from './PhoneNavigation';
 import { workspace, copies } from './storage';
@@ -130,7 +130,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const editor = editors.includes(page);
   // Never acknowledge a previously failed workspace edit via a draft-only save.
   const needsFullSave = useRef(false);
-  function save(patch: Partial<Data>, restore=false) {
+  const save = useCallback((patch: Partial<Data>, restore=false) => {
     const next = { ...latest.current, ...patch };
     if(restore)next.lanClaims=latest.current.lanClaims;
     latest.current = next;
@@ -154,21 +154,21 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         if (token === seq.current) report('Not saved. Check storage or another open window.');
       },
     );
-  }
+  }, [store]);
   const exchange=useLanExchange(data,!status,store,()=>latest.current,editor,(committed)=>{
     latest.current=committed;
     set(committed);
     setDurable(committed);
   });
-  function go(page: Route, id?: string, parent?: string) {
+  const go = useCallback((page: Route, id?: string, parent?: string) => {
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
       return i >= 0 ? prev.slice(0, i + 1) : [...prev, { page, id, parent }];
     });
-  }
-  function back() {
+  }, []);
+  const back = useCallback(() => {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
-  }
+  }, []);
   function leave() {
     const sheet=document.querySelector('dialog[data-sync-review][open]');
     if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
@@ -261,7 +261,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       }),
     );
   }, [durable.timer, durable.tasks, durable.theme]);
-  function start(t: Task, custom = false) {
+  const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
     if (!latest.current.timer) {
       save({
@@ -280,7 +280,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       tick(now);
     }
     go('Focus');
-  }
+  }, [save, go]);
   return (
     <div
       className="phone"
@@ -321,23 +321,13 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
-      {stack.map((item, i) => {
-        const Screen = screens[item.page];
-        return (
-          <Phone.Provider
-            key={item.page + ':' + item.id}
-            value={{ exchange, entry: item, data, save, go, back, date, selectDate, start, now }}
-          >
-            <main hidden={i !== stack.length - 1} data-page={item.page}>
-              <div className="content">
-                <Suspense fallback={<p role="status">Loading…</p>}>
-                  <Screen />
-                </Suspense>
-              </div>
-            </main>
-          </Phone.Provider>
-        );
-      })}
+      {stack.map((item, i) => (
+        <Destination
+          key={item.page + ':' + item.id}
+          visible={i === stack.length - 1}
+          value={{ exchange, entry: item, data, save, go, back, date, selectDate, start, now }}
+        />
+      ))}
       {active && page !== 'Focus' && !editor && (
         <button className="mini" onClick={() => go('Focus')}>
           <Timer size={18} />
@@ -357,3 +347,40 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     </div>
   );
 }
+
+// Keep mounted forms, scroll positions and filters. Deliver the current
+// snapshot on reveal without repainting hidden lists for every keystroke.
+const Destination = memo(function Destination({ visible, value }: {
+  visible: boolean;
+  value: ContextType<typeof Phone>;
+}) {
+  const Screen = screens[value.entry.page];
+  return (
+    <Phone.Provider value={value}>
+      <main hidden={!visible} data-page={value.entry.page}>
+        <div className="content">
+          <Suspense fallback={<p role="status">Loading…</p>}>
+            <Screen />
+          </Suspense>
+        </div>
+      </main>
+    </Phone.Provider>
+  );
+}, (previous, next) => {
+  const a = previous.value, b = next.value;
+  if (previous.visible !== next.visible || a.entry !== b.entry || a.save !== b.save) return false;
+  if (a.data !== b.data) {
+    // Release old records and attachments on replacement even while hidden.
+    if (next.visible || a.data.draft?.assets !== b.data.draft?.assets) return false;
+    const keys = new Set([...Object.keys(a.data), ...Object.keys(b.data)] as (keyof Data)[]);
+    for (const key of keys) if (key !== 'draft' && a.data[key] !== b.data[key]) return false;
+  }
+  if (!next.visible) return true;
+  const page = b.entry.page;
+  if (page === 'Plan' && a.date !== b.date) return false;
+  if (page === 'Settings' && (a.exchange.status !== b.exchange.status ||
+      a.exchange.busy !== b.exchange.busy || a.exchange.plan !== b.exchange.plan ||
+      a.exchange.peer !== b.exchange.peer)) return false;
+  // Focus shows seconds. Other destinations need minute and date boundaries.
+  return page === 'Focus' ? a.now === b.now : Math.floor(a.now / 60000) === Math.floor(b.now / 60000);
+});
