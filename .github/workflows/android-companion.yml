@@ -38,7 +38,7 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
+      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/records.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
       - run: node node_modules/vite/bin/vite.js build --config vite.android.config.ts
       - run: gradle -p android :app:assembleDebug
       - name: Verify and stage the signed Android debug APK
@@ -89,6 +89,7 @@ jobs:
           disable-animations: true
           script: |
             QA_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" QA_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tests/mobile/native-quickcheck.sh out/android/StudyFlow-Mobile-debug.apk out/android-qa
+            node tests/mobile/settings-native.mjs
       - name: Require actual native run evidence
         run: |
           test -s out/android-qa/install.txt
