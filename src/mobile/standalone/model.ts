@@ -116,6 +116,8 @@ const preferences=z.object({
   mono:z.enum(fonts).default('JetBrains Mono'),
   corners:z.enum(['Straight','Standard','Rounded']).default('Standard'),
   density:z.enum(['Compact','Comfortable']).default('Compact'),streak:z.boolean().default(false),
+  muted:z.boolean().default(false),before:z.boolean().default(false),after:z.boolean().default(false),recap:z.boolean().default(false),
+  sounds:z.boolean().default(true),autoUpdate:z.boolean().default(false),
   sessions:z.boolean().default(true), exams:z.boolean().default(false), weekly:z.boolean().default(false),
   tone:z.enum(['Balanced','Direct and concise','Warm and encouraging']).default('Balanced'),
 });

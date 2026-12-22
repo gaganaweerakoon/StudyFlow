@@ -1,3 +1,4 @@
+import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
@@ -9,7 +10,7 @@ import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from '.
 import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
 import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
-import { Updates } from './Updates';
+import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { usePhoneReminders } from './reminders';
 import logo from '../../../android/web/studyflow-icon.svg';
@@ -103,6 +104,7 @@ function Shell({ store }: { store: Store }) {
   const entry = stack.at(-1)!,
     page = entry.page;
   const prefs=data.preferences ?? defaults;
+  const upgrade=useAutomaticUpdate(prefs.autoUpdate);
   useEffect(()=>{
     try {
       if(!prefs.reopen) localStorage.removeItem('phone.last');
@@ -287,6 +289,8 @@ function Shell({ store }: { store: Store }) {
           <button onClick={() => save({})}>Retry</button>
         </div>
       )}
+      {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
+      <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => {
         const Screen = screens[item.page];

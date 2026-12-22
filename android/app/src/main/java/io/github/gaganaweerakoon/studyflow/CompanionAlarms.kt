@@ -103,9 +103,10 @@ internal class CompanionAlarms(private val context: Context) {
             .find { it.getString("id") == id } ?: return
         if (alert.getLong("time") > System.currentTimeMillis()) return
         val exact = alert.getBoolean("exact")
-        val channelId = if (exact) ALARM_CHANNEL else QUIET_CHANNEL
+        val silent = !exact && alert.optBoolean("silent")
+        val channelId = if (exact) ALARM_CHANNEL else if (silent) "studyflow.silent.v1" else QUIET_CHANNEL
         val channel = NotificationChannel(
-            channelId, if (exact) "Study and wake-up alarms" else "Study reminders",
+            channelId, if (exact) "Study and wake-up alarms" else if (silent) "Silent study reminders" else "Study reminders",
             if (exact) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT,
         )
         if (exact) {
@@ -114,6 +115,7 @@ internal class CompanionAlarms(private val context: Context) {
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
             )
         }
+        if (silent) { channel.setSound(null, null); channel.enableVibration(false) }
         notifications.createNotificationChannel(channel)
         val notification = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

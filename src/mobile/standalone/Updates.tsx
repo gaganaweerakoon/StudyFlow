@@ -14,6 +14,25 @@ const labels = {
   invalid: 'Incompatible or unverified release. No update offered.',
   error: 'Could not reach the Android release source.',
 };
+export function useAutomaticUpdate(enabled:boolean){
+ const [available,set]=useState('');
+ useEffect(()=>{
+   if(!enabled||!window.AndroidUpdates)return;
+   let active=true;
+   async function check(){
+     try{
+       const build=JSON.parse(window.AndroidUpdates!.installed());
+       if(!build.origin||!navigator.onLine)return;
+       const result=await checkAndroid(build,true);
+       if(active)set(result.state==='available'?result.version:'');
+     }catch{/* Offline launches never depend on release metadata. */}
+   }
+   void check();
+   window.addEventListener('online',check);
+   return ()=>{active=false;window.removeEventListener('online',check)};
+ },[enabled]);
+ return enabled?available:'';
+}
 export function Updates() {
   const [build] = useState<Installation | undefined>(
     () =>

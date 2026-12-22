@@ -28,6 +28,12 @@ export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' 
     <h2>Customize Pip</h2>
     {choose('tone','Reply tone',['Balanced','Direct and concise','Warm and encouraging'])}
     <p>Local commands run on this phone. Chats and AI credentials stay device-only during LAN sync.</p><OnlineSettings/>
+    <h2>Local Pip check-ins</h2>
+    <small>In-app only. Quiet during focus and from 21:30 to 05:30 device time.</small>
+    {toggle('before','10 minutes before class')}
+    {toggle('after','After a study session')}
+    {toggle('recap','Daily recap at 20:30')}
+    {toggle('muted','Mute all local check-ins')}
     <button disabled={!data.chats.length} onClick={()=>{if(confirm('Delete all saved Pip conversations?'))save({chats:[]})}}>Clear saved conversations ({data.chats.length})</button>
   </section>
   if(group==='Notifications') return <section>
@@ -35,6 +41,7 @@ export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' 
     {!window.StudyFlowAlarms && <p>Scheduled alerts require the Android app.</p>}
     {toggle('sessions','Session start and timer reminders')}
     {toggle('exams','Exam readiness alerts one week ahead')}
+    {toggle('sounds','Sound alerts and focus chimes')}
     {toggle('weekly','Sunday evening analytics reminder')}
     <small>Enable Android reminders to receive alerts. Android notification channels control sounds.</small>
     <button onClick={async()=>{

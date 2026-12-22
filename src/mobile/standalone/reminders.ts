@@ -94,7 +94,7 @@ export function usePhoneReminders({ notifications, timer, breakMinutes, tasks, e
     const entries = notifications && allowed
       ? [...(preferences?.sessions===false?[]:phoneAlerts({ timer, breakMinutes, tasks }, Date.now())),...extraAlerts(exams,preferences,Date.now())]
       : [];
-    const json = JSON.stringify(entries);
+    const json = JSON.stringify(preferences?.sounds===false?entries.map(item=>({...item,silent:true})):entries);
     // Clear a pre-existing native schedule on launch if an opt-out was
     // committed just before Android stopped the previous process.
     if (prior.current === json) return;

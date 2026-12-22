@@ -23,7 +23,7 @@ import {
   History,
 } from 'lucide-react';
 import { usePhone, Link, List } from './shared';
-import { themes, empty, id, freshTask, put, today, duration, type Data } from './model';
+import { defaults, themes, empty, id, freshTask, put, today, duration, type Data } from './model';
 import { backup, restore } from './storage';
 import { ReminderSettings } from './ReminderSettings';
 
@@ -226,6 +226,9 @@ export function Settings() {
       {tab===5 && <>
       <h2>Updates &amp; About</h2>
       <Link to="Updates" icon={Info} />
+      {window.AndroidUpdates&&JSON.parse(window.AndroidUpdates.installed()).origin?
+        <label className="row"><input type="checkbox" checked={!!data.preferences?.autoUpdate} onChange={e=>save({preferences:{...(data.preferences??defaults),autoUpdate:e.target.checked}})}/>Automatic update checks</label>
+        :<small>Automatic checks require a configured Android release feed. This preview has none.</small>}
       <details><summary>What’s New</summary>Compact layout, local profile, appearance and reminder preferences.</details>
       </>}
     </>
