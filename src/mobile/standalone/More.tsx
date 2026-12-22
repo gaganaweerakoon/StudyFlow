@@ -290,7 +290,7 @@ export function Pip() {
               'No open tasks. Try “Add task: Read chapter 1”.'
             : 'I can list your next tasks and deadlines, summarize focus progress, or suggest a task. Type “Add task: ” followed by its title.';
     const tone=data.preferences?.tone;
-    const response=tone==='Warm and encouraging' ? 'Let’s take it one step at a time. '+reply : tone==='Direct and concise' ? reply.split('Try “')[0] : reply;
+    const response=tone==='Formal and precise' ? 'Study summary · '+today()+'\n'+reply : tone==='Warm and encouraging' ? 'Let’s take it one step at a time. '+reply : tone==='Direct and concise' ? reply.split('Try “')[0] : reply;
     const conversation = chat ?? { id: id(), title: 'New conversation', messages: [] };
     const next = {
       ...conversation,

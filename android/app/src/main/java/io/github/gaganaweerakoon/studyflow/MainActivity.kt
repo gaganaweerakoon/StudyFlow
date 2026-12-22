@@ -151,6 +151,14 @@ class MainActivity : Activity() {
     private val modelWorker = Executors.newSingleThreadExecutor()
     private val modelKey by lazy { ProtectedSettings(this,"pip") }
     private inner class ModelBridge {
+        @JavascriptInterface fun openUsage(limits: Boolean) = runOnUiThread {
+            val page = if (limits) "rate-limit" else "usage"
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/$page")))
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(this@MainActivity, "No browser available", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         @JavascriptInterface fun configured(): Boolean = runCatching { modelKey.read() != null }.getOrDefault(false)
         @JavascriptInterface fun configure(raw: String): Boolean = runCatching {
             if(raw.isBlank()) modelKey.clear() else {
@@ -180,7 +188,9 @@ class MainActivity : Activity() {
                             val parts = data.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
                             val reply = (0 until parts.length()).map { parts.getJSONObject(it) }.filterNot { it.optBoolean("thought") }.joinToString("\n"){it.optString("text")}
                             require(reply.isNotBlank())
-                            JSONObject().put("reply",reply).put("tokens",data.optJSONObject("usageMetadata")?.optInt("totalTokenCount") ?: 0)
+                            val usage = data.optJSONObject("usageMetadata")
+                            JSONObject().put("reply",reply).put("tokens",usage?.optInt("totalTokenCount") ?: 0)
+                                .put("input",usage?.optInt("promptTokenCount") ?: 0)
                         }
                     } finally { conn.disconnect() }
                 } catch (_: Exception) { JSONObject().put("error","No Gemini reply. Check connection, model and key.") }

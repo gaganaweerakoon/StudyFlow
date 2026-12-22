@@ -11,7 +11,7 @@ export function CheckIns({data,now}:{data:Data;now:number}){
    previous.current=data.timer?.id;
    const stamp=new Date(now);
    const time=stamp.getHours()*60+stamp.getMinutes();
-   if(!p||p.muted||data.timer||time>=1290||time<330){show('');return}
+   if(!p||p.muted||data.timer||time>=1290||time<300){show('');return}
    if(document.hidden)return;
    function once(key:string,text:string){
      try{

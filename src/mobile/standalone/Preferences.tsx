@@ -26,10 +26,10 @@ export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' 
   </section>
   if(group==='Pip') return <section>
     <h2>Customize Pip</h2>
-    {choose('tone','Reply tone',['Balanced','Direct and concise','Warm and encouraging'])}
+    {choose('tone','Reply tone',['Balanced','Direct and concise','Warm and encouraging','Formal and precise'])}
     <p>Local commands run on this phone. Chats and AI credentials stay device-only during LAN sync.</p><OnlineSettings/>
     <h2>Local Pip check-ins</h2>
-    <small>In-app only. Quiet during focus and from 21:30 to 05:30 device time.</small>
+    <small>In-app only. Quiet during focus and from 21:30 to 05:00 device time.</small>
     {toggle('before','10 minutes before class')}
     {toggle('after','After a study session')}
     {toggle('recap','Daily recap at 20:30')}

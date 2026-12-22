@@ -1,22 +1,31 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {dataUrl} from './storage';
 import {usePhone} from './shared';
 import {today} from './model';
 
 declare global{
- interface Window{PhonePip?:{configured():boolean;configure(key:string):boolean;ask(id:string,model:string,body:string):void}}
+ interface Window{PhonePip?:{openUsage(limits:boolean):void;configured():boolean;configure(key:string):boolean;ask(id:string,model:string,body:string):void}}
 }
 const initial={model:'gemini-3.5-flash-lite',language:'Match my message',mix:'Single language only',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,plan:false,notes:false,files:false,memory:false,history:false,instructions:'',max:650,target:0};
 function read(){
  try{return {...initial,...JSON.parse(localStorage.getItem('pip.mobile.options')||'{}')} as typeof initial}catch{return initial}
 }
-type Usage={day:string;at:number;tokens:number;error?:string};
+type Usage={day:string;at:number;tokens:number;input?:number;model?:string;error?:string};
 function usage():Usage[]{try{return JSON.parse(localStorage.getItem('pip.mobile.usage')||'[]')}catch{return []}}
 export function OnlineSettings(){
  const [p,set]=useState(read),[key,enter]=useState(''),[message,report]=useState('');
  const bridge=window.PhonePip;
- if(!bridge)return <p>Gemini requires the installed Android app. Local commands stay available offline.</p>;
- const used=usage().filter(r=>Date.now()-r.at<604800000);
+
+ const [now,setTime]=useState(Date.now);
+ useEffect(()=>{
+   const timer=setInterval(()=>setTime(Date.now()),10000);
+   return ()=>clearInterval(timer);
+ },[]);
+ const used=usage().filter(r=>now-r.at<604800000);
+ const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles'});
+ const modelRows=used.filter(r=>r.model===p.model);
+ const minute=modelRows.filter(r=>now-r.at<60000);
+ const day=modelRows.filter(r=>pacific.format(r.at)===pacific.format(now));
  const sum=(rows:Usage[])=>rows.reduce((n,row)=>n+row.tokens,0);
  function update(change:Partial<typeof initial>){
    const next={...p,...change};
@@ -25,10 +34,12 @@ export function OnlineSettings(){
  return <>
    <h2>AI Connection &amp; Model</h2>
    <p>Optional. Only reviewed requests go to Google Gemini. Your API account may incur charges. The key stays in Android protected storage.</p>
-   <label>Gemini model<input value={p.model} onChange={e=>update({model:e.target.value})}/></label>
-   <label>API key · {bridge.configured()?'Configured':'Not configured'}<input type="password" autoComplete="off" value={key} onChange={e=>enter(e.target.value)}/></label>
+   <label>Gemini model<input list="pip-models" value={p.model} onChange={e=>update({model:e.target.value})}/></label>
+   <datalist id="pip-models"><option value="gemini-3.5-flash-lite"/><option value="gemini-4-hydrogen"/><option value="gemini-3.8-flash"/></datalist>
+   <small>Use a model ID available in your Google AI Studio project.</small>
+   {bridge?<><label>API key · {bridge.configured()?'Configured':'Not configured'}<input type="password" autoComplete="off" value={key} onChange={e=>enter(e.target.value)}/></label>
    <button disabled={!key.trim()} onClick={()=>{report(bridge.configure(key.trim())?'Saved on this device.':'Check the key and Android storage.');enter('')}}>Save settings</button>
-   <button disabled={!bridge.configured()} onClick={()=>report(bridge.configure('')?'Removed key.':'Could not remove key.')}>Remove key</button>
+   <button disabled={!bridge.configured()} onClick={()=>report(bridge.configure('')?'Removed key.':'Could not remove key.')}>Remove key</button></>:<p>Gemini requires the installed Android app. Local commands stay available offline.</p>}
    <p role="status">{message}</p>
    <h2>Privacy and context</h2>
    {(['plan','notes','files','memory','history'] as const).map((k,i)=><label className="row" key={k}><input type="checkbox" checked={p[k]} onChange={e=>update({[k]:e.target.checked})}/>{['Schedule, tasks & subjects','Selected notes & syllabus','Attached files & PDFs','Saved study preferences','Recent chat history'][i]}</label>)}
@@ -36,14 +47,24 @@ export function OnlineSettings(){
    <h2>Language &amp; timezone</h2>
    <label>Fallback response language<select value={p.language} onChange={e=>update({language:e.target.value})}>{['Match my message','English','Sinhala','Singlish'].map(x=><option key={x}>{x}</option>)}</select></label>
    <label>Companion casual mix<select value={p.mix} onChange={e=>update({mix:e.target.value})}><option>Single language only</option><option>Mix Sinhala and English</option></select></label>
-   <label>Pip timezone<select value={p.zone} onChange={e=>update({zone:e.target.value})}>{[...new Set([initial.zone,'UTC','Asia/Colombo',...Intl.supportedValuesOf('timeZone')])].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label>Pip timezone<select value={p.zone} onChange={e=>update({zone:e.target.value})}>{[...new Set([initial.zone,'UTC','Asia/Colombo',...(Intl.supportedValuesOf?.('timeZone')??[])])].map(x=><option key={x}>{x}</option>)}</select></label>
+   <small>{new Date(now).toLocaleString('en',{timeZone:p.zone})} · Used for Gemini context. Local reminders follow Android time.</small>
    <label>What Pip remembers<textarea maxLength={2000} value={p.instructions} onChange={e=>update({instructions:e.target.value})}/></label>
    <button onClick={()=>update({instructions:''})}>Forget preferences</button>
    <details><summary>API Usage &amp; Rate Limits</summary>
    <p>Last 7 days · {used.length} requests · {sum(used)} tokens</p>
    <p>Today · {sum(used.filter(r=>r.day===today()))} tokens · {used.filter(r=>r.error?.includes('429')).length} rate limits this week</p>
-   <p>Last minute · {used.filter(r=>Date.now()-r.at<60000).length} requests. Project quotas are managed in Google AI Studio.</p>
-   <label>Max output tokens per reply<select value={p.max} onChange={e=>update({max:+e.target.value})}>{[300,650,1200,16384,32768,65536].map(n=><option key={n}>{n}</option>)}</select></label>
+   <details><summary>View usage</summary>
+     <p>Pip on this device · {p.model}</p>
+     <p>Requests / min (RPM) · {minute.length}</p>
+     <p>Input tokens / min (TPM) · {minute.reduce((n,r)=>n+(r.input??0),0)}</p>
+     <p>Requests / day (RPD) · {day.length}</p>
+     <small>Completed attempts on this phone. The model day starts at midnight Pacific time. Missing token reports count as zero.</small>
+     {bridge&&<><button onClick={()=>bridge.openUsage(false)}>Project usage</button><button onClick={()=>bridge.openUsage(true)}>Project limits</button></>}
+   </details>
+   <p>Last minute · {used.filter(r=>now-r.at<60000).length} requests · {sum(used.filter(r=>now-r.at<60000))} tokens</p>
+   <p>Last 24 hours · {used.filter(r=>now-r.at<86400000&&r.error?.includes('429')).length} rate limits</p>
+   <label>Max output tokens per reply<select value={p.max} onChange={e=>update({max:+e.target.value})}><option value={0}>Model default</option>{[300,650,1200,16384,32768,65536].map(n=><option key={n}>{n}</option>)}</select></label>
    <label>Local daily token target (0 = off)<input type="number" min={0} value={p.target} onChange={e=>update({target:Math.max(0,+e.target.value)})}/></label>
    </details>
  </>
@@ -71,10 +92,10 @@ export function AskOnline({text}:{text:string}){
      if(file.size>5000000)throw Error('Choose a file below 5 MB.');
      parts.push({inlineData:{mimeType:file.type,data:(await dataUrl(file)).split(',')[1]}});
     }
-    const body=JSON.stringify({contents:[{parts}],generationConfig:{maxOutputTokens:p.max}});
+    const body=JSON.stringify({contents:[{parts}],generationConfig:p.max?{maxOutputTokens:p.max}:undefined});
     if(body.length>8000000)throw Error('Reduce the selected context.');
     const id=crypto.randomUUID();
-    const result=await new Promise<{reply:string;error?:string;tokens:number}>((ok,fail)=>{
+    const result=await new Promise<{reply:string;error?:string;tokens:number;input?:number}>((ok,fail)=>{
      const timeout=setTimeout(()=>{window.removeEventListener('pip-online-result',handler);fail(Error('Request timed out'))},60000);
      function handler(e:Event){
        const r=(e as CustomEvent).detail;if(r.id!==id)return;
@@ -83,7 +104,7 @@ export function AskOnline({text}:{text:string}){
      window.addEventListener('pip-online-result',handler);bridge.ask(id,p.model,body);
     });
     show(result.error||result.reply);
-    localStorage.setItem('pip.mobile.usage',JSON.stringify([...usage().filter(r=>Date.now()-r.at<604800000),{day:today(),at:Date.now(),tokens:result.tokens||0,error:result.error}]));
+    localStorage.setItem('pip.mobile.usage',JSON.stringify([...usage().filter(r=>Date.now()-r.at<604800000),{day:today(),at:Date.now(),tokens:result.tokens||0,input:result.input||0,model:p.model,error:result.error}]));
    }catch(e){show(String(e))}finally{wait(false)}
  }
  return <details className="online-review"><summary>Ask Gemini</summary>

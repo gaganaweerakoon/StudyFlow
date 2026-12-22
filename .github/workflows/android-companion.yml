@@ -3,6 +3,10 @@ name: Android companion preview
 on:
   workflow_dispatch:
     inputs:
+      android_only:
+        description: Build and verify Android without rebuilding Windows
+        type: boolean
+        default: false
       offline_pair:
         description: 'Verify the signed 2.2.1 candidate against the previously checked preview APK'
         type: boolean
@@ -115,7 +119,7 @@ jobs:
           retention-days: 7
 
   windows-preview:
-    if: inputs.offline_pair != true && github.ref == 'refs/heads/integration/compact-lan'
+    if: inputs.offline_pair != true && inputs.android_only != true && github.ref == 'refs/heads/integration/compact-lan'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
