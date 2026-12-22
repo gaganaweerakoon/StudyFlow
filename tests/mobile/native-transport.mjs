@@ -6,7 +6,7 @@ import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {Resvg} from '@resvg/resvg-js';
 import decode from 'jsqr';
-import {attach} from './webview.mjs';
+import {attach,confirmReview} from './webview.mjs';
 import {serveWorkspace} from '../../src/companion/desktopExchange.ts';
 const pc=spawn(process.env.LAN_FIXTURE||'src-tauri/target/debug/examples/lan_fixture',[],{stdio:['pipe','pipe','inherit']});
 const pending=[];
@@ -49,23 +49,6 @@ const host=()=>({snapshot:hostData,revision,apply:next=>{hostData=next},save:asy
     return {revision,serial};
   }
 });
-async function review(phone){
-  await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
-  assert.ok(await phone.run(`(()=>{
-    const sheet=document.querySelector('dialog[data-sync-review]');
-    const choices=[...sheet.querySelectorAll('select')];
-    if(!choices.length||choices.some(c=>c.value||c.options.length!==2))return false;
-    for(const c of choices){c.selectedIndex=1;c.dispatchEvent(new Event('change',{bubbles:true}))}
-    return true;
-  })()`),'Only unambiguous synthetic rows may be approved');
-  await phone.click('Review selection');
-  await phone.click('Confirm and apply');
-  await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'confirmed sync');
-  if(!await phone.run("document.body.innerText.includes('Windows companion')")){
-    await phone.click('More');await phone.click('Settings');
-  }
-  await phone.wait("document.body.innerText.includes('Live')",'durable receipt');
-}
 async function invite(){
  const {qr}=await call('invite');
  const image=new Resvg(Buffer.from(qr.split(',')[1],'base64'),{fitTo:{mode:'width',value:800}}).render();
@@ -109,7 +92,7 @@ try{
    const {candidate}=await call('status');
    assert.ok(challenge===candidate.code,'Device identity');
    await call('approve',challenge);
-   await review(phone);
+   await confirmReview(phone);
    assert.ok(safety&&hostData.tasks.some(t=>t.title.startsWith('QApersistence')),'Phone task');
    await phone.shot('android-lan');
    console.log('First merge and Android to Rust task passed');
@@ -120,7 +103,7 @@ try{
    hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title:'LAN change after restart'}:t)};
    revision++;
    phone=await open();
-   await review(phone);
+   await confirmReview(phone,'pc');
    await phone.click('Tasks');
    await phone.wait("document.body.innerText.includes('LAN change after restart')",'edited task');
    console.log('Rust to Android edit and Keystore restart passed');

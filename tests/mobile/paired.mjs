@@ -1,4 +1,4 @@
-import {attach} from './webview.mjs';
+import {attach,confirmReview} from './webview.mjs';
 
 import {execFileSync} from 'node:child_process';
 function windows(action,input=''){
@@ -19,10 +19,8 @@ function windows(action,input=''){
   await phone.click('Confirm PC');
   const digits=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'phone challenge');
   windows('confirm',digits);
-  await phone.click('Review workspaces');
-  await phone.click('Back up both and enable sync');
   try{
-    await phone.wait("document.body.innerText.includes('records checked')",'first sync');
+    await confirmReview(phone);
   }catch(e){
     await phone.shot('first-merge-diagnostic');
     console.error(await phone.run("[...document.querySelectorAll('main:not([hidden]) [role=status]')].map(e=>e.innerText.replace(/[0-9]{6,}/g,'…').slice(0,180))"));
@@ -42,9 +40,7 @@ function windows(action,input=''){
     await fill('Transfer check');
     await phone.run(`(()=>{const e=document.querySelector('main:not([hidden]) input[type=file]');const d=new DataTransfer();d.items.add(new File(['a'.repeat(280000)],'proof.txt',{type:'text/plain'}));e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await phone.click('Save note');
-    await settings();
-    await phone.click('Sync now');
-    await phone.wait("document.body.innerText.includes('records checked')&&[...document.querySelectorAll('button')].some(b=>b.innerText==='Sync now'&&!b.disabled)",'file sync');
+    await confirmReview(phone,'phone');
     windows('file');
     console.log('Verified attachment bytes in Windows SQLite');
     const adb=(...args)=>execFileSync('adb',['shell',...args]);
@@ -53,12 +49,9 @@ function windows(action,input=''){
     await fill('Offline rename');await phone.click('Save task');
     windows('delete');
     adb('cmd','connectivity','airplane-mode','disable');adb('svc','wifi','enable');
-    await settings();
-    await phone.wait("document.body.innerText.includes('Keep Windows · Deleted')",'edit versus deletion');
+    await phone.wait("document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Offline rename')",'edit versus deletion');
     await phone.shot('conflict');
-    await phone.click('Keep Windows · Deleted');
-    await phone.click('Sync now');
-    await phone.wait("document.body.innerText.includes('records checked')",'resolution');
+    await confirmReview(phone,'pc');
     await phone.click('Tasks');
     await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Offline rename')",'deletion');
     await phone.shot('resolved');
@@ -67,10 +60,9 @@ function windows(action,input=''){
     await phone.click('Tasks');
     await phone.click('Start Windows test task');
     await phone.run("window.confirm=message=>message.startsWith('Save elapsed time here')");
+    await new Promise(resolve=>setTimeout(resolve,1200));
     await phone.click('Finish here and hand off to Windows');
-    await settings();
-    await phone.click('Sync now');
-    await phone.wait("document.body.innerText.includes('records checked')",'handoff synced');
+    await confirmReview(phone,'phone');
     windows('handoff');
     console.log('Windows accepted remaining focus from Android');
 
