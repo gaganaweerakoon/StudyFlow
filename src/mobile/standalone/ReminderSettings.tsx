@@ -1,0 +1,40 @@
+import { useState } from 'react';
+import { useNotificationPermission } from './reminders';
+
+export function ReminderSettings({ enabled, change }: {
+  enabled: boolean;
+  change: (enabled: boolean) => void;
+}) {
+  const allowed = useNotificationPermission();
+  const [permissionError, setPermissionError] = useState(false);
+  const bridge = window.StudyFlowAlarms;
+  if (!bridge) return null;
+  return (
+    <section>
+      <h2>Reminders</h2>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => change(event.target.checked)}
+        />
+        Study, focus and break reminders
+      </label>
+      <p>Android may delay reminders. Lock-screen alerts do not display your task names.</p>
+      {enabled && !allowed && (
+        <button onClick={() => {
+          try {
+            bridge.enableNotifications();
+            setPermissionError(false);
+          } catch {
+            setPermissionError(true);
+          }
+        }}>Allow Android notifications</button>
+      )}
+      {enabled && !allowed && permissionError && (
+        <p role="status">Could not open permissions. Check StudyFlow in Android Settings.</p>
+      )}
+      <small>Android notifications: {allowed ? 'allowed' : 'not allowed'}</small>
+    </section>
+  );
+}

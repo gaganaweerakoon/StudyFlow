@@ -66,6 +66,7 @@ function TaskRow({ t }: { t: Task }) {
 const renderTask = (t: Task) => <TaskRow key={t.id} t={t} />;
 export function Today() {
   const { data, go, start, now } = usePhone();
+  const [progress, showProgress] = useState(false);
   const day = today(),
     rows = ordered(data.tasks),
     open = rows.filter((t) => !t.done);
@@ -82,85 +83,100 @@ export function Today() {
   const total = data.logs.filter((l) => l.date === day).reduce((n, l) => n + l.ms, 0);
   const timer = data.timer;
   const heading = timer?.title || top?.title || 'Ready to study?';
+  const blocksLeft = due.filter((task) => !task.done && task.time).length;
+  const focusedMinutes = Math.floor(total / 60000);
   return (
     <>
-      <header>
-        <small>{pretty(day)}</small>
-        <h1>Today</h1>
-      </header>
-      <section className="hero">
-        <span className="eyebrow">
-          <Timer size={17} />
-          {timer ? 'In progress' : current ? 'Now' : top ? 'Up next' : 'Quick focus'}
-        </span>
-        {heading.length > 42 ? (
-          <details>
-            <summary>{heading.slice(0, 36)}…</summary>
-            <h2>{heading}</h2>
-          </details>
-        ) : (
-          <h2>{heading}</h2>
-        )}
-        {top && !timer ? (
-          <>
-            <SubjectName value={top.subject} />
-            <span>
-              {pretty(top.date)}
-              {top.time && ' · ' + top.time} · {top.minutes} min
-            </span>
-          </>
-        ) : (
-          !timer && <span>Start with a 25 minute session.</span>
-        )}
-        <button onClick={() => (timer ? go('Focus') : start(top || freshTask('Focus'), !top))}>
-          <Play size={18} />
-          {timer ? 'Return to timer' : 'Start focus'}
-        </button>
+      <section className="home-day" aria-label="Today at a glance">
+        <button onClick={() => go('Focus')}><Timer /><span>Focus today</span><strong>{Math.floor(focusedMinutes / 60)}h {focusedMinutes % 60}m</strong></button>
+        <button onClick={() => go('Tasks')}><ClipboardList /><span>Open tasks</span><strong>{open.length}</strong></button>
+        <button onClick={() => go('Plan')}><CalendarDays /><span>Blocks left</span><strong>{blocksLeft}</strong></button>
       </section>
-      {next && next !== top && (
-        <button className="link" onClick={() => go('Task', next.id)}>
-          <CalendarDays />
-          <span className="grow">
-            <small>
-              Next session · {pretty(next.date)} {next.time}
-            </small>
-            {next.title}
-          </span>
-          <ChevronRight />
-        </button>
-      )}
-      <div className="row">
-        <button className="grow" onClick={() => go('Task')}>
-          <Plus size={18} />
-          Add task
-        </button>
-        <button className="grow" onClick={() => go('Plan')}>
-          <CalendarDays size={18} />
-          Planner
-        </button>
+      <div className="home-switch" role="group" aria-label="Dashboard view">
+        <button aria-pressed={!progress} onClick={() => showProgress(false)}>Today</button>
+        <button aria-pressed={progress} onClick={() => showProgress(true)}>Progress</button>
       </div>
-      <button className="stats" onClick={() => go('Analytics')}>
-        <span>
-          <strong>{duration(total)}</strong>
-          <small>Focused</small>
-        </span>
-        <span>
-          <strong>
-            {done} / {due.length}
-          </strong>
-          <small>Tasks done</small>
-        </span>
-        <ArrowRight size={20} />
-      </button>
-      <h2>Today’s agenda</h2>
-      <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
-      {open.some((t) => t.date < day) && (
+      {progress ? (
         <>
-          <h2>Overdue</h2>
-          <List items={open.filter((t) => t.date < day)} render={renderTask} />
+          <section>
+            <h2>Today's progress</h2>
+            <p>{duration(total)} of focus recorded today.</p>
+            <progress aria-label="Tasks done today" value={done} max={Math.max(1, due.length)} />
+            <small>{done} of {due.length} tasks completed</small>
+          </section>
+          <Link to="Analytics" icon={ArrowRight} hint="View study activity and trends" />
+          <Link to="History" icon={Timer} hint="Review saved focus sessions" />
+        </>
+      ) : (
+        <>
+          <section className="home-focus">
+            <span className="eyebrow">
+              <Timer size={17} />
+              {timer ? 'In progress' : current ? 'Now' : top ? 'Up next' : 'Quick focus'}
+            </span>
+            {heading.length > 42 ? (
+              <details>
+                <summary>{heading.slice(0, 36)}…</summary>
+                <h2>{heading}</h2>
+              </details>
+            ) : (
+              <h2>{heading}</h2>
+            )}
+            {top && !timer ? (
+              <>
+                <SubjectName value={top.subject} />
+                <span>
+                  {pretty(top.date)}
+                  {top.time && ' · ' + top.time} · {top.minutes} min
+                </span>
+              </>
+            ) : (
+              !timer && <span>Start with a 25 minute session.</span>
+            )}
+            <button onClick={() => (timer ? go('Focus') : start(top || freshTask('Focus'), !top))}>
+              <Play size={18} />
+              {timer ? 'Return to timer' : 'Start focus'}
+            </button>
+          </section>
+          {next && next !== top && (
+            <button className="link" onClick={() => go('Task', next.id)}>
+              <CalendarDays />
+              <span className="grow">
+                <small>
+                  Next session · {pretty(next.date)} {next.time}
+                </small>
+                {next.title}
+              </span>
+              <ChevronRight />
+            </button>
+          )}
+          <div className="row">
+            <button className="grow" onClick={() => go('Task')}>
+              <Plus size={18} />
+              Add task
+            </button>
+            <button className="grow" onClick={() => go('Plan')}>
+              <CalendarDays size={18} />
+              Planner
+            </button>
+          </div>
+          <section className="home-schedule">
+            <header className="row">
+              <CalendarDays size={18} />
+              <div className="grow"><h2>Schedule</h2><small>{blocksLeft} {blocksLeft === 1 ? 'session' : 'sessions'} remaining</small></div>
+              <button onClick={() => go('Plan')}>Full planner <ChevronRight size={16} /></button>
+            </header>
+            <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
+          </section>
+          {open.some((t) => t.date < day) && (
+            <>
+              <h2>Overdue</h2>
+              <List items={open.filter((t) => t.date < day)} render={renderTask} />
+            </>
+          )}
+          <Link to="Subjects" icon={BookOpen} hint="Set up your syllabus" />
         </>
       )}
-      <Link to="Subjects" icon={BookOpen} hint="Set up your syllabus" />
     </>
   );
 }

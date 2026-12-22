@@ -56,7 +56,14 @@ async function test() {
     const back = () => p.evaluate(() => window.studyFlowBack());
     const field = (label) => p.locator('main:visible').getByLabel(label);
     await p.goto('http://127.0.0.1:4174/');
-    await tap('Plan');
+    const nav = (name) => p.getByRole('navigation').getByRole('button', { name, exact: true });
+    await p.getByRole('navigation').waitFor();
+    const v8 = (await nav('Home').count()) > 0;
+    const menu = async (name) => {
+      await nav('More').click();
+      return p.getByRole('dialog', { name: 'More in StudyFlow' }).getByRole('button', { name, exact: true }).click();
+    };
+    if (v8) await menu('Planner'); else await nav('Plan').click();
     await tap('Plan a session');
     await field('Task name').fill('Read');
     p.once('dialog', (d) => d.dismiss());
@@ -83,7 +90,7 @@ async function test() {
     await tap('Save');
     await back();
     await p.getByText(/Exam · Chemistry/).waitFor();
-    await tap('Tasks');
+    if (v8) await nav('Tasks').click(); else await tap('Tasks');
     await field('Search').fill('Read');
     await button('Edit Read').first().click();
     await field(/^Goal/).selectOption({ label: 'Atomic structure' });
@@ -99,8 +106,10 @@ async function test() {
     await field('Focused seconds').fill('1800');
     await tap('Save');
     await p.locator('main:visible').getByText(/30m/).waitFor();
-    await tap('More');
-    await tap(/^Settings/);
+    if (v8) await menu('Settings'); else {
+      await nav('More').click();
+      await tap(/^Settings/);
+    }
     await field('Restore phone backup').setInputFiles({
       name: 'unrecognized.json',
       mimeType: 'application/json',

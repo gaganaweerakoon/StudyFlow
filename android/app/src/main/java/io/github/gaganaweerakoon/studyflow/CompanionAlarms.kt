@@ -139,6 +139,10 @@ class CompanionAlarmReceiver : BroadcastReceiver() {
 }
 
 internal class AlarmBridge(private val activity: MainActivity) {
+    companion object {
+        const val NOTIFICATION_PERMISSION_REQUEST = 101
+    }
+
     private val alarms = CompanionAlarms(activity)
 
     @JavascriptInterface
@@ -163,7 +167,7 @@ internal class AlarmBridge(private val activity: MainActivity) {
     fun enableNotifications() = activity.runOnUiThread {
         if (Build.VERSION.SDK_INT >= 33 &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_REQUEST)
         } else {
             activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
         }

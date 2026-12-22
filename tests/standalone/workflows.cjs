@@ -38,6 +38,22 @@ async function test() {
   };
   const main = () => p.locator('main:visible');
   const click = (name) => p.getByRole('button', { name, exact: typeof name === 'string' }).click();
+  const nav = (name) => p.getByRole('navigation').getByRole('button', { name, exact: true });
+  const v8 = () => nav('Home').count().then(Boolean);
+  const menu = async (name) => {
+    await nav('More').click();
+    return p.getByRole('dialog', { name: 'More in StudyFlow' }).getByRole('button', { name, exact: true }).click();
+  };
+  const studyDestination = async (name) => {
+    if (await v8()) return menu(name);
+    await nav('Study').click();
+    return click(new RegExp('^' + name));
+  };
+  const moreDestination = async (name) => {
+    if (await v8()) return menu(name);
+    await nav('More').click();
+    return click(new RegExp('^' + name));
+  };
   const field = (name) => main().getByLabel(name, { exact: typeof name === 'string' });
   const fill = (name, v) => field(name).fill(v);
   const see = (text) =>
@@ -67,14 +83,14 @@ async function test() {
       await restart();
     }
     await shot('fresh');
-    await click(/^Subjects/);
+    await moreDestination('Subjects');
     await click('Add subject');
     await fill('Subject name', 'Biology');
     await fill('New Syllabus', 'Photosynthesis');
     await click('Add item');
     await click('Save');
     await see('Biology');
-    await click('Today');
+    await nav((await v8()) ? 'Home' : 'Today').click();
     await click('Add task');
     await fill('Task name', 'Study chloroplasts');
     await field(/^Subject/).selectOption({ label: 'Biology' });
@@ -83,7 +99,7 @@ async function test() {
     await fill(/Start time/, '15:30');
     await click('Save task');
     await shot('today');
-    await click('Plan');
+    if (await v8()) await menu('Planner'); else await nav('Plan').click();
     await click('Week');
     await shot('week');
     await click('Start Study chloroplasts');
@@ -100,8 +116,7 @@ async function test() {
     await click(/^Focus history/);
     await see(/Study chloroplasts/);
     await shot('history');
-    await click('More');
-    await click(/^Analytics/);
+    await moreDestination('Analytics');
     await see(/1 session/);
     await shot('analytics');
     await restart();
@@ -109,8 +124,7 @@ async function test() {
     await click(/^Focus history/);
     await see(/Study chloroplasts/);
     console.log('planning, timer, restart, history and analytics OK');
-    await click('Study');
-    await click(/^Notes/);
+    await studyDestination('Notes');
     await click('New note');
     await fill('Note title', 'Cell energy');
     await fill(/Markdown/, '**Energy** $x^2$');
@@ -145,8 +159,7 @@ async function test() {
     await click(/^Cell energy/);
     await main().locator('.paper polyline').waitFor();
     await shot('note');
-    await click('Study');
-    await click(/^Flashcards/);
+    await studyDestination('Flashcards');
     await fill('Deck name', 'Plants');
     await click('Create deck');
     await click('Add card');
@@ -158,8 +171,7 @@ async function test() {
     await shot('cards');
     await click('Good');
     await see('Review complete');
-    await click('Study');
-    await click(/^Practice tests/);
+    await studyDestination('Practice tests');
     await click('Create test');
     await fill('Test name', 'Biology 1');
     await fill('Question 1', 'Name the pigment.');
@@ -174,15 +186,13 @@ async function test() {
     await see('Score 1/1');
     await shot('results');
     console.log('draft, math, PDF, cards and test OK');
-    await click('More');
-    await click('Pip');
+    if (await v8()) await nav('Pip').click(); else await moreDestination('Pip');
     await click('New conversation');
     await fill('Message Pip', 'Add task: Read a chapter');
     await click('Send');
     await click('Apply task');
     await see('applied');
-    await click('More');
-    await click(/^Settings/);
+    await moreDestination('Settings');
     await field(/^Theme/).selectOption('dark');
     const download = p.waitForEvent('download');
     await click('Export backup');
@@ -193,8 +203,7 @@ async function test() {
     assert.equal(json.attempts[0].score, 1);
     assert.equal(json.notes[0].assets[0].ink.length, 1);
     await click('Erase workspace');
-    await click('More');
-    await click(/^Settings/);
+    await moreDestination('Settings');
     await field('Restore phone backup').setInputFiles({
       name: 'backup.json',
       mimeType: 'application/json',
@@ -204,8 +213,7 @@ async function test() {
     await restart();
     await see(/Read a chapter/);
     await shot('restored');
-    await click('Study');
-    await click(/^Notes/);
+    await studyDestination('Notes');
     await click(/^Cell energy/);
     await main().locator('.paper polyline').waitFor();
     assert.deepEqual(failures, []);

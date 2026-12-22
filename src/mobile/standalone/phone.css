@@ -470,3 +470,647 @@ body:has(.phone),
     display: none;
   }
 }
+
+/* StudyFlow · Pip v8 mobile shell, adapted to the real standalone workspace. */
+.phone nav.phone-navigation {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 5px 6px max(env(safe-area-inset-bottom), 6px);
+  flex: none;
+}
+.phone .phone-navigation button {
+  min-height: 50px;
+  padding: 2px 0;
+  gap: 2px;
+  font-size: 0.75em;
+  font-weight: 570;
+  line-height: 1.3;
+}
+.phone .phone-navigation button[aria-current] {
+  color: var(--ink);
+  background: none;
+  font-weight: 750;
+}
+.phone-nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 26px;
+  border-radius: 16px;
+}
+.phone-navigation button[aria-current] .phone-nav-icon {
+  background: var(--tint);
+}
+.phone-nav-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+.phone-navigation [data-route='Pip'] svg {
+  width: 24px;
+  height: 24px;
+}
+.phone-nav-icon i {
+  position: absolute;
+  background: var(--primary);
+  border: 1px solid var(--bg-surface);
+  width: 8px;
+  height: 8px;
+  top: 0;
+  right: 2px;
+}
+.phone dialog.phone-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 18px max(24px, env(safe-area-inset-bottom));
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 0;
+  border-radius: 24px 24px 0 0;
+}
+.phone .phone-sheet::backdrop {
+  background: #15172e66;
+  backdrop-filter: blur(3px);
+}
+.phone .phone-sheet header {
+  display: flex;
+  position: sticky;
+  top: 0;
+  justify-content: space-between;
+  align-items: center;
+  background: inherit;
+  padding: 12px 0;
+  z-index: 1;
+}
+.phone .phone-sheet header button {
+  border-radius: 50%;
+  background: var(--bg-surface-subtle);
+}
+.phone .phone-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.phone .phone-sheet-grid button {
+  text-align: start;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-inline: 10px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--bg-surface-subtle);
+  font-size: 0.875em;
+}
+.phone .phone-sheet-grid button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.phone .phone-sheet-grid svg {
+  color: var(--primary);
+  width: 18px;
+  height: 18px;
+}
+.phone .phone-sheet-grid button[aria-current] {
+  color: var(--ink);
+  background: var(--tint);
+}
+.phone .home-date {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-block-end: 3px;
+}
+.phone .home-day {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: radial-gradient(circle at 98% 114%, #ffffff1c 0 26%, transparent 26.4%),
+    radial-gradient(circle at 0 -28%, #ffffff18 0 25%, transparent 25.4%),
+    linear-gradient(115deg, #4733ae, #6852d5 62%, #7651cb);
+  color: white;
+  border: 0;
+  border-radius: 19px;
+  gap: 0;
+  padding: 16px 0;
+}
+.phone .home-day button {
+  display: grid;
+  justify-items: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0 3px;
+  gap: 4px;
+  font-size: 0.75em;
+  font-weight: 550;
+}
+.phone .home-day button + button {
+  border-inline-start: 1px solid #ffffff45;
+}
+.phone .home-day svg {
+  width: 20px;
+  height: 20px;
+  margin-block-end: 4px;
+}
+.phone .home-day strong {
+  font: 750 1.5em/1.2 var(--font-display);
+}
+.phone .home-switch {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  background: var(--bg-surface-subtle);
+}
+.phone .home-switch button {
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 0.875em;
+  border-radius: 10px;
+}
+.phone .home-switch button[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-subtle);
+}
+.phone .home-focus > button {
+  color: white;
+  background: var(--primary);
+  border: 0;
+}
+.phone:is([data-theme='dark'], [data-theme='midnight'], [data-theme='ocean'], [data-theme='ember']) {
+  --tint: #28264e;
+  --ink: #c5beff;
+}
+
+.phone main:is([data-page='Pip'], [data-page='Chat']) {
+  overflow: hidden;
+}
+.phone main:is([data-page='Pip'], [data-page='Chat']) .content {
+  min-height: 0;
+  height: 100%;
+  padding-block: 0;
+}
+.phone-pip {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.phone .pip-tools {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-block: 4px 8px;
+  border-block-end: 1px solid var(--border-subtle);
+  font-size: 0.81em;
+}
+.phone .pip-tools details {
+  flex: 1;
+}
+.phone .pip-tools summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  list-style: none;
+}
+.phone .pip-tools summary::-webkit-details-marker {
+  display: none;
+}
+.phone .pip-local {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: .35em;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 13px;
+  padding-inline: .65em;
+}
+.phone .pip-local svg {
+  flex-shrink: 0;
+}
+.phone .pip-history-panel {
+  display: grid;
+  max-height: 42dvh;
+  margin-block-start: 7px;
+  gap: 5px;
+  overflow-y: auto;
+}
+.phone .pip-history-panel button:not(.primary) {
+  justify-content: space-between;
+  text-align: start;
+}
+.phone .pip-chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 2px;
+  gap: 14px;
+}
+.phone .pip-welcome {
+  display: grid;
+  text-align: center;
+  align-items: center;
+  justify-items: center;
+  gap: 11px;
+  margin: auto 0;
+  padding: 4px 0;
+}
+.phone .pip-mark {
+  display: grid;
+  place-items: center;
+  width: 65px;
+  height: 65px;
+  border-radius: 22px;
+  color: var(--primary);
+  background: var(--tint);
+}
+.phone .pip-mark svg {
+  width: 43px;
+  height: 43px;
+}
+.phone .pip-welcome h1 {
+  max-width: 25ch;
+  font-family: var(--font-display);
+  font-size: 1.45em;
+  text-wrap: balance;
+}
+.phone .pip-welcome p {
+  max-width: 38ch;
+  color: var(--text-secondary);
+  font-size: .875em;
+}
+.phone .pip-shortcuts {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.phone .pip-shortcuts button {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  text-align: start;
+  border-radius: 11px;
+  font-size: .82em;
+}
+.phone .pip-shortcuts svg {
+  color: var(--ink);
+}
+.phone .pip-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.phone .pip-user-text {
+  align-self: end;
+  max-width: 90%;
+  background: var(--primary);
+  color: white;
+  border-radius: 17px 5px 17px 17px;
+  padding: 9px 14px;
+  white-space: pre-wrap;
+}
+.phone .pip-response {
+  align-self: start;
+  max-width: 100%;
+  border-radius: 5px 17px 17px;
+  gap: 8px;
+}
+.phone .pip-response h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.94em;
+}
+.phone .pip-response h2 svg {
+  width: 21px;
+  height: 21px;
+  color: var(--primary);
+  flex: none;
+}
+.phone .pip-proposal {
+  background: var(--bg-surface-subtle);
+  border-radius: 13px;
+  padding: 9px;
+  display: grid;
+  gap: 6px;
+}
+.phone form.pip-composer {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  flex: none;
+  gap: 6px;
+  margin-block: 3px 8px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 19px;
+}
+.phone .pip-composer textarea {
+  border: 0;
+  min-height: 48px;
+  resize: none;
+  margin: 0;
+  font-size: .94em;
+}
+.phone .pip-composer button {
+  background: var(--primary);
+  min-width: 48px;
+}
+@media (max-height: 470px) {
+  .phone .pip-welcome {
+    margin-block: 0;
+  }
+  .phone .pip-mark {
+    width: 48px;
+    height: 48px;
+  }
+  .phone .pip-mark svg {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-width: 370px) {
+  .phone[data-large='true'] .pip-shortcuts {
+    grid-template-columns: 1fr;
+  }
+}
+.phone .phone-banner {
+  min-height: 70px;
+  border-radius: 18px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-inline: 15px 90px;
+  margin-block: 12px 7px;
+  width: calc(100% - 28px);
+  background: radial-gradient(circle at 108% 138%, #7c64cc44 0 40%, transparent 41%),
+    linear-gradient(110deg, #efedf9, #e2dff4);
+}
+.phone .phone-banner :is(strong, small) {
+  margin: 0;
+}
+.phone .phone-banner strong {
+  font-size: 1.35em;
+}
+.phone .phone-banner .phone-back {
+  min-width: 48px;
+  margin-left: -10px;
+  margin-right: -5px;
+}
+.phone .phone-banner-decoration {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 88px;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  z-index: -1;
+}
+.phone .phone-banner-decoration::before {
+  content: "";
+  width: 81px;
+  height: 81px;
+  border-radius: 35px 23px 0 0;
+  background: #a797ed6e;
+  position: absolute;
+  inset: 16px -7px auto auto;
+  transform: rotate(-16deg);
+}
+.phone .phone-banner-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: white;
+  color: #5242ce;
+  transform: rotate(11deg);
+  box-shadow: 0 3px #5946c9, 0 0 0 6px #ffffff66;
+}
+.phone .phone-banner-sparkles {
+  width: 70px;
+  height: 64px;
+  position: absolute;
+  color: #6854e9;
+}
+.phone .phone-save-status {
+  position: absolute;
+  right: 7em;
+  bottom: .25em;
+}
+.phone :is(.top,.phone-banner) .home-date {
+  font-family: var(--font-body);
+  margin-bottom: 4px;
+}
+.phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) .phone-banner {
+  background: radial-gradient(circle at 108% 138%, #7c64cc54 0 40%, transparent 41%),
+    linear-gradient(110deg, #272440, #352955);
+}
+.phone .pip-tools {
+  justify-content: flex-end;
+  padding-block: 2px 4px;
+  border-block-end: 0;
+}
+.phone .pip-tools details {
+  flex: 0 1 auto;
+}
+.phone .pip-tools :is(summary, .pip-new) {
+  background: transparent;
+  border: 0;
+  justify-content: center;
+}
+.phone .pip-welcome {
+  display: flex;
+  align-items: stretch;
+  text-align: start;
+  justify-items: stretch;
+  justify-content: flex-start;
+  margin: 0;
+  gap: 10px;
+}
+.phone .pip-welcome > h2 {
+  margin-block-start: 12px;
+  font-size: 1.06em;
+}
+.phone .pip-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  min-height: 176px;
+  border-radius: 23px;
+  color: #261e64;
+  background: #e2ddfc;
+}
+.phone .pip-hero img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 48% center;
+  z-index: -1;
+}
+.phone .pip-hero-content {
+  display: grid;
+  justify-items: start;
+  max-width: min(52%, 15em);
+  padding: 12px 0 12px 19px;
+  gap: 8px;
+}
+.phone .pip-hero-content small {
+  color: #494070;
+  font-size: .79em;
+  font-weight: 650;
+}
+.phone .pip-hero-content h1 {
+  font-size: clamp(1.25em, 7.1vw, 2em);
+  max-width: 10ch;
+}
+.phone .pip-hero-content button {
+  border-radius: 999px;
+  font-size: .83em;
+}
+.phone .pip-shortcuts button,
+.phone .pip-sources {
+  box-shadow: var(--shadow-subtle);
+  gap: 8px;
+}
+.phone .pip-action-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  place-items: center;
+  flex: none;
+  background: #ece8ff;
+  color: #5240ce;
+}
+.phone .pip-action-icon[data-tone='orange'] { background: #feeadc; color: #96340f; }
+.phone .pip-action-icon[data-tone='green'] { background: #d7f4e8; color: #086751; }
+.phone .pip-action-icon[data-tone='blue'] { background: #e0edff; color: #1c51a9; }
+.phone .pip-action-icon svg {
+  color: inherit;
+}
+.phone .pip-sources {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  text-align: start;
+  font-size: .875em;
+}
+.phone form.pip-composer {
+  align-items: center;
+  border-radius: 999px;
+}
+.phone .pip-composer button {
+  border-radius: 50%;
+}
+.phone .pip-device {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.phone .focus-settings {
+  justify-content: center;
+  border-radius: 12px;
+  font-size: .84em;
+}
+.phone .focus-card {
+  padding: clamp(12px, 4vw, 24px);
+  align-items: center;
+  background: radial-gradient(circle at center 30%, var(--tint), transparent 67%), var(--bg-surface);
+}
+.phone .focus-card h2 {
+  font-size: 1.14em;
+}
+.phone .focus-card > button {
+  min-width: min(15em, 100%);
+}
+.phone .focus-clock {
+  --clock-green: #078c74;
+  aspect-ratio: 1;
+  width: min(100%, 15em);
+  padding: 7px;
+  border-radius: 50%;
+  background: conic-gradient(var(--clock-green) var(--focus-angle), var(--border-strong) 0);
+  box-shadow: 0 0 0 6px var(--bg-surface);
+  margin-block: 8px;
+}
+.phone .focus-clock-face {
+  position: relative;
+  height: 100%;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  background: var(--bg-surface);
+  isolation: isolate;
+}
+.phone .focus-clock-face::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--border-strong) 0deg 1deg, transparent 1deg 6deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 8px), #000 calc(100% - 2px), transparent calc(100% - 2px));
+  z-index: -1;
+}
+.phone .focus-clock-face small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .76em;
+}
+.phone .focus-clock-face .digits {
+  font-weight: 720;
+  font-size: clamp(1.7em, 11vw, 2.9em);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.phone .focus-clock-face svg {
+  color: var(--clock-green);
+}
+.phone .focus-target .row > svg {
+  color: var(--primary);
+  flex: none;
+}
+.phone .focus-target h2 {
+  font-size: 1em;
+}
+.phone .focus-target button {
+  font-size: .78em;
+}
+.phone .home-schedule .row > svg {
+  flex: none;
+  color: var(--primary);
+}
+.phone .home-schedule h2 {
+  font-size: 1em;
+}
+.phone .home-schedule header button {
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  color: var(--ink);
+  font-size: .76em;
+}
+.phone .home-schedule header button svg {
+  display: inline;
+}

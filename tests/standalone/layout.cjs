@@ -21,6 +21,18 @@ async function test() {
     const tap = async (name) => button(name).click();
     const input = (name) => p.locator('main:visible').getByLabel(name);
     await p.goto(url);
+    const nav = (name) => p.getByRole('navigation').getByRole('button', { name, exact: true });
+    await p.getByRole('navigation').waitFor();
+    const v8 = (await nav('Home').count()) > 0;
+    const sheet = p.getByRole('dialog', { name: 'More in StudyFlow' });
+    const menu = async (name) => {
+      await nav('More').click();
+      return sheet.getByRole('button', { name, exact: true }).click();
+    };
+    if (v8) assert.deepEqual(
+      (await p.getByRole('navigation').getByRole('button').allTextContents()).map((name) => name.trim()),
+      ['Home', 'Tasks', 'Pip', 'Focus', 'More'],
+    );
     await tap('Add task');
     await input('Task name').fill('Cellular respiration ' + 'Biochemistry'.repeat(9));
     await input(/^Repeat/).selectOption('1');
@@ -72,14 +84,16 @@ async function test() {
     };
     for (var theme of ['light', 'dark']) {
       if (theme === 'dark') {
-        await tap('More');
-        await tap(/^Settings/);
+        if (v8) await menu('Settings'); else {
+          await nav('More').click();
+          await tap(/^Settings/);
+        }
         await input(/^Theme/).selectOption('dark');
         await input(/Text size/).selectOption('1.5');
-        await tap('Today');
+        await nav(v8 ? 'Home' : 'Today').click();
       }
       await check('today');
-      await tap('Plan');
+      if (v8) await menu('Planner'); else await nav('Plan').click();
       await check('plan');
       await tap('Month');
       await check('month');
@@ -89,7 +103,8 @@ async function test() {
         ['Subjects', 'Add subject'],
         ['Exams', 'Add exam'],
       ]) {
-        await tap(name);
+        if (v8 && name === 'Tasks') await nav(name).click();
+        else await tap(name);
         await check(name);
         await tap(add);
         await check('add-' + name);
@@ -100,14 +115,16 @@ async function test() {
       await check('focus');
       await tap(/^Focus history/);
       await check('history');
-      await tap('Study');
-      await check('study');
+      if (!v8) {
+        await nav('Study').click();
+        await check('study');
+      }
       for (const [name, add] of [
         ['Notes', 'New note'],
         ['Flashcards'],
         ['Practice tests', 'Create test'],
       ]) {
-        await tap(new RegExp('^' + name));
+        if (v8) await menu(name); else await tap(new RegExp('^' + name));
         await check(name);
         if (add) {
           await tap(add);
@@ -116,10 +133,13 @@ async function test() {
         }
         await tap('Back');
       }
-      await tap('More');
+      await nav('More').click();
       await check('more');
+      if (v8) await sheet.getByRole('button', { name: 'Close menu' }).click();
       for (const name of ['Analytics', 'Achievements', 'Pip', 'Settings']) {
-        await tap(new RegExp('^' + name));
+        if (v8 && name === 'Pip') await nav(name).click();
+        else if (v8) await menu(name);
+        else await tap(new RegExp('^' + name));
         await check(name);
         if (name === 'Settings') {
           await tap('Updates & About');

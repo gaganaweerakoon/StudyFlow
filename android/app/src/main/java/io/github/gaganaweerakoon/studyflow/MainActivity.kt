@@ -36,6 +36,22 @@ class MainActivity : Activity() {
         if (standalone) phoneBack() else super.onBackPressed()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (standalone && ::webView.isInitialized) {
+            emit("studyflow-reminders-refresh", JSONObject())
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (standalone && requestCode == AlarmBridge.NOTIFICATION_PERMISSION_REQUEST && ::webView.isInitialized) {
+            emit("studyflow-reminders-refresh", JSONObject())
+        }
+    }
+
     private var pilot: AutoCloseable? = null
     private lateinit var webView: WebView
     private val pairingWorker = Executors.newSingleThreadExecutor()

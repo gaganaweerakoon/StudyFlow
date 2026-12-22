@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, CalendarDays, ChevronRight, Plus, ShieldCheck, FileText } from 'lucide-react';
+import { PipMark } from './PipMark';
+import pipReading from './pip-reading.svg';
 import {
   MessagesSquare,
   BarChart3,
@@ -17,6 +20,7 @@ import {
 import { usePhone, Link, List } from './shared';
 import { themes, empty, id, freshTask, put, today, duration, type Data } from './model';
 import { backup, restore } from './storage';
+import { ReminderSettings } from './ReminderSettings';
 
 export function Hub() {
   const { data, entry } = usePhone();
@@ -122,6 +126,7 @@ export function Settings() {
           ))}
         </select>
       </label>
+      <ReminderSettings enabled={data.notifications} change={(notifications) => save({ notifications })} />
       <section>
         <h2>Local data</h2>
         <p>
@@ -162,7 +167,7 @@ export function Settings() {
               className="danger"
               onClick={() => {
                 if (confirm('Replace all current phone data and any running timer with this backup?')) {
-                  save(pending);
+                  save({ ...pending, notifications: data.notifications });
                   review(undefined);
                   go('Today');
                 }
@@ -192,140 +197,186 @@ export function Settings() {
   );
 }
 
+const quickCommands = [
+  { label: 'Agenda', ask: 'What’s next?', icon: CalendarDays, tone: 'purple' },
+  { label: 'Deadlines', ask: 'Upcoming deadlines', icon: ClipboardList, tone: 'orange' },
+  { label: 'Progress', ask: 'My progress', icon: BarChart3, tone: 'green' },
+] as const;
+
+function prettyPipDate() {
+  return new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
 export function Pip() {
   const { data, entry, save, go, back } = usePhone();
   const [text, set] = useState('');
+  const last = useRef<HTMLDivElement>(null);
   const chat = data.chats.find((c) => c.id === entry.id);
-  if (!chat)
-    return (
-      <>
-        <p>
-          Local assistant · conversations stay on this device. Online AI is unavailable in this edition.
-        </p>
-        <button
-          className="primary"
-          onClick={() => {
-            const c = { id: id(), title: 'New conversation', messages: [] };
-            save({ chats: [c, ...data.chats] });
-            go('Chat', c.id);
-          }}
-        >
-          New conversation
-        </button>
-        <List
-          items={data.chats}
-          render={(c) => (
-            <button key={c.id} onClick={() => go('Chat', c.id)}>
-              {c.title}
-            </button>
-          )}
-        />
-      </>
-    );
-  function send(ask: string) {
-    if (!chat || !ask.trim()) return;
-    const match = /^(?:add|create) (?:a )?task[: ]+(.+)/i.exec(ask.trim());
+  useEffect(() => {
+    if (chat?.messages.length && !last.current?.closest('main')?.hidden)
+      last.current?.scrollIntoView({ block: 'end' });
+  }, [chat?.messages.length]);
+  function start() {
+    const c = { id: id(), title: 'New conversation', messages: [] };
+    save({ chats: [c, ...data.chats] });
+    go('Chat', c.id);
+  }
+  function send(input: string) {
+    const ask = input.trim();
+    if (!ask) return;
+    const match = /^(?:add|create) (?:a )?task[: ]+(.+)/i.exec(ask);
     const proposal = match && match[1].trim() ? freshTask(match[1].trim()) : undefined;
     const upcoming = data.tasks
       .filter((t) => !t.done)
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    const exams = data.exams
+      .filter((exam) => exam.date >= today())
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    const deadlines = [
+      ...upcoming.map((task) => ({ date: task.date, title: 'Task · ' + task.title })),
+      ...exams.map((exam) => ({ date: exam.date, title: 'Exam · ' + exam.title })),
+      ...data.goals.filter((goal) => goal.deadline >= today() && (!goal.milestones.length || goal.milestones.some((item) => !item.done)))
+        .map((goal) => ({ date: goal.deadline, title: 'Goal · ' + goal.title })),
+    ].filter((item) => item.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
+    const agenda = /today|my day/i.test(ask) ? upcoming.filter((task) => task.date === today()) : upcoming;
     const reply = proposal
       ? 'Review this task before adding it.'
-      : /progress|focus|studied/i.test(ask)
-        ? 'Today you focused for ' +
-          duration(data.logs.filter((l) => l.date === today()).reduce((n, l) => n + l.ms, 0)) +
-          '. You have ' +
-          upcoming.length +
-          ' open tasks.'
-        : /next|agenda|plan|tasks/i.test(ask)
-          ? upcoming
-              .slice(0, 5)
-              .map((t) => t.date + ' ' + t.time + ' · ' + t.title)
-              .join('\n') || 'No open tasks. Try “Add task: Read chapter 1”.'
-          : 'I can show your next tasks, summarize focus progress or suggest a task. Type “Add task: ” followed by its title.';
-    save({
-      chats: put(data.chats, {
-        ...chat,
-        title: chat.messages.length ? chat.title : ask.slice(0, 80),
-        messages: [...chat.messages, { ask, reply, proposal }],
-      }),
-    });
+      : /deadline|exam/i.test(ask)
+        ? deadlines.slice(0, 5).map(({ date, title }) => date + ' · ' + title).join('\n') || 'No upcoming deadlines in your workspace.'
+        : /progress|focus|studied/i.test(ask)
+          ? 'Today you focused for ' +
+            duration(data.logs.filter((l) => l.date === today()).reduce((n, l) => n + l.ms, 0)) +
+            '. You have ' + upcoming.length + ' open tasks.'
+          : /next|agenda|plan|tasks/i.test(ask)
+            ? agenda.slice(0, 5).map((t) => [t.date + (t.time ? ' ' + t.time : ''), t.title].join(' · ')).join('\n') ||
+              'No open tasks. Try “Add task: Read chapter 1”.'
+            : 'I can list your next tasks and deadlines, summarize focus progress, or suggest a task. Type “Add task: ” followed by its title.';
+    const conversation = chat ?? { id: id(), title: 'New conversation', messages: [] };
+    const next = {
+      ...conversation,
+      title: conversation.messages.length ? conversation.title : ask.slice(0, 80),
+      messages: [...conversation.messages, { ask, reply, proposal }],
+    };
+    save({ chats: chat ? put(data.chats, next) : [next, ...data.chats] });
     set('');
+    if (!chat) go('Chat', next.id);
   }
   return (
-    <>
-      <small>Offline commands · ask about your plan or add a task.</small>
-      <div className="wrap">
-        {['What’s next?', 'My progress', 'Add task: '].map((s) => (
-          <button key={s} onClick={() => (s.startsWith('Add') ? set(s) : send(s))}>
-            {s}
-          </button>
-        ))}
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(text);
-        }}
-      >
-        <label>
-          Message Pip
-          <input value={text} onChange={(e) => set(e.target.value)} />
-        </label>
-        <button className="primary">Send</button>
-      </form>
-      {[...chat.messages].reverse().map((m, i) => (
-        <section key={i}>
-          <strong>{m.ask}</strong>
-          <p className="answer">{m.reply}</p>
-          {m.proposal && (
-            <>
-              <h3>{m.proposal.title}</h3>
-              <p>
-                {m.proposal.date} · {m.proposal.minutes} min
-              </p>
-              {m.decision ? (
-                <small>{m.decision}</small>
-              ) : (
-                <div className="wrap">
-                  {(['applied', 'dismissed'] as const).map((decision) => (
-                    <button
-                      key={decision}
-                      onClick={() => {
-                        const proposal = m.proposal!;
-                        if (decision === 'applied' && data.tasks.some((t) => t.id === proposal.id))
-                          return;
-                        save({
-                          tasks: decision === 'applied' ? [proposal, ...data.tasks] : data.tasks,
-                          chats: put(data.chats, {
-                            ...chat,
-                            messages: chat.messages.map((row) =>
-                              row === m ? { ...row, decision } : row,
-                            ),
-                          }),
-                        });
-                      }}
-                    >
-                      {decision === 'applied' ? 'Apply task' : 'Dismiss'}
-                    </button>
-                  ))}
-                </div>
+    <div className="phone-pip">
+      <div className="pip-tools">
+        <details>
+          <summary aria-label="Chat history"><History size={17} /></summary>
+          <div className="pip-history-panel">
+            <button className="primary" onClick={start}><Plus size={17} /> New conversation</button>
+            <List
+              items={data.chats}
+              empty="No conversations yet."
+              render={(conversation) => (
+                <button key={conversation.id} onClick={() => go('Chat', conversation.id)}>
+                  {conversation.title}<ChevronRight size={16} />
+                </button>
               )}
-            </>
-          )}
-        </section>
-      ))}
-      <button
-        className="danger"
-        onClick={() => {
-          if (confirm('Delete this conversation?')) {
-            save({ chats: data.chats.filter((c) => c !== chat) });
-            back();
-          }
-        }}
-      >
-        Delete conversation
-      </button>
-    </>
+            />
+            {chat && (
+              <button className="danger" onClick={() => {
+                if (confirm('Delete this conversation?')) {
+                  save({ chats: data.chats.filter((item) => item.id !== chat.id) });
+                  back();
+                }
+              }}>Delete conversation</button>
+            )}
+          </div>
+        </details>
+        <button className="pip-new" aria-label="New conversation" type="button" onClick={start}><Plus size={20} /></button>
+      </div>
+      <div className="pip-chat-feed" role="log" aria-label="Conversation with Pip">
+        {!chat?.messages.length ? (
+          <div className="pip-welcome">
+            <div className="pip-hero">
+              <img src={pipReading} alt="" />
+              <div className="pip-hero-content">
+                <small>{prettyPipDate()}</small>
+                <h1>Ready to study?</h1>
+                <button className="primary" type="button" onClick={() => send('What’s on my agenda today?')}>
+                  <CalendarDays size={16} /> My day
+                </button>
+              </div>
+            </div>
+            <h2>Quick actions</h2>
+            <div className="pip-shortcuts">
+              {quickCommands.map(({ label, ask, icon: Icon, tone }) => (
+                <button key={label} type="button" onClick={() => send(ask)}>
+                  <span className="pip-action-icon" data-tone={tone}><Icon size={18} /></span>
+                  {label}
+                </button>
+              ))}
+              <button type="button" onClick={() => go('Study')}>
+                <span className="pip-action-icon" data-tone="blue"><BookOpen size={18} /></span>
+                Study tools
+              </button>
+            </div>
+            <h2>Study materials</h2>
+            <button className="pip-sources" type="button" onClick={() => go('Notes')}>
+              <span className="pip-action-icon" data-tone="purple"><FileText size={18} /></span>
+              <span><strong>Review sources</strong><small>Open your notes and PDFs</small></span>
+            </button>
+          </div>
+        ) : (
+          chat.messages.map((m, i) => (
+            <div className="pip-turn" key={i}>
+              <p className="pip-user-text"><span className="sr-only">You: </span>{m.ask}</p>
+              <section className="pip-response">
+                <h2><PipMark />Pip</h2>
+                <p className="answer">{m.reply}</p>
+                {m.proposal && (
+                  <div className="pip-proposal">
+                    <h3>{m.proposal.title}</h3>
+                    <p>{m.proposal.date} · {m.proposal.minutes} min</p>
+                    {m.decision ? (
+                      <small>{m.decision === 'applied' ? 'Task added' : 'Suggestion dismissed'}</small>
+                    ) : (
+                      <div className="wrap">
+                        {(['applied', 'dismissed'] as const).map((decision) => (
+                          <button
+                            key={decision}
+                            className={decision === 'applied' ? 'primary' : undefined}
+                            onClick={() => {
+                              const proposal = m.proposal!;
+                              const existing = data.tasks.some((t) => t.id === proposal.id);
+                              save({
+                                tasks: decision === 'applied' && !existing ? [proposal, ...data.tasks] : data.tasks,
+                                chats: put(data.chats, {
+                                  ...chat,
+                                  messages: chat.messages.map((row, index) => index === i ? { ...row, decision } : row),
+                                }),
+                              });
+                            }}
+                          >
+                            {decision === 'applied' ? 'Apply task' : 'Dismiss'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
+          ))
+        )}
+        <div ref={last} />
+      </div>
+      <form className="pip-composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+        <textarea
+          aria-label="Message Pip"
+          placeholder="Ask Pip…"
+          value={text}
+          onChange={(e) => set(e.target.value)}
+          rows={1}
+          maxLength={4000}
+        />
+        <span className="pip-device" title="Local only"><ShieldCheck size={17} aria-label="Local only" /></span>
+        <button className="primary" aria-label="Send" disabled={!text.trim()}><ArrowUp size={19} /></button>
+      </form>
+    </div>
   );
 }

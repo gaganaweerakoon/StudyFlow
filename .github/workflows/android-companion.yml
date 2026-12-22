@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -36,11 +38,60 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
+      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
       - run: node node_modules/vite/bin/vite.js build --config vite.android.config.ts
       - run: gradle -p android :app:assembleDebug
+      - name: Verify and stage the signed Android debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          install -Dm644 "$apk" out/android/StudyFlow-Mobile-debug.apk
+          cd out/android
+          apk=StudyFlow-Mobile-debug.apk
+          unzip -tq "$apk"
+          apk_entries="$(unzip -Z1 "$apk")"
+          grep -Fxq 'assets/index.html' <<< "$apk_entries"
+          grep -Fxq 'classes.dex' <<< "$apk_entries"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee apk-signing.txt
+          "$tools/aapt" dump badging "$apk" > apk-badging.txt
+          grep -Eq "^package: name='io\.github\.gaganaweerakoon\.studyflow\.mobilepreview4'" apk-badging.txt
+          grep -Fq "sdkVersion:'26'" apk-badging.txt
+          grep -Fq "targetSdkVersion:'35'" apk-badging.txt
+          printf 'Source commit: %s\nSize: %s bytes\n' "$GITHUB_SHA" "$(wc -c < "$apk")" > apk-build.txt
+          sha256sum "$apk" | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: studyflow-android-preview
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: out/android/
           if-no-files-found: error
+          retention-days: 7
+      - name: Enable KVM for a disposable Android emulator
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install and smoke-test the exported APK offline
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+          QA_PERSISTENCE: "1"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-port: 5554
+          disable-animations: true
+          script: |
+            QA_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" QA_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tests/mobile/native-quickcheck.sh out/android/StudyFlow-Mobile-debug.apk out/android-qa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studyflow-android-emulator-evidence
+          path: out/android-qa/
+          if-no-files-found: warn
+          retention-days: 7

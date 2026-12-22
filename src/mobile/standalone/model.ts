@@ -111,6 +111,7 @@ export const schema = z
     theme: z.enum(themes),
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,
+    notifications: z.boolean().default(false),
     subjects: z.array(z.object({ id: key, title: key, color, topics: z.array(check) })),
     goals: z.array(z.object({ ...base, deadline: day, milestones: z.array(check) })),
     tasks: z.array(task),
@@ -158,6 +159,7 @@ export function empty(): Data {
     theme: 'light',
     scale: 1,
     breakMinutes: 5,
+    notifications: false,
     subjects: [],
     goals: [],
     tasks: [],
@@ -189,7 +191,14 @@ export const freshTask = (title: string, date = today()): Task => ({
 });
 export function initial() {
   const data = empty();
-  const prefs = JSON.parse(localStorage.getItem('studyflow.phone.appearance') || 'null');
+  const previousAppearance = localStorage.getItem('studyflow.phone.appearance');
+  let prefs;
+  try {
+    prefs = JSON.parse(previousAppearance || 'null');
+  } catch {
+    // An unreadable optional theme should not block access or drop the old plan.
+    // Keep the original key unmodified for recovery.
+  }
   if (themes.includes(prefs?.theme)) data.theme = prefs.theme;
   if (minutes.safeParse(prefs?.defaultBreakMinutes).success)
     data.breakMinutes = prefs.defaultBreakMinutes;

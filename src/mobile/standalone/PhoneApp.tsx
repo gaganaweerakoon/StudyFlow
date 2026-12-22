@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { House, CalendarDays, Timer, BookOpen, Menu, ArrowLeft } from 'lucide-react';
+import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
+import { PhoneNavigation } from './PhoneNavigation';
 import { workspace } from './storage';
-import { today, id, elapsed, clock, type Data, type Task } from './model';
+import { today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
 import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
@@ -9,6 +10,7 @@ import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
 import { Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
+import { usePhoneReminders } from './reminders';
 import logo from '../../../android/web/studyflow-icon.svg';
 import './phone.css';
 
@@ -47,23 +49,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
-const tabs = [
-  ['Today', House],
-  ['Plan', CalendarDays],
-  ['Focus', Timer],
-  ['Study', BookOpen],
-  ['More', Menu],
-] as const;
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
-function group(p: Route) {
-  if (['Plan', 'Tasks', 'Goals', 'Subjects', 'Exams'].includes(p)) return 'Plan';
-  if (['History', 'Focus'].includes(p)) return 'Focus';
-  if (
-    ['Notes', 'Read', 'Study', 'Flashcards', 'Deck', 'Review', 'Practice', 'Take', 'Result'].includes(p)
-  )
-    return 'Study';
-  return p === 'Today' ? p : 'More';
-}
 type Store = Awaited<ReturnType<typeof workspace>>;
 export function PhoneApp() {
   const [store, set] = useState<Store>(),
@@ -94,6 +80,9 @@ function Shell({ store }: { store: Store }) {
   const [now, tick] = useState(Date.now),
     [stack, nav] = useState<Entry[]>([{ page: 'Today' }]);
   const [status, report] = useState('');
+  const [durable, setDurable] = useState(store.data);
+  usePhoneReminders(durable);
+  const [menuOpen, setMenuOpen] = useState(false);
   const latest = useRef(data),
     seq = useRef(0);
   const entry = stack.at(-1)!,
@@ -107,7 +96,8 @@ function Shell({ store }: { store: Store }) {
     const token = ++seq.current;
     report('Saving…');
     store.write(next).then(
-      () => {
+      (committed) => {
+        setDurable(committed);
         if (token === seq.current) report('');
       },
       () => {
@@ -125,6 +115,10 @@ function Shell({ store }: { store: Store }) {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }
   function leave() {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return true;
+    }
     const details = document.querySelector('main:not([hidden]) details[open]');
     if (details) {
       details.removeAttribute('open');
@@ -141,8 +135,11 @@ function Shell({ store }: { store: Store }) {
   const handle = useRef(leave);
   handle.current = leave;
   const root = stack.length === 1;
+  const pipPage = page === 'Pip' || page === 'Chat';
+  const showBanner = page === 'Today' || page === 'Focus' || pipPage;
+  const BannerIcon = pipPage ? MessagesSquare : page === 'Focus' ? Timer : House;
   useEffect(() => {
-    if (root || window.AndroidUpdates) return;
+    if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
     const pop = () => {
       if (handle.current()) history.pushState({ phone: true }, '');
@@ -152,7 +149,7 @@ function Shell({ store }: { store: Store }) {
       window.removeEventListener('popstate', pop);
       if (history.state?.phone) history.back();
     };
-  }, [root]);
+  }, [root && !menuOpen]);
   useEffect(() => {
     const android = () => handle.current();
     const widget = () => {
@@ -189,8 +186,9 @@ function Shell({ store }: { store: Store }) {
   }, [active]);
   useEffect(() => {
     const now = Date.now();
+    const savedTimer = durable.timer;
     const events = plannedEvents(
-      data.tasks.map((t) => ({ ...t, label: t.title })),
+      durable.tasks.map((t) => ({ ...t, label: t.title })),
       now,
     )
       .sort((a, b) => a.start - b.start)
@@ -198,18 +196,18 @@ function Shell({ store }: { store: Store }) {
     window.StudyFlowWidget?.update(
       JSON.stringify({
         events,
-        theme: data.theme,
+        theme: durable.theme,
         updatedAt: now,
-        focus: active && {
-          title: active.title,
-          phase: active.mode,
-          running: active.mode !== 'paused',
+        focus: savedTimer && {
+          title: savedTimer.title,
+          phase: savedTimer.mode,
+          running: savedTimer.mode !== 'paused',
           stopwatch: true,
-          seconds: Math.floor(elapsed(active, now) / 1000),
+          seconds: Math.floor(elapsed(savedTimer, now) / 1000),
         },
       }),
     );
-  }, [active, data.tasks, data.theme]);
+  }, [durable.timer, durable.tasks, durable.theme]);
   function start(t: Task, custom = false) {
     const now = Date.now();
     if (!latest.current.timer) {
@@ -237,16 +235,23 @@ function Shell({ store }: { store: Store }) {
       data-theme={data.theme}
       style={{ fontSize: data.scale + 'rem' }}
     >
-      <div className="top">
-        {root ? (
-          <img alt="" src={logo} width={29} />
-        ) : (
-          <button aria-label="Back" className="plain" onClick={leave}>
+      <div className={showBanner ? 'top phone-banner' : 'top'}>
+        {!root && (
+          <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
-        <strong>{root ? 'StudyFlow' : titles[page]}</strong>
-        <small role="status">{status === 'Saving…' ? status : ''}</small>
+        {root && !showBanner && <img alt="" src={logo} width={29} />}
+        <div className="phone-banner-title grow">
+          {page === 'Today' && <small className="home-date"><CalendarDays size={14} />{pretty(today())}</small>}
+          <strong>{page === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[page]}</strong>
+          {pipPage && <small>On device</small>}
+        </div>
+        <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
+        {showBanner && <div className="phone-banner-decoration" aria-hidden="true">
+          <Sparkles className="phone-banner-sparkles" />
+          <span className="phone-banner-tile"><BannerIcon /></span>
+        </div>}
       </div>
       {status && status !== 'Saving…' && (
         <div role="alert">
@@ -261,7 +266,7 @@ function Shell({ store }: { store: Store }) {
             key={item.page + ':' + item.id}
             value={{ entry: item, data, save, go, back, date, selectDate, start, now }}
           >
-            <main hidden={i !== stack.length - 1}>
+            <main hidden={i !== stack.length - 1} data-page={item.page}>
               <div className="content">
                 <Suspense fallback={<p role="status">Loading…</p>}>
                   <Screen />
@@ -279,18 +284,13 @@ function Shell({ store }: { store: Store }) {
         </button>
       )}
       {!editor && (
-        <nav aria-label="Main">
-          {tabs.map(([name, Icon]) => (
-            <button
-              key={name}
-              aria-current={group(page) === name ? 'page' : undefined}
-              onClick={() => go(name)}
-            >
-              <Icon size={22} />
-              {name}
-            </button>
-          ))}
-        </nav>
+        <PhoneNavigation
+          page={page}
+          isFocusing={!!active && active.mode !== 'paused'}
+          menuOpen={menuOpen}
+          setMenuOpen={setMenuOpen}
+          go={go}
+        />
       )}
     </div>
   );

@@ -1,0 +1,141 @@
+import { useEffect, useRef, type ComponentType } from 'react';
+import {
+  Award,
+  BarChart3,
+  BookOpen,
+  CalendarDays,
+  ClipboardList,
+  Ellipsis,
+  FileCheck2,
+  GraduationCap,
+  History,
+  House,
+  Layers,
+  NotebookPen,
+  Settings,
+  Target,
+  Timer,
+  X,
+} from 'lucide-react';
+import { PipMark } from './PipMark';
+import { type Route } from './shared';
+
+type Icon = ComponentType;
+const items: Array<[Route, string, Icon]> = [
+  ['Today', 'Home', House],
+  ['Tasks', 'Tasks', ClipboardList],
+  ['Pip', 'Pip', PipMark],
+  ['Focus', 'Focus', Timer],
+];
+const destinations: Array<[Route, string, Icon]> = [
+  ['Plan', 'Planner', CalendarDays],
+  ['Notes', 'Notes', NotebookPen],
+  ['Subjects', 'Subjects', BookOpen],
+  ['Flashcards', 'Flashcards', Layers],
+  ['Practice', 'Practice tests', FileCheck2],
+  ['Exams', 'Exams', GraduationCap],
+  ['Goals', 'Goals', Target],
+  ['Analytics', 'Analytics', BarChart3],
+  ['History', 'Focus history', History],
+  ['Achievements', 'Achievements', Award],
+  ['Settings', 'Settings', Settings],
+];
+const parents: Partial<Record<Route, Route>> = {
+  Chat: 'Pip',
+  Task: 'Tasks',
+  Record: 'History',
+  Read: 'Notes',
+  Note: 'Notes',
+  Deck: 'Flashcards',
+  Review: 'Flashcards',
+  Card: 'Flashcards',
+  Take: 'Practice',
+  Test: 'Practice',
+  Result: 'Practice',
+  Updates: 'Settings',
+};
+
+export function PhoneNavigation({
+  page,
+  isFocusing,
+  menuOpen,
+  setMenuOpen,
+  go,
+}: {
+  page: Route;
+  isFocusing: boolean;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
+  go: (route: Route) => void;
+}) {
+  const sheet = useRef<HTMLDialogElement>(null);
+  const selected = parents[page] ?? page;
+  useEffect(() => {
+    const dialog = sheet.current;
+    if (!dialog) return;
+    if (menuOpen && !dialog.open) dialog.showModal();
+    else if (!menuOpen && dialog.open) dialog.close();
+  }, [menuOpen]);
+  return (
+    <>
+      <nav className="phone-navigation" aria-label="StudyFlow">
+        {items.map(([route, label, Icon]) => (
+          <button
+            key={route}
+            type="button"
+            aria-current={selected === route ? 'page' : undefined}
+            onClick={() => (selected !== route ? go(route) : document.querySelector('main:not([hidden])')?.scrollTo(0, 0))}
+            data-route={route}
+          >
+            <span className="phone-nav-icon">
+              <Icon />
+              {route === 'Focus' && isFocusing && <i aria-hidden="true" />}
+            </span>
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+          aria-current={!items.some(([route]) => selected === route) ? 'page' : undefined}
+          onClick={() => setMenuOpen(true)}
+        >
+          <span className="phone-nav-icon"><Ellipsis /></span>
+          More
+        </button>
+      </nav>
+      <dialog
+        ref={sheet}
+        className="phone-sheet"
+        aria-label="More in StudyFlow"
+        onClose={() => setMenuOpen(false)}
+        onCancel={() => setMenuOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget &&
+              event.clientY < event.currentTarget.getBoundingClientRect().top) setMenuOpen(false);
+        }}
+      >
+        <header>
+          <h2>More in StudyFlow</h2>
+          <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={19} /></button>
+        </header>
+        <div className="phone-sheet-grid">
+          {destinations.map(([route, label, Icon]) => (
+            <button
+              type="button"
+              key={route}
+              aria-current={selected === route ? 'page' : undefined}
+              onClick={() => {
+                setMenuOpen(false);
+                go(route);
+              }}
+            >
+              <Icon />{label}
+            </button>
+          ))}
+        </div>
+      </dialog>
+    </>
+  );
+}

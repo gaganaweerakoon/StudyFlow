@@ -29,7 +29,7 @@ Use the production web build at `/mobile` or assemble the regular Android app. T
 
 The phone uses a separate versioned IndexedDB workspace per installation or browser origin. Initial creation copies the prior phone plan, supported preferences and explicitly standalone focus records. Existing storage keys are preserved. Erasing the new workspace does not erase previous keys or external backups. The phone JSON export includes private conversations and attachments and is unencrypted. Restore replaces the standalone workspace after review. It does not import desktop databases.
 
-Focus time uses wall-clock timestamps, excludes pauses and breaks and continues past the target until explicitly finished. The history day is the local completion date. The target does not schedule a background alarm. Repeats create up to 52 occurrences at a time. Local practice grading compares trimmed, case-insensitive exact answers. A draft note, test answers and card ratings are saved locally. Save other editor forms before leaving or closing Android.
+Focus time uses wall-clock timestamps, excludes pauses and breaks and continues past the target until explicitly finished. The history day is the local completion date. On Android, Settings can opt into inexact notifications for upcoming timed sessions, focus targets and breaks. Notifications require Android’s permission and may arrive late. StudyFlow keeps private titles off notifications. Pausing, completing or discarding the timer clears its reminder. Backup restore does not change your device’s reminder opt-in. Repeats create up to 52 occurrences at a time. Local practice grading compares trimmed, case-insensitive exact answers. A draft note, test answers and card ratings are saved locally. Save other editor forms before leaving or closing Android.
 
 ## Reproduce the checks
 
@@ -50,9 +50,10 @@ Serve `dist` on loopback port 4173 with an SPA fallback for /mobile. Serve `andr
 node tests/standalone/workflows.cjs
 PHONE_URL=http://127.0.0.1:4174/ node tests/standalone/workflows.cjs
 node tests/standalone/host.cjs
+node tests/standalone/persistence.cjs
 node tests/standalone/layout.cjs
 ```
 
-The first run disconnects Chromium after the service worker takes control. The second serves the Android assets to Chromium. The host test simulates Android installation metadata and the Play handoff, checks input guards, restore and storage errors and verifies the request destinations. The layout sweep measures 25 screens or states at five viewport sizes in two theme and text configurations.
+The first run disconnects Chromium after the service worker takes control. The second serves the Android assets to Chromium. The host test simulates Android installation metadata and the Play handoff, checks input guards, restore and storage errors and verifies the request destinations. The persistence suite reopens the Android web entry, checks competing windows and uses a simulated notification bridge. The layout sweep measures 25 screens or states at five viewport sizes in two theme and text configurations.
 
 Separately install the debug APK on an Android test device, enable airplane mode, cold-launch and repeat the workflows. Exercise the real IME, system Back, document picker, screen lock, process restart and update UI. Check the Android package identity and version code. A browser pass cannot establish these native results.

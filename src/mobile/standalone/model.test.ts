@@ -87,3 +87,24 @@ test('First open copies phone plan and standalone history, leaves other stores a
     Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('a damaged optional legacy theme cannot block migration of the unchanged phone plan', () => {
+  const old = { id: 'plan', label: 'Physics', date: '2026-12-21', time: '09:00', minutes: 30, done: false };
+  const cache = new Map([
+    ['studyflow.phone.appearance', '{'],
+    ['studyflow.phone.plan.v1', JSON.stringify([old])],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => cache.get(key) ?? null },
+  });
+  try {
+    const workspace = initial();
+    assert.equal(workspace.theme, 'light');
+    assert.equal(workspace.tasks[0].id, old.id);
+    assert.equal(cache.get('studyflow.phone.appearance'), '{');
+    assert.deepEqual(JSON.parse(cache.get('studyflow.phone.plan.v1')!), [old]);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});

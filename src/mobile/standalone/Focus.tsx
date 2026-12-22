@@ -1,26 +1,41 @@
-import { useState } from 'react';
-import { Award, History as HistoryIcon, Pause, Play, Coffee } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
+import { Award, History as HistoryIcon, Pause, Play, Coffee, Timer, SlidersHorizontal, Target } from 'lucide-react';
 import { freshTask, clock, elapsed, change, finish, put, today, shift, pretty, duration } from './model';
 import { usePhone, Link, Editor, SubjectSelect, SubjectName, List, Empty } from './shared';
+function FocusDial({ value, status, fraction = 1, end }: { value: string; status: string; fraction?: number; end?: string }) {
+  const dial = { '--focus-angle': fraction * 360 + 'deg' } as CSSProperties;
+  return (
+    <div className="focus-clock" style={dial}>
+      <div className="focus-clock-face">
+        <small><Timer size={15} />{status}</small>
+        <span className="digits" aria-label={status + ': ' + value}>{value}</span>
+        {end && <small>Ends at <strong>{end}</strong></small>}
+      </div>
+    </div>
+  );
+}
 export function Focus() {
-  const { data, now, save, start } = usePhone();
+  const { data, now, save, start, go } = usePhone();
   const [task, set] = useState(() => freshTask('Focus'));
   const [complete, mark] = useState(false);
   const t = data.timer;
   const rest = t?.mode === 'break';
   const ms = t ? elapsed(t, now) : 0;
   const left = t ? (rest ? data.breakMinutes * 60000 - (now - t.since) : t.target - ms) : 0;
+  const day = today();
+  const focused = data.logs.filter((session) => session.date === day).reduce((sum, session) => sum + session.ms, 0);
+  const planned = data.tasks.filter((item) => item.date === day && item.time).reduce((sum, item) => sum + item.minutes * 60000, 0);
+  const fraction = t ? Math.min(1, Math.max(0, left / Math.max(1, rest ? data.breakMinutes * 60000 : t.target))) : 1;
+  const status = rest ? 'Break remaining' : t?.mode === 'paused' ? 'Paused' : left < 0 ? 'Overtime' : 'Time remaining';
+  const end = t?.mode === 'paused' || left <= 0 ? '' : new Date(now + left).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <>
+      <button type="button" className="focus-settings" onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
       {t ? (
-        <section className="center">
-          <span className="eyebrow">
-            {rest ? 'Break' : t.mode === 'paused' ? 'Paused' : left < 0 ? 'Overtime' : 'Focusing'}
-          </span>
+        <section className="center focus-card">
+          <FocusDial value={clock(left)} status={status} fraction={fraction} end={end} />
           <h2>{t.title}</h2>
           <SubjectName value={t.subject} />
-          <div className="digits">{clock(left)}</div>
-          <progress max={t.target} value={ms} />
           <small>
             {clock(ms)} focused · {t.target / 60000} min target
           </small>
@@ -76,12 +91,19 @@ export function Focus() {
           </button>
         </section>
       ) : (
-        <form
+        <form className="focus-setup"
           onSubmit={(e) => {
             e.preventDefault();
             start(task, true);
           }}
         >
+          <section className="center focus-card">
+            <FocusDial value={clock(task.minutes * 60000)} status="Time remaining" />
+            <h2>{task.title === 'Focus' ? 'General focus' : task.title || 'General focus'}</h2>
+            <button className="primary"><Play size={18} />Start focus</button>
+          </section>
+          <section className="focus-inputs">
+          <h2>Session setup</h2>
           <label>
             Session name
             <input
@@ -115,12 +137,17 @@ export function Focus() {
               onChange={(e) => set({ ...task, minutes: +e.target.value })}
             />
           </label>
-          <button className="primary">
-            <Play size={18} />
-            Start focus
-          </button>
+          </section>
         </form>
       )}
+      <section className="focus-target">
+        <div className="row">
+          <Target size={18} /><h2 className="grow">Daily target</h2>
+          <button type="button" onClick={() => go('Analytics')}>Full trends</button>
+        </div>
+        <small>{duration(focused)} logged today {planned > 0 ? '· ' + duration(planned) + ' planned' : '· No sessions planned'}</small>
+        {planned > 0 && <progress aria-label="Focus progress against today's planned time" max={planned} value={Math.min(focused, planned)} />}
+      </section>
       <Link
         to="History"
         icon={HistoryIcon}
