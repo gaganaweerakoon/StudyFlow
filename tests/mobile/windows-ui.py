@@ -59,3 +59,22 @@ elif action=='verify':
     click('Tasks')
     locate('Native LAN record')
     snap('windows-phone-task')
+elif action=='desktop-task':
+    from pywinauto.keyboard import send_keys
+    click('New task')
+    send_keys('Windows test task',with_spaces=True)
+    send_keys('{ENTER}')
+    locate('Windows test task')
+    snap('windows-both-tasks')
+elif action=='delete':
+    click('Native LAN record')
+    click('Delete task')
+    click('Confirm deletion')
+    snap('windows-deletion')
+elif action=='file':
+    import sqlite3,base64
+    db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
+    with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
+        data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
+    note=next(x for x in data['notes'] if x['title']=='Transfer check')
+    assert base64.b64decode(note['phoneAssets'][0]['file'].split(',')[1])==b'a'*280000

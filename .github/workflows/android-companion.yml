@@ -2,6 +2,11 @@ name: Android companion preview
 
 on:
   workflow_dispatch:
+    inputs:
+      offline_pair:
+        description: 'Verify the signed 2.2.1 candidate against the previously checked preview APK'
+        type: boolean
+        default: false
 
 
 # Cancel superseded builds when source files are committed in quick succession.
@@ -14,6 +19,7 @@ permissions:
 
 jobs:
   package-preview:
+    if: inputs.offline_pair != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -109,7 +115,7 @@ jobs:
           retention-days: 7
 
   windows-preview:
-    if: github.ref == 'refs/heads/integration/compact-lan'
+    if: inputs.offline_pair != true && github.ref == 'refs/heads/integration/compact-lan'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -186,6 +192,52 @@ jobs:
           ./tests/mobile/windows-lan.ps1
       - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: native-pair-evidence
+          path: out/paired/
+          retention-days: 7
+
+  offline-pair:
+    permissions:
+      actions: read
+      contents: read
+    env:
+      OFFLINE_INSTALLER: '1'
+    if: inputs.offline_pair == true && github.ref == 'refs/heads/integration/compact-lan'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51009134815
+          name: StudyFlow-Offline-Windows-x64-Installer
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51006045934
+          name: studyflow-android-preview
+          path: phone
+      - name: Test packaged peers on the disposable Windows host
+        shell: pwsh
+        run: |
+          node offline/verify-release.mjs candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate signature mismatch' }
+          $setup = Get-ChildItem candidate/*-setup.exe
+          $proc = Start-Process $setup.FullName -ArgumentList "/S /D=$PWD\pc" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
+          if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
+          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
+          ./tests/mobile/windows-lan.ps1
+      - uses: actions/upload-artifact@v4
+        if: inputs.offline_pair == true
         with:
           name: native-pair-evidence
           path: out/paired/
