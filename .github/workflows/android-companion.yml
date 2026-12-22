@@ -119,7 +119,7 @@ jobs:
           retention-days: 7
 
   windows-preview:
-    if: inputs.offline_pair != true && inputs.android_only != true && github.ref == 'refs/heads/integration/compact-lan'
+    if: inputs.offline_pair != true && inputs.android_only != true && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/integration/lan-ui')
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -169,7 +169,7 @@ jobs:
 
   native-pair:
     needs: [package-preview, windows-preview]
-    if: always() && github.ref == 'refs/heads/integration/compact-lan' && needs.windows-preview.result == 'success'
+    if: always() && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/integration/lan-ui') && needs.windows-preview.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
