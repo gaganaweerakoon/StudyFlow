@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 #[cfg(windows)]
 mod windows_network;
+#[cfg(windows)]
+mod credential;
 #[cfg(not(windows))]
 use std::net::{ToSocketAddrs, UdpSocket};
 
@@ -212,6 +214,8 @@ fn addresses() -> Vec<String> {
 fn write_identity(path: &Path, identity: &Identity) -> Result<(), String> {
     let temporary = path.with_extension("tmp");
     let bytes = serde_json::to_vec(identity).map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    let bytes = credential::transform(bytes, true)?;
     std::fs::write(&temporary, bytes)
         .and_then(|()| std::fs::rename(&temporary, path))
         .map_err(|_| "Could not save the StudyFlow pairing on this PC.".into())
@@ -220,8 +224,17 @@ fn write_identity(path: &Path, identity: &Identity) -> Result<(), String> {
 impl Companion {
     pub fn open(path: PathBuf) -> Result<Self, String> {
         let identity = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| "Could not read the saved local pairing.")?,
+            Ok(bytes) => {
+                #[cfg(windows)]
+                let legacy = bytes.first() == Some(&b'{');
+                #[cfg(windows)]
+                let bytes = if legacy { bytes } else { credential::transform(bytes, false)? };
+                let saved = serde_json::from_slice(&bytes)
+                    .map_err(|_| "Could not read the saved local pairing.")?;
+                #[cfg(windows)]
+                if legacy { write_identity(&path, &saved)?; }
+                saved
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let CertifiedKey { cert, signing_key } =
                     generate_simple_self_signed(vec!["studyflow.local".into()])
