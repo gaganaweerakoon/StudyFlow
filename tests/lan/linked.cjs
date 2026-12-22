@@ -1,93 +1,334 @@
-// Mounted UI and persistence test. Native QR, credential stores and TLS are tested separately.
-const assert=require('node:assert/strict');
-const {chromium}=require(process.env.PIP_DRIVER||'playwright');
-const origin=process.env.LAN_TEST_ORIGIN||'http://127.0.0.1:4174';
-assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
-(async()=>{
- const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
- const pc=await browser.newPage(),phone=await browser.newPage({viewport:{width:360,height:760}});
- let generation,packet=null,reply=null,backup=0,offline=false,buffer='';
- for(const p of [pc,phone]){
-   p.on('pageerror',e=>console.error(e.message));
-   p.setDefaultTimeout(20000);
- }
- await pc.exposeFunction('transport',({action,events})=>{
-   if(action==='receive')return {peer:'test',generation,packet};
-   if(action==='respond'){reply=events.packet;packet=null}
-   if(action==='safety_copy')backup++;
-   return action==='focus_commands'?[]:null;
- });
- await pc.addInitScript(()=>{
-   window.isTauri=true;
-   window.__TAURI_INTERNALS__={invoke:(cmd,args)=>cmd==='local_companion'?window.transport(args):Promise.resolve(null)};
- });
- await phone.exposeFunction('transport',r=>{
-   if(r.action==='status')return {pc:'Desktop',pin:'test'};
-   if(offline)return {error:'Offline'};
-   if(r.action==='put'){
-     if(!r.offset){buffer='';generation=r.generation;reply=null}
-     buffer+=r.chunk;if(r.final)packet=buffer;
-     return {accepted:true};
-   }
-   if(r.action==='get'&&reply)return {chunk:reply.slice(r.offset,r.offset+262144),final:r.offset+262144>=reply.length};
-   return {connected:true};
- });
- await phone.addInitScript(()=>{
-   window.StudyFlowLan={request:async(id,r)=>window.dispatchEvent(new CustomEvent('studyflow-workspace',{detail:{...await window.transport(JSON.parse(r)),id}}))};
- });
- const click=name=>phone.getByRole('button',{name,exact:true}).click();
- const open=async()=>{await click('More');await phone.getByRole('dialog').getByRole('button',{name:'Settings'}).click()};
- const read=()=>phone.evaluate(()=>new Promise(resolve=>{
-   const db=indexedDB.open('studyflow-standalone',1);
-   db.onsuccess=()=>{const r=db.result.transaction('phone').objectStore('phone').get('data');r.onsuccess=()=>{resolve(r.result);db.result.close()}};
- }));
- async function sync(){
-   await click('Sync now');
-   await phone.getByRole('button',{name:'Sync now'}).and(phone.locator(':enabled')).waitFor();
-   await phone.waitForTimeout(300);
- }
- try{
-   await pc.goto(origin+'/tests/lan/');
-   await pc.waitForFunction(()=>window.fixture);
-   await phone.goto(origin+'/mobile');
-   await click('Add task');await phone.getByLabel('Task name').fill('Phone task');await click('Save task');
-   await click('More');
-   await phone.getByRole('dialog').getByRole('button',{name:'Notes'}).click();
-   await click('New note');
-   await phone.getByLabel('Note title').fill('Attachment round trip');
-   await phone.getByLabel(/Markdown/).fill('Companion');
-   const bytes=Buffer.alloc(280000,65);
-   await phone.getByLabel(/Attach a PDF/).setInputFiles({name:'roundtrip.txt',mimeType:'text/plain',buffer:bytes});
-   await phone.getByText('roundtrip.txt').first().waitFor();
-   await click('Save note');
-   await pc.evaluate(()=>fixture.addTask({title:'Desktop task',subjectId:'',dueDate:'2026-12-22',dueLabel:'Today',priority:'medium',status:'todo',estimatedMinutes:15,description:'',subtasks:[]}));
-   await open();await click('Review workspaces');await click('Back up both and enable sync');
-   await phone.getByText(/records checked/).waitFor();
-   assert.equal(backup,1);
-   assert.equal((await read()).tasks.length,2);
-   await pc.waitForFunction(()=>fixture.tasks.length===2);
-   const firstFile=await pc.evaluate(()=>fixture.notes[0].phoneAssets[0].file);
-   assert.deepEqual(Buffer.from(firstFile.split(',')[1],'base64'),bytes);
-   console.log('Multi-frame attachment passed');
-   console.log('Both workspace directions and first merge passed');
-   offline=true;
-   const id=(await read()).tasks.find(t=>t.title==='Phone task').id;
-   await pc.evaluate(id=>fixture.updateTask(id,{title:'Windows edit'}),id);
-   await click('Tasks');await click('Edit Phone task');
-   await phone.getByLabel('Task name').fill('Phone edit');await click('Save task');await open();
-   offline=false;
-   await click("Sync now");
-   await click('Keep Windows · Windows edit');await sync();
-   assert.ok((await read()).tasks.some(t=>t.title==='Windows edit'));
-   await pc.evaluate(id=>fixture.deleteTasks([id]),id);
-   await sync();
-   assert.equal((await read()).tasks.length,1);
-   await pc.reload();await phone.reload();await pc.waitForFunction(()=>window.fixture);await open();await sync();
-   assert.equal((await read()).tasks.length,1);
-   assert.equal(await pc.evaluate(()=>fixture.tasks.length),1);
-   console.log('Offline divergence, explicit conflict resolution, deletion and restart passed');
- }catch(e){
-   console.error((await phone.locator('body').innerText()).slice(-700),{packet:!!packet,reply:!!reply,backup});
-   throw e;
- }finally{await browser.close()}
+// Run with Vite at 127.0.0.1:4174 on a disposable combination of the exact branch tips.
+// Real React editors, SQLite, IndexedDB and packet engines. Synthetic IPC and radio.
+const { spawn } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PIP_DRIVER || 'playwright');
+const origin = process.env.LAN_TEST_ORIGIN || 'http://127.0.0.1:4174';
+assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PIP_CHROMIUM || '/usr/bin/chromium',
+    args: ['--no-sandbox', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  });
+  const pc = await browser.newPage(),
+    phone = await browser.newPage({ viewport: { width: 360, height: 760 } });
+  const store = spawn(process.env.LAN_STORE || 'src-tauri/target/debug/examples/lan_store', [], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const queue = [];
+  const lines = createInterface({ input: store.stdout });
+  lines.on('line', (text) => {
+    const { resolve, reject } = queue.shift();
+    const reply = JSON.parse(text);
+    if (reply.error) reject(Error(reply.error));
+    else resolve(reply.result);
+  });
+  lines.on('close', () => queue.splice(0).forEach((item) => item.reject(Error('Storage fixture exited'))));
+  const sql = (message) =>
+    new Promise((resolve, reject) => {
+      queue.push({ resolve, reject });
+      store.stdin.write(JSON.stringify(message) + '\n');
+    });
+  let generation,
+    packet = null,
+    reply = null,
+    backup = 0,
+    offline = true,
+    buffer = '',
+    paired = true;
+  const traffic = [],
+    errors = [];
+  const inspect = (value) => {
+    const msg = JSON.parse(Buffer.from(value, 'base64').toString());
+    traffic.push({ action: msg.action, size: value.length });
+    if (process.env.LAN_TRACE)
+      console.log(
+        Date.now(),
+        msg.action,
+        value.length,
+        msg.error || msg.plan?.rows.map((r) => r.kind + ' ' + r.key.split('/')[0]) || '',
+      );
+  };
+  for (const p of [pc, phone]) {
+    p.on('pageerror', (e) => {
+      errors.push(e.message);
+      console.error(e.message);
+    });
+    p.setDefaultTimeout(60000);
+  }
+  await pc.exposeFunction('transport', (message) => {
+    const { action, events } = message;
+    if (action === 'receive') return paired ? { peer: 'pair', generation, packet } : null;
+    if (action === 'respond') {
+      assert.equal(events.generation, generation);
+      reply = events.packet;
+      inspect(reply);
+      packet = null;
+    }
+    if (action === 'safety_copy') backup++;
+    if (['safety_copy', 'load_snapshot', 'save_snapshot', 'lan_state', 'lan_update'].includes(action)) {
+      const binding = action === 'save_snapshot' ? message.lan : events;
+      if (binding) {
+        assert.equal(binding.peer, 'pair');
+        assert.equal(binding.generation, generation);
+      }
+      return sql(message);
+    }
+    return action === 'focus_commands' ? [] : null;
+  });
+  await pc.addInitScript(() => {
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (cmd === 'local_companion') return window.transport(args);
+        if (cmd === 'load_snapshot' || cmd === 'save_snapshot')
+          return window.transport({ ...args, action: cmd });
+      },
+    };
+  });
+  await phone.exposeFunction('transport', (r) => {
+    if (r.action === 'status') return paired ? { pc: 'Desktop', pin: 'test', pairId: 'pair' } : {};
+    if (offline || !paired) return { error: 'Offline' };
+    if (r.action === 'put') {
+      if (!r.offset) {
+        buffer = '';
+        generation = r.generation;
+        reply = null;
+      }
+      buffer += r.chunk;
+      if (r.final) {
+        packet = buffer;
+        inspect(packet);
+      }
+      return { accepted: true };
+    }
+    if (r.action === 'get' && reply)
+      return { chunk: reply.slice(r.offset, r.offset + 262144), final: r.offset + 262144 >= reply.length };
+    return { connected: true, pairId: 'pair' };
+  });
+  await phone.addInitScript(() => {
+    window.StudyFlowLan = {
+      request: async (id, r) =>
+        window.dispatchEvent(
+          new CustomEvent('studyflow-workspace', {
+            detail: { ...(await window.transport(JSON.parse(r))), id },
+          }),
+        ),
+    };
+  });
+  const click = (name, p = phone) => {
+    if (process.env.LAN_TRACE) console.log('click', name);
+    return p.getByRole('button', { name, exact: true }).click();
+  };
+  const read = () =>
+    phone.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const db = indexedDB.open('studyflow-standalone', 1);
+          db.onsuccess = () => {
+            const r = db.result.transaction('phone').objectStore('phone').get('data');
+            r.onsuccess = () => {
+              resolve(r.result);
+              db.result.close();
+            };
+          };
+        }),
+    );
+  const connection = async (value) => {
+    offline = !value;
+    await phone.evaluate(
+      (online) => window.dispatchEvent(new Event(online ? 'studyflow-lan-reset' : 'studyflow-lan-pause')),
+      value,
+    );
+    if (!value) await pc.evaluate(() => window.dispatchEvent(new Event('offline')));
+  };
+  const live = () => pc.waitForFunction(() => reviews.read().state === 'live');
+  const waitPlan = async (n) => {
+    await pc.waitForFunction((n) => reviews.read().plan?.rows.length === n, n, {
+      polling: 100,
+      timeout: 20000,
+    });
+    const rows = await pc.evaluate(() => reviews.read().plan.rows);
+    const dialog = phone.locator('dialog[data-sync-review]');
+    await dialog.waitFor({ state: 'attached' });
+    if (!(await dialog.isVisible())) await click('Review sync · ' + n);
+    for (const row of rows) await dialog.getByText(row.key, { exact: true }).waitFor();
+    return rows;
+  };
+  const approve = async (p) => {
+    await click('Review selection', p);
+    await click(p === phone ? 'Confirm and apply' : 'Approve selected changes', p);
+  };
+  const edit = async (from, to) => {
+    if (!(await phone.getByRole('button', { name: 'Edit ' + from, exact: true }).isVisible()))
+      await click('Tasks');
+    await click('Edit ' + from);
+    await phone.getByLabel('Task name').fill(to);
+    await click('Save task');
+  };
+  try {
+    await pc.goto(origin + '/tests/lan/');
+    await pc.waitForFunction(() => window.fixture);
+    await phone.goto(origin + '/mobile');
+    await click('Add task');
+    await phone.getByLabel('Task name').fill('Phone task');
+    await click('Save task');
+    await pc.evaluate(() => fixture.setTheme('midnight'));
+    await pc.evaluate(() =>
+      fixture.addTask({
+        title: 'Desktop task',
+        subjectId: '',
+        dueDate: '2026-12-22',
+        dueLabel: 'Today',
+        priority: 'medium',
+        status: 'todo',
+        estimatedMinutes: 15,
+        description: '',
+        subtasks: [],
+      }),
+    );
+    await pc.waitForFunction(() => fixture.tasks.length === 1);
+    await pc.evaluate(() => fixture.confirmCompanionSnapshot());
+    await pc.reload();
+    await phone.reload();
+    await pc.waitForFunction(() => window.fixture?.tasks.length === 1);
+    await phone.getByText('Phone task', { exact: true }).first().waitFor();
+    assert.equal((await read()).tasks.length, 1);
+    await connection(true);
+    const first = await waitPlan(3);
+    await click('Review later', pc);
+    await click('Decide later');
+    await phone.waitForTimeout(1200);
+    assert.equal(backup, 0);
+    assert.equal((await read()).tasks.length, 1);
+    assert.equal(await pc.evaluate(() => fixture.tasks.length), 1);
+    await click('Review sync (3)', pc);
+    assert.equal(await pc.evaluate(() => fixture.notes.length), 0);
+    for (const incoming of first.filter((row) => row.phone))
+      await pc.getByLabel('Decision for ' + incoming.key).selectOption('phone');
+    await approve(pc);
+    const remaining = await waitPlan(2);
+    assert.deepEqual(remaining.map((r) => r.pc.title).sort(), ['Desktop task', 'General Review']);
+    assert.equal((await read()).tasks.length, 1);
+    assert.equal(await pc.evaluate(() => fixture.tasks.length), 2);
+    for (const option of await phone.locator('dialog[data-sync-review] select').all())
+      await option.selectOption('pc');
+    await approve(phone);
+    await live();
+    assert.equal(backup, 2);
+    assert.equal((await read()).tasks.length, 2);
+    console.log(
+      'Standalone restarts, populated link, defer, no write and partial approval on both screens passed',
+    );
+    const id = (await read()).tasks.find((t) => t.title === 'Phone task').id;
+    // Measure an uninterrupted idle window, separately from reconnect traffic.
+    // A scheduler stall on the test host must still expire the real session.
+    let idle;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await live();
+      const quiet = traffic.length;
+      await phone.waitForTimeout(2300);
+      idle = traffic.slice(quiet);
+      if (!idle.some((t) => ['error', 'hello'].includes(t.action))) break;
+      console.log('Connection interrupted before idle measurement finished');
+    }
+    assert.ok(idle.some((t) => t.action === 'poll'));
+    assert.ok(idle.every((t) => ['poll', 'live'].includes(t.action)));
+    console.log(
+      'Idle packets and encoded bytes in 2.3 seconds',
+      idle.length,
+      idle.reduce((sum, t) => sum + t.size, 0),
+    );
+    const initialBackups = backup;
+    await pc.evaluate((id) => fixture.updateTask(id, { title: 'Live Windows' }), id);
+    await phone.getByText('Live Windows', { exact: true }).first().waitFor();
+    await live();
+    await edit('Live Windows', 'Phone task');
+    await pc.waitForFunction(
+      () => fixture.tasks.some((t) => t.title === 'Phone task') && reviews.read().state === 'live',
+    );
+    assert.equal(backup, initialBackups);
+    console.log('Verified automatic task edits both ways');
+    await connection(false);
+    await pc.evaluate((id) => fixture.updateTask(id, { title: 'Windows edit' }), id);
+    await edit('Phone task', 'Phone edit');
+    await connection(true);
+    const [conflict] = await waitPlan(1);
+    assert.equal(conflict.kind, 'conflict');
+    await pc.getByLabel('Decision for ' + conflict.key).selectOption('pc');
+    await approve(pc);
+    await live();
+    assert.ok((await read()).tasks.some((t) => t.title === 'Windows edit'));
+    await pc.evaluate((id) => fixture.deleteTasks([id]), id);
+    const [deletion] = await waitPlan(1);
+    assert.equal(deletion.pc, null);
+    await phone.waitForTimeout(1200);
+    assert.equal((await read()).tasks.length, 2);
+    await phone.locator('dialog[data-sync-review] select').selectOption('pc');
+    await approve(phone);
+    await live();
+    assert.equal((await read()).tasks.length, 1);
+    await pc.reload();
+    await phone.reload();
+    await live();
+    assert.equal((await read()).tasks.length, 1);
+    assert.equal(await pc.evaluate(() => fixture.tasks.length), 1);
+    console.log('Offline divergence, explicit conflict resolution, no premature delete and restart passed');
+    const stored = await read(),
+      records = await pc.evaluate(() => window.records());
+    assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
+    assert.equal(stored.theme, 'light');
+    assert.deepEqual(stored.tasks, records.tasks);
+    assert.deepEqual(stored.decks, records.decks);
+    await connection(false);
+    await click('More');
+    await phone.getByRole('dialog').getByRole('button', { name: 'Notes' }).click();
+    await click('New note');
+    await phone.getByLabel('Note title').fill('Attachment round trip');
+    await phone.getByLabel(/Markdown/).fill('Companion');
+    const bytes = Buffer.alloc(180000, 65);
+    await phone
+      .getByLabel(/Attach a PDF/)
+      .setInputFiles({ name: 'roundtrip.txt', mimeType: 'text/plain', buffer: bytes });
+    await phone.getByText('roundtrip.txt').first().waitFor();
+    await click('Save note');
+    await phone
+      .getByRole('button', { name: /Attachment round trip/ })
+      .first()
+      .waitFor();
+    await connection(true);
+    const [attachment] = await waitPlan(1);
+    assert.ok(attachment.key.startsWith('notes/'));
+    assert.equal((await sql({ action: 'load_snapshot' })).data.notes.length, 0);
+    await pc.getByLabel('Decision for ' + attachment.key).selectOption('phone');
+    await approve(pc);
+    await live();
+    const firstFile = (await sql({ action: 'load_snapshot' })).data.notes[0].phoneAssets[0].file;
+    assert.deepEqual(Buffer.from(firstFile.split(',')[1], 'base64'), bytes);
+    assert.equal(
+      traffic.filter((t) => t.size > 262144).length,
+      1,
+      'unchanged file must not be retransmitted',
+    );
+    await connection(false);
+    await connection(true);
+    await live();
+    console.log('Verified multi-frame bytes and compact reconnect');
+    assert.equal(traffic.filter((t) => t.size > 262144).length, 1);
+    assert.equal((await read()).notes.length, 1);
+    assert.equal((await sql({ action: 'load_snapshot' })).data.notes[0].phoneAssets[0].file, firstFile);
+    paired = false;
+    await pc.waitForFunction(() => reviews.read().state === 'revoked');
+    await phone.waitForTimeout(1100);
+    assert.deepEqual((await read()).tasks, records.tasks);
+    assert.deepEqual(await pc.evaluate(() => window.records().tasks), records.tasks);
+    assert.deepEqual(errors, []);
+  } catch (e) {
+    console.error(await pc.evaluate(() => window.reviews?.read().state), traffic.slice(-6), backup);
+    throw e;
+  } finally {
+    await browser.close();
+    store.stdin.end();
+  }
 })();
