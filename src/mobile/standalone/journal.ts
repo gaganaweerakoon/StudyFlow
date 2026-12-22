@@ -51,6 +51,15 @@ export async function recordChanges(journal:Journal,before:Data,after:Data,resto
     }
     for(const id of prior.keys())entries.push({id:crypto.randomUUID(),key:category+'/'+id,deleted:true,rev:next.rev+1});
   }
+  const extras=(data:Data)=>new Map<string,number>([
+    ...Object.entries(data.reviews).map(([date,count])=>['reviews/'+date,count] as const),
+    ...(data.removedOccurrences??[]).map(id=>['exceptions/'+id,1] as const),
+  ]);
+  const previous=extras(before),current=extras(after);
+  for(const key of new Set([...previous.keys(),...current.keys()])){
+    if(previous.get(key)!==current.get(key))
+      entries.push({id:crypto.randomUUID(),key,deleted:!current.has(key),rev:next.rev+1});
+  }
   if(entries.length){
     next.rev++;
     next.pending=next.pending.concat(entries);

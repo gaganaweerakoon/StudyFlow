@@ -1,7 +1,7 @@
 import {prepare,applyCommit,acknowledge} from './transactions';
 import {useEffect,useRef,useState} from 'react';
 import {native} from './Lan';
-import {encodeRecords,pick} from '../../companion/records';
+import {encodePhone} from './projection';
 import type {Data} from './model';
 import type {workspace} from './storage';
 import {Client,type Plan,type Choice} from './client';
@@ -115,7 +115,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.action==='snapshot'){
           if(state.stage)await store.transition(state.rev,j=>{delete j.stage});
           report('Checking pending changes…');
-          const raw=await encodeRecords(pick(source.data));
+          const raw=await encodePhone(source.data);
           check();
           reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
           check();

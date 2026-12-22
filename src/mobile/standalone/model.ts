@@ -17,7 +17,7 @@ export function shift(date: string, n: number) {
   return localDate(d);
 }
 export const pretty = (day: string) =>
-  dateAt(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  !day ? "Undated" : dateAt(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 export const clock = (ms: number) => {
   const seconds = Math.floor(Math.abs(ms) / 1000);
   return (
@@ -48,12 +48,16 @@ const text = z.string(),
   num = z.number().nonnegative(),
   minutes = z.int().min(1).max(600);
 const time = text.regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/);
-const base = { id: key, title: key, subject: text };
+// The desktop projection allowlists supported extension fields. Keep them
+// attached to their stable row even when the mobile editor omits them.
+const sync=z.record(z.string(),z.unknown()).optional();
+const optionalDay=z.union([day,z.literal('')]);
+const base = { sync, id: key, title: key, subject: text };
 const check = z.object({ id: key, title: key, done: z.boolean(),
   chapter:text.optional(),unit:text.optional(),confidence:z.number().int().min(1).max(5).optional() });
 const task = z.object({
   ...base,
-  date: day,
+  date: optionalDay,
   time,
   minutes,
   goal: text,
@@ -85,6 +89,7 @@ const note = z.object({
   ink: z.array(stroke),
 });
 const card = z.object({
+  sync,
   id: key,
   deckId: key,
   front: key,
@@ -133,8 +138,8 @@ export const schema = z
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,
     notifications: z.boolean().default(false),
-    subjects: z.array(z.object({ id: key, title: key, color, topics: z.array(check) })),
-    goals: z.array(z.object({ ...base, deadline: day, milestones: z.array(check) })),
+    subjects: z.array(z.object({ sync, id: key, title: key, color, topics: z.array(check) })),
+    goals: z.array(z.object({ ...base, deadline: optionalDay, milestones: z.array(check) })),
     tasks: z.array(task),
     exams: z.array(z.object({ ...base, date: day, time, room: text, grade: text })),
     timer: timer.nullable(),
@@ -144,6 +149,7 @@ export const schema = z
     decks: z.array(z.object(base)),
     cards: z.array(card),
     reviews: z.record(day, num),
+    removedOccurrences:z.array(key).optional(),
     quizzes: z.array(quiz),
     attempts: z.array(quiz.extend({ date: day, score: num, quizId: key })),
     chats: z.array(z.object({ id: key, title: key, messages: z.array(message) })),
@@ -164,6 +170,7 @@ export const schema = z
     ]) {
       if (new Set(rows.map((r) => r.id)).size !== rows.length) return false;
     }
+    if(data.tasks.some(t=>t.id.startsWith("event:")&&!t.date))return false;
     return !data.logs.some((log) => log.id === data.timer?.id);
   });
 export type Data = z.infer<typeof schema>;
@@ -271,7 +278,7 @@ export function initial() {
 }
 export function put<T extends { id: string }>(rows: T[], value: T) {
   return rows.some((r) => r.id === value.id)
-    ? rows.map((r) => (r.id === value.id ? value : r))
+    ? rows.map((r) => (r.id === value.id ? ("sync" in r && !("sync" in value)?{...value,sync:r.sync}:value) : r))
     : [value, ...rows];
 }
 export function repeat(t: Task, count: number, days: number) {
@@ -280,7 +287,7 @@ export function repeat(t: Task, count: number, days: number) {
     ...t,
     id: i ? (t.id.startsWith('event:')?'event:':'')+id() : t.id,
     series,
-    date: shift(t.date, i * days),
+    date: t.date ? shift(t.date, i * days) : "",
   }));
 }
 export function elapsed(t: Timer, now: number) {

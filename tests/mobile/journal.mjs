@@ -48,7 +48,7 @@ test('upgrade, rapid edits, stale writers, aborted transactions, reopen and rese
 });
 
 import {prepare,applyCommit,acknowledge} from '../../src/mobile/standalone/transactions.ts';
-import {encodeRecords,pick} from '../../src/companion/records.ts';
+import {encodePhone} from '../../src/mobile/standalone/projection.ts';
 test('restart at prepare and apply, duplicate commit, later edit and missing ack',async()=>{
   const phone=await workspace();
   const rev=phone.journal().rev;
@@ -56,7 +56,7 @@ test('restart at prepare and apply, duplicate commit, later edit and missing ack
   const updated={...phone.data,tasks:[{...phone.data.tasks[0],title:'PC'}]};
   const key='tasks/'+updated.tasks[0].id;
   const packet={phoneRev:rev,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
-    reviewed:true,raw:await encodeRecords(pick(updated))};
+    reviewed:true,raw:await encodePhone(updated)};
   const check=()=>{};
   await assert.rejects(prepare(phone,phone.data,{...packet,reviewed:false},false,check));
   await prepare(phone,phone.data,packet,false,check);

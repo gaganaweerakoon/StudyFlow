@@ -1,4 +1,5 @@
-import {decodeRecords,encodeRecords,pick,categories} from '../../companion/records';
+import {categories} from '../../companion/records';
+import {decodePhone,encodePhone,project} from './projection';
 import {backup,copies,type workspace} from './storage';
 import type {Client} from './client';
 import type {Data} from './model';
@@ -11,7 +12,7 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
   const state=store.journal();
   if(!state.peer||state.pc!==pc||state.rev!==rev||state.receipt||state.baseline===tx)
     throw Error('Refresh the phone before preparing changes.');
-  const next=decodeRecords(raw);
+  const next=decodePhone(raw);
   if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
   const selected=Object.keys(choices);
   if(reviewed){
@@ -20,8 +21,8 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     const copy=await copies.read(time);
     if(await backup(copy)!==await backup(source))throw Error('Recovery copy verification failed.');
   }else{
-    const before=pick(source);
-    if(!live && await encodeRecords(before)!==await encodeRecords(next))
+    const before=project(source);
+    if(!live && await encodePhone(source)!==await encodePhone({...source,...next}))
       throw Error('Review required after reconnect.');
     for(const category of categories){
       const ids=new Set(next[category].map(row=>row.id));
@@ -43,7 +44,7 @@ export async function applyCommit(store:Store,reply:Extract<Reply,{action:'commi
     const stage=j.stage;
     if(!stage||stage.tx!==reply.tx||stage.rev!==j.rev||stage.pc!==reply.pc||
        stage.peer!==j.peer||stage.raw!==reply.raw)throw Error('Unmatched Windows commit. Recovery required.');
-    const records=decodeRecords(stage.raw);
+    const records=decodePhone(stage.raw);
     j.rev++;
     j.receiptRev=j.rev;
     j.receipt=j.baseline=stage.tx;

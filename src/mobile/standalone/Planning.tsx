@@ -77,7 +77,7 @@ export function Today() {
       Date.parse(t.date + 'T' + t.time) + t.minutes * 60000 > now,
   );
   const next = open.find((t) => t.time && Date.parse(t.date + 'T' + t.time) > now);
-  const top = current || open.find((t) => t.date <= day && !t.time) || next || open[0];
+  const top = current || open.find((t) => t.date && t.date <= day && !t.time) || next || open[0];
   const due = rows.filter((t) => t.date === day),
     done = due.filter((t) => t.done).length;
   const total = data.logs.filter((l) => l.date === day).reduce((n, l) => n + l.ms, 0);
@@ -176,10 +176,10 @@ export function Today() {
             </header>
             <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
           </section>
-          {open.some((t) => t.date < day) && (
+          {open.some((t) => t.date && t.date < day) && (
             <>
               <h2>Overdue</h2>
-              <List items={open.filter((t) => t.date < day)} render={renderTask} />
+              <List items={open.filter((t) => t.date && t.date < day)} render={renderTask} />
             </>
           )}
           <Link to="Subjects" icon={BookOpen} hint="Set up your syllabus" />
@@ -351,7 +351,7 @@ export function TaskEditor() {
       </label>
       <label>
         Date
-        <input type="date" required value={t.date} onChange={(e) => patch({ date: e.target.value })} />
+        <input type="date" required={t.id.startsWith('event:')||!!days||!!t.time} value={t.date} onChange={(e) => patch({ date: e.target.value })} />
       </label>
       <label>
         {t.id.startsWith('event:')?'Start time · Planner event':'Start time (optional)'}
@@ -590,7 +590,6 @@ export function CollectionEditor() {
         <label>
           Deadline
           <input
-            required
             type="date"
             value={deadline}
             onChange={(e) => set({ ...v, deadline: e.target.value })}
