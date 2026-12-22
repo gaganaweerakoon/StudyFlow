@@ -71,9 +71,10 @@ jobs:
         shell: bash
         run: |
           test -c /dev/kvm
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          # This device node belongs to the disposable GitHub-hosted runner.
+          # Set its group synchronously rather than racing a udev event.
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - name: Install and smoke-test the exported APK offline
         uses: reactivecircus/android-emulator-runner@v2

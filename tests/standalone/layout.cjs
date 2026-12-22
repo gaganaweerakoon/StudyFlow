@@ -16,7 +16,7 @@ async function test() {
     const issues = new Set();
     p.on('pageerror', (e) => issues.add(e.message));
     p.on('dialog', (dialog) => dialog.accept());
-    p.setDefaultTimeout(5000);
+    p.setDefaultTimeout(Number(process.env.STUDYFLOW_QA_TIMEOUT || '5000'));
     const button = (name) => p.getByRole('button', { name, exact: typeof name === 'string' });
     const tap = async (name) => button(name).click();
     const input = (name) => p.locator('main:visible').getByLabel(name);

@@ -13,7 +13,7 @@ async function test() {
       isMobile: true,
       hasTouch: true,
     });
-    p.setDefaultTimeout(6000);
+    p.setDefaultTimeout(Number(process.env.STUDYFLOW_QA_TIMEOUT || '6000'));
     const external = [];
     const installed = {
       packageName: 'test.phone',
@@ -63,7 +63,15 @@ async function test() {
       await nav('More').click();
       return p.getByRole('dialog', { name: 'More in StudyFlow' }).getByRole('button', { name, exact: true }).click();
     };
-    if (v8) await menu('Planner'); else await nav('Plan').click();
+    if (v8) {
+      await nav('More').click();
+      const sheet = p.getByRole('dialog', { name: 'More in StudyFlow' });
+      await sheet.waitFor();
+      assert.equal(await back(), true);
+      await sheet.waitFor({ state: 'hidden' });
+      assert.equal(await back(), false);
+      await menu('Planner');
+    } else await nav('Plan').click();
     await tap('Plan a session');
     await field('Task name').fill('Read');
     p.once('dialog', (d) => d.dismiss());

@@ -27,7 +27,7 @@ async function test() {
   });
   const open = async () => {
     p = await context.newPage();
-    p.setDefaultTimeout(6000);
+    p.setDefaultTimeout(Number(process.env.STUDYFLOW_QA_TIMEOUT || '6000'));
     p.on('pageerror', (e) => failures.push(e.message));
     p.on('dialog', (d) => d.accept());
     p.on('console', (msg) => {
@@ -191,7 +191,7 @@ async function test() {
     await fill('Message Pip', 'Add task: Read a chapter');
     await click('Send');
     await click('Apply task');
-    await see('applied');
+    await see((await v8()) ? 'Task added' : 'applied');
     await moreDestination('Settings');
     await field(/^Theme/).selectOption('dark');
     const download = p.waitForEvent('download');
