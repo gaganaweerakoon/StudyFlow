@@ -134,7 +134,60 @@ cards, practice, Pip, backup, restore and network isolation. All 16 settings
 checks passed at 340 px. Chromium requested a missing loopback favicon.
 The emulator script was syntax-checked, its non-emulator guard
 was exercised and the shared navigation and recovery routines ran in Chromium.
-The native runner and the complete paired LAN browser scenarios remain unrun.
+The installed Android runner remains unverified.
+
+## Upgrade and pairing checks at `1016d71`
+
+- The [offline upgrade test](upgrade.mjs) used the production bundles from
+  `96d02cd` and the candidate. An injected quota failure during migration
+  displayed Retry. The original build reopened the same records with no
+  partial rows. On retry, the candidate advanced the revision exactly once
+  across two launches. The task, timer, draft, attachment contents and link,
+  onboarding flag and full journal matched the original profile.
+- The small-screen review, production browser LAN test and linked SQLite
+  and IndexedDB test passed with the onboarding setup below. Coverage
+  included partial approvals, delayed edits, conflict review, deletion
+  approval, pause across restart and no traffic while paused. The linked
+  test checked all 180,000 attachment bytes and verified the unchanged
+  file was not retransmitted after reconnect.
+- With 20 edits per direction, the Rust TLS loopback test reported 914 ms
+  p95 from the synthetic PC and 986 ms from the simulated phone. It also
+  verified commit recovery, reviewed PDF and ink, compact reconnect and
+  revocation. These figures include an immediate poll with synthetic
+  stores, exclude Android scheduling and real radio latency, and were
+  collected during an emulator boot attempt. No native latency claim follows.
+
+The Rust examples used unchanged storage and local-companion sources in
+an isolated Cargo workspace, with dependencies verified against the project
+lockfile. See [linked setup](../../lan/VERIFY.md) and [mobile setup](../SYNC.md).
+For the TLS loopback test use `LAN_SAMPLES=20`. The three browser fixtures
+assume onboarding has finished. The stock small-screen review timed out
+at the welcome screen. A local Playwright helper performed the following
+actions after the first phone navigation, before the fixture continued.
+The shared tests and production app received no onboarding changes.
+
+```js
+await page.getByRole('button', {name: 'Continue without pairing'}).click();
+await page.getByRole('button', {name: 'Skip for now'}).click();
+await page.waitForSelector('.home-day');
+```
+
+## Device acceptance
+
+No physical Android device was attached. The Cloud host has no KVM support.
+Android Emulator 37.3.10.0 reached ADB on a 3,072 MiB AOSP Android 15
+x86_64 profile with two virtual CPUs, 720 × 1,280 pixels, 320 dpi,
+SwiftShader and software CPU emulation. Android never completed startup.
+The system watchdog terminated `system_server` on both boot attempts.
+These are OS diagnostics, recorded before installing either APK.
+
+```text
+Watchdog (751)  WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler on main thread (main) for 136s
+Watchdog (1593) WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler on main thread (main) for 100s
+```
+
+No installed timing or restart results are available. Keep #114 loading
+changes gated on an Android baseline with an actionable Home screen.
 
 Run the device matrix in the README before accepting the targets. Include
 upgrade and rollback via portable backup, real low disk space, OS process
@@ -149,11 +202,11 @@ and themes, and physical-device battery measurements.
 | #124 | `80a2bad` | Baseline and repeatable fixtures |
 | #117 | `34542d2` | Ordered draft-only saves |
 | #119 | `7e80c68`, `c548b7b` | Incremental records and phone test readers |
-| #123 | `0fe067b`, `111f899` | Recovery runners and storage safeguards |
+| #123 | `0fe067b`, `111f899`, `1016d71` | Recovery runners and storage safeguards |
 | #116 | `657f6c4` | Visible clock lifecycle |
 | #115 | `baf0086` | Hidden destination rendering |
 | #118 | `35e5e5a` | PDF reuse and cancellation |
-| #121 | `005f721` | Standalone KaTeX packaging |
+| #121 | `005f721`, `ec5022d` | Standalone KaTeX packaging and APK measurement |
 | #120 | `44d6164` | Subject and goal lists |
 | #122 | `21b6ea5` | Transition and focus checks |
 | #114 | `120a7dc` | Installed startup measurement runner |
