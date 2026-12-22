@@ -108,3 +108,16 @@ test('a damaged optional legacy theme cannot block migration of the unchanged ph
     Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+import {resetCounts,resetSelected} from './reset';
+test('selective reset keeps scheduled tasks separate from Planner events and leaves the source intact',()=>{
+  const timed={...freshTask('Keep reading'),time:'09:00'};
+  const calendar=repeat({...timed,id:'event:test'},2,7);
+  const workspace={...empty(),tasks:[timed,...calendar],pinnedBadge:'first'};
+  assert.deepEqual(resetCounts(workspace),{'Study data':0,Subjects:0,Tasks:1,Calendar:2});
+  assert.deepEqual(resetSelected(workspace,['Calendar']).tasks,[timed]);
+  assert.deepEqual(resetSelected(workspace,['Tasks']).tasks,calendar);
+  assert.equal(resetSelected(workspace,['Study data']).pinnedBadge,'');
+  assert.equal(workspace.pinnedBadge,'first');
+  assert.equal(workspace.tasks.length,3);
+});
