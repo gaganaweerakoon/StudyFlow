@@ -33,6 +33,26 @@ fn index<'a>(data: &'a Value, category: &str) -> Option<BTreeMap<&'a str, &'a Va
     Some(rows)
 }
 
+// These collections use the day or occurrence itself as the stable key.
+// Reject malformed inputs as a whole to avoid recording false removals.
+fn keyed<'a>(data: &'a Value, category: &str) -> Option<BTreeMap<&'a str, &'a Value>> {
+    let mut result = BTreeMap::new();
+    if category == "cardReviews" {
+        for (day, count) in data[category].as_object()? {
+            count.as_u64()?;
+            result.insert(day.as_str(), count);
+        }
+    } else {
+        for occurrence in data[category].as_array()? {
+            let key = occurrence.as_str().filter(|key| !key.is_empty())?;
+            if result.insert(key, occurrence).is_some() {
+                return None;
+            }
+        }
+    }
+    Some(result)
+}
+
 fn attempts(data: &Value) -> Option<BTreeMap<String, &Value>> {
     let mut rows = BTreeMap::new();
     for quiz in data["quizzes"].as_array()? {
@@ -111,11 +131,11 @@ pub(super) fn record(
         store_peer(db, u)?;
     }
     let origin = update.and_then(|u| u["peer"].as_str());
-    let mut dirty = reset
-        || before["removedOccurrences"] != after["removedOccurrences"]
-        || before["cardReviews"] != after["cardReviews"];
+    let mut dirty = reset;
     let mut put = db.prepare("INSERT OR REPLACE INTO lan_changes VALUES(?1,?2,?3,?4)")?;
     for (category, prefix) in [
+        ("cardReviews", "reviews/"),
+        ("removedOccurrences", "exceptions/"),
         ("tasks", "tasks/"),
         ("sessions", "tasks/event:"),
         ("subjects", "subjects/"),
@@ -131,12 +151,16 @@ pub(super) fn record(
             continue;
         }
         dirty = true;
+        let get_rows = match category {
+            "cardReviews" | "removedOccurrences" => keyed,
+            _ => index,
+        };
         let old = if reset {
             BTreeMap::new()
         } else {
-            index(before, category).unwrap_or_default()
+            get_rows(before, category).unwrap_or_default()
         };
-        let Some(new) = index(after, category) else {
+        let Some(new) = get_rows(after, category) else {
             // Missing or malformed is never an empty authoritative collection.
             continue;
         };
@@ -295,6 +319,43 @@ mod tests {
         assert_eq!(reset["changes"], json!([]));
         assert_eq!(reset["state"], json!({}));
         assert_eq!(reset["epoch"], 1);
+    }
+
+    #[test]
+    fn days_and_exceptions_require_explicit_removal_and_survive_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+        let mut db = Storage::open(&path).unwrap();
+        let content = json!({"cardReviews":{"2026-12-22":5},"removedOccurrences":["a"]});
+        db.save(Document::Workspace, 0, &content).unwrap();
+        db.save(
+            Document::Workspace,
+            1,
+            &json!({"removedOccurrences":[null]}),
+        )
+        .unwrap();
+        let changes = db.lan_state("peer").unwrap()["changes"].clone();
+        assert!(changes
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["deleted"] == false));
+        db.save(Document::Workspace, 2, &content).unwrap();
+        db.save(
+            Document::Workspace,
+            3,
+            &json!({"cardReviews":{},"removedOccurrences":[]}),
+        )
+        .unwrap();
+        drop(db);
+        let db = Storage::open(&path).unwrap();
+        assert_eq!(
+            db.lan_state("peer").unwrap()["changes"],
+            json!([
+                {"key":"exceptions/a","revision":4,"deleted":true},
+                {"key":"reviews/2026-12-22","revision":4,"deleted":true}
+            ])
+        );
     }
 
     #[test]
