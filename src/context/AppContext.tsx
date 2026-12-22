@@ -1,3 +1,4 @@
+import {publishRows} from '../companion/coordinator';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
 import type {Ledger as AchievementLedger} from '../achievements/ledger';
@@ -211,7 +212,8 @@ interface AppContextValue {
   saveStudyRecord?: (row: FocusHistoryItem, original:FocusHistoryItem|undefined, complete:boolean)=>Promise<void>;
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   companionWorkspace: WorkspaceSnapshot;
-  applyCompanionRecords:(next:WorkspaceSnapshot)=>void;
+  companionRevision:()=>number|undefined;
+  commitCompanionRecords:(next:WorkspaceSnapshot,update:object,valid:()=>void)=>Promise<void>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
   recoveryPending: () => boolean;
@@ -4262,21 +4264,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         companionWorkspace:snapshot,
-        applyCompanionRecords:(next)=>{
-          if(latestSnapshotRef.current!==snapshot || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current || !mountedWorkspaceRef.current || !workspace) throw Error('Workspace busy');
-          flushSync(()=>{
-            setSubjects(next.subjects);
-            setTasks(next.tasks);
-            setSessions(next.sessions);
-            setNotes(next.notes);
-            setGoals(next.goals);
-            setDecks(next.decks);
-            setFlashcards(next.flashcards);
-            setExams(next.exams);
-            setQuizzes(next.quizzes);
-            setFocusHistory(next.focusHistory);
-          });
-        },
+        companionRevision:()=>exactWriter?.getRevision(),
+        commitCompanionRecords:(next,update,valid)=>queueExclusiveWorkspaceWrite(async()=>{
+          if (!exactWriter || exactWriterRef.current !== exactWriter || latestSnapshotRef.current !== snapshot ||
+            savedSnapshot.current !== snapshot || workspaceReplacementRef.current || taskWorkspaceReplacingRef.current ||
+            reviewedAttempt.current || !mountedWorkspaceRef.current || inFlightA04CommitRef.current)
+            throw Error('Workspace busy. Refresh the sync review.');
+          valid();
+          let release!:()=>void;
+          const gate = {promise:new Promise<void>(resolve=>{release=resolve})};
+          inFlightA04CommitRef.current = gate;
+          try {
+            await exactWriter.saveExact(withLanWrite(next,update),()=>{
+              if (!mountedWorkspaceRef.current || exactWriterRef.current !== exactWriter) return;
+              flushSync(()=>{
+                setSubjects(publishRows(snapshot.subjects,next.subjects));
+                setTasks(publishRows(snapshot.tasks,next.tasks));
+                setSessions(publishRows(snapshot.sessions,next.sessions));
+                setNotes(publishRows(snapshot.notes,next.notes));
+                setGoals(publishRows(snapshot.goals,next.goals));
+                setDecks(publishRows(snapshot.decks,next.decks));
+                setFlashcards(publishRows(snapshot.flashcards,next.flashcards));
+                setExams(publishRows(snapshot.exams,next.exams));
+                setQuizzes(publishRows(snapshot.quizzes,next.quizzes));
+                setFocusHistory(publishRows(snapshot.focusHistory,next.focusHistory));
+                if (latestSnapshotRef.current.cardReviews===snapshot.cardReviews) setCardReviews(next.cardReviews??{});
+                setRemovedOccurrences(prev=>prev===snapshot.removedOccurrences?next.removedOccurrences??[]:prev);
+              });
+            });
+          } finally {
+            if (inFlightA04CommitRef.current===gate) inFlightA04CommitRef.current=null;
+            release();
+          }
+        }),
         confirmCompanionSnapshot,
         getTaskWorkspaceEpoch: () => taskWorkspaceReplacingRef.current ? undefined : taskWorkspaceEpochRef.current,
         recoveryPending: () => goalLinkWritesPendingNow() || latestFocusTimerOrder.current.through !== issuedFocusTimerDispatch.current,

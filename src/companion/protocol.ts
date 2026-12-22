@@ -7,7 +7,7 @@ export type State = 'offline' | 'connecting' | 'catching-up' | 'awaiting-review'
 export type Choice = 'pc' | 'phone' | 'merge' | 'both';
 export type Choices = Record<string, Choice>;
 export type Row = { id: string; key: string; kind: 'add'|'edit'|'move'|'delete'|'conflict'|'unsupported';
-  pc: object|null; phone: object|null; options: Choice[]; reason?: string };
+  pc: object|null; phone: object|null; options: Choice[]; source?: Choice; reason?: string };
 export type Plan = { id:string; pcRev:number; phoneRev:number; rows:Row[] };
 type Header = { v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
 export type Request = Header & { pc:string|null; session:string|null } & (

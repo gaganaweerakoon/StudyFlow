@@ -1,3 +1,4 @@
+import {ReviewSurface,SyncStatus} from '../../../src/companion/Review';
 import { watchWorkspace } from '../../../src/companion/desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
@@ -7,14 +8,14 @@ import { useApp } from '../context/AppContext';
 
 export function LocalWorkspaceSync(){
   const {confirmCompanionSnapshot}=useApp();
-  const {companionWorkspace,applyCompanionRecords}=useApp();
-  const host=useRef({snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot});
-  host.current={snapshot:companionWorkspace,apply:applyCompanionRecords,save:confirmCompanionSnapshot};
+  const {companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
+  const host=useRef({snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
+  host.current={snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
   useEffect(()=>{
     if(!isTauri())return;
     return watchWorkspace(()=>host.current);
   },[]);
-  return null;
+  return isTauri()?<ReviewSurface/>:null;
 }
 
 interface LinkStatus { workspace?:boolean; online?:boolean; candidate?: {name:string;code:string}; pc: string; phone: string | null; lastSync: number | null }
@@ -76,10 +77,11 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network to sync study records and note files. Review both workspaces on Android before enabling changes. Preferences, credentials, chats and running timers stay on each device.
+          Pair on your local network to sync study records and note files. Review pending changes on either device. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 
+      {link?.workspace && <SyncStatus/>}
       {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
         <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
       {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}

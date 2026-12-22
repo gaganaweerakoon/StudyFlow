@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source "./";
+@source "../../src/companion/Review.tsx";
 @import "@fontsource-variable/dm-sans/index.css";
 @import "@fontsource-variable/jetbrains-mono/index.css";
 @import "@fontsource-variable/lora/index.css";

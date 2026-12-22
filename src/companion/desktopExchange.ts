@@ -1,116 +1,241 @@
-import {Session} from './session';
-import {capabilities,limits,request,type Request,type Result} from './protocol';
-import {invoke} from '@tauri-apps/api/core';
-import {toPhone} from './desktopRecords';
-import {encodeRecords,pack,unpack} from './records';
-import type {WorkspaceSnapshot} from '../domain/workspaceTypes';
+import { Coordinator, type Journal, type Boundary } from './coordinator';
+import { canonical, index } from './reconciliation';
+import { Session } from './session';
+import { capabilities, limits, request, type Request, type Plan, type Choices, type State } from './protocol';
+import { invoke } from '@tauri-apps/api/core';
+import { toPhone, fromPhone } from './desktopRecords';
+import { decodeRecords, encodeRecords, pack, unpack } from './records';
+import type { WorkspaceSnapshot } from '../domain/workspaceTypes';
 
-interface Incoming{peer:string;generation:string;packet:string|null}
-interface Host{
-  snapshot:WorkspaceSnapshot;
-  apply:(w:WorkspaceSnapshot)=>void;
-  save:()=>Promise<void>;
+interface Incoming {
+  peer: string;
+  generation: string;
+  packet: string | null;
+}
+interface Host {
+  snapshot: WorkspaceSnapshot;
+  revision?: number;
+  commit?: (w: WorkspaceSnapshot, update: object, valid: () => void) => Promise<void>;
+  apply?: (w: WorkspaceSnapshot) => void;
+  save: () => Promise<void>;
 }
 // Reward and achievement effects can publish a new snapshot during the SQLite write.
 // Retry the durability check only. Never replay the merge or accept changed records.
-export async function durableRecords(host:()=>Host, expected?:string){
-  for(let attempt=0;;attempt++){
-    const current=host();
+export async function durableRecords(host: () => Host, expected?: string) {
+  for (let attempt = 0; ; attempt++) {
+    const current = host();
     try {
       await current.save();
-      const raw=await encodeRecords(toPhone(current.snapshot));
-      if(expected!==undefined && raw!==expected)throw Error('Windows save changed. Checking both copies.');
-      if(host().snapshot===current.snapshot)return {source:current,raw};
-    } catch(error){
-      if(!(error instanceof Error) || !error.message.startsWith('Workspace changed or is still saving.'))throw error;
+      const raw = await encodeRecords(toPhone(current.snapshot));
+      if (expected !== undefined && raw !== expected)
+        throw Error('Windows save changed. Checking both copies.');
+      if (host().snapshot === current.snapshot) return { source: current, raw };
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith('Workspace changed or is still saving.'))
+        throw error;
     }
-    if(attempt>=8)throw Error('Workspace is still saving. Retry after it is saved.');
-    await new Promise(resolve=>setTimeout(resolve,150));
+    if (attempt >= 8) throw Error('Workspace is still saving. Retry after it is saved.');
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 }
 
-interface Journal {
-  pc:string; pcRev:number; revision:number; epoch:number; serial:number;
-  changes:{key:string;deleted:boolean;revision:number}[];
-  state:{phone?:string;baseline?:string};
+const native = <T>(action: string, events?: object) => invoke<T>('local_companion', { action, events });
+let active: Session | undefined;
+let running = false;
+let paused = typeof localStorage !== 'undefined' && localStorage.getItem('studyflow-lan-paused') === '1';
+let coordinator: Coordinator | undefined;
+let saved: WorkspaceSnapshot | undefined;
+type View = { state: State; plan?: Plan; at?: number; message?: string; deciding?: boolean };
+let view: View = { state: paused ? 'paused' : 'offline' };
+const listeners = new Set<() => void>();
+function notify(next: View) {
+  if (
+    view.plan === next.plan &&
+    view.state === next.state &&
+    view.at === next.at &&
+    view.message === next.message &&
+    view.deciding === next.deciding
+  )
+    return;
+  view = next;
+  for (const listener of listeners) listener();
 }
-const native=<T>(action:string,events?:object)=>invoke<T>('local_companion',{action,events});
-let active:Session|undefined;
-let running=false;
-let paused=false;
-let epoch=0;
+export const reviews = {
+  read: () => view,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  pause(value: boolean) {
+    paused = value;
+    localStorage.setItem('studyflow-lan-paused', value ? '1' : '0');
+    interrupt(value ? 'paused' : 'interrupted');
+  },
+  approve(plan: Plan, choices: Choices) {
+    if (!active?.valid(Date.now()) || !coordinator) throw Error('Review expired. Reconnect.');
+    coordinator.approve(plan, choices);
+    notify({ ...view, deciding: true });
+  },
+};
 
-function interrupt(reason:'interrupted'|'paused'|'revoked'='interrupted'){
+let epoch = 0;
+
+function interrupt(reason: 'interrupted' | 'paused' | 'revoked' = 'interrupted') {
   epoch++;
   active?.interrupt(reason);
-  active=undefined;
+  active = undefined;
+  coordinator = undefined;
+  saved = undefined;
+  notify({ state: paused ? 'paused' : reason });
 }
 
-export function watchWorkspace(host:()=>Host) {
-  const reset=()=>interrupt();
-  const events=['pageshow','pagehide','offline','online'] as const;
-  for(const event of events)window.addEventListener(event,reset);
-  document.addEventListener('visibilitychange',reset);
-  const timer=setInterval(()=>{
-    if(active&&!active.valid(Date.now()))interrupt();
-    if(!document.hidden&&!paused)void serveWorkspace(host).catch(reset);
-  },100);
-  return ()=>{
+export function watchWorkspace(host: () => Host) {
+  const reset = () => interrupt();
+  const events = ['pageshow', 'pagehide', 'offline', 'online'] as const;
+  for (const event of events) window.addEventListener(event, reset);
+  document.addEventListener('visibilitychange', reset);
+  const timer = setInterval(() => {
+    if (active && !active.valid(Date.now())) interrupt();
+    if (!document.hidden && !paused) void serveWorkspace(host).catch(reset);
+  }, 100);
+  return () => {
     clearInterval(timer);
-    for(const event of events)window.removeEventListener(event,reset);
-    document.removeEventListener('visibilitychange',reset);
+    for (const event of events) window.removeEventListener(event, reset);
+    document.removeEventListener('visibilitychange', reset);
     reset();
   };
 }
 
-async function handle(q:Request,journal:Journal):Promise<Result>{
-  if(q.action==='hello')return {action:'snapshot'};
-  // Fail closed until a versioned reconciliation can be verified.
-  throw Error('Review required. Both workspaces are unchanged.');
+const studyFields = [
+  'tasks',
+  'subjects',
+  'goals',
+  'notes',
+  'decks',
+  'flashcards',
+  'cardReviews',
+  'sessions',
+  'removedOccurrences',
+  'exams',
+  'quizzes',
+  'focusHistory',
+] as const;
+function boundary(
+  host: () => Host,
+  binding: { peer: string; generation: string },
+  stamp: number,
+  owner: Coordinator,
+): Boundary {
+  const changed = () => !saved || studyFields.some((k) => host().snapshot[k] !== saved?.[k]);
+  const assertActive = () => {
+    if (epoch !== stamp || !active?.valid(Date.now()) || owner !== coordinator)
+      throw Error('Review session expired.');
+  };
+  return {
+    changed,
+    assertActive,
+    async read() {
+      const { raw, source } = await durableRecords(host);
+      const journal = await native<Journal>('lan_state', binding);
+      if (
+        host().snapshot !== source.snapshot ||
+        (source.revision !== undefined && source.revision !== journal.revision)
+      )
+        throw Error('Workspace changed. Recheck both copies.');
+      saved = source.snapshot;
+      return { raw, journal };
+    },
+    backup: () => native('safety_copy', binding),
+    async persist(state, content) {
+      const { revision, serial } = owner.journal;
+      const update = { ...binding, revision, serial, state };
+      if (changed()) throw Error('Workspace changed. Recheck both copies.');
+      if (content === undefined) return native<void>('lan_update', update);
+      const source = host();
+      if (!source.commit) throw Error('Durable Windows storage unavailable.');
+      const next = await fromPhone(source.snapshot, decodeRecords(content));
+      const actual = index(await encodeRecords(toPhone(next)));
+      if (canonical(actual) !== canonical(index(content)))
+        throw Error('Unsupported conversion. Both copies retained.');
+      assertActive();
+      if (changed()) throw Error('Windows changed before commit.');
+      await source.commit(next, update, assertActive);
+    },
+  };
 }
 
-let journal:Journal;
-export async function serveWorkspace(host:()=>Host){
-  if(running||paused)return;
-  running=true;
-  const stamp=epoch;
+export async function serveWorkspace(host: () => Host) {
+  if (running || paused) return;
+  running = true;
+  const stamp = epoch;
   try {
-    const link=await native<Incoming|null>('receive');
-    if(!link||active&&link.peer!==active.peer){
-      if(active)interrupt('revoked');
+    const link = await native<Incoming | null>('receive');
+    if (!link || (active && link.peer !== active.peer)) {
+      if (active) interrupt('revoked');
       return;
     }
-    if(!link.packet||epoch!==stamp)return;
-    const {peer,generation}=link;
-    const binding={peer,generation};
-    async function respond(value:object,synced=false){
-      const packet=pack(JSON.stringify(value));
-      if(packet.length>limits.packet)throw Error('Transfer too large. Both copies retained.');
-      await native('respond',{...binding,packet,synced});
+    if (!link.packet || epoch !== stamp) return;
+    const { peer, generation } = link;
+    const binding = { peer, generation };
+    async function respond(value: object, synced = false) {
+      const packet = pack(JSON.stringify(value));
+      if (packet.length > limits.packet) throw Error('Transfer too large. Both copies retained.');
+      await native('respond', { ...binding, packet, synced });
     }
-    let q:Request|undefined;
-    try{
-      q=request(JSON.parse(unpack(link.packet)));
-      if(q.action==='hello'){
+    let q: Request | undefined;
+    try {
+      q = request(JSON.parse(unpack(link.packet)));
+      if (q.action === 'hello') {
         await host().save();
-        journal=await native<Journal>('lan_state',binding);
-        if(stamp!==epoch||journal.state.phone&&journal.state.phone!==q.phone)throw Error('Pairing changed.');
+        const journal = await native<Journal>('lan_state', binding);
+        if (stamp !== epoch || (journal.state.phone && journal.state.phone !== q.phone))
+          throw Error('Pairing changed.');
         active?.interrupt();
-        active=new Session(peer,journal.pc,q,Date.now());
+        active = new Session(peer, journal.pc, q, Date.now());
+        coordinator = new Coordinator(journal);
+        notify({ state: 'connecting' });
       }
-      if(!active)throw Error('Open a new session.');
-      const reply=await active.exchange(peer,q,async current=>{
-        const result=await handle(current,journal);
-        return {result,pcRev:journal.pcRev,baseline:journal.state.baseline??null};
+      if (!active || !coordinator) throw Error('Open a new session.');
+      const owner = coordinator;
+      const io = boundary(host, binding, stamp, owner);
+      const reply = await active.exchange(peer, q, async (current) => {
+        const result = await owner.handle(current, io);
+        const journal = owner.journal;
+        return { result, pcRev: journal.pcRev, baseline: journal.state.baseline ?? null };
       });
-      if(stamp!==epoch)throw Error('Interrupted.');
-      await respond(reply,reply.action==='live'&&q.action==='ack');
-    }catch(e){
-      const error=e instanceof Error?e.message.slice(0,180):'Could not confirm sync. Retry.';
-      const session=active?.id??'expired';
+      if (stamp !== epoch) throw Error('Interrupted.');
+      await respond(reply, q.action === 'ack');
+      if (active && epoch === stamp)
+        notify({
+          state: active.state,
+          plan: owner.plan,
+          deciding: owner.deciding,
+          at: owner.journal.state.at,
+        });
+    } catch (e) {
+      const error = e instanceof Error ? e.message.slice(0, 180) : 'Could not confirm sync. Retry.';
+      const session = active?.id ?? 'expired';
+      const journal = coordinator?.journal;
       interrupt();
-      await respond({v:2,action:'error',error,capabilities,requestId:q?.requestId,seq:q?.seq,
-        pc:journal?.pc??'unknown',pcRev:journal?.pcRev??0,phone:q?.phone,phoneRev:q?.phoneRev,session,baseline:null});
+      notify({ state: 'interrupted', message: error });
+      await respond({
+        v: 2,
+        action: 'error',
+        error,
+        capabilities,
+        requestId: q?.requestId,
+        seq: q?.seq,
+        pc: journal?.pc ?? 'unknown',
+        pcRev: journal?.pcRev ?? 0,
+        phone: q?.phone,
+        phoneRev: q?.phoneRev,
+        session,
+        baseline: null,
+      });
     }
-  }finally{running=false}
+  } finally {
+    running = false;
+  }
 }

@@ -1,0 +1,300 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Coordinator, publishRows, type Boundary, type Journal } from '../../src/companion/coordinator';
+import { categories, index } from '../../src/companion/reconciliation';
+import { request, type Request, type Choices } from '../../src/companion/protocol';
+const raw = (...tasks: object[]) =>
+  JSON.stringify({
+    ...Object.fromEntries(categories.map((k) => [k, []])),
+    tasks,
+    reviews: {},
+    removedOccurrences: [],
+  });
+const x = { id: 'x', title: 'First' };
+const y = { id: 'y', title: 'Second' };
+
+function fixture(start = raw(x), other = raw(y)) {
+  let db: Journal = { pc: 'pc', revision: 1, pcRev: 1, epoch: 0, state: {}, serial: 0, changes: [] };
+  let coordinator = new Coordinator(structuredClone(db));
+  let saved = start,
+    phone = other,
+    rev = 1,
+    baseline: string | null = null,
+    changed = false;
+  const stats = { copies: 0, content: 0, reads: 0, failBackup: false, failSave: false };
+  const io: Boundary = {
+    changed: () => changed,
+    assertActive() {},
+    async read() {
+      stats.reads++;
+      changed = false;
+      return { raw: saved, journal: structuredClone(db) };
+    },
+    async persist(state, content) {
+      if (stats.failSave) throw Error('disk full');
+      if (content) {
+        saved = content;
+        db.pcRev = ++db.revision;
+        stats.content++;
+      }
+      db.state = structuredClone(state);
+      db.serial++;
+    },
+    async backup() {
+      if (stats.failBackup) throw Error('backup failed');
+      stats.copies++;
+    },
+  };
+  const send = (action: Request['action'], fields: object = {}) =>
+    coordinator.handle(
+      {
+        v: 2,
+        action,
+        requestId: 'req',
+        phone: 'phone',
+        pc: 'pc',
+        seq: 1,
+        session: 'session',
+        phoneRev: rev,
+        baseline,
+        ...fields,
+      } as Request,
+      io,
+    );
+  const snapshot = () => send('snapshot', { raw: phone, deleted: [] });
+  const connect = async () => {
+    coordinator = new Coordinator(structuredClone(db));
+    const reply = await send('hello');
+    return reply.action === 'snapshot' ? snapshot() : reply;
+  };
+  const decide = (choices: Choices) =>
+    send('decide', { planId: coordinator.plan?.id, pcRev: db.pcRev, choices });
+  return {
+    stats,
+    send,
+    connect,
+    decide,
+    snapshot,
+    approve: (choices: Choices) => coordinator.approve(coordinator.plan!, choices),
+    get db() {
+      return db;
+    },
+    get saved() {
+      return saved;
+    },
+    get phone() {
+      return phone;
+    },
+    edit(raw: string) {
+      saved = raw;
+      db.pcRev = ++db.revision;
+      changed = true;
+    },
+    editPhone(raw: string) {
+      phone = raw;
+      rev++;
+    },
+    async finish(tx: string) {
+      const reply = await send('ready', { tx });
+      assert.equal(reply.action, 'commit');
+      phone = reply.raw;
+      rev++;
+      baseline = tx;
+      return send('ack', { tx });
+    },
+  };
+}
+
+test('first contact, dismissal, simultaneous decisions, partial ack and restart', async () => {
+  const f = fixture();
+  const plan = await f.connect();
+  assert.equal(plan.action, 'review');
+  assert.equal(f.db.state.review?.rows.length, 2);
+  for (let i = 0; i < 30; i++) assert.equal((await f.send('poll')).action, 'pending');
+  assert.equal(f.stats.reads, 1);
+  assert.equal(f.stats.content, 0);
+  f.approve({ 'tasks/y': 'phone' });
+  const p = await f.decide({ 'tasks/x': 'pc' });
+  assert.equal(p.action, 'prepare');
+  assert.deepEqual(p.choices, { 'tasks/y': 'phone' });
+  assert.equal(f.stats.copies, 1);
+  assert.equal(f.stats.content, 0);
+  assert.equal((await f.finish(p.tx)).action, 'pending');
+  assert.equal(f.stats.content, 1);
+  assert.deepEqual(f.db.state.pending, ['tasks/x']);
+  assert.equal(f.db.state.ancestor?.['tasks/x'], undefined);
+  assert.equal(index(f.phone)['tasks/x'], undefined);
+  const next = await f.connect();
+  assert.equal(next.action, 'review');
+  assert.equal(next.plan.rows.length, 1);
+  assert.notEqual(plan.plan.id, next.plan.id);
+  assert.throws(() => request({ action: 'commit', raw: raw() }));
+});
+test('clean reconnect, two-way live edits, idle cost, live delete and offline edit', async () => {
+  const f = fixture(raw(x), raw(x));
+  const clean = await f.connect();
+  assert.equal(clean.action, 'prepare');
+  assert.equal(clean.reviewed, false);
+  assert.equal((await f.finish(clean.tx)).action, 'live');
+  assert.equal((await f.connect()).action, 'live');
+  const reads = f.stats.reads;
+  for (let i = 0; i < 50; i++) assert.equal((await f.send('poll')).action, 'live');
+  assert.equal(f.stats.reads, reads);
+  for (const [i, edit] of [f.edit, f.editPhone].entries()) {
+    edit(raw({ ...x, title: 'changed ' + i }));
+    assert.equal((await f.send('poll')).action, 'snapshot');
+    const p = await f.snapshot();
+    assert.equal(p.action, 'prepare');
+    assert.equal(p.reviewed, false);
+    assert.equal((await f.finish(p.tx)).action, 'live');
+    assert.deepEqual(index(f.saved), index(f.phone));
+  }
+  f.edit(raw());
+  f.db.changes = [{ key: 'tasks/x', revision: 4, deleted: true }];
+  assert.equal((await f.send('poll')).action, 'snapshot');
+  const deletion = await f.snapshot();
+  assert.equal(deletion.action, 'review');
+  assert.equal(deletion.plan.rows[0].kind, 'delete');
+  assert.ok(index(f.phone)['tasks/x']);
+  f.edit(raw({ ...x, title: 'offline' }));
+  assert.equal((await f.connect()).action, 'review');
+});
+test('stale phone or PC, cancel, rejected dependencies and failed backups never write content', async () => {
+  const f = fixture();
+  await f.connect();
+  await assert.rejects(f.send('decide', { planId: 'old', pcRev: 1, choices: { 'tasks/y': 'phone' } }));
+  f.approve({ 'tasks/y': 'phone' });
+  f.edit(raw({ ...x, title: 'newer' }));
+  assert.equal((await f.send('poll')).action, 'snapshot');
+  await f.snapshot();
+  assert.equal((await f.send('poll', { phoneRev: 3 })).action, 'snapshot');
+  await f.snapshot();
+  f.stats.failBackup = true;
+  await assert.rejects(f.decide({ 'tasks/y': 'phone' }), /backup failed/);
+  f.stats.failBackup = false;
+  await f.connect();
+  const p = await f.decide({ 'tasks/y': 'phone' });
+  assert.equal(p.action, 'prepare');
+  assert.equal((await f.send('cancel', { tx: p.tx })).action, 'snapshot');
+  await assert.rejects(f.send('ready', { tx: p.tx }));
+  assert.equal(f.stats.content, 0);
+});
+test('in-flight publication retains later local edits and deletions', () => {
+  const original = [x, y];
+  const later = { ...x, title: 'later' };
+  const incoming = { id: 'z', title: 'new' };
+  const publish = publishRows(original, [{ ...x, title: 'sync' }, y, incoming]);
+  assert.deepEqual(publish([later]), [later, incoming]);
+});
+
+test('real desktop packet path rejects legacy and commits one exact reviewed version', async () => {
+  const { serveWorkspace, reviews } = await import('../../src/companion/desktopExchange');
+  const { pack, unpack, encodeRecords, pick } = await import('../../src/companion/records');
+  const { empty, freshTask } = await import('../../src/mobile/standalone/model');
+  const desktop = {
+    tasks: [],
+    subjects: [],
+    sessions: [],
+    notes: [],
+    goals: [],
+    decks: [],
+    flashcards: [],
+    exams: [],
+    quizzes: [],
+    focusHistory: [],
+    folders: [],
+  } as unknown as import('../../src/domain/workspaceTypes').WorkspaceSnapshot;
+  let snapshot = desktop;
+  let journal: Journal = { pc: 'pc', revision: 1, pcRev: 1, epoch: 0, state: {}, serial: 0, changes: [] };
+  let packet = '',
+    response = '',
+    seq = 0,
+    session: string | null = null,
+    commits = 0;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      __TAURI_INTERNALS__: {
+        invoke: async (
+          _: string,
+          { action, events }: { action: string; events: { packet: string; state: Journal['state'] } },
+        ) => {
+          if (action === 'receive') return { peer: 'test', generation: 'g', packet };
+          if (action === 'respond') {
+            response = events.packet;
+            return;
+          }
+          if (action === 'lan_state') return structuredClone(journal);
+          if (action === 'lan_update') {
+            journal.state = structuredClone(events.state);
+            journal.serial++;
+            return;
+          }
+          assert.equal(action, 'safety_copy');
+        },
+      },
+    },
+  });
+  try {
+    const exchange = async (body: object) => {
+      packet = pack(JSON.stringify(body));
+      await serveWorkspace(() => ({
+        snapshot,
+        revision: journal.revision,
+        save: async () => {},
+        commit: async (next, update, valid) => {
+          valid();
+          ++commits;
+          snapshot = next;
+          journal = {
+            ...journal,
+            revision: 2,
+            pcRev: 2,
+            serial: journal.serial + 1,
+            state: (update as Journal).state,
+          };
+        },
+      }));
+      return JSON.parse(unpack(response));
+    };
+    const send = async (action: string, extra: object = {}) =>
+      exchange({
+        action,
+        v: 2,
+        phone: 'phone',
+        pc: 'pc',
+        phoneRev: 1,
+        seq,
+        requestId: 'r' + seq++,
+        session,
+        baseline: null,
+        ...extra,
+      });
+    assert.equal((await exchange({ action: 'commit', raw: '{}' })).action, 'error');
+    const hello = await send('hello', { capabilities: ['review', 'receipts', 'tombstones'] });
+    assert.equal(hello.action, 'snapshot');
+    session = hello.session;
+    const phone = empty();
+    phone.tasks.push({ ...freshTask('new'), id: 't' });
+    const reply = await send('snapshot', { raw: await encodeRecords(pick(phone)), deleted: [] });
+    assert.equal(reply.action, 'review');
+    assert.equal(snapshot.tasks.length, 0);
+    reviews.approve(reviews.read().plan!, { 'tasks/t': 'phone' });
+    const prepared = await send('poll');
+    assert.equal(prepared.action, 'prepare');
+    assert.equal(commits, 0);
+    const tx = prepared.tx;
+    const committed = await send('ready', { tx });
+    assert.equal(committed.action, 'commit', committed.error);
+    assert.equal(commits, 1);
+    assert.equal(snapshot.tasks[0].title, 'new');
+    assert.equal(journal.state.baseline, undefined);
+    assert.equal((await send('ack', { tx, baseline: tx, phoneRev: 2 })).action, 'live');
+    assert.equal(journal.state.baseline, tx);
+    assert.equal(commits, 1);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});

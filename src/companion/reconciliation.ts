@@ -201,7 +201,7 @@ export function differences(
       reason = 'Planner blocks require a date and time.';
     }
     if (ancestor && source && !reason && kind !== 'conflict') auto[key] = source;
-    rows.push({ id: key, key, kind, pc: summary(a), phone: summary(b), options, reason });
+    rows.push({ id: key, key, kind, pc: summary(a), phone: summary(b), options, source, reason });
   }
   const plan: Plan = { id, rows, ...versions };
 
