@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Exchange {
+    pub(super) seen:Option<Instant>,
     candidate: Option<(Phone,Instant,String)>,
     upload: String,
     generation: String,
@@ -63,8 +64,12 @@ impl Server {
             if x.candidate.as_ref().is_some_and(|(p,expiry,_)|p.token_hash==hash(key)&&Instant::now()<*expiry){return json!({"waiting":true})}
             return json!({"error":"Pairing expired or revoked","revoked":true})
         }
-        self.last_sync=Some(unix_seconds());
+        x.seen=Some(Instant::now());
         match req["action"].as_str() {
+            Some("workspace_ack")=>{
+                self.last_sync=Some(unix_seconds());
+                json!({"connected":true})
+            }
             Some("workspace_revoke")=>{
                 let previous=self.identity.phone.take();
                 if let Err(e)=write_identity(&self.path,&self.identity){self.identity.phone=previous;return json!({"error":e})}
@@ -76,7 +81,7 @@ impl Server {
                 let Some(id)=req["generation"].as_str().filter(|s|s.len()==36) else{return json!({"error":"Invalid transaction"})};
                 let Some(chunk)=req["chunk"].as_str().filter(|s|s.is_ascii() && s.len()<=CHUNK) else{return json!({"error":"Invalid chunk"})};
                 if x.response_id==id || (x.generation==id && x.inbound.is_some()){return json!({"accepted":true})}
-                if req["offset"]==0 { x.upload.clear(); x.generation=id.into(); }
+                if req["offset"]==0 { x.inbound=None;x.upload.clear(); x.generation=id.into(); }
                 if x.generation!=id || req["offset"]!=x.upload.len() || x.upload.len()+chunk.len()>LIMIT{return json!({"error":"Restart transfer"})}
                 x.upload.push_str(chunk);
                 if req["final"]==true { x.inbound=Some(std::mem::take(&mut x.upload)); }

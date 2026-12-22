@@ -148,7 +148,7 @@ pub async fn local_companion(
             "invite" => {
                 companion.publish(events.ok_or("Missing calendar.")?)?;
                 if let Some(focus) = focus { companion.publish_focus(focus)?; }
-                companion.invite()
+                companion.invite_workspace()
             }
             "status" => companion.status(),
             "test" => companion.check_listener(),

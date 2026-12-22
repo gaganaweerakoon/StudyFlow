@@ -124,7 +124,7 @@ export const schema = z
   .object({
     version: z.literal(1),
     preferences:preferences.optional(),
-    lan:z.object({peer:key,at:num,pc:z.record(text,text),phone:z.record(text,text)}).optional(),
+    lan:z.object({peer:key,at:num,paused:z.boolean().optional(),pc:z.record(text,text),phone:z.record(text,text)}).optional(),
     theme: z.enum(themes),
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,

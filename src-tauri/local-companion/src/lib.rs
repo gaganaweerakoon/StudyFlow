@@ -62,6 +62,7 @@ struct Server {
     exchange: workspace::Exchange,
     identity: Identity,
     path: PathBuf,
+    workspace_only:bool,
     invitation: Option<([u8; 32], Instant)>,
     calendar: Option<Value>,
     focus: Option<Value>,
@@ -258,6 +259,7 @@ impl Companion {
                 exchange: Default::default(),
                 identity,
                 path,
+                workspace_only:false,
                 invitation: None,
                 calendar: None,
                 focus: None,
@@ -392,7 +394,9 @@ impl Companion {
         Ok(Value::Null)
     }
 
-    pub fn invite(&mut self) -> Result<Value, String> {
+    pub fn invite(&mut self) -> Result<Value, String> { self.issue_invitation(false) }
+    pub fn invite_workspace(&mut self) -> Result<Value, String> { self.issue_invitation(true) }
+    fn issue_invitation(&mut self, workspace_only:bool) -> Result<Value, String> {
         let hosts = addresses();
         if hosts.is_empty() {
             return Err(
@@ -427,6 +431,7 @@ impl Companion {
             .min_dimensions(260, 260)
             .build();
         if !reconnect { state.exchange=Default::default(); }
+        state.workspace_only=workspace_only;
         state.invitation = (!reconnect).then(|| (hash(raw), Instant::now() + QR_LIFETIME));
         Ok(
             json!({ "qr": format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg)), "seconds": QR_LIFETIME.as_secs() }),
@@ -443,7 +448,7 @@ impl Companion {
     pub fn status(&self) -> Result<Value, String> {
         let state = self.state.lock().map_err(|error| error.to_string())?;
         Ok(
-            json!({ "candidate": state.candidate(), "pc": pc_name(), "phone": state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| &phone.name), "lastSync": state.last_sync }),
+            json!({ "candidate": state.candidate(), "online":state.exchange.seen.is_some_and(|t|t.elapsed()<Duration::from_secs(25)), "workspace":state.identity.phone.as_ref().is_some_and(|p|p.workspace), "pc": pc_name(), "phone": state.identity.phone.as_ref().filter(|phone| phone.pending.is_none()).map(|phone| &phone.name), "lastSync": state.last_sync }),
         )
     }
 
@@ -507,7 +512,7 @@ impl Server {
         if request["action"].as_str().is_some_and(|s|s.starts_with("workspace_")){
             return self.exchange(&request,key)
         }
-        if self.identity.phone.as_ref().is_some_and(|p|p.workspace) || request.to_string().len()>2048 {
+        if (self.workspace_only && request["action"]=="claim") || self.identity.phone.as_ref().is_some_and(|p|p.workspace) || request.to_string().len()>2048 {
             return json!({"error":"Use workspace pairing"});
         }
         let Some(events) = self.calendar.as_ref() else {

@@ -134,7 +134,7 @@ export function PublishCompanionCalendar() {
   return null;
 }
 
-interface LinkStatus { candidate?: {name:string;code:string}; pc: string; phone: string | null; lastSync: number | null }
+interface LinkStatus { workspace?:boolean; online?:boolean; candidate?: {name:string;code:string}; pc: string; phone: string | null; lastSync: number | null }
 interface Invitation { qr: string; seconds: number }
 
 export function DesktopPairing() {
@@ -223,10 +223,10 @@ export function DesktopPairing() {
         <div className="space-y-3 text-[13px]">
           <p className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
             <Smartphone size={16} style={{ color: 'var(--accent)' }} />
-            <span>{link.phone}</span>
+            <span>{link.phone} {link.workspace && (link.online?'· Connected via LAN':'· Offline')}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
+            {!link.workspace && <button
               type="button"
               disabled={busy}
               onClick={() => void run('invite')}
@@ -237,7 +237,7 @@ export function DesktopPairing() {
               }}
             >
               Reconnect phone
-            </button>
+            </button>}
             <button
               type="button"
               disabled={busy}
@@ -245,7 +245,7 @@ export function DesktopPairing() {
               className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-55"
               style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
             >
-              Disconnect
+              Unpair
             </button>
           </div>
         </div>

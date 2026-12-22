@@ -91,7 +91,7 @@ export function Lan(){
           <button onClick={()=>exchange.choose(c.version,'pc')}>Keep Windows · {c.pc}</button>
         </section>)}
         {!exchange.conflicts.length && <button disabled={exchange.busy} onClick={exchange.sync}>{exchange.summary?'Back up both and enable sync':data.lan?'Sync now':'Review workspaces'}</button>}
-        {data.lan && <button onClick={()=>save({lan:undefined})}>Pause live sync and require review</button>}
+        {data.lan && <button onClick={()=>save({lan:{...data.lan!,paused:!data.lan!.paused}})}>{data.lan.paused?"Resume live sync":"Pause live sync"}</button>}
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>

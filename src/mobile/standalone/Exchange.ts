@@ -39,18 +39,26 @@ export function useLanExchange(data:Data,saved:boolean,save:(patch:Partial<Data>
   const review=useRef('');
   const running=useRef(false);
   const live=useRef(true);
+  const ack=useRef(data.lan?.at);
+  useEffect(()=>{
+    if(!saved||!data.lan||!window.StudyFlowLan||ack.current===data.lan.at)return;
+    ack.current=data.lan.at;
+    void native('ack').catch(()=>report('Saved locally. Retrying on LAN.'));
+  },[saved,data.lan]);
   const latest=useRef({data,saved,current,save});
   latest.current={data,saved,current,save};
   async function sync(manual=true){
     if(!window.StudyFlowLan||running.current)return;
     const start=latest.current;
     const source=start.data;
-    if(!manual&&!source.lan)return;
+    if(!manual&&(!source.lan||source.lan.paused))return;
+    if(document.querySelector('main:not([hidden]) :is(.editor,[data-dirty=true])'))return;
     if(source!==start.current()||!start.saved){report('Waiting for the phone save.');return}
     running.current=true;
     setBusy(true);
     try{
       const device=await native('status');
+      if(device.empty&&source.lan){start.save({lan:undefined});return}
       if(!device.pin||device.confirm)throw Error('Pair and confirm both devices.');
       const base=source.lan?.peer===device.pin?source.lan:undefined;
       if(!base&&!manual)return;
@@ -78,8 +86,8 @@ export function useLanExchange(data:Data,saved:boolean,save:(patch:Partial<Data>
       const active=await native('status');
       if(source!==start.current()||!live.current||device.pin!==active.pin)throw Error('Phone changed. Rechecking both copies.');
       if(!base||JSON.stringify(base.pc)!==JSON.stringify(baseline.pc)||JSON.stringify(base.phone)!==JSON.stringify(baseline.phone)){
-        start.save({...result,lan:{peer:device.pin,at:Date.now(),...baseline}});
-      }
+        start.save({...result,lan:{peer:device.pin,at:Date.now(),paused:base?.paused,...baseline}});
+      }else await native('ack');
       show('');review.current='';choices.current={};setConflicts([]);report('Connected · records checked '+new Date().toLocaleTimeString());
     }catch(e){report(String(e))}
     finally{running.current=false;setBusy(false)}

@@ -64,7 +64,7 @@ internal class WorkspaceLink(context: Context) {
         val endpoint = read() ?: return JSONObject().put("empty", true)
         if (action == "status") return JSONObject().put("pc",endpoint.getString("pc"))
             .put("confirm",endpoint.optString("confirm")).put("pin",endpoint.getString("pin"))
-        require(action in listOf("get","put","ping","revoke"))
+        require(action in listOf("get","put","ping","ack","revoke"))
         val packet = JSONObject().put("action","workspace_$action")
         for (field in listOf("generation","chunk","offset","final")) if (input.has(field)) packet.put(field,input.get(field))
         val reply = LocalCompanion.request(endpoint.toString(),endpoint.getString("token"),workspace=packet)
