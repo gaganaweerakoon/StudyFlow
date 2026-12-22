@@ -4,6 +4,8 @@
   "version": "2.2.0",
   "type": "module",
   "scripts": {
+    "dev:mobile": "python3 previews/pip/serve.py",
+    "build:mobile": "python3 previews/pip/build.py",
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
