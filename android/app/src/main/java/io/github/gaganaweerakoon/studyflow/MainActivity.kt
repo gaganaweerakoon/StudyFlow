@@ -36,8 +36,20 @@ class MainActivity : Activity() {
         if (standalone) phoneBack() else super.onBackPressed()
     }
 
+    private val networkListener = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) = invalidateLan()
+        override fun onLost(network: android.net.Network) = invalidateLan()
+    }
+    private fun invalidateLan() {
+        if (standalone && ::webView.isInitialized) emit("studyflow-lan-reset", JSONObject())
+    }
+    override fun onPause() {
+        if (standalone && ::webView.isInitialized) emit("studyflow-lan-pause", JSONObject())
+        super.onPause()
+    }
     override fun onResume() {
         super.onResume()
+        invalidateLan()
         if (standalone && ::webView.isInitialized) {
             emit("studyflow-reminders-refresh", JSONObject())
         }
@@ -310,6 +322,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (standalone) getSystemService(android.net.ConnectivityManager::class.java)
+            .registerDefaultNetworkCallback(networkListener)
 
         if (standalone) {
             window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -438,6 +452,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (standalone) getSystemService(android.net.ConnectivityManager::class.java)
+            .unregisterNetworkCallback(networkListener)
         if (!rendererLost) (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         documents?.close()
         pilot?.close()

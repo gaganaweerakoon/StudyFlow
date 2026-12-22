@@ -5,7 +5,7 @@ declare global {
   interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void}}
 }
 interface Reply {
-  id:string; error?:string; confirm?:string; pc?:string; pin?:string;
+  id:string; error?:string; confirm?:string; pc?:string; pin?:string; pairId?:string;
   empty?:boolean; waiting?:boolean; connected?:boolean; removed?:boolean;
   chunk?:string; final?:boolean; accepted?:boolean;
 }
@@ -73,12 +73,13 @@ export function Lan(){
   async function run(action:string){
     wait(true);
     try{
+      window.dispatchEvent(new Event('studyflow-lan-reset'));
       const result=await native(action,{qr});
       if(result.removed)save({lan:undefined});
       scan('');
       report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
     }catch(e){report(String(e))}
-    finally{wait(false)}
+    finally{wait(false);window.dispatchEvent(new Event('studyflow-lan-reset'))}
   }
   return <section>
     <h2>Windows companion</h2>

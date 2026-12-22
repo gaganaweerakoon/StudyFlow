@@ -127,7 +127,10 @@ function Shell({ store }: { store: Store }) {
     store.write(next,restore).then(
       (committed) => {
         setDurable(committed);
-        if (token === seq.current) report('');
+        if (token === seq.current) {
+          report('');
+          window.dispatchEvent(new Event('studyflow-lan-saved'));
+        }
       },
       () => {
         if (token === seq.current) report('Not saved. Check storage or another open window.');

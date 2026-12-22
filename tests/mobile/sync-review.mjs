@@ -49,5 +49,14 @@ try{
   assert.equal(sent.length,1);
   assert.equal(sent[0].planId,'plan');
   assert.deepEqual(sent[0].choices,{'tasks/0':'pc'});
+  await page.evaluate(()=>dispatchEvent(new Event('studyflow-lan-pause')));
+  await dialog.waitFor({state:'hidden'});
+  const paused=await page.evaluate(()=>window.actions.length);
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(()=>window.actions.length),paused);
+  await page.evaluate(()=>dispatchEvent(new Event('studyflow-lan-reset')));
+  await page.waitForFunction(()=>window.actions.filter(p=>p.action==='hello').length>=2);
+  assert.equal(await page.evaluate(i=>window.actions[i].action,paused),'hello');
+  assert.equal((await decisions()).length,1);
   console.log('Chromium synthetic review passed',browser.version());
 }finally{await browser.close()}

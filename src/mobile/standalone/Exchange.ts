@@ -24,12 +24,12 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       show(undefined);
       return;
     }
-    let stopped=false,running=false;
+    let stopped=false,running=false,suspended=false;
     let queued:Decision|undefined;
     let currentPlan:Plan|undefined;
     let control=new AbortController();
     let connection:Client|undefined;
-    let pin='',last=0,live=false;
+    let pin='',pair='',last=0,live=false;
     let timer:number;
     let delay=500;
     function interrupt(){
@@ -44,13 +44,12 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     }
     function schedule(ms:number){
       clearTimeout(timer);
-      if(!stopped&&!document.hidden)timer=window.setTimeout(()=>void run(),ms);
+      if(!stopped&&!suspended&&!document.hidden)timer=window.setTimeout(()=>void run(),ms);
     }
     async function run(decision?:Decision){
-      if(stopped||running||document.hidden)return;
+      if(stopped||running||suspended||document.hidden)return;
       const source=latest.current;
-      if(!source.saved||source.editor||source.data!==source.current()){
-        interrupt();
+      if(!source.saved||source.data!==source.current()){
         report('Waiting for the phone save.');
         schedule(500);
         return;
@@ -60,12 +59,13 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       const signal=control.signal;
       function check(){
         signal.throwIfAborted();
-        if(source.data!==source.current()||latest.current.editor||!latest.current.saved||document.hidden)
+        if(source.data!==source.current()||!latest.current.saved||document.hidden)
           throw Error('Phone changed. Rechecking both workspaces.');
       }
       try{
         const device=await native('status',{},signal);
         check();
+        if(device.pin&&device.confirm)await native('ping',{},signal);
         if(!device.pin||device.confirm){
           interrupt();
           report(device.confirm?'Waiting for confirmation':'Offline');
@@ -73,14 +73,28 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           return;
         }
         name(device.pc??'Windows');
-        const state=store.journal();
-        if(connection&&pin!==device.pin)throw Error('Pairing changed.');
-        if(state.peer&&state.peer!==device.pin)throw Error('Pairing changed. Forget the old workspace before linking.');
+        let state=store.journal();
+        if(connection&&(pin!==device.pin||pair!==device.pairId))throw Error('Pairing changed.');
         const hello=!connection;
         if(!connection){
           if(decision)throw Error('Review expired.');
           report('Connecting…');
+          const ping=await native('ping',{},signal);
+          check();
+          if(!ping.connected||!ping.pairId||(device.pairId&&device.pairId!==ping.pairId))
+            throw Error('Confirm a compatible Windows peer.');
+          pair=ping.pairId;
           pin=device.pin;
+          const binding=pin+'|'+pair;
+          if(state.peer&&state.peer!==binding){
+            // A new confirmed QR pairing has no shared history with the old pair.
+            await store.transition(state.rev,j=>{
+              check();
+              delete j.pc;delete j.peer;delete j.stage;delete j.baseline;
+              delete j.receipt;delete j.applied;delete j.receiptRev;
+            });
+            state=store.journal();
+          }
           connection=new Client(state.phone,state.pc??null,native,signal);
         }
         const client=connection;
@@ -92,7 +106,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         check();
         if(!state.pc){
           const pc=reply.pc;
-          await store.transition(state.rev,j=>{check();j.pc=pc;j.peer=pin});
+          await store.transition(state.rev,j=>{check();j.pc=pc;j.peer=pin+"|"+pair});
           check();
         }
         if(hello&&state.receipt&&reply.baseline===state.receipt&&reply.action!=='commit'){
@@ -106,12 +120,18 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
           check();
         }
+        function writable(){
+          check();
+          if(latest.current.editor||document.querySelector('main:not([hidden]) [data-dirty=true]'))
+            throw Error('Finish the active editor before applying changes.');
+        }
         if(reply.action==='prepare'){
+          writable();
           const tx=reply.tx;
-          await prepare(store,source.data,reply,live&&Date.now()-last<3000,check);
+          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable);
           check();
           const active=await native('status',{},signal);
-          if(active.pin!==pin||active.confirm)throw Error('Pairing changed.');
+          if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
           check();
           reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx});
           check();
@@ -119,10 +139,10 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         }
         if(reply.action==='commit'){
           const active=await native('status',{},signal);
-          if(active.pin!==pin||active.confirm)throw Error('Pairing changed.');
+          if(active.pin!==pin||active.pairId!==pair||active.confirm)throw Error('Pairing changed.');
           const tx=reply.tx;
           if(state.receipt!==tx){
-            const committed=await applyCommit(store,reply,check);
+            const committed=await applyCommit(store,reply,writable);
             if(source.current()===source.data)adopt(committed);
           }
           signal.throwIfAborted();
@@ -160,6 +180,12 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       report('Interrupted');
       schedule(0);
     }
+    function suspend(){suspended=true;interrupt();report('Interrupted')}
+    function resume(){suspended=false;reset()}
+    function edited(){if(!running)schedule(100)}
+    window.addEventListener('studyflow-lan-pause',suspend);
+    window.addEventListener('studyflow-lan-reset',resume);
+    window.addEventListener('studyflow-lan-saved',edited);
     trigger.current=decision=>{
       if(decision&&running){queued=decision;wait(true)}
       else void run(decision);
@@ -172,6 +198,9 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     schedule(0);
     return ()=>{
       stopped=true;
+      window.removeEventListener('studyflow-lan-pause',suspend);
+      window.removeEventListener('studyflow-lan-reset',resume);
+      window.removeEventListener('studyflow-lan-saved',edited);
       interrupt();
       trigger.current=()=>{};
       document.removeEventListener('visibilitychange',reset);
