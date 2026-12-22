@@ -192,7 +192,9 @@ export function Settings() {
               className="danger"
               onClick={async () => {
                 if (confirm('Replace all current phone data and any running timer with this backup?')) {
+                   report('Saving…');
                   try{await copies.add(data)}catch{report('Could not save a safety copy. Restore cancelled.');return}
+                   report('');
                   save({ ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications });
                   review(undefined);
                   go('Today');

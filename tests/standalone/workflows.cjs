@@ -213,6 +213,7 @@ async function test() {
       buffer: fs.readFileSync(file),
     });
     await click('Replace local data');
+    await main().getByText(/Read a chapter/).first().waitFor();
     await restart();
     await see(/Read a chapter/);
     await shot('restored');
