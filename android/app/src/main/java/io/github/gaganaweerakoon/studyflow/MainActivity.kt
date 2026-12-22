@@ -348,16 +348,6 @@ class MainActivity : Activity() {
                     return blockedResponse()
                 }
             }
-            setOnApplyWindowInsetsListener { view, insets ->
-                if (android.os.Build.VERSION.SDK_INT >= 35) {
-                    val types = android.view.WindowInsets.Type.systemBars()
-                    val bars = insets.getInsets(if (standalone) types or
-                        android.view.WindowInsets.Type.displayCutout() or
-                        android.view.WindowInsets.Type.ime() else types)
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                }
-                insets
-            }
         }
         if (BuildConfig.DEBUG && packageName == "io.github.gaganaweerakoon.studyflow.connectedpilot") {
             // The class exists only in the isolated connected debug source set.
@@ -365,7 +355,25 @@ class MainActivity : Activity() {
                 .getConstructor(WebView::class.java).newInstance(webView) as AutoCloseable
             webView.addJavascriptInterface(pilot!!, "StudyFlowTestDevice")
         }
-        setContentView(webView)
+        // WebView padding does not consistently resize the compositor surface.
+        // Inset the Android parent so the visual viewport excludes bars and IME.
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(webView, android.widget.FrameLayout.LayoutParams(-1, -1))
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            frame.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or
+                    android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                android.view.WindowInsets.CONSUMED
+            }
+            window.insetsController?.setSystemBarsAppearance(
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        }
+        setContentView(frame)
+        frame.requestApplyInsets()
         webView.loadUrl("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/index.html")
     }
 
