@@ -46,13 +46,17 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         interruptWorkspaceRequests(foreground = false)
-        if (standalone && ::webView.isInitialized) emit("studyflow-lan-pause", JSONObject())
+        if (standalone && ::webView.isInitialized) {
+            emit("studyflow-app-pause", JSONObject())
+            emit("studyflow-lan-pause", JSONObject())
+        }
         super.onPause()
     }
     override fun onResume() {
         super.onResume()
         if (standalone && ::webView.isInitialized) {
             synchronized(workspaceRequests) { workspaceForeground = true }
+            emit("studyflow-app-resume", JSONObject())
             emit("studyflow-lan-reset", JSONObject())
             emit("studyflow-reminders-refresh", JSONObject())
         }
