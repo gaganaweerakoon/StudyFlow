@@ -158,6 +158,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     await pc.goto(origin + '/tests/lan/');
     await pc.waitForFunction(() => window.fixture);
     await phone.goto(origin + '/mobile');
+    await require('./first-launch.cjs')(phone);
     await click('Add task');
     await phone.getByLabel('Task name').fill('Phone task');
     await click('Save task');
@@ -199,6 +200,25 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.deepEqual(remaining.map((r) => r.pc.title).sort(), ['Desktop task', 'General Review']);
     assert.equal((await read()).tasks.length, 1);
     assert.equal(await pc.evaluate(() => fixture.tasks.length), 2);
+    // Reopen both stores with only the first selection committed. Deferred rows
+    // must still require a decision even when the session and UI are recreated.
+    await connection(false);
+    await Promise.all([pc.reload(), phone.reload()]);
+    await pc.waitForFunction(() => window.fixture?.tasks.length === 2);
+    await phone.getByText('Phone task', { exact: true }).first().waitFor();
+    const deferred = await read();
+    assert.deepEqual(deferred.tasks.map((task) => task.title), ['Phone task']);
+    assert.equal(deferred.decks.length, 0);
+    assert.equal(deferred.theme, 'light');
+    const persisted = (await sql({ action: 'load_snapshot' })).data;
+    assert.deepEqual(persisted.tasks.map((task) => task.title).sort(), ['Desktop task', 'Phone task']);
+    assert.equal(new Set(persisted.tasks.map((task) => task.id)).size, 2);
+    assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
+    await connection(true);
+    const resumed = await waitPlan(2);
+    assert.deepEqual(resumed.map((row) => row.key).sort(), remaining.map((row) => row.key).sort());
+    assert.equal(backup, 1);
+    assert.deepEqual((await read()).tasks, deferred.tasks);
     for (const option of await phone.locator('dialog[data-sync-review] select').all())
       await option.selectOption('pc');
     await approve(phone);
