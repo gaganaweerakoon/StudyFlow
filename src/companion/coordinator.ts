@@ -194,7 +194,8 @@ export class Coordinator {
       if (this.live) return { action: 'live' };
       return this.snapshot();
     }
-    if (q.action !== 'snapshot' || !this.expectedSnapshot) throw Error('Unexpected packet.');
+    if (q.action === 'snapshot' && !this.expectedSnapshot) throw Error('Unexpected packet.');
+    if (q.action !== 'snapshot') throw Error('Unexpected packet.');
     this.expectedSnapshot = false;
     const pc = await this.read(io);
     const known = !!state.baseline && state.baseline === q.baseline;
@@ -223,18 +224,29 @@ export class Coordinator {
       this.live = true;
       return { action: 'live' };
     }
-    if (
-      this.live &&
-      known &&
-      !state.pending?.length &&
-      Object.keys(diff.auto).length === diff.plan.rows.length
-    ) {
-      return this.prepare(review, diff.auto, false, io);
+    const choices: Choices = {};
+    for (const row of diff.plan.rows) {
+      if (!row.options.length || row.kind === 'unsupported') continue;
+      if (!known) {
+        // Initial import after QR pairing: Windows populates the phone automatically.
+        choices[row.id] = row.options.includes('pc') ? 'pc' : row.options[0];
+      } else if (diff.auto[row.id]) {
+        choices[row.id] = diff.auto[row.id];
+      } else if (row.source && row.options.includes(row.source)) {
+        choices[row.id] = row.source;
+      } else if (row.options.includes('merge')) {
+        choices[row.id] = 'merge';
+      } else if (row.options.includes('pc')) {
+        choices[row.id] = 'pc';
+      } else {
+        choices[row.id] = row.options[0];
+      }
     }
-    this.live = false;
-    await this.save(io, { ...state, phone: q.phone, review: diff.plan });
-    this.review = review;
-    return { action: 'review', plan: diff.plan };
+    if (Object.keys(choices).length) {
+      return this.prepare(review, choices, false, io);
+    }
+    this.live = true;
+    return { action: 'live' };
   }
   private preparedAtCommit?: number;
 }

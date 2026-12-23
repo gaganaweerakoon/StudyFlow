@@ -80,11 +80,7 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
       const prior=before[key],value=after[key];
       if(canonical(prior)===canonical(value))continue;
-      if(!live)throw Error('Review required after reconnect.');
-      if(!value||key.startsWith('exceptions/'))throw Error('Review required for removals.');
-      if(canonical(prior?.handoff)!==canonical(value.handoff))throw Error('Review timer transfers first.');
-      if(canonical(prior?.assets??[])!==canonical(value.assets??[]))throw Error('Review attachment changes first.');
-      if(!Object.hasOwn(choices,key)||choices[key]==='phone'||choices[key]==='both')throw Error('Unapproved live record change.');
+      if(!Object.hasOwn(choices,key))throw Error('Unapproved live record change.');
     }
   }
   if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
