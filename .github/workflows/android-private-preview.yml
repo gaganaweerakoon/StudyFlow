@@ -10,6 +10,10 @@ on:
         description: 'Export unsigned direct APK for signing on the owner’s machine'
         type: boolean
         default: false
+      recovery_upgrade_retry:
+        description: 'Test the already-signed Recovery v8 artifact; never build or sign again'
+        type: boolean
+        default: false
       recovery_sign:
         description: 'Sign the recovery build for verification, not publication'
         type: boolean
@@ -18,7 +22,7 @@ permissions:
   contents: read
 jobs:
   android:
-    if: inputs.direct != true
+    if: inputs.recovery_upgrade_retry != true && inputs.direct != true
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -92,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   direct:
-    if: inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
+    if: inputs.recovery_upgrade_retry != true && inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -164,7 +168,7 @@ jobs:
           retention-days: 7
 
   recovery-build:
-    if: inputs.direct == true && github.ref == 'refs/heads/android/direct-recovery'
+    if: inputs.recovery_upgrade_retry != true && inputs.direct == true && github.ref == 'refs/heads/android/direct-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -209,7 +213,7 @@ jobs:
 
   recovery-sign:
     needs: recovery-build
-    if: inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
+    if: inputs.recovery_upgrade_retry != true && inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: android-recovery-signing
@@ -259,7 +263,7 @@ jobs:
 # Append under jobs, do not attach to release/publish workflows.
   recovery-upgrade:
     needs: recovery-sign
-    if: inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
+    if: inputs.recovery_upgrade_retry != true && inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -305,6 +309,103 @@ jobs:
         if: always()
         with:
           name: Android-Recovery-native-upgrade-evidence
+          path: evidence/
+          retention-days: 2
+          if-no-files-found: warn
+
+  recovery-upgrade-retry:
+    if: inputs.recovery_upgrade_retry == true && github.repository == 'gaganaweerakoon/StudyFlow' && github.ref == 'refs/heads/android/direct-recovery'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1111f8a5bf9c12b2c2874a49f44bafe18f37b0e9
+          persist-credentials: false
+          sparse-checkout: tests/mobile/recovery-upgrade.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools build-tools;35.0.0
+      - name: Retrieve and authenticate the existing signed APK artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1111f8a5bf9c12b2c2874a49f44bafe18f37b0e9
+          echo '4b34230b4d160dcbe34c4e61c16c3d768e4d62c83b60a39b5d06be8f830c8942  tests/mobile/recovery-upgrade.sh' | sha256sum -c
+          url='https://api.github.com/repos/gaganaweerakoon/StudyFlow/actions/artifacts/17656907180'
+          curl --proto '=https' --fail --silent --show-error --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$url" -o "$RUNNER_TEMP/artifact.json"
+          jq -e '
+            .id == 17656907180 and .name == "Android-Recovery-signed-verification"
+              and .expired == false
+              and .workflow_run.id == 51317977348
+              and .workflow_run.repository_id == 1467872445
+              and .workflow_run.head_repository_id == 1467872445
+              and .workflow_run.head_branch == "android/direct-recovery"
+              and .workflow_run.head_sha == "1111f8a5bf9c12b2c2874a49f44bafe18f37b0e9"
+              and .digest == "sha256:91c60190cc572e311e3c6d8579378d1e073e3baa17ffc0d9daf49b23cb91e953"
+          ' "$RUNNER_TEMP/artifact.json" >/dev/null
+          archive="$RUNNER_TEMP/recovery-signed.zip"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$url/zip" -o "$archive"
+          printf '%s  %s\n' 91c60190cc572e311e3c6d8579378d1e073e3baa17ffc0d9daf49b23cb91e953 "$archive" | sha256sum -c
+          mkdir -p signed evidence
+          unzip -p "$archive" StudyFlow-Android-Recovery.apk > signed/StudyFlow-Android-Recovery.apk
+          unzip -p "$archive" SHA256SUMS.txt > signed/SHA256SUMS.txt
+          grep -Eq '^[0-9a-f]{64}  StudyFlow-Android-Recovery\.apk$' signed/SHA256SUMS.txt
+          test "$(wc -l < signed/SHA256SUMS.txt)" -eq 1
+          (cd signed && sha256sum -c SHA256SUMS.txt)
+          cp signed/SHA256SUMS.txt evidence/signed-artifact-sha256.txt
+          jq '{id,name,digest,workflow_run}' "$RUNNER_TEMP/artifact.json" > evidence/artifact-provenance.json
+      - name: Grant KVM only to this disposable runner account
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo udevadm settle --timeout=20
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sudo chmod 0600 /dev/kvm
+          stat -c 'KVM device: %A %u:%g' /dev/kvm
+          python3 - <<'PY'
+          import fcntl, os
+          fd = os.open("/dev/kvm", os.O_RDWR | os.O_CLOEXEC)
+          try:
+              version = fcntl.ioctl(fd, 0xAE00, 0)  # KVM_GET_API_VERSION
+              if version != 12:
+                  raise SystemExit(f"Unsupported KVM API version: {version}")
+              print(f"KVM API {version} accessible by the workflow runner")
+          finally:
+              os.close(fd)
+          PY
+      - name: Run the original upgrade check on the exact signed artifact
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-port: 5554
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
+          disable-animations: true
+          script: bash tests/mobile/recovery-upgrade.sh signed/StudyFlow-Android-Recovery.apk evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-Recovery-native-upgrade-retry-evidence
           path: evidence/
           retention-days: 2
           if-no-files-found: warn
