@@ -219,8 +219,8 @@ export function computeWorkspaceDiagnostics(
     );
   }
   const instantSummary = parts.length
-    ? `Right now you have ${parts.slice(0, 3).join(', ')} with ${todayPlannedHours}h planned today.`
-    : `Your schedule is clear today (${todayPlannedHours}h planned) with ${input.notes.length} notes and ${input.quizzes.length} practice tests ready.`;
+    ? `Right now you have ${parts.slice(0, 3).join(', ')} with ${Number(todayPlannedHours.toFixed(2))}h planned today.`
+    : `Your schedule is clear today (${Number(todayPlannedHours.toFixed(2))}h planned) with ${input.notes.length} notes and ${input.quizzes.length} practice tests ready.`;
 
   let instantRecommendation = 'Ask Pip to build a focused study block or generate active-recall practice from your notes.';
   if (overdueTasks.length > 0) {
