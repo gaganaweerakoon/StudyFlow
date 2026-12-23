@@ -81,7 +81,7 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network. Non-conflicting edits sync automatically; conflicts and removals wait for review on either device. Preferences, credentials, chats and running timers stay on each device.
+          Pair on your local network. Android first imports the Windows workspace without changing it. After that, non-conflicting edits sync both ways; conflicts and removals wait for review. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 

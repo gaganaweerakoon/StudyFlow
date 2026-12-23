@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.4';
+export const APP_VERSION = '2.2.5';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,15 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.5',
+    date: '23 December 2026',
+    title: 'First pairing and linked task recovery',
+    highlights: [
+      'On the first pairing, the phone imports the PC workspace while keeping task and goal links intact.',
+      'Later sync supports changes on both devices and lets you review differences before applying them.',
+    ],
+  },
   {
     version: '2.2.4',
     date: '23 December 2026',

@@ -122,6 +122,19 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     return p.getByRole('button', { name, exact: true }).click();
   };
   const read = () => phone.evaluate(require('../mobile/perf/read-phone.cjs'));
+  const readCopies = () => phone.evaluate(() => new Promise((ok, fail) => {
+    const open = indexedDB.open('studyflow-standalone', 1);
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('phone');
+      const s = tx.objectStore('phone');
+      const range = IDBKeyRange.bound('copy:', 'copy;', true, true);
+      const ids = s.getAllKeys(range), values = s.getAll(range);
+      tx.oncomplete = () => { db.close(); ok(ids.result.map((key, i) => [key, values.result[i].tasks])); };
+      tx.onabort = () => { db.close(); fail(tx.error); };
+    };
+  }));
   const connection = async (value) => {
     offline = !value;
     await phone.evaluate(
@@ -160,12 +173,12 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     await phone.goto(origin + '/mobile');
     await require('./first-launch.cjs')(phone);
     await click('Add task');
-    await phone.getByLabel('Task name').fill('Phone task');
+    await phone.getByLabel('Task name').fill('Pre-pair phone only');
     await click('Save task');
     await pc.evaluate(() => fixture.setTheme('midnight'));
-    await pc.evaluate(() =>
+    const addDesktop = (title) => pc.evaluate((title) =>
       fixture.addTask({
-        title: 'Desktop task',
+        title,
         subjectId: '',
         dueDate: '2026-12-22',
         dueLabel: 'Today',
@@ -174,60 +187,95 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
         estimatedMinutes: 15,
         description: '',
         subtasks: [],
-      }),
-    );
-    await pc.waitForFunction(() => fixture.tasks.length === 1);
+      }), title);
+    const deferredTitles = ['Deferred Windows one', 'Deferred Windows two'];
+    for (const title of ['Desktop task', ...deferredTitles]) await addDesktop(title);
+    await pc.waitForFunction(() => fixture.tasks.length === 3);
     await pc.evaluate(() => fixture.confirmCompanionSnapshot());
     await pc.reload();
     await phone.reload();
-    await pc.waitForFunction(() => window.fixture?.tasks.length === 1);
-    await phone.getByText('Phone task', { exact: true }).first().waitFor();
-    assert.equal((await read()).tasks.length, 1);
+    await pc.waitForFunction(() => window.fixture?.tasks.length === 3);
+    await phone.getByText('Pre-pair phone only', { exact: true }).first().waitFor();
+    const oldPhone = await read();
+    const oldCopies = new Set((await readCopies()).map(([key]) => key));
+    const originalPc = await sql({ action: 'load_snapshot' });
+    const initialTraffic = traffic.length;
+    assert.deepEqual(oldPhone.tasks.map((t) => t.title), ['Pre-pair phone only']);
     await connection(true);
-    const first = await waitPlan(3);
+    const importDialog = phone.getByRole('dialog', { name: 'Import from Windows' });
+    await importDialog.waitFor();
+    assert.equal(await importDialog.locator('select').count(), 0);
+    assert.equal(await pc.evaluate(() => Boolean(reviews.read().plan)), false);
+    await click('Not now');
+    await importDialog.waitFor({ state: 'hidden' });
+    assert.deepEqual((await read()).tasks, oldPhone.tasks);
+    assert.deepEqual(await sql({ action: 'load_snapshot' }), originalPc);
+    assert.equal(backup, 0);
+    await click('Import from Windows');
+    await importDialog.waitFor();
+    await click('Back up and import');
+    await live();
+    assert.equal(backup, 0);
+    assert.deepEqual(await sql({ action: 'load_snapshot' }), originalPc);
+    assert.equal(await pc.evaluate(() => Boolean(reviews.read().plan)), false);
+    const readyIndex = traffic.findIndex((t, i) => i >= initialTraffic && t.action === 'ready');
+    assert.ok(readyIndex >= initialTraffic);
+    assert.ok(!traffic.slice(initialTraffic, readyIndex).some((t) => t.action === 'snapshot'));
+    const imported = await read();
+    assert.deepEqual(imported.tasks.map((t) => t.title).sort(), ['Desktop task', ...deferredTitles].sort());
+    const recovery = (await readCopies()).find(([key, tasks]) => !oldCopies.has(key)
+      && tasks.some((task) => task.title === 'Pre-pair phone only'));
+    assert.ok(recovery, 'first import retained a verified phone recovery copy');
+    assert.deepEqual(recovery[1], oldPhone.tasks);
+    assert.equal(imported.theme, 'light');
+    assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
+    console.log('Android-only first import, verified prior copy, no Windows review or workspace write passed');
+
+    // Divergence and selective approval only belong to an established pairing.
+    await click('Tasks');
+    await click('Add task');
+    await phone.getByLabel('Task name').fill('Phone task');
+    await click('Save task');
+    await pc.waitForFunction(() => fixture.tasks.length === 4
+      && fixture.tasks.some((task) => task.title === 'Phone task'));
+    await live();
+    await connection(false);
+    await pc.evaluate((titles) => fixture.deleteTasks(fixture.tasks
+      .filter((t) => titles.includes(t.title)).map((t) => t.id)), deferredTitles);
+    await pc.waitForFunction(() => fixture.tasks.length === 2);
+    await connection(true);
+    const pending = await waitPlan(2);
+    assert.ok(pending.every((row) => row.kind === 'delete' && !row.pc));
     await click('Review later', pc);
     await click('Decide later');
-    await phone.waitForTimeout(1200);
+    assert.equal((await read()).tasks.length, 4);
     assert.equal(backup, 0);
-    assert.equal((await read()).tasks.length, 1);
-    assert.equal(await pc.evaluate(() => fixture.tasks.length), 1);
-    await click('Review sync (3)', pc);
-    assert.equal(await pc.evaluate(() => fixture.notes.length), 0);
-    for (const incoming of first.filter((row) => row.phone))
-      await pc.getByLabel('Decision for ' + incoming.key).selectOption('phone');
+    await click('Review sync (2)', pc);
+    const selected = pending.find((row) => row.phone.title === deferredTitles[0]);
+    const held = pending.find((row) => row.phone.title === deferredTitles[1]);
+    await pc.getByLabel('Decision for ' + selected.key).selectOption('pc');
     await approve(pc);
-    const remaining = await waitPlan(2);
-    assert.deepEqual(remaining.map((r) => r.pc.title).sort(), ['Desktop task', 'General Review']);
-    assert.equal((await read()).tasks.length, 1);
+    const remaining = await waitPlan(1);
+    assert.equal(remaining[0].key, held.key);
+    assert.equal((await read()).tasks.length, 3);
     assert.equal(await pc.evaluate(() => fixture.tasks.length), 2);
-    // Reopen both stores with only the first selection committed. Deferred rows
-    // must still require a decision even when the session and UI are recreated.
+
+    // Deferred rows must survive both storage reloads and reconnect.
     await connection(false);
     await Promise.all([pc.reload(), phone.reload()]);
     await pc.waitForFunction(() => window.fixture?.tasks.length === 2);
-    await phone.getByText('Phone task', { exact: true }).first().waitFor();
-    const deferred = await read();
-    assert.deepEqual(deferred.tasks.map((task) => task.title), ['Phone task']);
-    assert.equal(deferred.decks.length, 0);
-    assert.equal(deferred.theme, 'light');
-    const persisted = (await sql({ action: 'load_snapshot' })).data;
-    assert.deepEqual(persisted.tasks.map((task) => task.title).sort(), ['Desktop task', 'Phone task']);
-    assert.equal(new Set(persisted.tasks.map((task) => task.id)).size, 2);
-    assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
+    const phoneTitles = (await read()).tasks.map((t) => t.title).sort();
+    assert.deepEqual(phoneTitles, ['Desktop task', 'Phone task', deferredTitles[1]].sort());
     await connection(true);
-    const resumed = await waitPlan(2);
-    assert.deepEqual(resumed.map((row) => row.key).sort(), remaining.map((row) => row.key).sort());
+    const resumed = await waitPlan(1);
+    assert.equal(resumed[0].key, held.key);
     assert.equal(backup, 1);
-    assert.deepEqual((await read()).tasks, deferred.tasks);
-    for (const option of await phone.locator('dialog[data-sync-review] select').all())
-      await option.selectOption('pc');
+    await phone.locator('dialog[data-sync-review] select').selectOption('pc');
     await approve(phone);
     await live();
     assert.equal(backup, 2);
-    assert.equal((await read()).tasks.length, 2);
-    console.log(
-      'Standalone restarts, populated link, defer, no write and partial approval on both screens passed',
-    );
+    assert.deepEqual((await read()).tasks.map((t) => t.title).sort(), ['Desktop task', 'Phone task']);
+    console.log('Post-import defer, partial Windows approval, reopen and Android approval passed');
     const id = (await read()).tasks.find((t) => t.title === 'Phone task').id;
     // Measure an uninterrupted idle window, separately from reconnect traffic.
     // A scheduler stall on the test host must still expire the real session.

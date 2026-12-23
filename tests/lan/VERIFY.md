@@ -41,8 +41,8 @@ The linked test uses isolated Chromium contexts, the desktop provider and journa
 
 Use the same pair on a Windows desktop and Android device on the same LAN. Record OS, WebView, app versions, exact revisions and network conditions. Do not run a release workflow.
 
-1. Cold-start offline, create separate records, save, restart and compare. Pair with confirmation on both devices. Verify both reviews list the same IDs. Defer on each side and check saved content before approval.
-2. Approve a subset on Windows, then the remainder on Android. Change one copy while reviewing and check stale decisions fail. Confirm a clean reconnect opens no review.
+1. Cold-start offline, create separate synthetic records, save, restart and compare. Pair using the QR and Windows device approval; no Windows data review. On Android defer the compact Windows import, check neither workspace changed, then confirm. Verify pre-import Android recovery copy, exact Windows content and workspace revision, and that Android-only pre-pair records were not uploaded.
+2. After the first import, create divergent edits and deletes, approve a subset of conflicting changes on Windows, and the remainder on Android; verify deferred choices survive restart. Change one copy while reviewing and check stale decisions fail. Confirm a clean reconnect opens no review.
 3. Measure at least 20 small foreground edits per direction from durable save through durable remote visibility. Include polling delay. Record p95 against the two-second target and idle packet sizes. Observe any interruptions separately.
 4. Edit the same field offline, reconnect in both orders and confirm the conflict explicitly. Check deletions remain unapplied until selected. Include a multi-chunk note, overlapping timers, a paused transfer, an interrupted reply, sleep, restore and an incompatible peer.
 5. Restart both, compare sorted approved records and exact file bytes, and count IDs and focus durations. Compare deferred records and device preferences against each side separately. Revoke and verify each local workspace remains usable. Report limitations and failures with redacted steps.

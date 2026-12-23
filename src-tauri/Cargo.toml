@@ -1,6 +1,6 @@
 [package]
 name = "studyflow"
-version = "2.2.4"
+version = "2.2.5"
 description = "StudyFlow desktop workspace"
 edition = "2021"
 publish = false
