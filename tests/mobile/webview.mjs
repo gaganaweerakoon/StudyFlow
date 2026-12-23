@@ -9,26 +9,35 @@ export async function attach(port){
   const socket=new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail});
   let sequence=0;
-  function call(method,params={}){
+  function call(method,params={},label=method){
     return new Promise((ok,fail)=>{
       const id=++sequence;
-      const timer=setTimeout(()=>fail(Error('Native WebView timed out')),30000);
-      socket.onmessage=msg=>{
+      const finish=(error,result)=>{
+        clearTimeout(timer);
+        socket.removeEventListener('message',onMessage);
+        socket.removeEventListener('close',onClose);
+        if(error)fail(error);else ok(result);
+      };
+      const onMessage=msg=>{
         const r=JSON.parse(msg.data);
         if(r.id!==id)return;
-        clearTimeout(timer);
-        if(r.error||r.result.exceptionDetails)fail(Error('Native WebView action failed '+method));
-        else ok(r.result);
+        if(r.error||r.result.exceptionDetails)finish(Error(`Native WebView action failed: ${label} (${method})`));
+        else finish(null,r.result);
       };
-      socket.send(JSON.stringify({id,method,params}));
+      const onClose=()=>finish(Error(`Native WebView closed: ${label} (${method})`));
+      const timer=setTimeout(()=>finish(Error(`Native WebView timed out: ${label} (${method})`)),30000);
+      socket.addEventListener('message',onMessage);
+      socket.addEventListener('close',onClose);
+      try{socket.send(JSON.stringify({id,method,params}));}
+      catch{onClose();}
     });
   }
-  async function run(expression){
-    return (await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})).result.value;
+  async function run(expression,label='runtime evaluation'){
+    return (await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},label)).result.value;
   }
   async function wait(expression,label){
     for(let i=0;i<60;i++){
-      const answer=await run(expression);
+      const answer=await run(expression,label);
       if(answer)return answer;
       await sleep(800);
     }
@@ -39,12 +48,36 @@ export async function attach(port){
     await wait("(()=>{const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.offsetWidth&&(b.ariaLabel==="+name+"||b.innerText.trim().split('\\n')[0]==="+name+"));if(!b)return false;b.scrollIntoView({block:'center'});b.click();return true})()",label);
     await sleep(800);
   }
+  // Permit only the exact synchronous dialog on this synthetic button click.
+  async function clickWithConfirm(label,expected){
+    const result=await wait(`(()=>{
+      const name=${JSON.stringify(label)},expected=${JSON.stringify(expected)};
+      const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.offsetWidth&&
+        (b.ariaLabel===name||b.innerText.trim().split('\\n')[0]===name));
+      if(!b)return false;
+      b.scrollIntoView({block:'center'});
+      const original=window.confirm;
+      let calls=0,exact=true;
+      const confirm=message=>{
+        calls++;
+        exact=exact&&message===expected;
+        return calls===1&&exact;
+      };
+      window.confirm=confirm;
+      if(window.confirm!==confirm)throw Error('Could not install the scoped confirmation handler');
+      try{b.click();}
+      finally{window.confirm=original;}
+      return {calls,exact};
+    })()`,'confirm '+label);
+    if(result.calls!==1||!result.exact)throw Error('Expected exactly one matching confirmation: '+label);
+    await sleep(800);
+  }
   async function shot(name){
     await sleep(500);
-    const png=port===9223?execFileSync('adb',['exec-out','screencap','-p'],{maxBuffer:12000000}):Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64');
+    const png=port===9223?execFileSync('adb',['exec-out','screencap','-p'],{maxBuffer:12000000}):Buffer.from((await call('Page.captureScreenshot',{format:'png'},'screenshot '+name)).data,'base64');
     writeFileSync((process.env.QA_EVIDENCE||'out/paired')+'/'+name+'.png',png);
   }
-  return {run,click,wait,shot,close:()=>socket.close()};
+  return {run,click,clickWithConfirm,wait,shot,close:()=>socket.close()};
 }
 
 // Inspect only counts/flags in the disposable synthetic IndexedDB, never records or tokens.

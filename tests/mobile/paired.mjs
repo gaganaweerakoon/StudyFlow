@@ -74,9 +74,9 @@ function windows(action,input=''){
     console.log('Concurrent deletion and offline rename resolved after reconnect');
     await phone.click('Tasks');
     await phone.click('Start Windows test task');
-    await phone.run("window.confirm=message=>message.startsWith('Save elapsed time here')");
     await new Promise(resolve=>setTimeout(resolve,1200));
-    await phone.click('Finish here and hand off to Windows');
+    await phone.clickWithConfirm('Finish here and hand off to Windows',
+      'Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?');
     await confirmReview(phone,'phone');
     windows('handoff');
     console.log('Windows accepted remaining focus from Android');
