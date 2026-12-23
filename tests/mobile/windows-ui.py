@@ -95,6 +95,26 @@ elif action=='delete':
     click('Delete task')
     click('Confirm deletion')
     snap('windows-deletion')
+elif action in ('offline-original','offline-tombstone'):
+    import sqlite3
+    db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
+    expected=sys.stdin.readline().strip() if action=='offline-tombstone' else ''
+    for _ in range(25):
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
+            tasks=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])['tasks']
+            titles=[item['title'] for item in tasks]
+            assert 'Offline rename' not in titles and 'Independent offline change' not in titles
+            if action=='offline-original':
+                rows=[item for item in tasks if item['title']=='Native LAN record']
+                assert len(rows)==1
+                print(rows[0]['id'])
+                break
+            found=con.execute("SELECT deleted FROM lan_changes WHERE key=?",('tasks/'+expected,)).fetchone()
+            if expected and found==(1,) and all(item['id']!=expected for item in tasks):
+                break
+        time.sleep(.2)
+    else:
+        raise RuntimeError('Missing durable Windows task deletion before reconnect')
 elif action=='safe-row':
     import sqlite3
     db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'

@@ -1,5 +1,6 @@
 import {attach,confirmReview} from './webview.mjs';
 import {androidConfirm,focusFixtureState} from './android-confirm.mjs';
+import {durableOfflineFixture,watchTestNetwork} from './offline-fixture.mjs';
 import assert from 'node:assert/strict';
 
 import {execFileSync} from 'node:child_process';
@@ -57,14 +58,31 @@ function windows(action,input=''){
     }
     windows('file');
     console.log('Verified attachment bytes in Windows SQLite');
-    const adb=(...args)=>execFileSync('adb',['shell',...args]);
-    adb('cmd','connectivity','airplane-mode','enable');adb('svc','wifi','disable');
-    await phone.click('Tasks');await phone.click('Edit Native LAN record');
-    await fill('Offline rename');await phone.click('Save task');
-    await phone.click('Add task');await fill('Independent offline change');await phone.click('Save task');
-    windows('delete');
-    adb('cmd','connectivity','airplane-mode','disable');adb('svc','wifi','enable');
-    await phone.wait("document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Offline rename')",'edit versus deletion');
+    const adb=(...args)=>execFileSync('adb',['shell',...args],{timeout:12000});
+    const id=windows('offline-original').trim();
+    assert.ok(id,'Durable shared task on Windows before isolating Android');
+    await watchTestNetwork(phone);
+    try{
+      adb('cmd','connectivity','airplane-mode','enable');adb('svc','wifi','disable');adb('svc','data','disable');
+      await phone.wait('!navigator.onLine && window.__sfTestNetwork?.offline','Android WebView acknowledged disconnection');
+      await phone.click('Tasks');await phone.click('Edit Native LAN record');
+      await fill('Offline rename');await phone.click('Save task');
+      await phone.click('Add task');await fill('Independent offline change');await phone.click('Save task');
+      await durableOfflineFixture(phone,id);
+      assert.equal(windows('offline-original').trim(),id,'No Android offline edits reached Windows');
+      windows('delete');
+      windows('offline-tombstone',id+'\n');
+      console.log('Verified both durable Android edits and the Windows deletion before reconnect');
+    }finally{
+      adb('cmd','connectivity','airplane-mode','disable');adb('svc','wifi','enable');adb('svc','data','enable');
+    }
+    await phone.wait('navigator.onLine && window.__sfTestNetwork?.online','Android WebView acknowledged reconnection');
+    await phone.wait(`(()=>{
+      const d=document.querySelector('dialog[data-sync-review]');
+      if(d?.open)return d.textContent.includes('Offline rename')&&d.textContent.includes('Delete versus edit');
+      const b=[...document.querySelectorAll('button')].find(x=>!x.disabled&&x.offsetWidth&&/^Review sync · \\d+$/.test(x.innerText.trim()));
+      b?.click();return false;
+    })()`,'edit versus deletion');
     windows('safe-row');
     console.log('Independent offline task committed before the edit/delete conflict was approved');
     await phone.shot('conflict');
