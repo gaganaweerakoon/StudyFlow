@@ -1,3 +1,5 @@
+> Archived assignment plan. The temporary branches below were retired. Use `main` and `mobile` for current development and see [verification instructions](tests/lan/VERIFY.md).
+
 # StudyFlow parallel completion plan
 
 Run A, B and C concurrently in separate authorized sessions. Each agent owns one assignment below. Start from the current origin/integration/lan-ui, which contains the approved ZIP and merged sync and performance work. Read AGENTS.md, the assigned issues, their comments and related tests. Respect existing reservations. Check current implementation and evidence before changing code. Skip already verified work and preserve other contributors' changes.

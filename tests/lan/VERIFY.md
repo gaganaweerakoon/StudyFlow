@@ -4,21 +4,15 @@ Use disposable workspaces with synthetic records only. Never attach QR images, i
 
 ## Reproduce a pair
 
-For the three-agent verification queue, fetch the current implementation tips and combine them locally. Include the verification branch to pick up the test harness. Keep these temporary commits local. A merge conflict requires review by the file owner. Never continue a failed merge with a partial tree.
+Use one stable revision for both apps. Choose `main` for the combined checkout or `mobile` for a mobile candidate. Record the SHA before testing.
 
 ```bash
 set -euo pipefail
-git fetch origin 'refs/heads/qa3/*:refs/remotes/origin/qa3/*'
-a=$(git rev-parse origin/qa3/android)
-b=$(git rev-parse origin/qa3/sync)
-c=$(git rev-parse qa3/verification)
-tree=$(git merge-tree --write-tree "$a" "$b")
-pair=$(git commit-tree "$tree" -p "$a" -p "$b" -m 'Disposable implementation pair')
-verified=$(git merge-tree --write-tree "$pair" "$c")
-candidate=$(git commit-tree "$verified" -p "$pair" -p "$c" -m 'Disposable verification checkout')
+git fetch origin main mobile
+candidate=$(git rev-parse origin/main)
 git worktree add --detach "../verify-$candidate" "$candidate"
 cd "../verify-$candidate"
-printf 'Android %s\nSync %s\nVerification %s\nCandidate %s\nTree %s\n' "$a" "$b" "$c" "$candidate" "$verified"
+git show -s --format='Candidate %H Tree %T'
 ```
 
 Use the frozen project dependencies and install the separate offline frontend dependencies in .studyflow-preview. The test driver needs Playwright, Chromium, fake-indexeddb, tsx, jsqr and @resvg/resvg-js. PIP_DRIVER and PIP_CHROMIUM can point to installed Playwright and Chromium.

@@ -1,8 +1,5 @@
 name: Android sealed preview
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android-private-preview.yml']
   workflow_dispatch:
     inputs:
       direct:
@@ -87,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   direct:
-    if: inputs.direct == true && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/main')
+    if: inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

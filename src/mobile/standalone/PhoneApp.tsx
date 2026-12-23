@@ -284,7 +284,16 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     };
     const escape = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === 'Escape' && android()) e.preventDefault();
+      if (e.key === 'Escape' && !e.isComposing) {
+        const field = document.activeElement;
+        if (editor && field instanceof HTMLElement && field.matches('input, textarea, select') &&
+            !document.querySelector('dialog[open]')) {
+          e.preventDefault();
+          field.blur();
+          return;
+        }
+        if (android()) e.preventDefault();
+      }
       if (e.ctrlKey && e.key.toLowerCase() === 'k' && !editor && !menuOpen &&
           !document.querySelector('dialog[open]')) {
         e.preventDefault();
