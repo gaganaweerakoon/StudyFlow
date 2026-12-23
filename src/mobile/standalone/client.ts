@@ -60,8 +60,11 @@ export class Client {
       if(r.action==='error')throw Error(r.error);
       if(r.action==="commit" && action.action!=="hello" && (action.action!=="ready" || r.tx!==action.tx))throw Error("Unexpected commit.");
       if(r.action==='review' && (r.plan.phoneRev!==phoneRev || r.plan.pcRev!==r.pcRev ||
+         r.plan.rows.some(row=>row.id!==row.key) ||
          new Set(r.plan.rows.map(row=>row.id)).size!==r.plan.rows.length))
         throw Error('Stale or ambiguous review.');
+      if(action.action==='ack' && (r.action!=='live'&&r.action!=='pending'||r.baseline!==action.tx))
+        throw Error('Waiting for Windows receipt.');
       const negotiated=r.capabilities.includes('assets-v1');
       if(this.session&&this.files!==negotiated)throw Error('Attachment capability changed.');
       this.files=negotiated;

@@ -37,20 +37,23 @@ class MainActivity : Activity() {
     }
 
     private val networkListener = object : android.net.ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: android.net.Network) = invalidateLan()
-        override fun onLost(network: android.net.Network) = invalidateLan()
+        override fun onAvailable(network: android.net.Network) = networkChanged()
+        override fun onLost(network: android.net.Network) = networkChanged()
     }
-    private fun invalidateLan() {
-        if (standalone && ::webView.isInitialized) emit("studyflow-lan-reset", JSONObject())
+    private fun networkChanged() {
+        interruptWorkspaceRequests()
+        if (standalone && ::webView.isInitialized) emit("studyflow-lan-network", JSONObject())
     }
     override fun onPause() {
+        interruptWorkspaceRequests(foreground = false)
         if (standalone && ::webView.isInitialized) emit("studyflow-lan-pause", JSONObject())
         super.onPause()
     }
     override fun onResume() {
         super.onResume()
-        invalidateLan()
         if (standalone && ::webView.isInitialized) {
+            synchronized(workspaceRequests) { workspaceForeground = true }
+            emit("studyflow-lan-reset", JSONObject())
             emit("studyflow-reminders-refresh", JSONObject())
         }
     }
@@ -211,14 +214,43 @@ class MainActivity : Activity() {
         }
     }
     private val workspaceLink by lazy { WorkspaceLink(this) }
+    private val workspaceWorker = Executors.newSingleThreadExecutor()
+    private val workspaceRequests = mutableMapOf<String, WorkspaceRequest>()
+    private var workspaceForeground = false
+
+    private fun interruptWorkspaceRequests(foreground: Boolean? = null) {
+        val requests = synchronized(workspaceRequests) {
+            if (foreground != null) workspaceForeground = foreground
+            workspaceRequests.toMap().also { workspaceRequests.clear() }
+        }
+        for ((id, work) in requests) {
+            work.cancel()
+            if (::webView.isInitialized) {
+                emit("studyflow-workspace", JSONObject().put("id", id).put("error", "Workspace exchange interrupted."))
+            }
+        }
+    }
+
     private inner class WorkspaceBridge {
         @JavascriptInterface fun scan() = PairingBridge().scan()
+        @JavascriptInterface fun cancel(id: String) {
+            synchronized(workspaceRequests) { workspaceRequests.remove(id) }?.cancel()
+        }
         @JavascriptInterface fun request(id: String, raw: String) {
             if (id.length > 64 || raw.length > 270000) return
-            pairingWorker.execute {
-                val result = try { workspaceLink.execute(JSONObject(raw)) }
-                catch (_: Exception) { JSONObject().put("error", "Check the QR code and Android credential storage.") }
-                emit("studyflow-workspace", result.put("id",id))
+            synchronized(workspaceRequests) {
+                if (!workspaceForeground || workspaceWorker.isShutdown || workspaceRequests.containsKey(id)) {
+                    emit("studyflow-workspace", JSONObject().put("id", id).put("error", "Workspace exchange interrupted."))
+                    return
+                }
+                val work = WorkspaceRequest()
+                workspaceRequests[id] = work
+                workspaceWorker.execute {
+                    val result = try { workspaceLink.execute(JSONObject(raw), work) }
+                    catch (_: Exception) { JSONObject().put("error", "Check the QR code and Android credential storage.") }
+                    val current = synchronized(workspaceRequests) { workspaceRequests.remove(id, work) }
+                    if (current) emit("studyflow-workspace", result.put("id", id))
+                }
             }
         }
     }
@@ -452,6 +484,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        interruptWorkspaceRequests(foreground = false)
+        workspaceWorker.shutdownNow()
         if (standalone) getSystemService(android.net.ConnectivityManager::class.java)
             .unregisterNetworkCallback(networkListener)
         if (!rendererLost) (webView.parent as? android.view.ViewGroup)?.removeView(webView)

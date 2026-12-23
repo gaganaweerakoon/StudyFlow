@@ -43,10 +43,11 @@ internal class WorkspaceLink(context: Context) {
     private val store = ProtectedSettings(context,"lan")
     private fun save(value: JSONObject) = store.save(value)
     private fun read() = store.read()
-    fun execute(input: JSONObject): JSONObject {
+    fun execute(input: JSONObject, work: WorkspaceRequest): JSONObject {
+        work.checkActive()
         val action = input.getString("action")
         if (action == "forget") {
-            store.clear()
+            work.whileActive { store.clear() }
             return JSONObject().put("removed", true)
         }
         if (action == "claim") {
@@ -54,11 +55,11 @@ internal class WorkspaceLink(context: Context) {
             val endpoint = JSONObject(input.getString("qr"))
             val token = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
             val reply = LocalCompanion.request(endpoint.toString(), null,
-                workspace = JSONObject().put("action", "workspace_claim").put("token", token))
+                workspace = JSONObject().put("action", "workspace_claim").put("token", token), work = work)
             if (reply.has("confirm")) {
                 endpoint.remove("code")
                 endpoint.remove("pairId")
-                save(endpoint.put("token", token).put("confirm",reply.getString("confirm")))
+                work.whileActive { save(endpoint.put("token", token).put("confirm",reply.getString("confirm"))) }
             }
             return reply
         }
@@ -66,17 +67,25 @@ internal class WorkspaceLink(context: Context) {
         if (action == "status") return JSONObject().put("pc",endpoint.getString("pc"))
             .put("confirm",endpoint.optString("confirm")).put("pin",endpoint.getString("pin")).put("pairId",endpoint.optString("pairId"))
         require(action in listOf("get","put","ping","revoke"))
+        // Never redirect a staged request to credentials stored by a later pairing.
+        if (action == "get" || action == "put" || input.has("pairId")) {
+            val pair = endpoint.optString("pairId")
+            if (endpoint.has("confirm") || pair.isBlank() || pair != input.optString("pairId") ||
+                endpoint.getString("pin") != input.optString("pin")) {
+                return JSONObject().put("error", "Pairing changed. Check the Windows connection.")
+            }
+        }
         val packet = JSONObject().put("action","workspace_$action")
         for (field in listOf("generation","chunk","offset","final")) if (input.has(field)) packet.put(field,input.get(field))
-        val reply = LocalCompanion.request(endpoint.toString(),endpoint.getString("token"),workspace=packet)
-        if (reply.optBoolean("removed") || reply.optBoolean("revoked")) store.clear()
+        val reply = LocalCompanion.request(endpoint.toString(),endpoint.getString("token"),workspace=packet,work=work)
+        if (reply.optBoolean("removed") || reply.optBoolean("revoked")) work.whileActive { store.clear() }
         if (action == "ping" && reply.optBoolean("connected")) {
             val pair = reply.getString("pairId")
             require(pair.isNotBlank() && (!endpoint.has("pairId") || endpoint.getString("pairId") == pair))
             if (!endpoint.has("confirm") && endpoint.has("pairId")) return reply
             endpoint.put("pairId",pair)
             endpoint.remove("confirm")
-            save(endpoint)
+            work.whileActive { save(endpoint) }
         }
         return reply
     }
