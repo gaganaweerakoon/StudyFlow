@@ -1,4 +1,6 @@
 import {attach,confirmReview} from './webview.mjs';
+import {androidConfirm,focusFixtureState} from './android-confirm.mjs';
+import assert from 'node:assert/strict';
 
 import {execFileSync} from 'node:child_process';
 function windows(action,input=''){
@@ -75,8 +77,20 @@ function windows(action,input=''){
     await phone.click('Tasks');
     await phone.click('Start Windows test task');
     await new Promise(resolve=>setTimeout(resolve,1200));
-    await phone.clickWithConfirm('Finish here and hand off to Windows',
-      'Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?');
+    const handoff='Finish here and hand off to Windows';
+    const prompt='Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?';
+    const running=await focusFixtureState(phone);
+    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered,'Android durably owns the running timer');
+    await androidConfirm(phone,handoff,prompt,'cancel');
+    const cancelled=await focusFixtureState(phone,running.timerId);
+    assert.ok(cancelled.timerId===running.timerId&&cancelled.owned&&!cancelled.saved&&!cancelled.offered,
+      'Cancel retains Android timer ownership and offers no handoff');
+    console.log('Android native confirmation cancel preserved timer ownership');
+    await androidConfirm(phone,handoff,prompt,'accept');
+    await phone.wait(`document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Windows test task')`,
+      'review of the explicitly offered Windows handoff');
+    const offered=await focusFixtureState(phone,running.timerId);
+    assert.ok(!offered.timerId&&offered.saved&&offered.offered,'Android durably saved the elapsed interval and offered the remainder');
     await confirmReview(phone,'phone');
     windows('handoff');
     console.log('Windows accepted remaining focus from Android');
