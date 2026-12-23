@@ -105,10 +105,13 @@ export function Lan(){
       <strong>{device.pc}</strong>
       {device.confirm && <p>Confirm this code on your PC only if it matches · {device.confirm}</p>}
       {!device.confirm && <>
-        <small>Last study sync · {data.lan?new Date(data.lan.at).toLocaleString():'Never'}</small>
+        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
         <p role="status">{exchange.status}</p>
         <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
-        {data.lan && <button onClick={()=>save({lan:{...data.lan!,paused:!data.lan!.paused}})}>{data.lan.paused?"Resume live sync":"Pause live sync"}</button>}
+        {device.pin&&device.pairId&&<button onClick={()=>{
+          const current=data.lan??{peer:device.pin+'|'+device.pairId,at:0,pc:{},phone:{}};
+          save({lan:{...current,paused:!data.lan?.paused}});
+        }}>{data.lan?.paused?'Resume live sync':'Pause live sync'}</button>}
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>

@@ -3,11 +3,11 @@
   "snapshotRequest":{"v":2,"action":"snapshot","requestId":"r0","phone":"phone-1","pc":"pc-1","session":"s1","seq":0,"phoneRev":5,"pcRev":6,"baseline":"b1","capabilities":["review","receipts","tombstones"]},
   "ancestor":[{"id":"x","title":"old"},{"id":"y","title":"old"}],
   "plan":{"id":"p1","pcRev":6,"phoneRev":5,"rows":[
-    {"id":"op1","key":"tasks/x","kind":"conflict","pc":{"id":"x","title":"PC"},"phone":{"id":"x","title":"සිංහල"},"options":["pc","phone","both"]},
-    {"id":"op2","key":"tasks/y","kind":"conflict","pc":null,"phone":{"id":"y","title":"edit"},"options":["pc","phone"],"reason":"Delete versus edit"}
+    {"id":"tasks/x","key":"tasks/x","kind":"conflict","pc":{"id":"x","title":"PC"},"phone":{"id":"x","title":"සිංහල"},"options":["pc","phone","both"]},
+    {"id":"tasks/y","key":"tasks/y","kind":"conflict","pc":null,"phone":{"id":"y","title":"edit"},"options":["pc","phone"],"reason":"Delete versus edit"}
   ]},
-  "partial":{"v":2,"action":"decide","requestId":"r2","phone":"phone-1","pc":"pc-1","session":"s1","seq":2,"phoneRev":5,"pcRev":6,"baseline":"b1","planId":"p1","choices":{"op1":"phone"}},
-  "stale":{"v":2,"action":"decide","requestId":"r2","phone":"phone-1","pc":"pc-1","session":"s1","seq":2,"phoneRev":4,"pcRev":6,"baseline":"b1","planId":"p1","choices":{"op1":"pc"}},
+  "partial":{"v":2,"action":"decide","requestId":"r2","phone":"phone-1","pc":"pc-1","session":"s1","seq":2,"phoneRev":5,"pcRev":6,"baseline":"b1","planId":"p1","choices":{"tasks/x":"phone"}},
+  "stale":{"v":2,"action":"decide","requestId":"r2","phone":"phone-1","pc":"pc-1","session":"s1","seq":2,"phoneRev":4,"pcRev":6,"baseline":"b1","planId":"p1","choices":{"tasks/x":"pc"}},
   "retransmission":{"v":2,"action":"ack","requestId":"r4","phone":"phone-1","pc":"pc-1","session":"s1","seq":4,"phoneRev":6,"baseline":"tx1","tx":"tx1"},
   "wrongPeer":{"v":2,"action":"live","requestId":"r0","phone":"phone-2","pc":"pc-1","session":"s1","seq":0,"phoneRev":5,"pcRev":6,"baseline":"b1","capabilities":["review","receipts","tombstones"]}
 }

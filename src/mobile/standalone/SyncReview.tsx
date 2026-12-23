@@ -2,6 +2,11 @@ import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
 
 const labels={phone:'Keep phone',pc:'Keep Windows',merge:'Merge fields',both:'Keep both'};
+function outcome(row:Plan['rows'][number],choice:Choice){
+  if(choice==='pc'&&!row.pc)return 'Delete on this phone';
+  if(choice==='phone'&&!row.phone)return 'Delete on Windows';
+  return labels[choice];
+}
 function describe(value:unknown):string{
   if(value===undefined)return 'Absent';
   if(typeof value==='string'&&value.startsWith('data:'))return value.split(';',1)[0]+' · '+value.length+' encoded characters';
@@ -57,7 +62,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
       <p>{selected} selected · {plan.rows.length-selected} deferred</p>
       {confirming?<><p>Apply only these choices on both devices? Selected deletions will remove records.</p>
         {plan.rows.filter(row=>Object.hasOwn(choices,row.id)).map(row=>
-          <p key={row.id}>{row.key} · {row.kind} · {labels[choices[row.id]]}</p>)}
+          <p key={row.id}>{row.key} · {row.kind} · {outcome(row,choices[row.id])}</p>)}
         <button disabled={busy} onClick={()=>{submit({plan,choices});confirm(false)}}>Confirm and apply</button>
         <button onClick={()=>confirm(false)}>Edit selection</button>
       </>:<>

@@ -8,7 +8,7 @@ test('v2 handshake, stale review, partial selection, retry and peer binding',()=
   assert.throws(()=>checkReply(hello,wrongPeer));
   validateDecision(plan,request(partial));
   assert.throws(()=>validateDecision(plan,request(stale)));
-  assert.throws(()=>validateDecision(plan,{...partial,choices:{op2:'both'}}));
+  assert.throws(()=>validateDecision(plan,{...partial,choices:{'tasks/y':'both'}}));
   assert.equal(request(retransmission).tx,request(structuredClone(retransmission)).tx);
   assert.equal(continuous(1,3001),false);
   assert.equal(continuous(1,0),false);

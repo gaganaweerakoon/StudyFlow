@@ -131,3 +131,30 @@ export async function acknowledge(store:Store,tx:string,check=()=>{}){
     delete j.applied;
   });
 }
+
+// A verified hello can find the phone's committed receipt missing on a
+// restored PC. Preserve pending operations and pair identity. The next hello
+// must start without an ancestor, so old tombstones cannot authorize removal.
+export async function recoverMissingReceipt(store:Store,rev:number,receipt:string,check:()=>void){
+  await store.transition(rev,j=>{
+    check();
+    if(j.receipt!==receipt||j.baseline!==receipt)throw Error('Stale recovery.');
+    delete j.stage;
+    delete j.receipt;
+    delete j.receiptRev;
+    delete j.applied;
+    delete j.baseline;
+    j.resetRev=j.rev;
+  });
+}
+
+// Only a full snapshot returning live can establish that every pending key
+// at this revision already matches. A heartbeat alone cannot compact it.
+export async function confirmMatchingSnapshot(store:Store,rev:number,baseline:string,check:()=>void){
+  if(!store.journal().pending.length)return;
+  await store.transition(rev,j=>{
+    check();
+    if(j.baseline!==baseline||j.stage||j.receipt)throw Error('Snapshot changed during confirmation.');
+    j.pending=j.pending.filter(op=>op.rev>rev);
+  });
+}

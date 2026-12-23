@@ -1,5 +1,5 @@
 import {uploadFiles,receiveFiles} from './files';
-import {prepare,applyCommit,acknowledge} from './transactions';
+import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
 import {useEffect,useRef,useState} from 'react';
 import {native} from './Lan';
 import {encodePhone} from './projection';
@@ -129,8 +129,13 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           await store.transition(state.rev,j=>{check();j.pc=pc;j.peer=pin+"|"+pair});
           check();
         }
-        if(hello&&state.receipt&&reply.baseline===state.receipt&&reply.action!=='commit'){
+        if(hello&&state.receipt&&reply.action==='snapshot'){
+          if(reply.baseline!==state.receipt){
+            await recoverMissingReceipt(store,state.rev,state.receipt,check);
+            throw Error('Windows sync history changed. Reconnecting for a fresh review.');
+          }
           await acknowledge(store,state.receipt,check);
+          state=store.journal();
         }
         if(reply.action==='snapshot'){
           if(state.stage)await store.transition(state.rev,j=>{check();delete j.stage});
@@ -140,6 +145,10 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           check();
           reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
           check();
+          if(reply.action==='live'&&state.baseline&&reply.baseline===state.baseline){
+            await confirmMatchingSnapshot(store,state.rev,state.baseline,check);
+            check();
+          }
         }
         function writable(){
           check();
