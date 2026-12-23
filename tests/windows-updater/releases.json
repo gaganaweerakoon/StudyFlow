@@ -1,4 +1,18 @@
 {
+  "2.2.4": {
+    "latest.json": [
+      869,
+      "db336071474f9c78133c8b5143c8f6115c474594fbf95d031780b6edd380f528"
+    ],
+    "StudyFlow-Offline_2.2.4_x64-setup.exe": [
+      9948884,
+      "fe0794b220c618d514129bc88df1ff1936959e2f5d467c9594df4c1d79216765"
+    ],
+    "StudyFlow-Offline_2.2.4_x64-setup.exe.sig": [
+      448,
+      "c5571755d1c054b54f10ec4cef5687a7088bcc5f64ef93c850c1df3b0a52875f"
+    ]
+  },
   "2.2.3": {
     "latest.json": [
       869,

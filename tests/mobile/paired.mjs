@@ -9,11 +9,29 @@ function windows(action,input=''){
 }
 {
   const phone=await attach(9223);
+  const settings=async()=>{await phone.click('More');await phone.click('Settings')};
+  const fill=async title=>phone.run("(()=>{const e=document.querySelector('main:not([hidden]) input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,"+JSON.stringify(title)+");e.dispatchEvent(new Event('input',{bubbles:true}))})()");
+  const recoveryCopies=()=>phone.run(`new Promise((ok,fail)=>{
+    const req=indexedDB.open('studyflow-standalone',1);
+    req.onerror=()=>fail(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('phone');
+      const store=tx.objectStore('phone'), range=IDBKeyRange.bound('copy:','copy;',true,true);
+      const ids=store.getAllKeys(range), values=store.getAll(range);
+      tx.oncomplete=()=>{db.close();ok(ids.result.map((key,i)=>[key,values.result[i].tasks]));};
+      tx.onabort=()=>{db.close();fail(tx.error);};
+    };
+  })`);
+  windows('desktop-task','Windows test task\n');
+  const pcBefore=process.env.OFFLINE_INSTALLER?windows('before-import'):'';
+  windows('pair-settings');
   await phone.click('Continue without pairing');
   await phone.click('Skip for now');
   await phone.click('Add task');
-  await phone.run("(()=>{const e=document.querySelector('main:not([hidden]) input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Native LAN record');e.dispatchEvent(new Event('input',{bubbles:true}))})()");
+  await fill('Unpaired Android record');
   await phone.click('Save task');
+  await phone.wait("document.body.innerText.includes('Unpaired Android record')",'unpaired Android record');
+  const priorCopies=new Set((await recoveryCopies()).map(([key])=>key));
   await phone.click('More');
   await phone.click('Settings');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'Android scanner');
@@ -34,14 +52,24 @@ function windows(action,input=''){
     throw e;
   }
   await phone.shot('android-sync');
+  windows('verify-import',pcBefore);
+  await phone.click('Tasks');
+  await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Unpaired Android record')",
+    'Windows workspace replaced the active Android workspace');
+  assert.ok((await recoveryCopies()).some(([key,tasks])=>!priorCopies.has(key)
+    && tasks.some(task=>task.title==='Unpaired Android record')),
+    'The verified first-import recovery copy retained the unpaired Android task');
+  console.log('First import replaced only the active Android workspace and retained the prior copy');
+
+  // Establish a new, genuinely post-import shared record for the existing
+  // Windows deletion / Android offline edit conflict below.
+  await phone.click('Add task');
+  await fill('Native LAN record');
+  await phone.click('Save task');
   windows('verify');
-  if(process.env.OFFLINE_INSTALLER)console.log('Windows pre-merge SQLite copy and one approved task verified');
   if(process.env.OFFLINE_INSTALLER){
-    const settings=async()=>{await phone.click('More');await phone.click('Settings')};
-    const fill=async title=>phone.run("(()=>{const e=document.querySelector('main:not([hidden]) input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,"+JSON.stringify(title)+");e.dispatchEvent(new Event('input',{bubbles:true}))})()");
-    windows('desktop-task');
-    await phone.click('Tasks');
-    await phone.wait("document.body.innerText.includes('Windows test task')",'desktop task');
+    windows('desktop-task','Windows live task\n');
+    await phone.wait("document.body.innerText.includes('Windows live task')",'live desktop task');
     await phone.shot('both-tasks');
     console.log('Windows task received by Android');
     await phone.click('More');await phone.click('Notes');await phone.click('New note');
@@ -116,7 +144,7 @@ function windows(action,input=''){
   }
   await phone.click('Unpair both devices');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');
-  console.log('Native QR payload, no-code Windows approval, phone task on Windows and unpair verified');
+  console.log('Native QR, no-code Windows approval, first import, post-import phone task and unpair verified');
   if(process.env.OFFLINE_INSTALLER){
     const backup=async()=>phone.run(`(()=>{const e=document.querySelector('select[aria-label="Settings section"]');e.value='4';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await backup();

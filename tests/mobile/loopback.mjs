@@ -7,6 +7,7 @@ import {uploadFiles,receiveFiles} from '../../src/mobile/standalone/files.ts';
 import {Client} from '../../src/mobile/standalone/client.ts';
 import {encodePhone} from '../../src/mobile/standalone/projection.ts';
 import {empty,freshTask} from '../../src/mobile/standalone/model.ts';
+import {pcImportChoice} from '../../src/companion/protocol.ts';
 
 export async function loopback(invitation,call,host,edit){
   const {pin,code,port}=JSON.parse(invitation);
@@ -52,7 +53,7 @@ export async function loopback(invitation,call,host,edit){
     assert.ok((await send('revoke')).removed);
     return;
   }
-  const {workspace}=await import('../../src/mobile/standalone/storage.ts');
+  const {workspace,copies}=await import('../../src/mobile/standalone/storage.ts');
   const {prepare,applyCommit,acknowledge}=await import('../../src/mobile/standalone/transactions.ts');
   globalThis.localStorage={getItem:()=>null};
   let phone=await workspace();
@@ -87,29 +88,44 @@ export async function loopback(invitation,call,host,edit){
     phone=await workspace();
     return receipt;
   }
-  const hello=await client.send(1,null,{action:'hello'});
-  assert.equal(hello.action,'snapshot');
-  await phone.transition(1,j=>{j.pc=hello.pc;j.peer=pairId});
+  const before=structuredClone(host().snapshot),pcRevision=host().revision;
+  const hello=await request({action:'hello'});
+  assert.equal(hello.action,'review');
+  assert.equal(hello.plan.initial,true);
+  assert.ok(hello.plan.pcImport);
+  assert.deepEqual(hello.plan.rows,[]);
+  await phone.transition(phone.journal().rev,j=>{j.pc=hello.pc;j.peer=pairId});
   phone=await workspace();
-  const raw=await encodePhone(phone.data);
-  const snapshot=client.send(1,null,{action:'snapshot',raw,deleted:[]});
-  if(process.env.EXPECT_PENDING_PC)await assert.rejects(snapshot,/Review required/);
+  assert.equal(phone.data.tasks[0].id,local.tasks[0].id);
+  assert.deepEqual(host().snapshot,before);
+  const {id:planId,pcRev}=hello.plan;
+  if(process.env.EXPECT_PENDING_PC)
+    await assert.rejects(request({action:'decide',planId,pcRev,choices:{['tasks/'+local.tasks[0].id]:'phone'}}),
+      /import|approval|decision/i);
   else {
-    const review=await snapshot;
-    assert.equal(review.action,'review');
-    assert.equal(host().snapshot.tasks.length,1);
+    const offer=await request({action:'decide',planId,pcRev,choices:{[pcImportChoice]:'pc'}});
+    assert.equal(offer.pcImport,true);
+    await commit(offer,true,hello.plan);
+    assert.deepEqual(host().snapshot,before);
+    assert.equal(host().revision,pcRevision);
     assert.equal(phone.data.tasks.length,1);
-    const {id:planId,pcRev,rows}=review.plan;
-    assert.equal(rows.length,2);
-    const choices=Object.fromEntries(rows.map(row=>[row.id,row.pc?'pc':'phone']));
-    await commit(await request({action:'decide',planId,pcRev,choices}),true,review.plan);
-    assert.equal(phone.data.tasks.length,2);
-    assert.equal(host().snapshot.tasks.length,2);
+    assert.equal(phone.data.tasks[0].title,'Rust fixture');
+    const retained=await Promise.all((await copies.list()).map(time=>copies.read(time)));
+    assert.ok(retained.some(data=>data.tasks.some(task=>task.id===local.tasks[0].id)),
+      'Android retained the exact pre-pair task in its recovery copy');
     const refresh=await request({action:'poll'});
     if(refresh.action==='snapshot'){
       const live=await request({action:'snapshot',raw:await encodePhone(phone.data),deleted:[]});
       assert.equal(live.action,'live');
     }else assert.equal(refresh.action,'live');
+    const newPhoneTask=freshTask('Post-import synthetic');
+    await phone.write({...phone.data,tasks:[...phone.data.tasks,newPhoneTask]});
+    phone=await workspace();
+    assert.equal((await request({action:'poll'})).action,'snapshot');
+    const liveInsert=await request({action:'snapshot',raw:await encodePhone(phone.data),deleted:[]});
+    assert.equal(liveInsert.reviewed,false);
+    await commit(liveInsert);
+    assert.ok(host().snapshot.tasks.some(task=>task.id===newPhoneTask.id));
     const timings={pc:[],phone:[]};
     const samples=Number(process.env.LAN_SAMPLES??1);
     assert.ok(Number.isSafeInteger(samples)&&samples>0&&samples<=100);
@@ -118,7 +134,7 @@ export async function loopback(invitation,call,host,edit){
       const started=performance.now();
       if(side==='pc')edit('Windows edit '+i);
       else {
-        await phone.write({...phone.data,tasks:phone.data.tasks.map(t=>t.id===local.tasks[0].id?{...t,title:'Phone edit '+i}:t)});
+        await phone.write({...phone.data,tasks:phone.data.tasks.map(t=>t.id===newPhoneTask.id?{...t,title:'Phone edit '+i}:t)});
         phone=await workspace();
       }
       assert.equal((await request({action:'poll'})).action,'snapshot');

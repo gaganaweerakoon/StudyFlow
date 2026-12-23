@@ -1,4 +1,4 @@
-import {capabilities, continuous, request, type Reply, type Request, type Result, type State} from './protocol.ts';
+import {pcInitial, capabilities, continuous, request, type Reply, type Request, type Result, type State} from './protocol.ts';
 
 // One phone request in flight. A native generation can be retried without
 // consuming another sequence number or executing an operation twice.
@@ -63,7 +63,7 @@ export class Session {
       const {result,pcRev,baseline}=await run(q);
       if(!this.valid(clock()))throw Error('Connection interrupted.');
       const reply:Reply={v:2,session:this.id,pc:this.pc,phone:this.phone,seq:q.seq,requestId:q.requestId,
-        phoneRev:q.phoneRev,pcRev,baseline,capabilities,...result};
+        phoneRev:q.phoneRev,pcRev,baseline,capabilities:[...capabilities,pcInitial],...result};
       this.state=result.action==='live'?'live':result.action==='review'||result.action==='pending'?
         'awaiting-review':result.action==='error'?'interrupted':'catching-up';
       this.cached={packet,reply};
