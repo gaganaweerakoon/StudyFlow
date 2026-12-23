@@ -68,7 +68,7 @@ export function PhoneApp() {
     // A blocked localStorage getter can throw before IndexedDB even opens.
     // Route it through the existing retry screen instead of crashing React.
     try {
-      if (window.StudyFlowLan && !localStorage.getItem('phone.welcome')) done('welcome');
+      if ((window.StudyFlowLan || import.meta.env.VITE_PHONE_PREVIEW==='1') && !localStorage.getItem('phone.welcome')) done('welcome');
     } catch {
       fail(true);
       return;
