@@ -19,7 +19,8 @@ import org.json.JSONObject
 class DirectUpdates(private val app: Activity, private val emit: (String, JSONObject) -> Unit) {
     private val busy = AtomicBoolean()
     private val repo = "gaganaweerakoon/StudyFlow"
-    private val asset = "StudyFlow-Android.apk"
+    private val asset = "StudyFlow-Android-Recovery.apk"
+    private val tagPrefix = BuildConfig.DIRECT_UPDATE_TAG_PREFIX
     private data class Candidate(val code: Int, val hash: String, val size: Long)
     @Volatile private var offered: Candidate? = null
 
@@ -77,10 +78,10 @@ class DirectUpdates(private val app: Activity, private val emit: (String, JSONOb
         var best: Candidate? = null
         for (i in 0 until releases.length()) {
             val entry = releases.getJSONObject(i)
-            if (entry.optBoolean("draft")) continue
+            if (entry.optBoolean("draft") || !entry.optBoolean("prerelease")) continue
             val tag = entry.getString("tag_name")
-            if (!tag.matches(Regex("android-v[1-9][0-9]{0,8}"))) continue
-            val code = tag.substringAfter("android-v").toInt()
+            if (!tag.matches(Regex(Regex.escape(tagPrefix) + "[1-9][0-9]{0,8}"))) continue
+            val code = tag.removePrefix(tagPrefix).toInt()
             if (code <= (best?.code ?: BuildConfig.VERSION_CODE)) continue
             val assets = entry.getJSONArray("assets")
             for (j in 0 until assets.length()) {
@@ -108,7 +109,7 @@ class DirectUpdates(private val app: Activity, private val emit: (String, JSONOb
         }
         val dir = File(app.cacheDir,"updates").apply { mkdirs() }
         val file = File(dir,"candidate.apk")
-        val url = URL("https://github.com/$repo/releases/download/android-v${update.code}/$asset")
+        val url = URL("https://github.com/$repo/releases/download/${tagPrefix}${update.code}/$asset")
         require(request(url,update.size,file) == update.hash)
         val next = requireNotNull(manager.getPackageArchiveInfo(file.path,PackageManager.GET_SIGNATURES))
         val current = manager.getPackageInfo(app.packageName,PackageManager.GET_SIGNATURES)

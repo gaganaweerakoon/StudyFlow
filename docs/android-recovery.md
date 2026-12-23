@@ -1,0 +1,9 @@
+# StudyFlow Android Recovery 2.2.2
+
+This separate Android package is based on Windows desktop v2.2.2 source 8232a27c7091b5afd3f1711a0e5846b1ccd8cf11. It is not an in-place upgrade for android-v6. The old app remains installed and its private storage is not touched.
+
+- Recovery package: io.github.gaganaweerakoon.studyflow.directrecovery (Android 8+, build 7).
+- Recovery prerelease tag namespace: android-recovery-vN; asset: StudyFlow-Android-Recovery.apk. Never tag this as android-v7 or attach latest.json. Keep Windows latest and legacy Android untouched.
+- In v6, export a phone JSON backup under Settings → Data & Backup, then restore it under the same section in the new app. Review the restore before accepting; keep the old app and backup until the new workspace has been checked after a restart. Handle active timers and outstanding sync work in v6 first. Android permissions, credentials, device pairing, and pending device sync state are not moved by the portable backup; pair the new app again only after local data has been checked. Never import a real workspace into CI.
+- The android/direct-recovery branch can run the existing manual Android sealed preview workflow with direct=true. First build unsigned without recovery_sign. Approve the isolated android-recovery-signing environment only after reviewing the exact workflow and branch SHA. Signing verifies the pinned certificate and does not publish. No release until the signed exact candidate installs beside v6 and the disposable transfer, restart, and recovery checks pass.
+- Keep the encrypted signing key backup under owner control outside GitHub, separately from its credentials, and rehearse recovery before relying on it. GitHub Actions secrets are not a downloadable backup. Use the same application ID, certificate and update tag namespace for future releases.
