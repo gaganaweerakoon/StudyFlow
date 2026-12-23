@@ -56,7 +56,7 @@ pub async fn local_companion(
                 Ok(Value::Null)
             }
             "receive" => companion.receive_workspace(),
-            "approve" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),
+            "approve" | "reject" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),
             "focus_commands" => companion.drain_focus_commands(),
             "claim_focus_switch" => companion.claim_focus_switch(
                 switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?

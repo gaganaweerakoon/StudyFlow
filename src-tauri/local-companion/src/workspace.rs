@@ -76,11 +76,21 @@ impl Companion {
 
     pub fn workspace(&self, action:&str, payload:Value)->Result<Value,String>{
         let mut state=self.state.lock().map_err(|e|e.to_string())?;
-        if action=="approve" {
-            let Some((phone,expiry,code))=state.exchange.candidate.take() else{return Err("Invitation expired".into())};
-            if Instant::now()>=expiry || payload!=code || state.identity.phone.is_some(){return Err("Check the new invitation".into())}
-            state.identity.phone=Some(phone);
-            if let Err(e)=write_identity(&state.path,&state.identity){state.identity.phone=None;return Err(e)}
+        if action=="approve" || action=="reject" {
+            let Some((_,expiry,code))=state.exchange.candidate.as_ref() else{return Err("Invitation expired".into())};
+            if Instant::now()>=*expiry || payload!=*code || state.identity.phone.as_ref().is_some_and(|phone| phone.workspace) {
+                return Err("Check the new invitation".into());
+            }
+            let (phone, expiry, code) = state.exchange.candidate.take().ok_or("Invitation expired")?;
+            if action == "reject" {
+                return Ok(Value::Null);
+            }
+            let previous = state.identity.phone.replace(phone);
+            if let Err(error) = write_identity(&state.path, &state.identity) {
+                let candidate = std::mem::replace(&mut state.identity.phone, previous);
+                state.exchange.candidate = candidate.map(|phone| (phone, expiry, code));
+                return Err(error);
+            }
             state.invitation=None;
             return Ok(Value::Null)
         }
@@ -127,7 +137,7 @@ impl Server {
         let x=&mut self.exchange;
         if req["action"]=="workspace_claim" {
             if let Some((code,expiry))=self.invitation {
-                if self.identity.phone.is_none() && Instant::now()<expiry && hash(key)==code {
+                if self.identity.phone.as_ref().is_none_or(|phone| !phone.workspace && phone.pending.is_none()) && Instant::now()<expiry && hash(key)==code {
                     let Some(token)=req["token"].as_str().filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())) else{return json!({"error":"Invalid device"})};
                     let name=req["phone"].as_str().unwrap_or("Android").chars().take(48).collect();
                     let digits=format!("{:06}",u32::from_be_bytes(hash(token)[..4].try_into().unwrap())%1000000);
@@ -250,6 +260,62 @@ mod tests {
         assert_eq!(call(&pc,ping)["revoked"],true);
         assert!(pc.with_workspace::<()>(&data,||panic!("revoked commit")).is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn legacy_upgrades_replace_the_pair_only_after_durable_confirmation() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("pairing.json");
+        let pc = Companion::open(path.clone()).unwrap();
+        let legacy = secret();
+        let new_key = secret();
+        {
+            let mut state = pc.state.lock().unwrap();
+            state.identity.phone = Some(Phone {
+                workspace: false, name: "Old calendar phone".into(), token_hash: hash(&legacy),
+                pending: None, scoped_focus_controls: true,
+            });
+            write_identity(&path, &state.identity).unwrap();
+        }
+        let call = |request| pc.state.lock().unwrap().respond(request);
+        let claim = || {
+            let invitation = pc.prepare_invitation(vec!["192.168.0.1".into()], PORT, true).unwrap();
+            assert!(invitation["qr"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
+            let code = secret();
+            let (_, expires) = pc.state.lock().unwrap().invitation.expect("upgrade must create a claimable QR");
+            pc.state.lock().unwrap().invitation = Some((hash(&code), expires));
+            call(json!({"action":"workspace_claim", "key":code, "token":new_key, "phone":"New Android"}))["confirm"].clone()
+        };
+        let status = pc.status().unwrap();
+        assert_eq!(status["workspace"], false);
+        assert_eq!(status["phone"], "Old calendar phone");
+        let confirm = claim();
+        let ping = || call(json!({"action":"workspace_ping", "key":new_key}));
+        assert_eq!(ping()["waiting"], true);
+        assert!(pc.workspace("reject", json!("outdated code")).is_err());
+        assert_eq!(ping()["waiting"], true);
+        pc.workspace("reject", confirm).unwrap();
+        assert_eq!(ping()["revoked"], true);
+        assert_eq!(pc.status().unwrap()["phone"], "Old calendar phone");
+
+        let confirm = claim();
+        let saved_path = dir.join("backup.json");
+        std::fs::rename(&path, &saved_path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(pc.workspace("approve", confirm.clone()).is_err());
+        assert_eq!(pc.status().unwrap()["phone"], "Old calendar phone");
+        assert_eq!(ping()["waiting"], true);
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(&saved_path, &path).unwrap();
+        pc.workspace("approve", confirm).unwrap();
+        assert_eq!(ping()["connected"], true);
+        let reopened = Companion::open(path).unwrap();
+        assert_eq!(reopened.status().unwrap()["phone"], "New Android");
+        assert_eq!(reopened.status().unwrap()["workspace"], true);
+        let request = json!({"action":"workspace_ping", "key":legacy});
+        assert_eq!(reopened.state.lock().unwrap().respond(request)["revoked"], true);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

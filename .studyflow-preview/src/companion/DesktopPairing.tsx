@@ -46,10 +46,10 @@ export function DesktopPairing() {
   }, [qr]);
 
   useEffect(() => {
-    if (link?.phone) setQr(undefined);
-  }, [link?.phone]);
+    if (link?.workspace) setQr(undefined);
+  }, [link?.workspace]);
 
-  async function run(action: 'invite' | 'disconnect' | 'test') {
+  async function run(action: 'invite' | 'disconnect' | 'test' | 'approve' | 'reject') {
     setBusy(true);
     setStatus('');
     try {
@@ -59,6 +59,10 @@ export function DesktopPairing() {
       } else if (action === 'test') {
         const result = await invoke<{ pc: string; addresses: string[]; port: number }>('local_companion', { action });
         setStatus(`${result.pc} is listening on TCP ${result.port}. Local addresses: ${result.addresses.join(', ') || 'none found'}. The phone must be able to reach one of these addresses.`);
+      } else if (action === 'approve' || action === 'reject') {
+        await invoke('local_companion', { action, events: link?.candidate?.code });
+        setQr(undefined);
+        setLink(await invoke<LinkStatus>('local_companion', { action: 'status' }));
       } else {
         setQr(undefined);
         setLink(await invoke<LinkStatus>('local_companion', { action }));
@@ -84,7 +88,7 @@ export function DesktopPairing() {
       {link?.workspace && <SyncStatus/>}
       {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
         <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
-      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button onClick={()=>void invoke('local_companion',{action:'approve',events:link.candidate?.code}).catch(e=>setStatus(String(e)))}>Confirm matching phone</button> <button onClick={()=>void run('disconnect')}>Reject</button></div>}
+      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button disabled={busy} onClick={()=>void run('approve')}>Confirm matching phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
@@ -197,7 +201,7 @@ export function DesktopPairing() {
             className="size-56 max-w-full rounded-lg bg-white p-2 [image-rendering:pixelated]"
           />
           <p className="text-[12px] text-[var(--text-secondary)] max-w-xs">
-            On your phone, tap {link?.phone ? 'Reconnect' : 'Scan QR code'}. This code expires in two minutes.
+            On your phone, tap Scan QR code. This code expires in two minutes.
           </p>
         </div>
       )}

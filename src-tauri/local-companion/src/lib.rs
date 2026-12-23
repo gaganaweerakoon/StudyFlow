@@ -221,8 +221,14 @@ fn write_identity(path: &Path, identity: &Identity) -> Result<(), String> {
     let bytes = serde_json::to_vec(identity).map_err(|error| error.to_string())?;
     #[cfg(windows)]
     let bytes = credential::transform(bytes, true)?;
-    std::fs::write(&temporary, bytes)
-        .and_then(|()| std::fs::rename(&temporary, path))
+    let save = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    };
+    save()
         .map_err(|_| "Could not save the StudyFlow pairing on this PC.".into())
 }
 
@@ -407,14 +413,16 @@ impl Companion {
         let port = self.start(PORT)?;
         TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2))
             .map_err(|_| "StudyFlow could not reach its local listener.")?;
+        self.prepare_invitation(hosts, port, workspace_only)
+    }
+
+    fn prepare_invitation(&self, hosts: Vec<String>, port: u16, workspace_only: bool) -> Result<Value, String> {
         let raw = secret();
         let mut state = self.state.lock().map_err(|error| error.to_string())?;
-        let reconnect = state
-            .identity
-            .phone
-            .as_ref()
-            .is_some_and(|phone| phone.pending.is_none());
-        if !reconnect && state.identity.phone.is_some() {
+        let existing = state.identity.phone.as_ref().filter(|phone| phone.pending.is_none());
+        let upgrading = workspace_only && existing.is_some_and(|phone| !phone.workspace);
+        let reconnect = existing.is_some() && !upgrading;
+        if !reconnect && !upgrading && state.identity.phone.is_some() {
             let previous = state.identity.phone.take();
             if let Err(error) = write_identity(&state.path, &state.identity) {
                 state.identity.phone = previous;
