@@ -50,6 +50,17 @@ export function normalizeTask<T extends { done: boolean; minutes: number; time: 
   return result;
 }
 
+// A calendar edit changes the displayed day. Preserve the original timestamp
+// (including its offset) for every other edit, without converting via local time.
+export function normalizeLog<T extends { date: string; sync?: Record<string, unknown> }>(log: T): T {
+  const stamp = log.sync?.completedAt;
+  if (typeof stamp !== 'string' || stamp.slice(0, 10) === log.date) return log;
+  const result: T = { ...log, sync: { ...log.sync } };
+  delete result.sync!.completedAt;
+  if (!Object.keys(result.sync!).length) delete result.sync;
+  return result;
+}
+
 export function index(raw: string): Index {
   const data = JSON.parse(raw);
   const result: Index = {};
@@ -59,7 +70,7 @@ export function index(raw: string): Index {
       if (typeof row?.id !== 'string' || !row.id) throw Error('Missing stable ID');
       const key = category + '/' + row.id;
       if (result[key]) throw Error('Duplicate ID: ' + key);
-      result[key] = category === 'tasks' ? normalizeTask(row) : row;
+      result[key] = category === 'tasks' ? normalizeTask(row) : category === 'logs' ? normalizeLog(row) : row;
     }
   }
   for (const [id, count] of Object.entries(data.reviews ?? {})) result['reviews/' + id] = { id, count };
@@ -142,7 +153,16 @@ function destructive(old: Item, next: Item) {
   if (prior) {
     for (const [key, value] of Object.entries(prior)) {
       const field = current?.[key];
-      if (field === undefined || field === null) return true;
+      if (field === undefined || field === null) {
+        // These extensions are redundant once the user edits the common
+        // value. A missing extension alone is never proof of such an edit.
+        if (key === 'status' && !old.done && next.done === true) continue;
+        if ((key === 'estimatedMinutes' || key === 'durationHours') &&
+            typeof next.minutes === 'number' && next.minutes !== old.minutes) continue;
+        if (key === 'startHour' && typeof next.time === 'string' && next.time !== old.time) continue;
+        if (key === 'completedAt' && typeof next.date === 'string' && next.date !== old.date) continue;
+        return true;
+      }
       if (Array.isArray(value) && (!Array.isArray(field) || value.length > field.length ||
         value.some(v => v?.id && !field.some(item => item?.id === v.id)))) return true;
     }
