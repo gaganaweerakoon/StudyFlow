@@ -536,8 +536,13 @@ body:has(.phone),
   border-radius: 24px 24px 0 0;
 }
 .phone .phone-sheet::backdrop {
-  background: #15172e66;
-  backdrop-filter: blur(3px);
+  background: rgb(17 22 48 / .46);
+}
+.phone :is(.phone-sheet, .phone-search)[open] {
+  animation: phone-overlay-enter 140ms ease-out;
+}
+@keyframes phone-overlay-enter {
+  from { opacity: .65; transform: translateY(6px); }
 }
 .phone .phone-sheet header {
   display: flex;
@@ -1057,7 +1062,8 @@ body:has(.phone),
 .phone .focus-clock {
   --clock-green: #078c74;
   aspect-ratio: 1;
-  width: min(100%, 15em);
+  width: min(100%, clamp(156px, 27dvh, 260px));
+  container-type: inline-size;
   padding: 7px;
   border-radius: 50%;
   background: conic-gradient(var(--clock-green) var(--focus-angle), var(--border-strong) 0);
@@ -1069,7 +1075,9 @@ body:has(.phone),
   height: 100%;
   border-radius: 50%;
   display: grid;
-  place-content: center;
+  grid-template-rows: 1.65em auto 1.65em;
+  align-content: center;
+  align-items: center;
   justify-items: center;
   gap: 5px;
   background: var(--bg-surface);
@@ -1091,13 +1099,27 @@ body:has(.phone),
   font-size: .76em;
 }
 .phone .focus-clock-face .digits {
+  font-variant-numeric: tabular-nums;
   font-weight: 720;
-  font-size: clamp(1.7em, 11vw, 2.9em);
+  font-size: clamp(1.55em, 4.8dvh, 2.9em);
+  font-size: clamp(1.35em, 19cqi, 2.9em);
   line-height: 1.2;
   letter-spacing: -.035em;
+  white-space: nowrap;
 }
 .phone .focus-clock-face svg {
   color: var(--clock-green);
+}
+.phone .focus-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+.phone .focus-presets button {
+  min-width: 0;
+  padding-inline: 2px;
+  white-space: nowrap;
 }
 .phone .focus-target .row > svg {
   color: var(--primary);
@@ -1128,6 +1150,9 @@ body:has(.phone),
 }
 
 .phone[data-motion=true] * { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+@media (prefers-reduced-motion: reduce) {
+  .phone :is(.phone-sheet, .phone-search)[open] { animation: none; }
+}
 .phone[data-contrast=true] { --text-secondary:var(--text-primary); --text-muted:var(--text-primary) }
 .phone[data-contrast=true] :focus-visible { outline:3px solid currentColor; outline-offset:2px }
 .phone[data-corners=Straight] :is(section,button,input,textarea,select) { border-radius:2px }
@@ -1168,7 +1193,116 @@ body:has(.phone),
 .phone .online-review { max-height:45vh; overflow:auto; padding-inline:10px }
 .phone .online-review :is(pre,p) { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.94em }
 
-.phone .size-options { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0 12px }
+.phone .size-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px 0 12px }
 .phone .size-options button { display:grid; place-content:center; padding:6px 1px; font-size:.84em; min-height:52px }
 .phone .size-options small { color:inherit; font-size:.82em; font-weight:400 }
 .phone .size-options button[aria-pressed=true] { background:var(--primary); color:white }
+
+.phone .phone-search {
+  position: fixed;
+  inset: 8dvh 0 auto;
+  width: min(86vw, 34rem);
+  max-width: none;
+  max-height: min(84dvh, calc(var(--phone-height, 100dvh) - 12dvh));
+  margin: 0 auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 16px 56px #10122942;
+}
+.phone .phone-search::backdrop {
+  background: rgb(17 22 48 / .46);
+}
+.phone .phone-search-pane {
+  display: grid;
+}
+.phone .phone-search header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.phone .phone-search-input {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 8px;
+  color: var(--text-secondary);
+}
+.phone .phone-search-input svg {
+  flex: none;
+}
+.phone .phone-search input {
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  font-size: max(16px, 1em);
+}
+.phone .phone-search header button {
+  border-radius: 50%;
+  background: var(--bg-surface-subtle);
+}
+.phone .phone-search :is([role=status], .phone-search-results) {
+  padding: 8px 12px;
+}
+.phone .phone-search-results {
+  display: grid;
+  gap: 6px;
+}
+
+.phone .medal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.phone .medal-card {
+  align-items: center;
+  justify-content: flex-start;
+  text-align: center;
+  background: linear-gradient(155deg, var(--bg-surface), var(--bg-surface-subtle));
+}
+.phone .medal-card h2 {
+  margin: 0;
+  font-size: 1em;
+}
+.phone .medal-card img {
+  display: block;
+  width: min(100%, 64px);
+  height: auto;
+}
+.phone .medal-card[data-earned=false] img {
+  opacity: .58;
+}
+.phone .medal-card button {
+  width: 100%;
+  margin-top: auto;
+}
+
+.phone .home-greeting {
+  font-size: 1.35em;
+  font-weight: 750;
+  line-height: 1.2;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .home-actions button {
+  width: 48px;
+  padding: 0;
+  box-shadow: var(--shadow-subtle);
+}
+.phone .home-minutes, .phone .home-day strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.phone .home-minutes { font-size: 1.6em; }

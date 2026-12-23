@@ -10,10 +10,12 @@ import type { PdfDocument } from '../../notes/pdf';
 
 export function Paper({
   asset,
+  visible = true,
   ink,
   change,
 }: {
   asset?: Asset;
+  visible?: boolean;
   ink: Stroke[];
   change?: (ink: Stroke[]) => void;
 }) {
@@ -28,17 +30,22 @@ export function Paper({
   const file = asset?.file;
   const [opened, setOpened] = useState<{ file: Blob; doc: PdfDocument }>();
   useEffect(() => {
-    if (!file) return;
+    turn(1);
+    pages(1);
+    scale(1);
+  }, [file]);
+  useEffect(() => {
+    // A reader stays mounted behind its editor. Keep its position, but never
+    // retain a second PDF worker and page buffer behind the active document.
+    setOpened(undefined);
+    if (!file || !visible) return;
     let closed = false;
     let loading: { promise: Promise<PdfDocument>; destroy(): Promise<void> } | undefined;
     const release = () => {
       void loading?.destroy().catch(() => {});
       loading = undefined;
     };
-    setOpened(undefined);
-    turn(1);
-    pages(1);
-    scale(1);
+
     draw(undefined);
     report('Opening PDF…');
     async function open(source: Blob) {
@@ -62,10 +69,10 @@ export function Paper({
       closed = true;
       release();
     };
-  }, [file]);
+  }, [file, visible]);
   useEffect(() => {
     const surface = canvas.current;
-    if (!opened || opened.file !== file || !surface) return;
+    if (!visible || !opened || opened.file !== file || !surface) return;
     let cancelled = false;
     let render: { cancel(): void } | undefined;
     report('Opening PDF…');
@@ -79,7 +86,12 @@ export function Paper({
       size(viewport.width / viewport.height);
       const task = sheet.render({ canvasContext: surface.getContext('2d'), viewport });
       render = task;
-      await task.promise;
+      try {
+        await task.promise;
+      } finally {
+        // PDF.js defers cleanup if another render of this page is pending.
+        (sheet as typeof sheet & { cleanup(): boolean }).cleanup();
+      }
       if (!cancelled) report('');
     }).catch(() => {
       if (!cancelled) report('Cannot display this PDF. Try an unlocked file.');
@@ -89,7 +101,7 @@ export function Paper({
       render?.cancel();
       surface.width = surface.height = 0;
     };
-  }, [file, opened, page]);
+  }, [file, opened, page, visible]);
   const point = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
     const r = e.currentTarget.getBoundingClientRect();
     return [
@@ -190,20 +202,22 @@ export function Paper({
     </>
   );
 }
-function Attachment({ a, edit }: { a: Asset; edit?: (a?: Asset) => void }) {
+function Attachment({ a, edit, visible }: { visible: boolean; a: Asset; edit?: (a?: Asset) => void }) {
   const [url, set] = useState(''),
     [text, read] = useState('');
   useEffect(() => {
+    if (!visible || a.file.type === 'application/pdf') return;
+    let active = true;
     const u = URL.createObjectURL(a.file);
     set(u);
-    if (a.file.type === 'text/plain') void a.file.text().then(read);
-    return () => URL.revokeObjectURL(u);
-  }, [a.file]);
+    if (a.file.type === 'text/plain') void a.file.text().then(value => { if (active) read(value); });
+    return () => { active = false; URL.revokeObjectURL(u); };
+  }, [a.file, visible]);
   return (
     <section>
       <strong>{a.name}</strong>
       {a.file.type === 'application/pdf' ? (
-        <Paper asset={a} ink={a.ink} change={edit ? (ink) => edit({ ...a, ink }) : undefined} />
+        <Paper visible={visible} asset={a} ink={a.ink} change={edit ? (ink) => edit({ ...a, ink }) : undefined} />
       ) : a.file.type === 'text/plain' ? (
         <p className="answer">{text}</p>
       ) : (
@@ -263,8 +277,8 @@ export function Body({ n }: { n: Note }) {
     </article>
   );
 }
-export default function Notes() {
-  const { entry, go, data, save, back } = usePhone();
+export default function Notes({ visible = true }: { visible?: boolean }) {
+  const { entry, go, data, save, commit, back } = usePhone();
   const [q, set] = useState(''),
     [folder, filter] = useState('');
   const [preview, toggle] = useState(false),
@@ -294,7 +308,7 @@ export default function Notes() {
         <Body n={old} />
         {old.ink.length > 0 && <Paper ink={old.ink} />}
         {old.assets.map((a) => (
-          <Attachment key={a.id} a={a} />
+          <Attachment visible={visible} key={a.id} a={a} />
         ))}
         <button
           className="danger"
@@ -387,6 +401,7 @@ export default function Notes() {
         {error && <p role="alert">{error}</p>}
         {n.assets.map((a) => (
           <Attachment
+            visible={visible}
             key={a.id}
             a={a}
             edit={(v) => patch({ assets: v ? put(n.assets, v) : n.assets.filter((x) => x !== a) })}
@@ -394,11 +409,8 @@ export default function Notes() {
         ))}
         <button
           className="danger"
-          onClick={() => {
-            if (confirm('Discard this draft?')) {
-              save({ draft: null });
-              back();
-            }
+          onClick={async () => {
+            if (confirm('Discard this draft?') && await commit(data, { draft: null })) back();
           }}
         >
           Discard draft
@@ -406,12 +418,11 @@ export default function Notes() {
         <div className="save">
           <button
             className="primary"
-            onClick={() => {
-              save({
+            onClick={async () => {
+              if (await commit(data, {
                 notes: put(data.notes, { ...n, title: n.title.trim() || 'Untitled' }),
                 draft: null,
-              });
-              back();
+              })) back();
             }}
           >
             Save note
@@ -437,7 +448,7 @@ export default function Notes() {
         items={data.notes.filter(
           (r) =>
             (!folder || r.folder === folder) &&
-            (r.title + ' ' + r.body).toLowerCase().includes(q.toLowerCase()),
+            (!q || (r.title + ' ' + r.body).toLowerCase().includes(q.toLowerCase())),
         )}
         render={(r) => (
           <button className="link" key={r.id} onClick={() => go('Read', r.id)}>

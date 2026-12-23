@@ -2,16 +2,24 @@ import { load, persist } from './records';
 import {freshJournal,recordChanges,type Journal} from './journal';
 import { initial, schema, type Data, type Note } from './model';
 
-// Metadata and blobs share one commit. A stale handle must never win a race,
-// and a bad snapshot must not make the next app launch unreadable.
-export async function workspace() {
-  const db = await new Promise<IDBDatabase>((ok, fail) => {
+export class PhoneWorkspaceChangedError extends Error {
+  constructor() {
+    super('Phone data changed during sync. Reopen to continue.');
+    this.name = 'PhoneWorkspaceChangedError';
+  }
+}
+
+function openPhone() {
+  return new Promise<IDBDatabase>((ok, fail) => {
     const req = indexedDB.open('studyflow-standalone', 1);
     let blocked = false;
     req.onupgradeneeded = () => req.result.createObjectStore('phone');
     req.onsuccess = () => {
       if (blocked) req.result.close();
-      else ok(req.result);
+      else {
+        req.result.onversionchange = () => req.result.close();
+        ok(req.result);
+      }
     };
     req.onerror = () => fail(req.error);
     req.onblocked = () => {
@@ -19,13 +27,28 @@ export async function workspace() {
       fail(new Error('Phone storage is open in another window.'));
     };
   });
-  db.onversionchange = () => db.close();
+}
+
+// Metadata and blobs share one commit. A stale handle must never win a race,
+// and a bad snapshot must not make the next app launch unreadable.
+export async function workspace() {
+  const db = await openPhone();
 
   let revision = 0;
   let journal:Journal;
   let committed:Data;
+  let onboarded = false;
+  let remoteGeneration = 0;
   let applying:IDBTransaction|undefined;
-  function transaction(next?: Data, nextJournal?:Journal, remote=false, draftOnly=false) {
+  function transaction({
+    next, nextJournal, remote = false, draftOnly = false, finishSetup = false,
+  }: {
+    next?: Data;
+    nextJournal?: Journal;
+    remote?: boolean;
+    draftOnly?: boolean;
+    finishSetup?: boolean;
+  } = {}) {
     return new Promise<Data>((ok, fail) => {
       // Android/WebView can kill the renderer shortly after backgrounding.
       // Prefer disk-durable completion over relaxed write acknowledgements.
@@ -35,13 +58,18 @@ export async function workspace() {
       let value: Data;
       let state:Journal;
       let newRevision: number;
+      let newOnboarded = onboarded;
       let conflict = false;
       let invalid: unknown;
       tx.oncomplete = () => {
-        if(remote)applying=undefined;
+        if (remote) {
+          applying = undefined;
+          remoteGeneration++;
+        }
         journal=state;
         committed=value;
         revision = newRevision;
+        onboarded = newOnboarded;
         ok(value);
       };
       tx.onabort = () => {
@@ -52,6 +80,10 @@ export async function workspace() {
           : 'Phone storage is full or unavailable.'),
       );
       };
+      function abort(error: unknown) {
+        invalid = error;
+        tx.abort();
+      }
       const request = store.get('revision');
       request.onsuccess = () => {
         const saved = request.result;
@@ -65,54 +97,60 @@ export async function workspace() {
           const count = store.count();
           count.onsuccess = () => {
             if (count.result) {
-              invalid = Error('Phone storage is missing its revision.');
-              tx.abort();
+              abort(Error('Phone storage is missing its revision.'));
             } else proceed();
           };
           return;
         }
         if (!Number.isSafeInteger(saved) || saved < 0 || saved === Number.MAX_SAFE_INTEGER) {
-          invalid = Error('Invalid phone storage revision.');
-          tx.abort();
+          abort(Error('Invalid phone storage revision.'));
           return;
         }
         proceed(saved);
       };
       function proceed(saved?: number) {
-        if(draftOnly){
-          state=journal;
-        }else if(nextJournal){
-          state=nextJournal;
-          store.put(state,'sync-v2');
-        }else{
-          const readState=store.get('sync-v2');
-          readState.onsuccess=()=>{
-            state=readState.result??freshJournal();
-            if(!readState.result)store.put(state,'sync-v2');
-          };
-        }
-        if (next || saved === undefined) {
-          try {
+        try {
+          if (!next) {
+            const setup = store.get('onboarded');
+            setup.onsuccess = () => { newOnboarded = setup.result === true; };
+          }
+          if (draftOnly) {
+            state = journal;
+          } else if (nextJournal) {
+            state = nextJournal;
+            store.put(state, 'sync-v2');
+          } else {
+            const readState = store.get('sync-v2');
+            readState.onsuccess = () => {
+              try {
+                state = readState.result ?? freshJournal();
+                if (!readState.result) store.put(state, 'sync-v2');
+              } catch (error) {
+                abort(error);
+              }
+            };
+          }
+          if (next || saved === undefined) {
             value = next ?? initial();
             newRevision = revision + 1;
             if (value !== committed) persist(store, committed, value, draftOnly);
-            store.put(newRevision, 'revision');
-          } catch (error) {
-            invalid = error;
-            tx.abort();
-          }
-        } else {
-          newRevision = saved;
-          load(store, (snapshot, legacy) => {
-            value = snapshot;
-            if (legacy) {
-              persist(store, undefined, snapshot);
-              store.put(++newRevision, 'revision');
+            if (finishSetup) {
+              store.put(true, 'onboarded');
+              newOnboarded = true;
             }
-          }, error => {
-            invalid = error;
-            tx.abort();
-          });
+            store.put(newRevision, 'revision');
+          } else {
+            newRevision = saved;
+            load(store, (snapshot, legacy) => {
+              value = snapshot;
+              if (legacy) {
+                persist(store, undefined, snapshot);
+                store.put(++newRevision, 'revision');
+              }
+            }, abort);
+          }
+        } catch (error) {
+          abort(error);
         }
       }
     });
@@ -132,25 +170,41 @@ export async function workspace() {
     pending=request.catch(()=>{});
     return request;
   }
-  async function write(next: Data, restore=false) {
+  function enqueueLocal(run: () => Promise<Data>) {
+    const expected = remoteGeneration;
+    // An in-flight apply may already be committed when abort is requested.
+    // Recheck after it settles, including when it was queued ahead of this edit.
+    try {
+      applying?.abort();
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'InvalidStateError') throw error;
+    }
+    return enqueue(() => {
+      if (expected !== remoteGeneration) throw new PhoneWorkspaceChangedError();
+      return run();
+    });
+  }
+  async function save(next: Data, restore: boolean, finishSetup: boolean) {
     const snapshot = schema.parse(next);
-    // Abort an in-flight remote replacement if the editor changes its source.
-    // An already committed transaction cannot be aborted, so reject the stale
-    // snapshot instead of overwriting the newer committed records.
-    if(applying)applying.abort();
-    return enqueue(async()=>{
+    return enqueueLocal(async()=>{
       // Claims are device-owned, even when restoring a pre-handoff backup.
       if(committed.lanClaims?.length)
         snapshot.lanClaims=[...new Set([...committed.lanClaims,...(snapshot.lanClaims??[])])];
-      return transaction(snapshot,await recordChanges(journal,committed,snapshot,restore));
+      const nextJournal = await recordChanges(journal, committed, snapshot, restore);
+      return transaction({ next: snapshot, nextJournal, finishSetup });
     });
+  }
+  function write(next: Data, restore = false) {
+    return save(next, restore, false);
+  }
+  function completeSetup(next: Data) {
+    return save(next, false, true);
   }
   // Drafts are local and never generate sync operations. Validate before
   // queuing, then apply to the latest successful commit in queue order.
   async function writeDraft(draft: Data['draft']) {
     const snapshot = schema.shape.draft.parse(draft);
-    if (applying) applying.abort();
-    return enqueue(() => transaction({ ...committed, draft: snapshot }, undefined, false, true));
+    return enqueueLocal(() => transaction({ next: { ...committed, draft: snapshot }, draftOnly: true }));
   }
   // A protocol transition is serialized with ordinary saves. Recheck the
   // durable revision inside the queue, including after an earlier failed write.
@@ -159,10 +213,11 @@ export async function workspace() {
       if(journal.rev!==expected)throw Error('Phone changed. Refresh the review.');
       const state=structuredClone(journal);
       const next=change(state,committed);
-      return transaction(next?schema.parse(next):committed,state,!!next);
+      return transaction({ next: next ? schema.parse(next) : committed, nextJournal: state, remote: !!next });
     });
   }
-  return {data,write,writeDraft,transition,journal:()=>structuredClone(journal)};
+  return {data, get onboarded() { return onboarded; }, completeSetup, write, writeDraft, transition,
+    journal:()=>structuredClone(journal)};
 }
 export function dataUrl(file: Blob) {
   return new Promise<string>((ok, fail) => {
@@ -208,43 +263,71 @@ export function restore(raw: string) {
   return schema.parse(json);
 }
 
-// Separate keys in the existing store keep old workspaces readable without a version upgrade.
-async function recovery<T>(run:(store:IDBObjectStore,done:(v:T)=>void)=>void):Promise<T>{
-  const db=await new Promise<IDBDatabase>((ok,fail)=>{
-    const req=indexedDB.open('studyflow-standalone',1);
-    req.onsuccess=()=>ok(req.result);
-    req.onerror=()=>fail(req.error);
-  });
-  try{
-    return await new Promise<T>((ok,fail)=>{
-      const tx=db.transaction('phone','readwrite',{durability:'strict'});
-      let result:T;
-      tx.oncomplete=()=>ok(result);
-      tx.onabort=()=>fail(tx.error);
-      run(tx.objectStore('phone'),v=>{result=v});
-    });
-  }finally{db.close()}
-}
-const range=()=>IDBKeyRange.bound('copy:','copy;');
-export const copies={
-  list:()=>recovery<number[]>((store,done)=>{
-    const keys=store.getAllKeys(range());
-    keys.onsuccess=()=>done(keys.result.map(k=>Number(String(k).slice(5))).reverse());
-  }),
-  read:async(time:number)=>schema.parse(await recovery<unknown>((store,done)=>{
-    const row=store.get('copy:'+time);
-    row.onsuccess=()=>done(row.result);
-  })),
-  add:(data:Data,automatic=false)=>recovery<number>((store,done)=>{
-    const keys=store.getAllKeys(range());
-    keys.onsuccess=()=>{
-      const last=Number(String(keys.result.at(-1)??'copy:0').slice(5));
-      const time=Math.max(Date.now(),last+1);
-      if(!automatic||time-last>=900000){
-        store.put(data,'copy:'+time);
-        for(const key of keys.result.slice(0,-7))store.delete(key);
+type OnSuccess = <Value>(request: IDBRequest<Value>, receive: (value: Value) => void) => void;
+
+// Recovery copies use separate keys in the existing store.
+async function recovery<T>(
+  mode: 'readonly' | 'readwrite',
+  run: (store: IDBObjectStore, onSuccess: OnSuccess, done: (value: T) => void) => void,
+): Promise<T> {
+  const db = await openPhone();
+  try {
+    return await new Promise<T>((ok, fail) => {
+      const tx = mode === 'readonly'
+        ? db.transaction('phone')
+        : db.transaction('phone', mode, { durability: 'strict' });
+      let result: T;
+      let error: unknown;
+      tx.oncomplete = () => ok(result);
+      tx.onabort = () => fail(error ?? tx.error ?? Error('Phone recovery storage is unavailable.'));
+      function attempt(operation: () => void) {
+        try {
+          operation();
+        } catch (cause) {
+          error = cause;
+          tx.abort();
+        }
       }
-      done(time);
-    };
+      const onSuccess: OnSuccess = (request, receive) => {
+        request.onsuccess = () => attempt(() => receive(request.result));
+      };
+      attempt(() => run(tx.objectStore('phone'), onSuccess, value => { result = value; }));
+    });
+  } finally {
+    db.close();
+  }
+}
+const copyRange = () => IDBKeyRange.bound('copy:', 'copy;', true, true);
+function copyTimes(keys: IDBValidKey[]) {
+  const times = [];
+  for (const key of keys) {
+    const time = Number(String(key).slice(5));
+    if (Number.isSafeInteger(time) && time >= 0 && key === 'copy:' + time) times.push(time);
+  }
+  return times.sort((a, b) => b - a);
+}
+export const copies = {
+  list: () => recovery<number[]>('readonly', (store, onSuccess, done) => {
+    onSuccess(store.getAllKeys(copyRange()), keys => done(copyTimes(keys)));
+  }),
+  read: async (time: number) => schema.parse(await recovery<unknown>('readonly', (store, onSuccess, done) => {
+    onSuccess(store.get('copy:' + time), done);
+  })),
+  add: (data: Data, automatic = false) => recovery<number>('readwrite', (store, onSuccess, done) => {
+    onSuccess(store.get('revision'), revision => {
+      if (revision === undefined) throw Error('Open phone storage before saving a recovery copy.');
+      onSuccess(store.getAllKeys(copyRange()), keys => {
+        const times = copyTimes(keys);
+        const last = times[0];
+        const time = Math.max(Date.now(), (last ?? 0) + 1);
+        if (automatic && last !== undefined && time - last < 15 * 60 * 1000) {
+          done(last);
+          return;
+        }
+        for (const old of times.slice(7)) store.delete('copy:' + old);
+        store.put(data, 'copy:' + time);
+        done(time);
+      });
+    });
   }),
 };

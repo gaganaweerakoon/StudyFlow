@@ -9,13 +9,13 @@ function FocusDial({ value, status, fraction = 1, end }: { value: string; status
       <div className="focus-clock-face">
         <small><Timer size={15} />{status}</small>
         <span className="digits" aria-label={status + ': ' + value}>{value}</span>
-        {end && <small>Ends at <strong>{end}</strong></small>}
+        <small aria-hidden={!end}>{end && <>Ends at <strong>{end}</strong></>}</small>
       </div>
     </div>
   );
 }
 export function Focus() {
-  const { data, now, save, start, go } = usePhone();
+  const { data, now, save, commit, start, go } = usePhone();
   const [task, set] = useState(() => ({...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}));
   const [complete, mark] = useState(false);
   const t = data.timer;
@@ -30,7 +30,7 @@ export function Focus() {
   const end = t?.mode === 'paused' || left <= 0 ? '' : new Date(now + left).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <>
-      {!t&&data.logs.filter(l=>l.handoff?.to==='android'&&!data.lanClaims?.includes(l.id)&&!data.logs.some(row=>row.id==='handoff:'+l.id)).map(l=><button key={l.id} onClick={()=>save(takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
+      {!t&&data.logs.filter(l=>l.handoff?.to==='android'&&!data.lanClaims?.includes(l.id)&&!data.logs.some(row=>row.id==='handoff:'+l.id)).map(l=><button key={l.id} onClick={()=>void commit(data,takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
       <button type="button" className="focus-settings"  onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
       {t ? (
         <section className="center focus-card">
@@ -80,7 +80,7 @@ export function Focus() {
             Finish & save
           </button>
           {data.lan && !rest && left>0 && <button disabled={ms<1000} onClick={()=>{
-            if(confirm('Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?'))save(finish(data,t.id,Date.now(),false,true));
+            if(confirm('Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?'))void commit(data,finish(data,t.id,Date.now(),false,true));
           }}>Finish here and hand off to Windows</button>}
           <button
             className="plain danger"
@@ -104,6 +104,19 @@ export function Focus() {
           <section className="center focus-card">
             <FocusDial value={clock(task.minutes * 60000)} status="Time remaining" />
             <h2>{task.title === 'Focus' ? 'General focus' : task.title || 'General focus'}</h2>
+            <div className="focus-presets" role="group" aria-label="Focus duration presets">
+              {[15, 25, 45, 60].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-label={n + ' minutes'}
+                  aria-pressed={n === task.minutes}
+                  onClick={() => set({ ...task, minutes: n })}
+                >
+                  {n}m
+                </button>
+              ))}
+            </div>
             <button className="primary"><Play size={18} />Start focus</button>
           </section>
           <section className="focus-inputs">
@@ -117,19 +130,6 @@ export function Focus() {
             />
           </label>
           <SubjectSelect value={task.subject} onChange={(subject) => set({ ...task, subject })} />
-          <div className="row">
-            {[15, 25, 45, 60].map((n) => (
-              <button
-                key={n}
-                type="button"
-                className="grow"
-                aria-pressed={n === task.minutes}
-                onClick={() => set({ ...task, minutes: n })}
-              >
-                {n}m
-              </button>
-            ))}
-          </div>
           <label>
             Minutes
             <input
@@ -336,33 +336,46 @@ export function Analytics() {
 export function Achievements() {
   const { data: d,save } = usePhone();
   const [earnedOnly,filter]=useState(false);
-  const badges: [string, number, number][] = [
-    ['First session', d.logs.length, 1],
-    ['Five study days', new Set(d.logs.map((l) => l.date)).size, 5],
-    ['One hour focused', Math.floor(d.logs.reduce((n, l) => n + l.ms, 0) / 60000), 60],
-    ['Ten tasks done', d.tasks.filter((t) => t.done).length, 10],
-    ['Twenty reviews', Object.values(d.reviews).reduce((n, x) => n + x, 0), 20],
-    ['First practice test', d.attempts.length, 1],
-    ['Syllabus explorer',d.subjects.flatMap(s=>s.topics).filter(t=>t.done).length,10],
-    ['Note keeper',d.notes.length,10],
-    ['Deck builder',d.cards.length,20],
-    ['Goal finisher',d.goals.filter(g=>g.milestones.length&&g.milestones.every(m=>m.done)).length,1],
-    ['Exam ready',d.attempts.filter(t=>t.questions.length===t.score).length,3],
+  const badges: [string, number, number, string][] = [
+    ['First session', d.logs.length, 1, 'deep_focus_craft_t1'],
+    ['Five study days', new Set(d.logs.map((l) => l.date)).size, 5, 'sustainable_rhythm_t1'],
+    ['One hour focused', Math.floor(d.logs.reduce((n, l) => n + l.ms, 0) / 60000), 60, 'deep_focus_craft_t2'],
+    ['Ten tasks done', d.tasks.filter((t) => t.done).length, 10, 'meaningful_delivery_t1'],
+    ['Twenty reviews', Object.values(d.reviews).reduce((n, x) => n + x, 0), 20, 'personal_calibration_t1'],
+    ['First practice test', d.attempts.length, 1, 'personal_calibration_t2'],
+    ['Syllabus explorer', d.subjects.flatMap((s) => s.topics).filter((t) => t.done).length, 10, 'long_horizon_t1'],
+    ['Note keeper', d.notes.length, 10, 'long_horizon_t2'],
+    ['Deck builder', d.cards.length, 20, 'planning_accuracy_t1'],
+    ['Goal finisher', d.goals.filter((g) => g.milestones.length && g.milestones.every((m) => m.done)).length, 1, 'meaningful_delivery_t2'],
+    ['Exam ready', d.attempts.filter((t) => t.questions.length === t.score).length, 3, 'planning_accuracy_t2'],
   ];
+  const earned = badges.filter(([, count, goal]) => count >= goal);
+  const visible = earnedOnly ? earned : badges;
   return (
     <>
-      <div className="row"><button aria-pressed={!earnedOnly} onClick={()=>filter(false)}>Collection</button><button aria-pressed={earnedOnly} onClick={()=>filter(true)}>Earned · {badges.filter(([,n,g])=>n>=g).length}</button></div>
-      {badges.filter(([,n,g])=>!earnedOnly||n>=g).map(([title, n, goal]) => (
-        <section key={title}>
-          <h2 className="row">
-            <Award />
-            {title}
-          </h2>
-          <progress value={n} max={goal} />
-          <small>{n >= goal ? 'Earned' : n + ' / ' + goal}</small>
-          {n>=goal&&<button onClick={()=>save({pinnedBadge:d.pinnedBadge===title?'':title})}>{d.pinnedBadge===title?'Unpin':'Pin to Home'}</button>}
-        </section>
-      ))}
+      <div className="row">
+        <button aria-pressed={!earnedOnly} onClick={() => filter(false)}>Collection</button>
+        <button aria-pressed={earnedOnly} onClick={() => filter(true)}>Earned · {earned.length}</button>
+      </div>
+      {visible.length === 0 ? <Empty>No medals earned yet.</Empty> :
+        <div className="medal-grid">
+          {visible.map(([title, count, goal, art]) => {
+            const achieved = count >= goal;
+            const pinned = d.pinnedBadge === title;
+            const artwork = import.meta.env.BASE_URL + 'achievements/medal_' + art;
+            return (
+              <section key={title} className="medal-card" data-earned={achieved}>
+                <img src={artwork + '_64.webp'} srcSet={artwork + '_128.webp 2x'}
+                  alt="" width={64} height={64} loading="lazy" decoding="async" />
+                <h2>{title}</h2>
+                <progress value={Math.min(count, goal)} max={goal} aria-label={title + ' progress'} />
+                <small>{achieved ? 'Earned' : count + ' / ' + goal}</small>
+                {achieved && <button aria-label={(pinned ? 'Unpin ' : 'Pin to Home: ') + title}
+                  onClick={() => save({ pinnedBadge: pinned ? '' : title })}>{pinned ? 'Unpin' : 'Pin to Home'}</button>}
+              </section>
+            );
+          })}
+        </div>}
     </>
   );
 }

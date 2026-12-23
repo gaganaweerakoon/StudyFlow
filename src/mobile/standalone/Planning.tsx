@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -13,6 +13,9 @@ import {
   Timer,
   BookOpen,
   ArrowRight,
+  Bell,
+  Palette,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { dateAt, shift, pretty, today, freshTask, put, repeat, id, duration, type Task } from './model';
 import { localDate } from '../phonePlan';
@@ -38,6 +41,7 @@ function ordered(rows: Task[]) {
 }
 function TaskRow({ t }: { t: Task }) {
   const { data, go, start, save } = usePhone();
+  const dateLabel = useMemo(() => pretty(t.date), [t.date]);
   return (
     <div className="task row">
       <button
@@ -50,7 +54,7 @@ function TaskRow({ t }: { t: Task }) {
       <button className="plain grow" aria-label={'Edit ' + t.title} onClick={() => go('Task', t.id)}>
         <span style={{ textDecoration: t.done ? 'line-through' : '' }}>{t.title}</span>
         <small>
-          {pretty(t.date)}
+          {dateLabel}
           {t.time && ' · ' + t.time} · {t.minutes} min {t.priority === 'High' ? '· High' : ''}
         </small>
         <SubjectName value={t.subject} />
@@ -67,8 +71,8 @@ const renderTask = (t: Task) => <TaskRow key={t.id} t={t} />;
 export function Today() {
   const { data, go, start, now } = usePhone();
   const [progress, showProgress] = useState(false);
+  const rows = useMemo(() => ordered(data.tasks), [data.tasks]);
   const day = today(),
-    rows = ordered(data.tasks),
     open = rows.filter((t) => !t.done);
   const current = open.find(
     (t) =>
@@ -93,7 +97,12 @@ export function Today() {
   return (
     <>
       {data.pinnedBadge && <small>★ {data.pinnedBadge}</small>}
-      {data.preferences?.name && <h2>Welcome, {data.preferences.name}</h2>}
+      <div className="row home-actions">
+        <button aria-label="General settings" onClick={() => go('Settings')}><SlidersHorizontal size={18} /></button>
+        <span className="grow" />
+        <button aria-label="Appearance" onClick={() => go('Settings', 'appearance')}><Palette size={18} /></button>
+        <button aria-label="Notifications" onClick={() => go('Settings', 'notifications')}><Bell size={18} /></button>
+      </div>
       {data.preferences?.streak && <small>Focus streak · {streak} days</small>}
       <section className="home-day"  aria-label="Today at a glance">
         <button onClick={() => go('Focus')}><Timer /><span>Focus today</span><strong>{Math.floor(focusedMinutes / 60)}h {focusedMinutes % 60}m</strong></button>
@@ -117,6 +126,14 @@ export function Today() {
         </>
       ) : (
         <>
+          <section className="home-schedule">
+            <header className="row">
+              <CalendarDays size={18} />
+              <div className="grow"><h2>Schedule</h2><small>{blocksLeft} {blocksLeft === 1 ? 'session' : 'sessions'} remaining</small></div>
+              <button onClick={() => go('Plan')}>Full planner <ChevronRight size={16} /></button>
+            </header>
+            <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
+          </section>
           <section className="home-focus">
             <span className="eyebrow">
               <Timer size={17} />
@@ -139,7 +156,7 @@ export function Today() {
                 </span>
               </>
             ) : (
-              !timer && <span>Start with a {data.preferences?.quickMinutes??25} minute session.</span>
+              !timer && <strong className="home-minutes">{data.preferences?.quickMinutes ?? 25}:00</strong>
             )}
             <button onClick={() => (timer ? go('Focus') : start(top || {...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}, !top))}>
               <Play size={18} />
@@ -168,14 +185,6 @@ export function Today() {
               Planner
             </button>
           </div>
-          <section className="home-schedule">
-            <header className="row">
-              <CalendarDays size={18} />
-              <div className="grow"><h2>Schedule</h2><small>{blocksLeft} {blocksLeft === 1 ? 'session' : 'sessions'} remaining</small></div>
-              <button onClick={() => go('Plan')}>Full planner <ChevronRight size={16} /></button>
-            </header>
-            <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
-          </section>
           {open.some((t) => t.date && t.date < day) && (
             <>
               <h2>Overdue</h2>
@@ -287,6 +296,14 @@ export function Tasks() {
   const [filter, set] = useState('Open'),
     [q, search] = useState(''),
     [subject, choose] = useState('');
+  const rows = useMemo(() => {
+    const query = q.toLowerCase();
+    return ordered(data.tasks.filter((task) =>
+      (filter === 'All' || task.done === (filter === 'Done')) &&
+      (!subject || task.subject === subject) &&
+      (!query || task.title.toLowerCase().includes(query)),
+    ));
+  }, [data.tasks, filter, subject, q]);
   return (
     <>
       <button className="primary" onClick={() => go('Task')}>
@@ -308,18 +325,7 @@ export function Tasks() {
           </button>
         ))}
       </div>
-      <List
-        items={ordered(
-          data.tasks.filter(
-            (t) =>
-              (filter === 'All' || t.done === (filter === 'Done')) &&
-              (!subject || t.subject === subject) &&
-              t.title.toLowerCase().includes(q.toLowerCase()),
-          ),
-        )}
-        render={renderTask}
-        empty="No matching tasks."
-      />
+      <List items={rows} render={renderTask} empty="No matching tasks." />
     </>
   );
 }
@@ -464,8 +470,8 @@ export function Collections() {
       {items.map((v) => {
         const topics = 'topics' in v ? v.topics : 'milestones' in v ? v.milestones : [];
         const tasks = data.tasks.filter((t) => (subject ? t.subject : t.goal) === v.id);
-        const all = [...topics, ...tasks],
-          done = all.filter((c) => c.done).length;
+        const total = topics.length + tasks.length;
+        const done = topics.filter((c) => c.done).length + tasks.filter((t) => t.done).length;
         return (
           <section key={v.id}>
             <h2>
@@ -483,28 +489,34 @@ export function Collections() {
             ) : (
               <>
                 {'deadline' in v && <small>Due {pretty(v.deadline)}</small>}
-                <progress max={all.length || 1} value={done} />
+                <progress max={total || 1} value={done} />
                 <small>
-                  {done} of {all.length} complete
+                  {done} of {total} complete
                 </small>
                 <CollectionDetails subject={subject}>
-                  {topics.map((c) => (
-                    <button
-                      className="wide"
-                      aria-pressed={c.done}
-                      key={c.id}
-                      onClick={() =>
-                        'topics' in v
-                          ? save({ subjects: put(data.subjects, { ...v, topics: putCheck(topics, c) }) })
-                          : save({ goals: put(data.goals, { ...v, milestones: putCheck(topics, c) }) })
-                      }
-                    >
-                      {c.done ? <Check /> : <Circle />}
-                      {c.title}
-                      {subject && (c.unit || c.chapter || c.confidence) && <small>{[c.unit,c.chapter,c.confidence&&('Confidence '+c.confidence+'/5')].filter(Boolean).join(' · ')}</small>}
-                    </button>
-                  ))}
-                  {!all.length && (
+                  {topics.length > 0 && (
+                    <List
+                      items={topics}
+                      moreLabel={subject ? 'Show more topics' : 'Show more milestones'}
+                      render={(c) => (
+                        <button
+                          className="wide"
+                          aria-pressed={c.done}
+                          key={c.id}
+                          onClick={() =>
+                            'topics' in v
+                              ? save({ subjects: put(data.subjects, { ...v, topics: putCheck(topics, c) }) })
+                              : save({ goals: put(data.goals, { ...v, milestones: putCheck(topics, c) }) })
+                          }
+                        >
+                          {c.done ? <Check /> : <Circle />}
+                          {c.title}
+                          {subject && (c.unit || c.chapter || c.confidence) && <small>{[c.unit,c.chapter,c.confidence&&('Confidence '+c.confidence+'/5')].filter(Boolean).join(' · ')}</small>}
+                        </button>
+                      )}
+                    />
+                  )}
+                  {!total && (
                     <Empty>Edit to add {subject ? 'syllabus topics' : 'milestones'}.</Empty>
                   )}
                   {tasks.length > 0 && <List items={tasks} render={renderTask} />}

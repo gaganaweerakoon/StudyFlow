@@ -5,7 +5,7 @@ import {usePhone} from './shared';
 import {copies,dataUrl} from './storage';
 
 export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string)=>void}) {
-  const {data,save}=usePhone();
+  const {data,save,commit}=usePhone();
   const prefs=data.preferences??defaults;
   const [list,set]=useState<number[]>([]);
   const [selected,select]=useState<ResetGroup[]>([]);
@@ -32,7 +32,10 @@ export function Recovery({review,report}:{review:(d:Data)=>void;report:(s:string
         report('Records changed while backing up. Review the counts and try again.');
         return;
       }
-      save({...resetSelected(data,selected),lan:undefined},true);
+      if (!await commit(data, {...resetSelected(data,selected),lan:undefined}, true)) {
+        report('Reset cancelled. A recovery copy is available.');
+        return;
+      }
       select([]);
       report('Removed the selected records. A recovery copy is available.');
     }catch{failed()}finally{setClearing(false)}
