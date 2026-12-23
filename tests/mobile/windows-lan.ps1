@@ -48,13 +48,27 @@ if ($boot -ne '1') {
   adb shell getprop init.svc.surfaceflinger
   throw 'Android did not boot in the Windows VM'
 }
-adb shell input keyevent 82
-adb install phone/StudyFlow-Mobile-debug.apk
-if ($LASTEXITCODE -ne 0) { throw 'Phone install failed' }
-adb shell am start -W -n io.github.gaganaweerakoon.studyflow.mobilepreview4/io.github.gaganaweerakoon.studyflow.MainActivity
-Start-Sleep 12
-$phonePid=(adb shell pidof io.github.gaganaweerakoon.studyflow.mobilepreview4).Trim()
-adb forward tcp:9223 "localabstract:webview_devtools_remote_$phonePid"
-if ($panel -ne 0) { throw 'Windows WebView unavailable' }
-node tests/mobile/paired.mjs pair
-if ($LASTEXITCODE -ne 0) { throw 'Native pair check failed' }
+$env:STUDYFLOW_QA_EMULATOR_PID=[string]$emu.Id
+$env:STUDYFLOW_QA_INITIAL_PHONE_PID=''
+$nativePassed=$false
+try {
+  adb shell input keyevent 82
+  adb install phone/StudyFlow-Mobile-debug.apk
+  if ($LASTEXITCODE -ne 0) { throw 'Phone install failed' }
+  adb shell am start -W -n io.github.gaganaweerakoon.studyflow.mobilepreview4/io.github.gaganaweerakoon.studyflow.MainActivity
+  if ($LASTEXITCODE -ne 0) { throw 'Android activity did not launch' }
+  Start-Sleep 12
+  $phonePid=((adb shell pidof io.github.gaganaweerakoon.studyflow.mobilepreview4) -join ' ').Trim()
+  if ($LASTEXITCODE -ne 0 -or $phonePid -notmatch '^\d+$') { throw 'Android app process unavailable' }
+  $env:STUDYFLOW_QA_INITIAL_PHONE_PID=$phonePid
+  adb forward tcp:9223 "localabstract:webview_devtools_remote_$phonePid"
+  if ($LASTEXITCODE -ne 0) { throw 'Android WebView forwarding failed' }
+  node tests/mobile/paired.mjs pair
+  if ($LASTEXITCODE -ne 0) { throw 'Native pair check failed' }
+  $nativePassed=$true
+} finally {
+  if (!$nativePassed) {
+    try { node tests/mobile/native-failure.mjs }
+    catch { Write-Host 'Native Android failure diagnostics unavailable' }
+  }
+}
