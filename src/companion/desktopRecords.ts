@@ -398,6 +398,12 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
     next = await marks(records);
   const changed = (k: keyof Records, id: string) => old[k + '/' + id] !== next[k + '/' + id];
   const d = decodeRecords(await encodeRecords(records));
+  const timer = w.focusClock?.timer;
+  if (timer && (timer.running || timer.startedAtMs !== undefined || timer.elapsedSeconds > 0 ||
+      timer.pausedFocus || timer.completionModalOpen || timer.phase === 'break' ||
+      timer.runId?.startsWith('handoff:') || timer.mobileRunId) &&
+      d.logs.some((log) => (log.id === timer.runId || log.id === timer.mobileRunId) && changed('logs', log.id)))
+    throw Error('Finish the current Windows timer before importing its history.');
   const out = { ...w, cardReviews: d.reviews, removedOccurrences: d.removedOccurrences ?? [] };
   function adapt<T extends { id: string }, U extends { id: string }>(
     k: keyof Records,
@@ -564,21 +570,24 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
     subjectId: v.subject,
   }));
   out.flashcards = d.cards;
-  out.focusHistory = adapt('logs', d.logs, w.focusHistory, (l, p) => ({
-    mode: 'Custom',
-    source: 'phone',
-    ...p,
-    ...metadata('log', l),
-    id: l.id,
-    handoff: l.handoff,
-    taskTitle: l.title,
-    taskId: l.task,
-    subjectId: l.subject,
-    durationMinutes: l.ms / 60000,
-    completedAt:
-      metadata('log', l).completedAt ?? (p && day(p.completedAt) === l.date ? p.completedAt : l.date),
-    qualityRating: l.rating,
-  }));
+  out.focusHistory = adapt('logs', d.logs, w.focusHistory, (l, p) => {
+    const meta = metadata('log', l);
+    const instant = meta.completedAt ?? p?.completedAt;
+    return {
+      mode: 'Custom',
+      source: 'phone',
+      ...p,
+      ...meta,
+      id: l.id,
+      handoff: l.handoff,
+      taskTitle: l.title,
+      taskId: l.task,
+      subjectId: l.subject,
+      durationMinutes: l.ms / 60000,
+      completedAt: instant && day(instant) === l.date ? instant : l.date,
+      qualityRating: l.rating,
+    };
+  });
   const wire = JSON.parse(await encodeRecords(d));
   out.notes = adapt('notes', d.notes, w.notes, (n, p) => {
     const assets: WireAsset[] = wire.notes.find((v: NoteItem) => v.id === n.id).assets;
