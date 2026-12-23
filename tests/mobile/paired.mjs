@@ -60,9 +60,12 @@ function windows(action,input=''){
     adb('cmd','connectivity','airplane-mode','enable');adb('svc','wifi','disable');
     await phone.click('Tasks');await phone.click('Edit Native LAN record');
     await fill('Offline rename');await phone.click('Save task');
+    await phone.click('Add task');await fill('Independent offline change');await phone.click('Save task');
     windows('delete');
     adb('cmd','connectivity','airplane-mode','disable');adb('svc','wifi','enable');
     await phone.wait("document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Offline rename')",'edit versus deletion');
+    windows('safe-row');
+    console.log('Independent offline task committed before the edit/delete conflict was approved');
     await phone.shot('conflict');
     await confirmReview(phone,'pc');
     await phone.click('Tasks');

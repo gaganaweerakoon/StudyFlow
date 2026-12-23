@@ -1,4 +1,4 @@
-import { validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
+import { safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
 import { canonical, differences, index, serialize, type Index } from './reconciliation';
 
 export type Commit = { tx: string; raw: string; phoneRev: number; ancestor: Index; pending: string[] };
@@ -34,6 +34,7 @@ type Prepared = { commit: Commit; pc: string; review: Review };
 export class Coordinator {
   journal: Journal;
   private live = false;
+  private canReconnectSafely = false;
   private seenRev = -1;
   private expectedSnapshot = false;
   private review?: Review;
@@ -115,6 +116,7 @@ export class Coordinator {
     if (state.phone && state.phone !== q.phone) throw Error('Different paired workspace.');
     if (q.action === 'hello') {
       this.originalBaseline = q.baseline;
+      this.canReconnectSafely = q.capabilities?.includes(safeReconnect) === true;
       if (state.committed) {
         const c = state.committed;
         if (q.receipt === c.tx && q.baseline === c.tx) await this.acknowledge(io, c, q.phoneRev);
@@ -194,8 +196,7 @@ export class Coordinator {
       if (this.live) return { action: 'live' };
       return this.snapshot();
     }
-    if (q.action === 'snapshot' && !this.expectedSnapshot) throw Error('Unexpected packet.');
-    if (q.action !== 'snapshot') throw Error('Unexpected packet.');
+    if (q.action !== 'snapshot' || !this.expectedSnapshot) throw Error('Unexpected packet.');
     this.expectedSnapshot = false;
     const pc = await this.read(io);
     const known = !!state.baseline && state.baseline === q.baseline;
@@ -224,29 +225,33 @@ export class Coordinator {
       this.live = true;
       return { action: 'live' };
     }
-    const choices: Choices = {};
-    for (const row of diff.plan.rows) {
-      if (!row.options.length || row.kind === 'unsupported') continue;
-      if (!known) {
-        // Initial import after QR pairing: Windows populates the phone automatically.
-        choices[row.id] = row.options.includes('pc') ? 'pc' : row.options[0];
-      } else if (diff.auto[row.id]) {
-        choices[row.id] = diff.auto[row.id];
-      } else if (row.source && row.options.includes(row.source)) {
-        choices[row.id] = row.source;
-      } else if (row.options.includes('merge')) {
-        choices[row.id] = 'merge';
-      } else if (row.options.includes('pc')) {
-        choices[row.id] = 'pc';
-      } else {
-        choices[row.id] = row.options[0];
+    if (known && state.ancestor && (this.live || this.canReconnectSafely)) {
+      const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
+      const reconnect = !this.live;
+      // An older phone cannot validate an automatic write after a reconnect.
+      // On reconnect, only take one-sided edits: merged fields wait until a
+      // live session or explicit review. Never take a row already in Review.
+      // A legacy phone can accept ordinary live edits, but keep mixed batches
+      // on the review path unless both peers understand this policy.
+      const choices = Object.fromEntries(Object.entries(diff.auto)
+        .filter(([key, choice]) => !held.has(key) && (!reconnect || choice !== 'merge'))) as Choices;
+      const count = Object.keys(choices).length;
+      if (count && (this.canReconnectSafely || count === diff.plan.rows.length)) {
+        let complete = true;
+        try { diff.apply(choices); } catch { complete = false; }
+        // A safe row might depend on a deferred record. Keep that whole batch
+        // visible for review rather than partially changing its links.
+        if (complete) {
+          const result = await this.prepare(review, choices, false, io);
+          if (reconnect && result.action === 'prepare') return { ...result, reconnectSafe: true };
+          return result;
+        }
       }
     }
-    if (Object.keys(choices).length) {
-      return this.prepare(review, choices, false, io);
-    }
-    this.live = true;
-    return { action: 'live' };
+    this.live = false;
+    await this.save(io, { ...state, phone: q.phone, review: diff.plan });
+    this.review = review;
+    return { action: 'review', plan: diff.plan };
   }
   private preparedAtCommit?: number;
 }

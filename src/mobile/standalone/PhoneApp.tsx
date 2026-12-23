@@ -1,5 +1,6 @@
 import { watchClock } from './clock';
 import { Welcome } from './Welcome';
+import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
@@ -412,6 +413,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {replacementError && <div className="save-warning" role="alert">{replacementError}
         <button onClick={() => setReplacementError('')}>Dismiss</button>
       </div>}
+      {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
+        peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
+        busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}

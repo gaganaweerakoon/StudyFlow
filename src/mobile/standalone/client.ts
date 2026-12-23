@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {transfer} from './transfer';
+import {safeReconnect} from '../../companion/protocol';
 
 export const capabilities=['review','receipts','tombstones'];
 const id=z.string().min(1).max(256);
@@ -23,7 +24,7 @@ const response=z.discriminatedUnion('action',[
   header.extend({action:z.literal('snapshot'),assets:z.array(id).optional()}),
   header.extend({action:z.enum(['live','pending'])}),
   header.extend({action:z.literal('review'),plan}),
-  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice)}),
+  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice),reconnectSafe:z.literal(true).optional()}),
   header.extend({action:z.literal('commit'),tx:id,raw:z.string()}),
   header.extend({action:z.literal('error'),error:z.string()}),
 ]);
@@ -49,7 +50,7 @@ export class Client {
     try{
       const packet={...action,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
-        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1']}:{})};
+        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect]}:{})};
       const parsed=response.safeParse(await transfer(packet,this.request,this.signal));
       if(!parsed.success)throw Error('Incompatible Windows client. Update both devices.');
       const r=parsed.data;

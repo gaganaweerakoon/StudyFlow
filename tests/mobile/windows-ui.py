@@ -74,6 +74,14 @@ elif action=='delete':
     click('Delete task')
     click('Confirm deletion')
     snap('windows-deletion')
+elif action=='safe-row':
+    import sqlite3
+    db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
+    with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
+        data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
+    titles=[item['title'] for item in data['tasks']]
+    assert titles.count('Independent offline change')==1
+    assert 'Offline rename' not in titles and 'Native LAN record' not in titles
 elif action=='file':
     import sqlite3,base64
     db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
