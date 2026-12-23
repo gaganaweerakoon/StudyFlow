@@ -119,16 +119,21 @@ export function Settings() {
           ))}
         </select>
       </label>
-      <label>
-        Text size
-        <select value={data.scale} onChange={(e) => save({ scale: +e.target.value })}>
-          {[...new Set([.9,.95,1,1.05,1.1,1.15,1.2,1.25,1.3,1.5,data.scale])].map((s) => (
-            <option value={s} key={s}>
-              {Math.round(s * 100)}%
-            </option>
-          ))}
-        </select>
-      </label>
+      <div role="group" aria-label="UI size">
+        <h3>UI size</h3>
+        <div className="size-options">
+          {([['Small', .9], ['Medium', 1], ['Large', 1.1]] as const).map(([label, scale]) =>
+            <button key={label} aria-pressed={data.scale === scale} onClick={() => save({ scale })}>
+              {label}{scale === 1 && <small>Default</small>}
+            </button>)}
+        </div>
+        <label>Text size
+          <select value={data.scale} onChange={e => save({scale: Number(e.target.value)})}>
+            {[...new Set([.9,.95,1,1.05,1.1,1.15,1.2,1.25,1.3,1.5,data.scale])].map(s =>
+              <option key={s} value={s}>{Math.round(s * 100)}%</option>)}
+          </select>
+        </label>
+      </div>
       <Preferences group="Appearance"/>
       </>}
       {tab===2 && <>

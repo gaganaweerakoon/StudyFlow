@@ -1167,3 +1167,8 @@ body:has(.phone),
 .phone[data-density=Compact] main[data-page=Settings] h2 { font-size:1.24em }
 .phone .online-review { max-height:45vh; overflow:auto; padding-inline:10px }
 .phone .online-review :is(pre,p) { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.94em }
+
+.phone .size-options { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0 12px }
+.phone .size-options button { display:grid; place-content:center; padding:6px 1px; font-size:.84em; min-height:52px }
+.phone .size-options small { color:inherit; font-size:.82em; font-weight:400 }
+.phone .size-options button[aria-pressed=true] { background:var(--primary); color:white }
