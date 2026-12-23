@@ -33,7 +33,8 @@ node node_modules/vite/bin/vite.js build --config vite.android.config.ts
 cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage -p studyflow-local-companion
 cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage --example lan_store
 cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion --example lan_fixture
-TZ=Pacific/Honolulu node --import fake-indexeddb/auto --import tsx --test --test-concurrency=1 tests/mobile/{journal,combined-records,android-approval}.mjs src/mobile/standalone/*.test.ts src/companion/*.test.ts tests/lan/*.test.* tests/mobile/*.test.mjs tests/mobile/perf/*.test.mjs src/mobile/companionLogic.test.ts
+TZ=Pacific/Honolulu node --import fake-indexeddb/auto --import tsx --test --test-concurrency=1 tests/mobile/{journal,combined-records,android-approval,receipt-recovery}.mjs src/mobile/standalone/*.test.ts src/companion/*.test.ts tests/lan/*.test.* tests/mobile/*.test.mjs tests/mobile/perf/*.test.mjs src/mobile/companionLogic.test.ts
+node --import fake-indexeddb/auto --import tsx --test tests/verification/independent/partial-replay.mjs
 python3 -B tests/mobile/paired_store_test.py
 bash tests/lan/combined.sh
 ```
