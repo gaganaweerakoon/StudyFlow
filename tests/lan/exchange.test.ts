@@ -62,9 +62,9 @@ function fixture(start = raw(x), other = raw(y)) {
       io,
     );
   const snapshot = () => send('snapshot', { raw: phone, deleted: [] });
-  const connect = async () => {
+  const connect = async (capabilities: string[] = []) => {
     coordinator = new Coordinator(structuredClone(db));
-    const reply = await send('hello');
+    const reply = await send('hello', { capabilities });
     return reply.action === 'snapshot' ? snapshot() : reply;
   };
   const decide = (choices: Choices) =>
@@ -350,4 +350,55 @@ test('newer phone edits and PC edits while prepared invalidate stale results',as
   assert.equal(f.db.state.baseline,undefined);
   assert.equal(index(f.phone)['tasks/y'].title,'edited while offline');
   assert.equal(index(f.saved)['tasks/y'].title,'Second');
+});
+
+
+test('a verified reconnect syncs independent edits, preserves both conflicting copies and reviews later', async () => {
+  const capability = ['safe-reconnect-v1'];
+  const z = { id: 'z', title: 'Third' };
+  const f = fixture(raw(x, y, z), raw(x, y, z));
+  const seed = await f.connect(capability);
+  assert.equal(seed.action, 'prepare');
+  await f.finish(seed.tx);
+  f.edit(raw({...x, title:'Desktop edit'}, {...y, title:'Desktop conflict'}, z));
+  f.editPhone(raw(x, {...y, title:'Phone conflict'}, {...z, title:'Phone edit'}));
+  const transfer = await f.connect(capability);
+  assert.equal(transfer.action, 'prepare');
+  assert.equal(transfer.reviewed, false);
+  assert.equal(transfer.reconnectSafe, true);
+  assert.deepEqual(transfer.choices, {'tasks/x':'pc','tasks/z':'phone'});
+  assert.equal((await f.finish(transfer.tx)).action, 'pending');
+  assert.equal(index(f.saved)['tasks/y'].title, 'Desktop conflict');
+  assert.equal(index(f.phone)['tasks/y'].title, 'Phone conflict');
+  assert.equal(f.db.state.ancestor?.['tasks/y'].title, y.title);
+  assert.equal(index(f.phone)['tasks/x'].title,'Desktop edit');
+  assert.equal(index(f.saved)['tasks/z'].title,'Phone edit');
+  const review = await f.connect(capability);
+  assert.equal(review.action,'review');
+  assert.deepEqual(review.plan.rows.map(row=>[row.id,row.kind]),[['tasks/y','conflict']]);
+  const chosen = await f.decide({'tasks/y':'phone'});
+  assert.equal(chosen.action,'prepare');
+  assert.equal(chosen.reviewed,true);
+  assert.equal((await f.finish(chosen.tx)).action,'live');
+  assert.equal(index(f.saved)['tasks/y'].title,'Phone conflict');
+  assert.equal(f.stats.copies,1);
+});
+
+test('pairing with different data and edit versus delete still require review', async () => {
+  const capability = ['safe-reconnect-v1'];
+  const first = fixture(raw(x),raw(y));
+  assert.equal((await first.connect(capability)).action,'review');
+  assert.equal(first.stats.content,0);
+  const f = fixture(raw(x),raw(x));
+  const seed = await f.connect(capability);
+  assert.equal(seed.action,'prepare');
+  await f.finish(seed.tx);
+  f.edit(raw());
+  f.db.changes=[{key:'tasks/x',deleted:true,revision:10}];
+  f.editPhone(raw({...x,title:'Phone edit while Windows deleted'}));
+  const review = await f.connect(capability);
+  assert.equal(review.action,'review');
+  assert.equal(review.plan.rows[0].kind,'conflict');
+  assert.equal(index(f.phone)['tasks/x'].title,'Phone edit while Windows deleted');
+  assert.equal(f.stats.content,0);
 });
