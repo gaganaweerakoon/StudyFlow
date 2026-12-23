@@ -391,7 +391,7 @@ class MainActivity : Activity() {
                 webChromeClient = documents
                 addJavascriptInterface(documents!!, "PhoneFiles")
                 addJavascriptInterface(AndroidUpdates(), "AndroidUpdates")
-                if (!BuildConfig.DEBUG && packageName.endsWith(".direct")) {
+                if (!BuildConfig.DEBUG && packageName == "io.github.gaganaweerakoon.studyflow.directrecovery") {
                     addJavascriptInterface(DirectUpdates(this@MainActivity, this@MainActivity::emit), "DirectUpdates")
                 }
             }

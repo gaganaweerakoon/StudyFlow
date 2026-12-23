@@ -28,11 +28,14 @@ android {
     buildFeatures { buildConfig = true }
     buildTypes {
         release {
-            applicationIdSuffix = ".direct"
+            applicationIdSuffix = ".directrecovery"
+            resValue "string", "recovery_app_name", "StudyFlow Recovery"
+            buildConfigField "String", "DIRECT_UPDATE_TAG_PREFIX", '"android-recovery-v"'
             buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowProductionOrigin")
         }
         debug {
             buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowPreviewOrigin")
+            buildConfigField "String", "DIRECT_UPDATE_TAG_PREFIX", '""'
             applicationIdSuffix = connectedPilot ? ".connectedpilot" : ".mobilepreview4"
             versionNameSuffix = "-preview"
         }
