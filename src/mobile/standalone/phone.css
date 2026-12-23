@@ -14,7 +14,7 @@ body:has(.phone),
   line-height: 1.45;
   overflow-wrap: anywhere;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  --primary: #5044d7;
+  --primary: #4f46e5;
   --tint: #eeedff;
   --ink: #4338be;
 }
@@ -1234,7 +1234,7 @@ body:has(.phone),
 .phone .size-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px 0 12px }
 .phone .size-options button { display:grid; place-content:center; padding:6px 1px; font-size:.84em; min-height:52px }
 .phone .size-options small { color:inherit; font-size:.82em; font-weight:400 }
-.phone .size-options button[aria-pressed=true] { background:var(--primary); color:white }
+.phone .size-options button[aria-pressed=true] { background:var(--primary); color:var(--on-primary, white) }
 
 .phone .phone-search {
   position: fixed;
@@ -1438,4 +1438,47 @@ body:has(.phone),
   .phone .phone-banner { min-height: 48px; margin-block: 2px }
   .phone .phone-banner-decoration, .phone .phone-banner-title small { display: none }
   .phone[data-density] .phone-banner { padding-inline-end: 12px }
+}
+
+.phone .phone-accent-palette .phone-accent-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(75px, 100%), 1fr));
+  gap: 6px;
+}
+.phone .phone-accent-presets button {
+  gap: 5px;
+  position: relative;
+  flex-direction: column;
+  background: var(--bg-surface-subtle);
+  text-align: center;
+  padding: 8px 4px;
+  border-radius: 11px;
+  color: var(--text-primary);
+  font-size: .85em;
+}
+.phone .phone-accent-presets button[aria-pressed=true] {
+  background: var(--tint);
+  border-color: var(--primary);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.phone .phone-accent-swatch {
+  width: 22px;
+  height: 22px;
+  background: var(--swatch);
+  border-radius: 50%;
+  outline: 1px solid var(--border-subtle);
+}
+.phone .phone-accent-check {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+}
+.phone .phone-accent-custom {
+  display: grid;
+  grid-template-columns: minmax(85px, 1fr) minmax(122px, 1.7fr);
+  gap: 8px;
+}
+.phone .phone-accent-custom label {
+  font-size: .85em;
 }

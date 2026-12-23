@@ -90,16 +90,7 @@ export const THEME_OPTIONS: {
   { id: 'espresso', name: 'Espresso', subtitle: 'Roasted cocoa', swatches: ['#191412', '#241D1A', '#FFF4E9'], isDark: true },
 ];
 
-export const ACCENT_PRESETS: { name: string; hex: string }[] = [
-  { name: 'Indigo', hex: '#4F46E5' },
-  { name: 'Teal', hex: '#0D9488' },
-  { name: 'Cobalt', hex: '#2563EB' },
-  { name: 'Emerald', hex: '#059669' },
-  { name: 'Amber', hex: '#D97706' },
-  { name: 'Rose', hex: '#E11D48' },
-  { name: 'Violet', hex: '#7C3AED' },
-  { name: 'Slate', hex: '#475569' },
-];
+export { ACCENT_PRESETS } from './appearancePalette';
 
 export const INITIAL_DASHBOARD_WIDGETS: DashboardWidgetConfig[] = DEMO_WORKSPACE.dashboardWidgets.map((widget) => ({
   ...widget,
