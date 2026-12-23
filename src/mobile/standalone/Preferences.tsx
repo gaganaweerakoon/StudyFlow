@@ -1,6 +1,45 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Check } from 'lucide-react';
+import { ACCENT_PRESETS, DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
 import {OnlineSettings} from './Online';
 import { usePhone } from './shared';
 import { fonts, defaults } from './model';
+
+function AccentPalette({ accent, onChange }: { accent: string; onChange: (hex: string) => void }) {
+  const active = normalizeAccentHex(accent) ?? DEFAULT_ACCENT;
+  const [hex, setHex] = useState(active);
+  useEffect(() => setHex(active), [active]);
+  return (
+    <section className="phone-accent-palette" aria-labelledby="phone-accent-heading">
+      <h2 id="phone-accent-heading">Accent color</h2>
+      <div className="phone-accent-presets" role="group" aria-label="Accent presets">
+        {ACCENT_PRESETS.map(({ name, hex: color }) => (
+          <button type="button" key={name} aria-pressed={active === color} aria-label={`Use ${name} accent`}
+            onClick={() => onChange(color)}>
+            <span className="phone-accent-swatch" style={{ '--swatch': color } as CSSProperties} aria-hidden="true" />
+            <span>{name}</span>
+            {active === color && <Check size={14} className="phone-accent-check" aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      <div className="phone-accent-custom">
+        <label>Custom accent
+          <input type="color" value={active.toLowerCase()} onChange={e => onChange(e.target.value)} />
+        </label>
+        <label>Accent hex value
+          <input value={hex} maxLength={7} spellCheck={false} autoCapitalize="characters" autoComplete="off"
+            onChange={e => {
+              setHex(e.target.value);
+              const color = normalizeAccentHex(e.target.value);
+              if (color) onChange(color);
+            }} onBlur={() => setHex(active)} onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+            }} />
+        </label>
+      </div>
+    </section>
+  );
+}
 
 export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' | 'Notifications'}) {
   const {data,save}=usePhone();
@@ -58,7 +97,7 @@ export function Preferences({ group }: {group: 'General' | 'Appearance' | 'Pip' 
     }}>Test chime</button>
   </section>
   return <>
-    <label>Accent color<input type="color" value={prefs.accent || '#5044d7'} onChange={e=>change({accent:e.target.value})}/></label>
+    <AccentPalette accent={prefs.accent} onChange={accent => change({ accent })} />
     {toggle('smart','Smart accent during subject focus')}
     {choose('font','Interface font',['StudyFlow default',...fonts])}
     {choose('mono','Numbers and code',fonts.slice(3))}

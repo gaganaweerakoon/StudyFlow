@@ -77,10 +77,18 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
       throw Error('Approval does not match the current review.');
     checkApprovedRows(before,after,plan,choices);
   }else{
+    const reconnect = reply.reconnectSafe === true && !!state.baseline
+      && reply.baseline === state.baseline;
+    const localEdits = reconnect ? new Set(state.pending.map(op=>op.key)) : undefined;
     for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
       const prior=before[key],value=after[key];
       if(canonical(prior)===canonical(value))continue;
-      if(!Object.hasOwn(choices,key))throw Error('Unapproved live record change.');
+      if((!live || reply.reconnectSafe) && (!reconnect || choices[key]!=='pc' || localEdits?.has(key)))
+        throw Error('Review required after reconnect.');
+      if(!value||key.startsWith('exceptions/'))throw Error('Review required for removals.');
+      if(canonical(prior?.handoff)!==canonical(value.handoff))throw Error('Review timer transfers first.');
+      if(canonical(prior?.assets??[])!==canonical(value.assets??[]))throw Error('Review attachment changes first.');
+      if(!Object.hasOwn(choices,key)||choices[key]==='phone'||choices[key]==='both')throw Error('Unapproved live record change.');
     }
   }
   if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');

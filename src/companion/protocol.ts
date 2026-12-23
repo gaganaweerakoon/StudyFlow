@@ -1,6 +1,7 @@
 // Workspace protocol inside the authenticated workspace_put/get channel.
 // No platform imports. IDs are opaque and never authorize a native request.
 export const capabilities = ['review', 'receipts', 'tombstones'];
+export const safeReconnect = 'safe-reconnect-v1';
 export const limits = { packet: 48 * 1024 ** 2, chunk: 256 * 1024, heartbeat: 500, silence: 3000 };
 export type State = 'offline' | 'connecting' | 'catching-up' | 'awaiting-review' |
   'live' | 'paused' | 'interrupted' | 'revoked';
@@ -8,7 +9,7 @@ export type Choice = 'pc' | 'phone' | 'merge' | 'both';
 export type Choices = Record<string, Choice>;
 export type Row = { id: string; key: string; kind: 'add'|'edit'|'move'|'delete'|'conflict'|'unsupported';
   pc: object|null; phone: object|null; options: Choice[]; source?: Choice; reason?: string };
-export type Plan = { id:string; pcRev:number; phoneRev:number; rows:Row[] };
+export type Plan = { id:string; pcRev:number; phoneRev:number; initial?:boolean; rows:Row[] };
 type Header = { v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
 export type Request = Header & { pc:string|null; session:string|null } & (
   {action:'hello'; capabilities:string[]; receipt?:string} |
@@ -16,7 +17,7 @@ export type Request = Header & { pc:string|null; session:string|null } & (
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
 export type Result = {action:'snapshot';assets?:string[]}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
-  {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices} |
+  {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices; reconnectSafe?:true} |
   {action:'commit'; tx:string; raw:string} | {action:'error'; error:string};
 export type Reply = Header & { pc:string; session:string; pcRev:number; capabilities:string[] } & Result;
 

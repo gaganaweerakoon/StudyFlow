@@ -34,7 +34,7 @@ jobs:
         run: node --import tsx --test src/utils/*.test.ts src/assistant/*.test.ts src/assistant/learning/*.test.ts src/companion/*.test.ts src/firebase/*.test.ts src/integrations/googleCalendar/*.test.ts src/integrations/googleDrive/*.test.ts src/mobile/*.test.ts src/lab/*.test.ts server/*.test.ts server/companion/*.test.mjs
       - name: Synchronization regression tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --import tsx --test src/sync/*.test.mjs src/sync/lan/*.test.mjs server/paired/*.test.mjs server/auth/*.test.mjs server/sync/quota.test.mjs
+        run: node --import tsx --test src/sync/*.test.mjs src/sync/lan/*.test.mjs tests/lan/exchange.test.ts tests/lan/approval-regressions.test.ts tests/mobile/safe-reconnect.test.mjs server/paired/*.test.mjs server/auth/*.test.mjs server/sync/quota.test.mjs
       - name: Install Playwright and Chromium
         id: browser
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
