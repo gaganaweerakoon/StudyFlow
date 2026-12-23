@@ -299,7 +299,7 @@ async function recovery<T>(
 }
 const copyRange = () => IDBKeyRange.bound('copy:', 'copy;', true, true);
 function copyTimes(keys: IDBValidKey[]) {
-  const times = [];
+  const times: number[] = [];
   for (const key of keys) {
     const time = Number(String(key).slice(5));
     if (Number.isSafeInteger(time) && time >= 0 && key === 'copy:' + time) times.push(time);

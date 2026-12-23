@@ -150,8 +150,9 @@ async function test() {
       }
       if (v8) {
         await menu('Search workspace');
-        await input('Search').fill('Cellular');
+        await p.getByRole('dialog').getByRole('searchbox', { name: 'Search' }).fill('Cellular');
         await check('search');
+        await tap('Close search');
         await menu('Study lab');
         await input('Study tool').waitFor();
         await check('lab');
