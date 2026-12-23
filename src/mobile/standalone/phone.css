@@ -147,12 +147,12 @@ body:has(.phone),
 }
 .phone button:is(.primary, [aria-pressed='true'], .mini) {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, white);
   border-color: transparent;
 }
 .phone .danger {
-  color: #b42339;
-  background: #fff0f1;
+  color: var(--danger-text, #a12036);
+  background: var(--danger-bg, #fff0f1);
 }
 .phone .wide,
 .phone progress {
@@ -342,8 +342,8 @@ body:has(.phone),
 }
 .phone [role='alert'] {
   padding: 0.5em;
-  color: #901438;
-  background: #fff0f1;
+  color: var(--danger-text, #901438);
+  background: var(--danger-bg, #fff0f1);
 }
 .phone :focus-visible {
   outline: 3px solid #8377f8;
@@ -578,7 +578,7 @@ body:has(.phone),
   grid-column: 1 / -1;
 }
 .phone .phone-sheet-grid svg {
-  color: var(--primary);
+  color: var(--ink);
   width: 18px;
   height: 18px;
 }
@@ -647,13 +647,15 @@ body:has(.phone),
   box-shadow: var(--shadow-subtle);
 }
 .phone .home-focus > button {
-  color: white;
+  color: var(--on-primary, white);
   background: var(--primary);
   border: 0;
 }
-.phone:is([data-theme='dark'], [data-theme='midnight'], [data-theme='ocean'], [data-theme='ember']) {
+.phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) {
   --tint: #28264e;
   --ink: #c5beff;
+  --danger-text: #ffb9bf;
+  --danger-bg: #451e2a;
 }
 
 .phone main:is([data-page='Pip'], [data-page='Chat']) {
@@ -739,7 +741,7 @@ body:has(.phone),
   width: 65px;
   height: 65px;
   border-radius: 22px;
-  color: var(--primary);
+  color: var(--ink);
   background: var(--tint);
 }
 .phone .pip-mark svg {
@@ -793,7 +795,7 @@ body:has(.phone),
   align-self: end;
   max-width: 90%;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary, white);
   border-radius: 17px 5px 17px 17px;
   padding: 9px 14px;
   white-space: pre-wrap;
@@ -813,7 +815,7 @@ body:has(.phone),
 .phone .pip-response h2 svg {
   width: 21px;
   height: 21px;
-  color: var(--primary);
+  color: var(--ink);
   flex: none;
 }
 .phone .pip-proposal {
@@ -844,6 +846,7 @@ body:has(.phone),
 }
 .phone .pip-composer button {
   background: var(--primary);
+  color: var(--on-primary, white);
   min-width: 48px;
 }
 @media (max-height: 470px) {
@@ -1122,7 +1125,7 @@ body:has(.phone),
   white-space: nowrap;
 }
 .phone .focus-target .row > svg {
-  color: var(--primary);
+  color: var(--ink);
   flex: none;
 }
 .phone .focus-target h2 {
@@ -1133,7 +1136,7 @@ body:has(.phone),
 }
 .phone .home-schedule .row > svg {
   flex: none;
-  color: var(--primary);
+  color: var(--ink);
 }
 .phone .home-schedule h2 {
   font-size: 1em;
@@ -1163,7 +1166,7 @@ body:has(.phone),
 .phone[data-density=Compact] :is(section,form,.content,.editor) { gap:.6em }
 .phone[data-density=Compact] .content { padding:10px 12px calc(14px + env(safe-area-inset-bottom)) }
 .phone[data-density=Compact] :is(section,.link,.stats) { padding:.72em }
-.phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em; min-height:48px }
+.phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em }
 .phone[data-density=Compact] :is(label,small) { font-size:.92em; line-height:1.5 }
 .phone[data-density=Compact] label :is(input,select,textarea) { font-size:1.08em }
 .phone[data-density=Compact] nav.phone-navigation { padding:1px 4px max(env(safe-area-inset-bottom),2px) }
@@ -1171,7 +1174,42 @@ body:has(.phone),
 .phone[data-density=Compact] button svg.lucide { width:18px; height:18px }
 .phone[data-density=Compact] .phone-nav-icon { height:22px; width:36px }
 .phone [data-page=Settings] input[type=checkbox] { flex:none; width:48px; appearance:auto; accent-color:var(--primary) }
-.phone [data-page=Settings] summary { cursor:pointer; display:flex; align-items:center; text-decoration:underline }
+/* Keep the compact history icon independent of full-width disclosures. */
+.phone main details:not(.pip-tools details) > summary {
+  position: relative;
+  display: block;
+  padding-inline-end: 2.4em;
+  list-style: none;
+}
+.phone main details:not(.pip-tools details) > summary::-webkit-details-marker { display: none }
+.phone main details:not(.pip-tools details) > summary::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - .4em) 1em auto auto;
+  width: .55em;
+  height: .55em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.phone main details[open]:not(.pip-tools details) > summary {
+  background: var(--tint);
+  color: var(--ink);
+  margin-bottom: .6em;
+}
+.phone main details[open]:not(.pip-tools details) > summary::after {
+  transform: translateY(.25em) rotate(225deg);
+}
+.phone main details[open]:not(.pip-tools details) > * + * { margin-top: .55em }
+.phone main details > button { width: 100% }
+.phone main pre[role=status], .phone main p[role=status]:not(:empty) {
+  padding: .85em;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.phone main pre[role=status] { font: .94em/1.55 var(--font-mono); white-space: pre-wrap }
 .phone[data-density=Compact] .top .plain { margin-left:-6px; padding:4px }
 .phone [data-page=Settings] label.row:has(input[type=checkbox]) {
   min-height:48px;
@@ -1306,3 +1344,98 @@ body:has(.phone),
   font-variant-numeric: tabular-nums;
 }
 .phone .home-minutes { font-size: 1.6em; }
+.phone .pip-tools details:not([open]) .pip-history-panel { display: none }
+.phone .pip-tools details[open] { flex: 1 }
+.phone .pip-tools details[open] summary { background: var(--tint); color: var(--ink) }
+.phone .pip-history-panel button { flex-wrap: nowrap }
+.phone .pip-history-panel button svg { flex: none }
+.phone > .row[role=status] {
+  padding: .5em 1em;
+  background: var(--tint);
+  color: var(--ink);
+}
+.phone .phone-save-status:not(:empty) {
+  right: 1em;
+  padding: .2em .45em;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+/* Keep recovery controls readable when the main workspace cannot load. */
+.phone.phone-start {
+  justify-content: center;
+  align-items: center;
+  overflow: auto;
+  padding: 1em;
+}
+.phone.phone-start > section {
+  max-width: 28rem;
+  padding: 1.2em;
+  margin-block: auto;
+}
+.phone > .save-warning,
+.phone > .update-notice,
+.phone > .row[role=status] {
+  margin: .3em auto;
+  width: min(42rem, calc(100% - 24px));
+  border-radius: 14px;
+}
+.phone > .save-warning {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  padding-inline-start: 1em;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.phone.phone-start button, .phone > .save-warning button { flex: none; color: var(--text-primary) }
+.phone > .update-notice,
+.phone section.backup-review {
+  background: var(--tint);
+  color: var(--ink);
+  border: 1px solid currentColor;
+}
+.phone .backup-review button:not(.danger) { color: var(--text-primary) }
+.phone .update-result:not(:empty) {
+  display: grid;
+  gap: .6em;
+  padding: .9em;
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+.phone .online-review pre {
+  padding: .75em;
+  background: var(--bg-surface-subtle);
+  border-radius: 12px;
+}
+.phone .paper {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+}
+.phone .note-markdown:not(:empty) {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  padding: 1em;
+  border-radius: 16px;
+  line-height: 1.65;
+}
+.phone .note-markdown > :first-child { margin-block-start: 0 }
+.phone .note-markdown > :last-child { margin-block-end: 0 }
+.phone .note-markdown blockquote { border-inline-start: 3px solid var(--ink) }
+.phone .link > svg { flex: none }
+.phone .pip-proposal .wrap > button { flex: 1 1 7em }
+.phone .pip-tools details[open] .pip-history-panel {
+  padding: .6em;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  border-radius: 16px;
+}
+.phone .phone-banner-decoration { overflow: clip }
+.phone .phone-save-status:not(:empty) { z-index: 1 }
+@media (max-height: 470px) {
+  .phone .phone-banner { min-height: 48px; margin-block: 2px }
+  .phone .phone-banner-decoration, .phone .phone-banner-title small { display: none }
+  .phone[data-density] .phone-banner { padding-inline-end: 12px }
+}

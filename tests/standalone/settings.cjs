@@ -44,6 +44,26 @@ const assert=require('node:assert/strict');
    }
    if(write){await page.waitForTimeout(900);await page.reload()}
   }
+  await section('Appearance');
+  await field('Accent color').fill('#ffffaa');
+  await page.getByRole('navigation').getByText('Tasks').click();
+  const add=page.getByRole('button',{name:'Add task'});
+  assert.equal(await add.evaluate(el=>getComputedStyle(el).color),'rgb(0, 0, 0)');
+  await add.click();
+  await field('Task name').focus();
+  await page.keyboard.press('Escape');
+  assert.ok(await field('Task name').isVisible(), 'Escape dismissed the whole editor');
+  await page.getByRole('button',{name:'Back'}).click();
+  await open();
+  await section('Data & Backup');
+  await page.getByText('Back up now',{exact:true}).click();
+  await page.getByText(/^Restore backup \([1-9]/).click();
+  await page.locator('details[open] button').first().click();
+  const review=page.getByRole('region',{name:'Review backup'});
+  await review.waitFor();
+  assert.ok(await review.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top<innerHeight));
+  await review.getByText('Cancel',{exact:true}).click();
+  assert.ok(!await review.isVisible());
   console.log('16 Settings controls persisted across reload at 340px including Sinhala, Comfortable, quiet reminders and Pip usage preferences.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

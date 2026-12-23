@@ -6,12 +6,6 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 ![StudyFlow 2.2 dashboard with planned versus actual study time, today’s sessions, and the quick-start focus timer](docs/screenshots/dashboard.jpg)
 
-## Approved mobile UI
-
-[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. The [approved Pip archive](previews/pip/pip.zip) is the UI baseline for mobile development. Run `npm run build:mobile` to extract and verify it in an empty `previews/pip/dist` directory.
-
-Choose **Continue without pairing** for local browser storage, or try **Pair with your PC** using sample code `482716`. Settings → Connected devices lets you revisit the demo. Live PC sync requires native services. The standalone Android build and its existing storage remain separate from this browser preview.
-
 ## Install or update
 
 - **New installation** — Open the [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) and download the Windows file ending in `_x64-setup.exe`.
@@ -114,9 +108,15 @@ Open **Settings → Data & Backup** to back up now, open the backup folder or pr
 
 To move your work, select **Export SQLite Database**. Keep the resulting `.studyflow.sqlite` file private. On the other PC, choose **Import SQLite Database**, compare the incoming record counts and confirm the replacement. Restoring replaces study records and rewards. Pip chat history and API keys stay on each device. JSON is available under **Other export options** for archiving.
 
+## Mobile UI preview
+
+[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. This preview uses [the Pip ZIP](previews/pip/pip.zip) with browser storage. Choose independent setup for an empty workspace or use demo code `482716` for sample data. Settings → Connected devices lets you retry the pairing walkthrough without replacing existing records. QR decoding uses jsQR 1.4.0 (license inside the archive). Native desktop synchronization is unavailable in this browser preview.
+
+Run `npm run build:mobile` to extract and verify the static site in an empty `previews/pip/dist` directory. Serve that directory at the root of a dedicated origin. The phone frame loads `app.html` and the original assets directly.
+
 ## Android companion
 
-The [Android project](android/) and [browser preview](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
+The [Android project](android/) and [Android test harness](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
 
 ## Run locally
 

@@ -6,7 +6,7 @@ import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, memo, type ContextType, useCallback, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
-import { PhoneNavigation as Navigation } from './PhoneNavigation';
+import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
@@ -17,7 +17,6 @@ import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { usePhoneReminders } from './reminders';
-import logo from '../../../android/web/studyflow-icon.svg';
 import './phone.css';
 
 const PhoneNavigation = memo(Navigation);
@@ -80,11 +79,11 @@ export function PhoneApp() {
   }, []);
   if (!store)
     return (
-      <div className="phone">
+      <div className="phone phone-start" data-theme="light">
         {failed ? (
           <section role="alert">
-            Could not open phone storage. Existing data was left intact. Allow site storage and check
-            free space.<button onClick={() => location.reload()}>Retry</button>
+            <h2>Storage unavailable</h2>
+            <p>Existing data was left intact. Allow site storage and check free space.</p><button onClick={() => location.reload()}>Retry</button>
           </section>
         ) : (
           <p role="status">Opening StudyFlow…</p>
@@ -100,6 +99,15 @@ export function PhoneApp() {
   }}/>;
   return <Shell store={store} pair={setup==='pair'} />;
 }
+// Choose the higher-contrast foreground for a custom or subject accent.
+function accentText(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+}
+
 function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const [data, set] = useState(store.data),
     [date, selectDate] = useState(today);
@@ -256,8 +264,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const surface = stack[surfaceIndex].page;
   const root = stack.length === 1;
   const pipPage = surface === 'Pip' || surface === 'Chat';
-  const showBanner = surface === 'Today' || surface === 'Focus' || pipPage;
-  const BannerIcon = pipPage ? MessagesSquare : surface === 'Focus' ? Timer : House;
+  const BannerIcon = pipPage ? MessagesSquare : pageIcon(surface);
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -358,17 +365,16 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       data-large={data.scale >= 1.3}
       data-theme={data.theme}
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
-      style={{ fontSize: data.scale * (prefs.density==='Compact'?.875:1) + 'rem',fontFamily:font,
+      style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
-        ...(accent?{'--primary':accent,'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
+        ...(accent?{'--primary':accent,'--on-primary':accentText(accent),'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
-      <div className={showBanner ? 'top phone-banner' : 'top'}>
+      <div className="top phone-banner">
         {surfaceIndex > 0 && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
-        {surfaceIndex === 0 && !showBanner && <img alt="" src={logo} width={29} />}
         <div className="phone-banner-title grow">
           {surface === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
           {surface === 'Today' && prefs.name
@@ -377,13 +383,13 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
-        {showBanner && <div className="phone-banner-decoration" aria-hidden="true">
+        <div className="phone-banner-decoration" aria-hidden="true">
           <Sparkles className="phone-banner-sparkles" />
           <span className="phone-banner-tile"><BannerIcon /></span>
-        </div>}
+        </div>
       </div>
       {status && status !== 'Saving…' && (
-        <div role="alert">
+        <div className="save-warning" role="alert">
           {status}
           {stale.current ? <>
             <button onClick={async () => {
@@ -395,13 +401,13 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
           </> : <button onClick={() => save({})}>Retry</button>}
         </div>
       )}
-      {replacementError && <div role="alert">{replacementError}
+      {replacementError && <div className="save-warning" role="alert">{replacementError}
         <button onClick={() => setReplacementError('')}>Dismiss</button>
       </div>}
       {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
         peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
         busy={exchange.busy} submit={exchange.decide}/>}
-      {upgrade&&page!=='Updates'&&<button onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
+      {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (

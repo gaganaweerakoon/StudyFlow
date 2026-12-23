@@ -1,6 +1,7 @@
 const { chromium } = require(process.env.PIP_DRIVER || 'playwright');
 const assert = require('node:assert/strict');
-const url = 'http://127.0.0.1:4173/mobile';
+const url = process.env.PHONE_URL || 'http://127.0.0.1:4173/mobile';
+assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/(mobile)?$/);
 async function test() {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME || '/usr/bin/chromium',
@@ -33,6 +34,15 @@ async function test() {
       (await p.getByRole('navigation').getByRole('button').allTextContents()).map((name) => name.trim()),
       ['Home', 'Tasks', 'Pip', 'Focus', 'More'],
     );
+    if (v8) {
+      assert.equal(await p.locator('.phone').evaluate(e => getComputedStyle(e).fontSize), '15px');
+      await nav('Pip').click();
+      await tap('My day');
+      await p.locator('main[data-page=Chat]:visible').waitFor();
+      await nav('Pip').click();
+      await button('Study tools').waitFor();
+      await nav('Home').click();
+    }
     await tap('Add task');
     await input('Task name').fill('Cellular respiration ' + 'Biochemistry'.repeat(9));
     await input(/^Repeat/).selectOption('1');
@@ -129,10 +139,24 @@ async function test() {
         await check(name);
         if (add) {
           await tap(add);
+          if (v8 && name === 'Notes') {
+            const height = await input(/Markdown/).evaluate(e => e.getBoundingClientRect().height);
+            assert.ok(height >= 0.31 * p.viewportSize().height, 'Note editor collapsed');
+          }
           await check('add-' + name);
           await tap('Back');
         }
         await tap('Back');
+      }
+      if (v8) {
+        await menu('Search workspace');
+        await input('Search').fill('Cellular');
+        await check('search');
+        await menu('Study lab');
+        await input('Study tool').waitFor();
+        await check('lab');
+        await input('Study tool').selectOption('Whiteboard');
+        await check('whiteboard');
       }
       await nav('More').click();
       await check('more');

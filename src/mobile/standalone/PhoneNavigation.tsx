@@ -48,6 +48,9 @@ const parents: Partial<Record<Route, Route>> = {
   Chat: 'Pip',
   Task: 'Tasks',
   Record: 'History',
+  Goal: 'Goals',
+  Subject: 'Subjects',
+  Exam: 'Exams',
   Read: 'Notes',
   Note: 'Notes',
   Deck: 'Flashcards',
@@ -58,6 +61,12 @@ const parents: Partial<Record<Route, Route>> = {
   Result: 'Practice',
   Updates: 'Settings',
 };
+
+export function pageIcon(page: Route) {
+  const route = parents[page] ?? page;
+  if (route === 'Study') return GraduationCap;
+  return [...items, ...destinations].find(([key]) => key === route)?.[2] ?? Ellipsis;
+}
 
 export function PhoneNavigation({
   page,
@@ -92,7 +101,7 @@ export function PhoneNavigation({
             key={route}
             type="button"
             aria-current={selected === route ? 'page' : undefined}
-            onClick={() => (selected !== route ? go(route) : document.querySelector('main:not([hidden])')?.scrollTo(0, 0))}
+            onClick={() => (page !== route ? go(route) : document.querySelector('main:not([hidden])')?.scrollTo(0, 0))}
             data-route={route}
           >
             <span className="phone-nav-icon">
