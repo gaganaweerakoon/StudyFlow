@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
+import { FirstSyncSummary, firstSyncAdditions } from '../../companion/FirstSyncSummary';
 
 const labels={phone:'Keep phone',pc:'Keep Windows',merge:'Merge fields',both:'Keep both'};
 function outcome(row:Plan['rows'][number],choice:Choice){
@@ -35,6 +36,8 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
 }){
   const dialog=useRef<HTMLDialogElement>(null);
   const [choices,set]=useState<Record<string,Choice>>({});
+  const [showDetails,setShowDetails]=useState(false);
+  const first=!showDetails && Object.keys(firstSyncAdditions(plan).choices).length>0;
   const [confirming,confirm]=useState(false);
   const [limit,more]=useState(25);
   const selected=Object.keys(choices).length;
@@ -53,8 +56,10 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
   }
   return <>
     <button onClick={()=>dialog.current?.showModal()}>Review sync · {plan.rows.length}</button>
-    <dialog ref={dialog} className="phone-sheet" data-sync-review="" aria-label="Review sync"
+    <dialog ref={dialog} className="phone-sheet" data-sync-review="" aria-label={first?"Import study data":"Review sync"}
       onCancel={event=>{event.preventDefault();defer()}} style={{overflowWrap:'anywhere'}}>
+      {first?<FirstSyncSummary plan={plan} busy={busy} defer={defer} details={()=>setShowDetails(true)}
+        apply={selected=>submit({plan,choices:selected})}/>:<>
       <h2>{confirming?'Confirm selected changes':'Review sync'}</h2>
       <p>This phone ↔ {peer}</p>
       <small>Last sync · {last?new Date(last).toLocaleString():'Never'}</small>
@@ -94,6 +99,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
       </>}
       <button onClick={defer}>Decide later</button>
       <button onClick={()=>{set({});defer()}}>Cancel selection</button>
+      </>}
     </dialog>
   </>;
 }

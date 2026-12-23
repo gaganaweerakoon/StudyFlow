@@ -1,5 +1,5 @@
 import { usePhone } from './shared';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 declare global {
   interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void;cancel?(id:string):void}}
@@ -41,9 +41,12 @@ export function Lan(){
   const [device,set]=useState<Reply>();
   const [message,report]=useState('');
   const [busy,wait]=useState(false);
-  const [qr,scan]=useState('');
+  const [connecting,setConnecting]=useState(false);
+  const claiming=useRef(false);
   const bridge=window.StudyFlowLan;
   const {exchange,data,save}=usePhone();
+  const host=useRef({data,save});
+  host.current={data,save};
   useEffect(()=>{
     if(!bridge||busy)return;
     const control=new AbortController();
@@ -71,14 +74,29 @@ export function Lan(){
       }
       if(!signal.aborted)timer=window.setTimeout(refresh,2000);
     }
-    function scanned(e:Event){
+    async function scanned(e:Event){
+      if(claiming.current)return;
       const {code,error}=(e as CustomEvent).detail;
       if(!code){report(error||'Scan cancelled');return}
       try{
         const value=JSON.parse(code);
         if(typeof value.pc!=='string'||typeof value.code!=='string'||code.length>2048)throw Error();
-        scan(code);
-      }catch{report('Scan a fresh StudyFlow pairing code.')}
+      }catch{report('Scan a fresh StudyFlow pairing code.');return}
+      claiming.current=true;
+      setConnecting(true);
+      report('');
+      window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:true}));
+      try{
+        const result=await native('claim',{qr:code},signal);
+        if(result.confirm&&host.current.data.lan)host.current.save({lan:undefined});
+        set(await native('status',{},signal));
+        report(result.confirm?'Allow this phone on Windows to finish pairing.':'');
+      }catch(e){if(!signal.aborted)report(String(e))}
+      finally{
+        claiming.current=false;
+        setConnecting(false);
+        window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:false}));
+      }
     }
     window.addEventListener('studyflow-scan',scanned);
     void refresh();
@@ -90,11 +108,10 @@ export function Lan(){
     const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
     pairing(true);
     try{
-      const result=await native(action,{qr});
-      if(result.removed||(result.confirm&&data.lan))save({lan:undefined});
+      const result=await native(action);
+      if(result.removed)save({lan:undefined});
       set(await native('status'));
-      scan('');
-      report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
+      report(result.removed?'Unpaired':'');
     }catch(e){report(String(e))}
     finally{wait(false);pairing(false)}
   }
@@ -103,7 +120,7 @@ export function Lan(){
     <p>Use the same Wi-Fi or hotspot. Settings, credentials and Pip conversations stay on each device.</p>
     {device?.pc ? <>
       <strong>{device.pc}</strong>
-      {device.confirm && <p>Confirm this code on your PC only if it matches · {device.confirm}</p>}
+      {device.confirm && <p>Waiting for Windows to allow this phone.</p>}
       {!device.confirm && <>
         <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
         <p role="status">{exchange.status}</p>
@@ -115,11 +132,9 @@ export function Lan(){
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>
-    </> : qr ? <>
-      <p>Connect to {JSON.parse(qr).pc}?</p>
-      <button disabled={busy} onClick={()=>void run('claim')}>Confirm PC</button>
-      <button onClick={()=>scan('')}>Cancel</button>
-    </> : <button disabled={busy} onClick={()=>bridge.scan()}>Scan Windows QR code</button>}
+    </> : <button disabled={busy||connecting} onClick={()=>bridge.scan()}>
+      {connecting?'Connecting…':'Scan Windows QR code'}
+    </button>}
     <p role="status">{message}</p>
   </section>
 }

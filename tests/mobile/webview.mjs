@@ -49,7 +49,16 @@ export async function attach(port){
 
 // The disposable profile is seeded by the caller. Require the expected
 // selection and an explicit final confirmation for every reviewed transfer.
-export async function confirmReview(phone,side){
+export async function confirmReview(phone,side,initial=false){
+  if(initial){
+    const sheet="document.querySelector('dialog[data-sync-review][open]')";
+    await phone.wait(`${sheet}?.textContent.includes('Import study data')`,'first sync import summary');
+    const label=await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText`,'batch import button');
+    await phone.click(label);
+    await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'first import committed');
+    await phone.wait("[...document.querySelectorAll('main:not([hidden]) [role=status]')].some(e=>e.innerText==='Live')",'durable receipt');
+    return;
+  }
   await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
   await phone.wait("(()=>{const rows=[...document.querySelectorAll('dialog[data-sync-review][open] select')];return rows.length>0 && rows.every(s=>!s.disabled)})()",'review decisions enabled');
   const selected=await phone.run(`(()=>{

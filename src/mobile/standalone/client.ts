@@ -9,7 +9,7 @@ const choice=z.enum(['pc','phone','merge','both']);
 export type Choice=z.infer<typeof choice>;
 const record=z.record(z.string(),z.unknown()).nullable();
 const plan=z.object({
-  id,pcRev:revision,phoneRev:revision,
+  id,pcRev:revision,phoneRev:revision,initial:z.boolean().optional(),
   rows:z.array(z.object({
     id,key:id,kind:z.enum(['add','edit','move','delete','conflict','unsupported']),
     pc:record,phone:record,source:choice.optional(),options:z.array(choice),reason:z.string().optional(),

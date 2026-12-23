@@ -212,6 +212,7 @@ export class Coordinator {
       { phoneRev: q.phoneRev, pcRev: this.journal.pcRev },
       crypto.randomUUID(),
     );
+    if (!state.baseline && q.baseline === null) diff.plan.initial = true;
     const review = { diff, pc, phone: q.raw, baseline: q.baseline };
     if (!diff.plan.rows.length) {
       if (

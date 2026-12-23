@@ -19,20 +19,12 @@ function windows(action,input=''){
   // Android emulator routes the host through this private gateway.
   code.hosts=['10.0.2.2'];
   await phone.run("window.dispatchEvent(new CustomEvent('studyflow-scan',{detail:{code:"+JSON.stringify(JSON.stringify(code))+"}}))");
-  await phone.click('Confirm PC');
-  let digits;
-  try {
-    digits=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'phone challenge');
-  } catch(error) {
-    console.error('Pairing state',await phone.run(`(()=>{
-      const body=document.body.innerText;
-      return ['Scan Windows QR code','PC unavailable','Check the code','Confirm PC','Waiting for confirmation','Connected via LAN','Scan a fresh'].filter(label=>body.includes(label))
-    })()`));
-    throw error;
-  }
-  windows('confirm',digits);
+  await phone.wait("document.body.innerText.includes('Waiting for Windows to allow this phone.')",'Windows approval without code');
+  if(await phone.run("document.body.innerText.includes('Confirm PC') || document.body.innerText.includes('only if it matches')"))
+    throw Error('Android still exposes a redundant pairing confirmation step');
+  windows('confirm');
   try{
-    await confirmReview(phone);
+    await confirmReview(phone,undefined,true);
   }catch(e){
     await phone.shot('first-merge-diagnostic');
     console.error(await phone.run("[...document.querySelectorAll('main:not([hidden]) [role=status]')].map(e=>e.innerText.replace(/[0-9]{6,}/g,'…').slice(0,180))"));
@@ -85,7 +77,7 @@ function windows(action,input=''){
   }
   await phone.click('Unpair both devices');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');
-  console.log('Native QR payload, matching challenge, phone task on Windows and unpair verified');
+  console.log('Native QR payload, no-code Windows approval, phone task on Windows and unpair verified');
   if(process.env.OFFLINE_INSTALLER){
     const backup=async()=>phone.run(`(()=>{const e=document.querySelector('select[aria-label="Settings section"]');e.value='4';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await backup();

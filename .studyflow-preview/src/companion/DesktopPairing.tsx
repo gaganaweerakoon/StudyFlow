@@ -46,8 +46,8 @@ export function DesktopPairing() {
   }, [qr]);
 
   useEffect(() => {
-    if (link?.workspace) setQr(undefined);
-  }, [link?.workspace]);
+    if (link?.workspace || link?.candidate) setQr(undefined);
+  }, [link?.workspace, link?.candidate]);
 
   async function run(action: 'invite' | 'disconnect' | 'test' | 'approve' | 'reject') {
     setBusy(true);
@@ -88,7 +88,7 @@ export function DesktopPairing() {
       {link?.workspace && <SyncStatus/>}
       {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
         <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
-      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button disabled={busy} onClick={()=>void run('approve')}>Confirm matching phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
+      {link?.candidate && <div role="status">Allow {link.candidate.name} to pair with this PC? <button disabled={busy} onClick={()=>void run('approve')}>Allow phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
@@ -117,7 +117,7 @@ export function DesktopPairing() {
           <div className="flex flex-wrap items-center gap-2.5">
             {!link.workspace && <button
               type="button"
-              disabled={busy}
+              disabled={busy || !!link?.candidate}
               onClick={() => void run('invite')}
               className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors disabled:opacity-55"
               style={{
@@ -146,7 +146,7 @@ export function DesktopPairing() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !!link?.candidate}
               onClick={() => void run('invite')}
               className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[12.5px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-55"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
@@ -197,6 +197,8 @@ export function DesktopPairing() {
         >
           <img
             src={qr.qr}
+            width={224}
+            height={224}
             alt="StudyFlow phone pairing QR code"
             className="size-56 max-w-full rounded-lg bg-white p-2 [image-rendering:pixelated]"
           />

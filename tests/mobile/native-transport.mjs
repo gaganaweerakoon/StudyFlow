@@ -111,12 +111,11 @@ try{
    phone=await open();
    await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'pairing');
    await phone.run("window.dispatchEvent(new CustomEvent('studyflow-scan',{detail:{code:"+JSON.stringify(invitation)+"}}))");
-   await phone.click('Confirm PC');
-   const challenge=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'matching code');
+   await phone.wait("document.body.innerText.includes('Waiting for Windows to allow this phone.')",'Windows approval without code');
    const {candidate}=await call('status');
-   assert.ok(challenge===candidate.code,'Device identity');
-   await call('approve',challenge);
-   await confirmReview(phone);
+   assert.match(candidate.code,/^[0-9]{6}$/,'Internal approval is bound to the pending invitation');
+   await call('approve',candidate.code);
+   await confirmReview(phone,undefined,true);
    assert.ok(safety,'Pre-merge safety copy');
    assert.equal(hostData.tasks.filter(t=>t.title===title).length,1,'Exact saved phone task on PC');
    await phone.shot('android-lan');
