@@ -56,7 +56,11 @@ internal class WorkspaceLink(context: Context) {
             val token = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
             val reply = LocalCompanion.request(endpoint.toString(), null,
                 workspace = JSONObject().put("action", "workspace_claim").put("token", token), work = work)
-            if (reply.has("confirm")) {
+            if (reply.optBoolean("paired") && reply.has("pairId")) {
+                endpoint.remove("code")
+                endpoint.remove("confirm")
+                work.whileActive { save(endpoint.put("token", token).put("pairId", reply.getString("pairId"))) }
+            } else if (reply.has("confirm")) {
                 endpoint.remove("code")
                 endpoint.remove("pairId")
                 work.whileActive { save(endpoint.put("token", token).put("confirm",reply.getString("confirm"))) }

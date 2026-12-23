@@ -81,7 +81,7 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network to sync study records and note files. Review pending changes on either device. Preferences, credentials, chats and running timers stay on each device.
+          Pair on your local network to keep study records and note files synced automatically across both devices. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 

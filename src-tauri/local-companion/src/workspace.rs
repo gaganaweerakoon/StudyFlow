@@ -141,9 +141,16 @@ impl Server {
                     let Some(token)=req["token"].as_str().filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())) else{return json!({"error":"Invalid device"})};
                     let name=req["phone"].as_str().unwrap_or("Android").chars().take(48).collect();
                     let digits=format!("{:06}",u32::from_be_bytes(hash(token)[..4].try_into().unwrap())%1000000);
-                    x.candidate=Some((Phone{token_hash:hash(token),name,pending:None,scoped_focus_controls:true,workspace:true},expiry,digits.clone()));
+                    let phone=Phone{token_hash:hash(token),name,pending:None,scoped_focus_controls:true,workspace:true};
+                    let previous=self.identity.phone.replace(phone);
+                    if let Err(error)=write_identity(&self.path,&self.identity){
+                        self.identity.phone=previous;
+                        return json!({"error":error});
+                    }
+                    x.candidate=None;
                     self.invitation=None;
-                    return json!({"confirm":digits})
+                    let pair_id=STANDARD.encode(hash(hash(token)));
+                    return json!({"confirm":digits,"paired":true,"pairId":pair_id})
                 }
             }
             return json!({"error":"Invitation expired"})
@@ -228,10 +235,11 @@ mod tests {
         pc.state.lock().unwrap().invitation=Some((hash(&code),Instant::now()+QR_LIFETIME));
         let claim=json!({"action":"workspace_claim","key":code,"token":key,"phone":"Android"});
         let grant=call(&pc,claim.clone());
+        assert_eq!(grant["paired"],true);
+        assert!(grant["pairId"].is_string());
         assert!(call(&pc,claim)["error"].is_string());
         let ping=json!({"action":"workspace_ping","key":key});
-        assert_eq!(call(&pc,ping.clone())["waiting"],true);
-        pc.workspace("approve",grant["confirm"].clone()).unwrap();
+        assert_eq!(call(&pc,ping.clone())["connected"],true);
         let mut pc=Companion::open(path.clone()).unwrap();
         assert!(pc.receive_workspace_on(0).unwrap()["peer"].is_string());
         let port = pc.address.expect("startup restores the saved listener");
@@ -290,25 +298,23 @@ mod tests {
         let status = pc.status().unwrap();
         assert_eq!(status["workspace"], false);
         assert_eq!(status["phone"], "Old calendar phone");
-        let confirm = claim();
-        let ping = || call(json!({"action":"workspace_ping", "key":new_key}));
-        assert_eq!(ping()["waiting"], true);
-        assert!(pc.workspace("reject", json!("outdated code")).is_err());
-        assert_eq!(ping()["waiting"], true);
-        pc.workspace("reject", confirm).unwrap();
-        assert_eq!(ping()["revoked"], true);
-        assert_eq!(pc.status().unwrap()["phone"], "Old calendar phone");
-
-        let confirm = claim();
         let saved_path = dir.join("backup.json");
         std::fs::rename(&path, &saved_path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(pc.workspace("approve", confirm.clone()).is_err());
+        let failed = call({
+            let invitation = pc.prepare_invitation(vec!["192.168.0.1".into()], PORT, true).unwrap();
+            assert!(invitation["qr"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
+            let code = secret();
+            let (_, expires) = pc.state.lock().unwrap().invitation.expect("upgrade must create a claimable QR");
+            pc.state.lock().unwrap().invitation = Some((hash(&code), expires));
+            json!({"action":"workspace_claim", "key":code, "token":new_key, "phone":"New Android"})
+        });
+        assert!(failed["error"].is_string());
         assert_eq!(pc.status().unwrap()["phone"], "Old calendar phone");
-        assert_eq!(ping()["waiting"], true);
         std::fs::remove_dir(&path).unwrap();
         std::fs::rename(&saved_path, &path).unwrap();
-        pc.workspace("approve", confirm).unwrap();
+        let _ = claim();
+        let ping = || call(json!({"action":"workspace_ping", "key":new_key}));
         assert_eq!(ping()["connected"], true);
         let reopened = Companion::open(path).unwrap();
         assert_eq!(reopened.status().unwrap()["phone"], "New Android");

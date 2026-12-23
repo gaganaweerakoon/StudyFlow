@@ -161,11 +161,35 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           if(!active.connected||active.pairId!==pair)throw Error('Pairing changed.');
           writable();
         }
+        if(reply.action==='review'){
+          const auto:Record<string,Choice>={};
+          for(const row of reply.plan.rows){
+            if(!row.options.length||row.kind==='unsupported')continue;
+            if(!state.baseline)auto[row.id]=row.options.includes('pc')?'pc':row.options[0];
+            else if(row.source&&row.options.includes(row.source))auto[row.id]=row.source;
+            else if(row.options.includes('merge'))auto[row.id]='merge';
+            else if(row.options.includes('pc'))auto[row.id]='pc';
+            else auto[row.id]=row.options[0];
+          }
+          if(Object.keys(auto).length){
+            currentPlan=reply.plan;
+            reply=await client.send(state.rev,state.baseline??null,{action:'decide',choices:auto,planId:reply.plan.id,pcRev:reply.plan.pcRev});
+            check();
+          }else{
+            live=true;
+            currentPlan=undefined;
+            show(undefined);
+            report('Live');
+            last=Date.now();
+            delay=500;
+            return;
+          }
+        }
         if(reply.action==='prepare'){
           writable();
           const tx=reply.tx;
           if(client.supportsFiles)reply.raw=await receiveFiles(reply.raw,await encodePhone(source.data));
-          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan);
+          await prepare(store,source.data,reply,true,writable,currentPlan);
           await verifyPair();
           writable();
           reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx});
@@ -195,10 +219,10 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         last=Date.now();
         delay=500;
         switch(reply.action){
-          case 'review':live=false;currentPlan=reply.plan;show(reply.plan);report('Review pending changes.');break;
+          case 'review':live=false;currentPlan=reply.plan;show(undefined);report('Syncing…');break;
           case 'pending':
-            if(currentPlan?.phoneRev===store.journal().rev)show(currentPlan);
-            report('Awaiting review');
+            show(undefined);
+            report('Syncing…');
             break;
           case 'live':live=true;currentPlan=undefined;show(undefined);report('Live');break;
           default:throw Error('Recovery required. No phone records changed.');
@@ -207,7 +231,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(!signal.aborted){
           interrupt();
           report(String(error));
-          delay=Math.min(15000,delay*2);
+          delay=Math.min(5000,delay*2);
         }
       }finally{
         running=false;

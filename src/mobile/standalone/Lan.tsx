@@ -78,6 +78,7 @@ export function Lan(){
         const value=JSON.parse(code);
         if(typeof value.pc!=='string'||typeof value.code!=='string'||code.length>2048)throw Error();
         scan(code);
+        void claim(code);
       }catch{report('Scan a fresh StudyFlow pairing code.')}
     }
     window.addEventListener('studyflow-scan',scanned);
@@ -85,6 +86,19 @@ export function Lan(){
     return ()=>{control.abort();clearTimeout(timer);window.removeEventListener('studyflow-scan',scanned)};
   },[bridge,busy]);
   if(!bridge)return <p>LAN pairing requires StudyFlow for Android.</p>;
+  async function claim(code:string){
+    wait(true);
+    const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
+    pairing(true);
+    try{
+      const result=await native('claim',{qr:code});
+      if(result.removed||((result.confirm||result.pairId)&&data.lan))save({lan:undefined});
+      set(await native('status'));
+      scan('');
+      report(result.pairId?'Paired · importing study data…':result.confirm?'Connecting to Windows…':'');
+    }catch(e){report(String(e))}
+    finally{wait(false);pairing(false)}
+  }
   async function run(action:string){
     wait(true);
     const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
@@ -94,7 +108,7 @@ export function Lan(){
       if(result.removed||(result.confirm&&data.lan))save({lan:undefined});
       set(await native('status'));
       scan('');
-      report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
+      report(result.removed?'Unpaired':result.confirm?'Connecting to Windows…':'');
     }catch(e){report(String(e))}
     finally{wait(false);pairing(false)}
   }
@@ -115,11 +129,8 @@ export function Lan(){
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>
-    </> : qr ? <>
-      <p>Connect to {JSON.parse(qr).pc}?</p>
-      <button disabled={busy} onClick={()=>void run('claim')}>Confirm PC</button>
-      <button onClick={()=>scan('')}>Cancel</button>
-    </> : <button disabled={busy} onClick={()=>bridge.scan()}>Scan Windows QR code</button>}
+    </> : qr ? <p role="status">Connecting to {JSON.parse(qr).pc}…</p>
+    : <button disabled={busy} onClick={()=>bridge.scan()}>Scan Windows QR code</button>}
     <p role="status">{message}</p>
   </section>
 }

@@ -104,14 +104,12 @@ export function watchWorkspace(host: () => Host) {
   const reset = () => interrupt();
   const events = ['pageshow', 'pagehide', 'offline', 'online'] as const;
   for (const event of events) window.addEventListener(event, reset);
-  document.addEventListener('visibilitychange', reset);
   const timer = setInterval(() => {
-    if (!document.hidden && !paused) void serveWorkspace(host).catch(reset);
+    if (!paused) void serveWorkspace(host).catch(reset);
   }, 100);
   return () => {
     clearInterval(timer);
     for (const event of events) window.removeEventListener(event, reset);
-    document.removeEventListener('visibilitychange', reset);
     reset();
   };
 }
