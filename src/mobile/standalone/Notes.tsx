@@ -278,7 +278,7 @@ export function Body({ n }: { n: Note }) {
   );
 }
 export default function Notes({ visible = true }: { visible?: boolean }) {
-  const { entry, go, data, save, back } = usePhone();
+  const { entry, go, data, save, commit, back } = usePhone();
   const [q, set] = useState(''),
     [folder, filter] = useState('');
   const [preview, toggle] = useState(false),
@@ -409,11 +409,8 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
         ))}
         <button
           className="danger"
-          onClick={() => {
-            if (confirm('Discard this draft?')) {
-              save({ draft: null });
-              back();
-            }
+          onClick={async () => {
+            if (confirm('Discard this draft?') && await commit(data, { draft: null })) back();
           }}
         >
           Discard draft
@@ -421,12 +418,11 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
         <div className="save">
           <button
             className="primary"
-            onClick={() => {
-              save({
+            onClick={async () => {
+              if (await commit(data, {
                 notes: put(data.notes, { ...n, title: n.title.trim() || 'Untitled' }),
                 draft: null,
-              });
-              back();
+              })) back();
             }}
           >
             Save note

@@ -6,8 +6,8 @@ import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, memo, type ContextType, useCallback, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
-import { PhoneNavigation } from './PhoneNavigation';
-import { workspace, copies } from './storage';
+import { PhoneNavigation as Navigation } from './PhoneNavigation';
+import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
@@ -20,6 +20,7 @@ import { usePhoneReminders } from './reminders';
 import logo from '../../../android/web/studyflow-icon.svg';
 import './phone.css';
 
+const PhoneNavigation = memo(Navigation);
 const Notes = lazy(() => import('./Notes'));
 const screens = {
   Today,
@@ -68,7 +69,7 @@ export function PhoneApp() {
     // A blocked localStorage getter can throw before IndexedDB even opens.
     // Route it through the existing retry screen instead of crashing React.
     try {
-      if ((window.StudyFlowLan || import.meta.env.VITE_PHONE_PREVIEW==='1') && !localStorage.getItem('phone.welcome')) done('welcome');
+      if ((window.StudyFlowLan || location.origin === 'https://appassets.androidplatform.net' || import.meta.env.VITE_PHONE_PREVIEW==='1') && !localStorage.getItem('phone.welcome')) done('welcome');
     } catch {
       fail(true);
       return;
@@ -90,9 +91,10 @@ export function PhoneApp() {
         )}
       </div>
     );
-  if(setup==='welcome')return <Welcome initial={store.data} complete={async(pair,name,theme,quickMinutes)=>{
-    const data=await store.write({...store.data,theme,preferences:{...(store.data.preferences??defaults),name,quickMinutes}});
-    localStorage.setItem('phone.welcome','1');
+  if(setup==='welcome' && !store.onboarded)return <Welcome initial={store.data} complete={async(pair,name,theme,quickMinutes)=>{
+    const data=await store.completeSetup({...store.data,theme,preferences:{...(store.data.preferences??defaults),name,quickMinutes}});
+    // Compatibility for older builds. The IDB marker committed with the profile.
+    try { localStorage.setItem('phone.welcome','1'); } catch { /* quota */ }
     set({...store,data});
     done(pair?'pair':'ready');
   }}/>;
@@ -112,6 +114,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       return initial;
     });
   const [status, report] = useState('');
+  const replacing = useRef(false);
+  const stale = useRef(false);
+  const [replacementError, setReplacementError] = useState('');
   const [durable, setDurable] = useState(store.data);
   usePhoneReminders(durable);
   const [backupError,backupFailed]=useState(false);
@@ -138,12 +143,25 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const editor = editors.includes(page);
   // Never acknowledge a previously failed workspace edit via a draft-only save.
   const needsFullSave = useRef(false);
+  const unconfirmed = useRef(false);
+  // A remote commit can win just before an abort. Never retry that old
+  // snapshot over the newer records, even after another local keystroke.
+  const rejectStale = useCallback((error: unknown) => {
+    if (!(error instanceof PhoneWorkspaceChangedError)) return false;
+    stale.current = true;
+    report('Another save changed this workspace. Your edits here are unsaved.');
+    return true;
+  }, []);
   const save = useCallback((patch: Partial<Data>, restore=false) => {
+    if (replacing.current) return;
     const next = { ...latest.current, ...patch };
     if(restore)next.lanClaims=latest.current.lanClaims;
     latest.current = next;
     set(next);
+    if (stale.current) return;
+    setReplacementError('');
     const token = ++seq.current;
+    unconfirmed.current = true;
     report('Saving…');
     const draftOnly = !restore && !needsFullSave.current &&
       Object.keys(patch).length === 1 && 'draft' in patch;
@@ -153,16 +171,47 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       (committed) => {
         setDurable(committed);
         if (token === seq.current) {
+          unconfirmed.current = false;
           needsFullSave.current = false;
           report('');
           window.dispatchEvent(new Event('studyflow-lan-saved'));
         }
       },
-      () => {
-        if (token === seq.current) report('Not saved. Check storage or another open window.');
+      (error) => {
+        if (!rejectStale(error) && !stale.current && token === seq.current) report('Not saved. Check storage or another open window.');
       },
     );
-  }, [store]);
+  }, [store, rejectStale]);
+  // Destructive changes and timer transfers must be durable before the UI
+  // offers the next action. Failed writes leave the current workspace usable.
+  const commit = useCallback(async (source: Data, patch: Partial<Data>, restore = false) => {
+    if (replacing.current || stale.current || latest.current !== source) return false;
+    replacing.current = true;
+    const next = { ...source, ...patch };
+    if (restore) next.lanClaims = source.lanClaims;
+    const token = ++seq.current;
+    setReplacementError('');
+    report('Saving…');
+    try {
+      const committed = await store.write(next, restore);
+      latest.current = committed;
+      set(committed);
+      setDurable(committed);
+      unconfirmed.current = false;
+      needsFullSave.current = false;
+      report('');
+      window.dispatchEvent(new Event('studyflow-lan-saved'));
+      return true;
+    } catch (error) {
+      if (!rejectStale(error) && !stale.current && seq.current === token) {
+        setReplacementError('Change not applied. Check free space and try again.');
+        report(unconfirmed.current ? 'Not saved. Check storage or another open window.' : '');
+      }
+      return false;
+    } finally {
+      replacing.current = false;
+    }
+  }, [store, rejectStale]);
   const exchange=useLanExchange(data,!status,store,()=>latest.current,editor,(committed)=>{
     latest.current=committed;
     set(committed);
@@ -178,12 +227,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
   function leave() {
+    if (replacing.current) return true;
     const sheet=document.querySelector('dialog[data-sync-review][open]');
     if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
     if (menuOpen) {
       setMenuOpen(false);
       return true;
     }
+    if (page === 'Find') { back(); return true; }
     const details = document.querySelector('main:not([hidden]) details[open]');
     if (details) {
       details.removeAttribute('open');
@@ -199,10 +250,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }
   const handle = useRef(leave);
   handle.current = leave;
+  // Search is a modal route. Keep the previous screen and its scroll
+  // position in place while the browser makes the background inert.
+  const surfaceIndex = stack.length - (page === 'Find' ? 2 : 1);
+  const surface = stack[surfaceIndex].page;
   const root = stack.length === 1;
-  const pipPage = page === 'Pip' || page === 'Chat';
-  const showBanner = page === 'Today' || page === 'Focus' || pipPage;
-  const BannerIcon = pipPage ? MessagesSquare : page === 'Focus' ? Timer : House;
+  const pipPage = surface === 'Pip' || surface === 'Chat';
+  const showBanner = surface === 'Today' || surface === 'Focus' || pipPage;
+  const BannerIcon = pipPage ? MessagesSquare : surface === 'Focus' ? Timer : House;
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -221,8 +276,13 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       if (!document.querySelector('[data-dirty="true"]')) go('Focus');
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') android();
-      if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!editor&&!menuOpen){e.preventDefault();go('Find')}
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape' && android()) e.preventDefault();
+      if (e.ctrlKey && e.key.toLowerCase() === 'k' && !editor && !menuOpen &&
+          !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        go('Find');
+      }
     };
     const resize = () => {
       const viewport = window.visualViewport;
@@ -238,14 +298,16 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     window.visualViewport?.addEventListener('resize', resize);
     resize();
     return () => {
+      if (window.studyFlowBack === android) delete window.studyFlowBack;
       window.removeEventListener('keydown', escape);
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('studyflow-open-focus', widget);
     };
-  }, []);
+  }, [editor, menuOpen, go]);
   useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick),
     [active?.mode, active?.since]);
   useEffect(() => {
+    if (!window.StudyFlowWidget) return;
     const now = Date.now();
     const savedTimer = durable.timer;
     const events = plannedEvents(
@@ -292,6 +354,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   return (
     <div
       className="phone"
+      inert={replacing.current}
       data-large={data.scale >= 1.3}
       data-theme={data.theme}
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
@@ -300,15 +363,17 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         ...(accent?{'--primary':accent,'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
       <div className={showBanner ? 'top phone-banner' : 'top'}>
-        {!root && (
+        {surfaceIndex > 0 && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
-        {root && !showBanner && <img alt="" src={logo} width={29} />}
+        {surfaceIndex === 0 && !showBanner && <img alt="" src={logo} width={29} />}
         <div className="phone-banner-title grow">
-          {page === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
-          <strong>{page === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[page]}</strong>
+          {surface === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
+          {surface === 'Today' && prefs.name
+            ? <h1 className="home-greeting">Welcome, {prefs.name}</h1>
+            : <strong>{surface === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[surface]}</strong>}
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
@@ -320,9 +385,19 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {status && status !== 'Saving…' && (
         <div role="alert">
           {status}
-          <button onClick={() => save({})}>Retry</button>
+          {stale.current ? <>
+            <button onClick={async () => {
+              try {
+                await copies.add(latest.current);
+                location.reload();
+              } catch { report('Could not back up unsaved edits. Check free space before reopening.'); }
+            }}>Keep a recovery copy and reopen</button>
+          </> : <button onClick={() => save({})}>Retry</button>}
         </div>
       )}
+      {replacementError && <div role="alert">{replacementError}
+        <button onClick={() => setReplacementError('')}>Dismiss</button>
+      </div>}
       {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
         peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
         busy={exchange.busy} submit={exchange.decide}/>}
@@ -332,11 +407,11 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {stack.map((item, i) => (
         <Destination
           key={item.page + ':' + item.id}
-          visible={i === stack.length - 1}
-          value={{ exchange, entry: item, data, save, go, back, date, selectDate, start, now }}
+          visible={i === surfaceIndex || i === stack.length - 1}
+          value={{ exchange, entry: item, data, save, commit, go, back, date, selectDate, start, now }}
         />
       ))}
-      {active && page !== 'Focus' && !editor && (
+      {active && surface !== 'Focus' && !editor && (
         <button className="mini" onClick={() => go('Focus')}>
           <Timer size={18} />
           {active.mode === 'break' ? 'Break' : active.mode === 'paused' ? 'Paused' : 'Focus'} ·{' '}
@@ -345,7 +420,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       )}
       {!editor && (
         <PhoneNavigation
-          page={page}
+          page={surface}
           isFocusing={!!active && active.mode !== 'paused'}
           menuOpen={menuOpen}
           setMenuOpen={setMenuOpen}
@@ -365,13 +440,14 @@ const Destination = memo(function Destination({ visible, value }: {
   const Screen = screens[value.entry.page];
   return (
     <Phone.Provider value={value}>
+      {value.entry.page === 'Find' ? <SearchWorkspace visible={visible} /> :
       <main hidden={!visible} data-page={value.entry.page}>
         <div className="content">
           <Suspense fallback={<p role="status">Loading…</p>}>
             <Screen visible={visible} />
           </Suspense>
         </div>
-      </main>
+      </main>}
     </Phone.Provider>
   );
 }, (previous, next) => {

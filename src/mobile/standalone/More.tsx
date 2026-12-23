@@ -73,8 +73,8 @@ declare global {
   }
 }
 export function Settings() {
-  const { data, save, go } = usePhone();
-  const [tab,openTab]=useState(0);
+  const { data, save, commit, go, entry } = usePhone();
+  const [tab,openTab]=useState(entry.id === 'appearance' ? 1 : entry.id === 'notifications' ? 2 : 0);
   const [status, report] = useState(''),
     [pending, review] = useState<Data>();
   useEffect(() => {
@@ -201,7 +201,10 @@ export function Settings() {
                    report('Saving…');
                   try{await copies.add(data)}catch{report('Could not save a safety copy. Restore cancelled.');return}
                    report('');
-                  save({ ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications },true);
+                  if (!await commit(data, { ...pending,lan:undefined,preferences:pending.preferences, notifications: data.notifications },true)) {
+                    report('Restore cancelled. Review the current workspace before trying again.');
+                    return;
+                  }
                   review(undefined);
                   go('Today');
                 }
@@ -214,12 +217,12 @@ export function Settings() {
         {status && <p role="status">{status}</p>}
         <button
           className="danger"
-          onClick={() => {
+          onClick={async () => {
             if (
               confirm('Erase the active workspace, files, chats and timer? Local recovery copies are retained.') &&
               confirm('This cannot be undone. Erase this workspace?')
             ) {
-              save({...empty(),lan:undefined,preferences:undefined},true);
+              if (!await commit(data, {...empty(),lan:undefined,preferences:undefined},true)) return;
               go('Today');
             }
           }}

@@ -73,12 +73,16 @@ export function PhoneNavigation({
   go: (route: Route) => void;
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   const selected = parents[page] ?? page;
   useEffect(() => {
     const dialog = sheet.current;
     if (!dialog) return;
     if (menuOpen && !dialog.open) dialog.showModal();
-    else if (!menuOpen && dialog.open) dialog.close();
+    else if (!menuOpen && dialog.open) {
+      dialog.close();
+      more.current?.focus({ preventScroll: true });
+    }
   }, [menuOpen]);
   return (
     <>
@@ -99,6 +103,7 @@ export function PhoneNavigation({
           </button>
         ))}
         <button
+          ref={more}
           type="button"
           aria-haspopup="dialog"
           aria-expanded={menuOpen}
@@ -113,8 +118,11 @@ export function PhoneNavigation({
         ref={sheet}
         className="phone-sheet"
         aria-label="More in StudyFlow"
-        onClose={() => setMenuOpen(false)}
-        onCancel={() => setMenuOpen(false)}
+        onClose={(event) => { if (!event.currentTarget.open) setMenuOpen(false); }}
+        onCancel={(event) => {
+          event.preventDefault();
+          setMenuOpen(false);
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget &&
               event.clientY < event.currentTarget.getBoundingClientRect().top) setMenuOpen(false);

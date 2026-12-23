@@ -13,6 +13,9 @@ import {
   Timer,
   BookOpen,
   ArrowRight,
+  Bell,
+  Palette,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { dateAt, shift, pretty, today, freshTask, put, repeat, id, duration, type Task } from './model';
 import { localDate } from '../phonePlan';
@@ -94,7 +97,12 @@ export function Today() {
   return (
     <>
       {data.pinnedBadge && <small>★ {data.pinnedBadge}</small>}
-      {data.preferences?.name && <h2>Welcome, {data.preferences.name}</h2>}
+      <div className="row home-actions">
+        <button aria-label="General settings" onClick={() => go('Settings')}><SlidersHorizontal size={18} /></button>
+        <span className="grow" />
+        <button aria-label="Appearance" onClick={() => go('Settings', 'appearance')}><Palette size={18} /></button>
+        <button aria-label="Notifications" onClick={() => go('Settings', 'notifications')}><Bell size={18} /></button>
+      </div>
       {data.preferences?.streak && <small>Focus streak · {streak} days</small>}
       <section className="home-day"  aria-label="Today at a glance">
         <button onClick={() => go('Focus')}><Timer /><span>Focus today</span><strong>{Math.floor(focusedMinutes / 60)}h {focusedMinutes % 60}m</strong></button>
@@ -118,6 +126,14 @@ export function Today() {
         </>
       ) : (
         <>
+          <section className="home-schedule">
+            <header className="row">
+              <CalendarDays size={18} />
+              <div className="grow"><h2>Schedule</h2><small>{blocksLeft} {blocksLeft === 1 ? 'session' : 'sessions'} remaining</small></div>
+              <button onClick={() => go('Plan')}>Full planner <ChevronRight size={16} /></button>
+            </header>
+            <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
+          </section>
           <section className="home-focus">
             <span className="eyebrow">
               <Timer size={17} />
@@ -140,7 +156,7 @@ export function Today() {
                 </span>
               </>
             ) : (
-              !timer && <span>Start with a {data.preferences?.quickMinutes??25} minute session.</span>
+              !timer && <strong className="home-minutes">{data.preferences?.quickMinutes ?? 25}:00</strong>
             )}
             <button onClick={() => (timer ? go('Focus') : start(top || {...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}, !top))}>
               <Play size={18} />
@@ -169,14 +185,6 @@ export function Today() {
               Planner
             </button>
           </div>
-          <section className="home-schedule">
-            <header className="row">
-              <CalendarDays size={18} />
-              <div className="grow"><h2>Schedule</h2><small>{blocksLeft} {blocksLeft === 1 ? 'session' : 'sessions'} remaining</small></div>
-              <button onClick={() => go('Plan')}>Full planner <ChevronRight size={16} /></button>
-            </header>
-            <List items={due} render={renderTask} empty="No tasks yet for today. Add one or plan your week." />
-          </section>
           {open.some((t) => t.date && t.date < day) && (
             <>
               <h2>Overdue</h2>
