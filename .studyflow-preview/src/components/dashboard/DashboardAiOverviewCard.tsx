@@ -183,7 +183,7 @@ export const DashboardAiOverviewCard: React.FC = () => {
       </div>
 
       <dl className="pip-stats">
-        <div><dt>Planned today</dt><dd>{diagnostics.todayPlannedHours}h</dd></div>
+        <div><dt>Planned today</dt><dd>{Number(diagnostics.todayPlannedHours.toFixed(2))}h</dd></div>
         <div><dt>Open tasks</dt><dd>{diagnostics.openTasksCount}
           {diagnostics.overdueTasksCount > 0 && <small> {diagnostics.overdueTasksCount} overdue</small>}
         </dd></div>
@@ -289,7 +289,7 @@ export const DashboardAiOverviewCard: React.FC = () => {
             <Clock size={14}/>Open today
             <span>{diagnostics.openSlotsToday.map(s=>s.label).join(' · ')}</span>
           </div>}
-          <details><summary>Study summary</summary><p>{diagnostics.instantSummary}</p></details>
+          <details className="sf-summary"><summary>Study summary</summary><p>{diagnostics.instantSummary}</p></details>
         </div>
       )}
 

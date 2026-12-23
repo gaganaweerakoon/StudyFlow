@@ -1,3 +1,4 @@
+import { Smartphone } from 'lucide-react';
 import { DesktopPairing } from '../../companion/DesktopPairing';
 import { accentInk } from '../../utils/appearance';
 import { SettingsSwitch } from '../ui/SettingsSwitch';
@@ -59,6 +60,7 @@ type SettingsSection =
   | 'appearance'
   | 'notifications'
   | 'assistant'
+  | 'mobile'
   | 'backup'
   | 'updates';
 
@@ -72,6 +74,7 @@ const SECTIONS: {
   { id: 'appearance', label: 'Appearance', description: 'Fonts, zoom, color & layout', icon: Palette },
   { id: 'notifications', label: 'Notifications', description: 'Reminders, alerts & sounds', icon: Bell },
   { id: 'assistant', label: 'Pip', description: 'Model, keys, context & privacy', icon: Sparkles },
+  { id: 'mobile', label: 'Mobile Companion', description: 'Android download, pairing and sync', icon: Smartphone },
   { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
   { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
@@ -609,6 +612,20 @@ export const SettingsView: React.FC = () => {
           )}
 
           {/* 5. DATA & BACKUP */}
+          {section === 'mobile' && <div className="sf-device" data-pref="mobile">
+            {document.querySelector('meta[name="studyflow-preview"]') ? <>
+              <section className="sf-install">
+                <div><span className="sf-tag">ANDROID PREVIEW</span>
+                <h2>Get StudyFlow on your phone</h2>
+                <p>Scan with your phone’s camera and sign in with the same ChatGPT account to download the APK.</p>
+                <a href="/android.html" target="_blank" rel="noreferrer">Open download page ↗</a>
+                <small>Version 2.2.1 · Android 8 or later · 5.1 MB</small></div>
+                <img src="/android-qr.svg" alt="Scan to open the private Android download page" width="160" height="160"/>
+              </section>
+              <section><h2>Pair with your PC</h2><p>Open Settings → Mobile Companion in the Windows app and choose Pair phone. Keep both devices on the same Wi-Fi network. Scan the pairing code in the Android app and compare the numbers before confirming.</p>
+              <small>Live pairing requires the installed apps. The download code above only opens the installer page.</small></section>
+            </> : isTauri() ? <DesktopPairing/> : <section><h2>Mobile Companion</h2><p>Open StudyFlow for Windows to pair an Android phone.</p></section>}
+          </div>}
           {section === 'backup' && (
             <div className="space-y-6">
               <div>
@@ -620,7 +637,7 @@ export const SettingsView: React.FC = () => {
                 </p>
               </div>
 
-              {isTauri() && <DesktopPairing/>}
+
               {editionCaps.localBackupImport ? (
                 <OfflineImport />
               ) : (

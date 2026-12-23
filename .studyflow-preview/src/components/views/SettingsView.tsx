@@ -1,3 +1,4 @@
+import { Smartphone } from 'lucide-react';
 import { DesktopPairing } from '../../companion/DesktopPairing';
 import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -65,6 +66,7 @@ type SettingsSection =
   | 'appearance'
   | 'notifications'
   | 'assistant'
+  | 'mobile'
   | 'backup'
   | 'updates';
 
@@ -78,6 +80,7 @@ const SECTIONS: {
   { id: 'appearance', label: 'Appearance', description: 'Fonts, zoom, color & layout', icon: Palette },
   { id: 'notifications', label: 'Notifications', description: 'Reminders, alerts & sounds', icon: Bell },
   { id: 'assistant', label: 'Pip', description: 'Model, keys, context & privacy', icon: Sparkles },
+  { id: 'mobile', label: 'Mobile Companion', description: 'Android download, pairing and sync', icon: Smartphone },
   { id: 'backup', label: 'Data & Backup', description: 'SQLite import, export & recovery', icon: Database },
   { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
@@ -87,6 +90,7 @@ const groups:Record<SettingsSection,[string,string,string][]> = {
  appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
  notifications:[['alerts','Study reminders','session exam deadlines weekly digest analytics alerts'],['sounds','Sounds','audio chime test timer']],
  assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
+ mobile:[['mobile','Mobile Companion','phone Android QR download pairing LAN sync']],
  backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
  updates:[['about','About StudyFlow','version release updates'],['changes','Changelog and links','new github releases']],
 };
@@ -360,9 +364,23 @@ export const SettingsView: React.FC = () => {
             </PrefCard>}/>
           </>}
           {/* 5. DATA & BACKUP */}
+          {section === 'mobile' && <div className="sf-device" data-pref="mobile">
+            {document.querySelector('meta[name="studyflow-preview"]') ? <>
+              <section className="sf-install">
+                <div><span className="sf-tag">ANDROID PREVIEW</span>
+                <h2>Get StudyFlow on your phone</h2>
+                <p>Scan with your phone’s camera and sign in with the same ChatGPT account to download the APK.</p>
+                <a href="/android.html" target="_blank" rel="noreferrer">Open download page ↗</a>
+                <small>Version 2.2.1 · Android 8 or later · 5.1 MB</small></div>
+                <img src="/android-qr.svg" alt="Scan to open the private Android download page" width="160" height="160"/>
+              </section>
+              <section><h2>Pair with your PC</h2><p>Open Settings → Mobile Companion in the Windows app and choose Pair phone. Keep both devices on the same Wi-Fi network. Scan the pairing code in the Android app and compare the numbers before confirming.</p>
+              <small>Live pairing requires the installed apps. The download code above only opens the installer page.</small></section>
+            </> : isTauri() ? <DesktopPairing/> : <section><h2>Mobile Companion</h2><p>Open StudyFlow for Windows to pair an Android phone.</p></section>}
+          </div>}
           {section === 'backup' && (
             <div data-pref="backup" className="pref-backup">
-              {isTauri() && <DesktopPairing/>}
+
               {!isSitesBuild&&<div>
                 <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
                   Data &amp; Backup

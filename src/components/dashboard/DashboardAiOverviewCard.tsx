@@ -170,7 +170,7 @@ export const DashboardAiOverviewCard: React.FC = () => {
       {/* Live Workspace Signals (real data, plain typographic metadata) */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--text-muted)] font-mono-num">
         <span>
-          <strong className="text-[var(--text-primary)] font-semibold">{diagnostics.todayPlannedHours}h</strong> planned today
+          <strong className="text-[var(--text-primary)] font-semibold">{Number(diagnostics.todayPlannedHours.toFixed(2))}h</strong> planned today
         </span>
         <span aria-hidden="true">·</span>
         <span>

@@ -309,8 +309,8 @@ export function OfflineImport() {
         {exportState === 'error' && <p role="alert">Could not prepare a verified file. Wait for changes to save and try again. Exports must fit within 128 MB.</p>}
         <p className={secondary}>You can preview a file before restoring. StudyFlow saves a safety copy before replacing your workspace.</p>
       </section>
-      <details className={secondary}>
-        <summary className="cursor-pointer">Other export options</summary>
+      <details className="sf-export">
+        <summary>Other export options</summary>
         <button className={button + ' mt-2'} onClick={app.exportWorkspace}>Export Workspace JSON</button>
         <p className="mt-1">For archiving only. Choose SQLite to restore in StudyFlow.</p>
       </details>

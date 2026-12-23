@@ -44,7 +44,7 @@ if action=='setup':
     if locate('Finish later',True):click('Finish later')
     snap('windows-home')
     click('Settings')
-    click('Data & Backup')
+    click('Mobile Companion')
     locate('Pair phone')
     snap('windows-pairing')
 elif action=='invite':
@@ -81,7 +81,7 @@ elif action=='file':
 elif action=='handoff':
     click('Settings')
     if not locate('Continue from Android',True):
-        click('Data & Backup')
+        click('Mobile Companion')
     locate('Continue from Android')
     snap('windows-handoff')
     click('Continue from Android')
