@@ -1,3 +1,4 @@
+import readPhone from './perf/read-phone.cjs';
 // Exercise the production Android web bundle with real IndexedDB. The bridge
 // invokes the disposable loopback fixture instead of Android's Keystore.
 import assert from 'node:assert/strict';
@@ -38,14 +39,8 @@ export async function browserLan(send,pairId,host,edit){
         const reply=await window.qaRequest(raw);
         dispatchEvent(new CustomEvent('studyflow-workspace',{detail:{...reply,id}}));
       }};
-      window.readPhone=key=>new Promise(resolve=>{
-        const open=indexedDB.open('studyflow-standalone');
-        open.onsuccess=()=>{
-          const read=open.result.transaction('phone').objectStore('phone').get(key);
-          read.onsuccess=()=>{resolve(read.result);open.result.close()};
-        };
-      });
     });
+    await page.addInitScript('window.readPhone = ' + readPhone);
     async function until(probe){
       const end=Date.now()+30000;
       while(Date.now()<end){

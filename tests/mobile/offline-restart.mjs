@@ -1,3 +1,4 @@
+import readPhone from './perf/read-phone.cjs';
 // Browser-only persistence test. Serve android/build/web on loopback.
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -21,15 +22,7 @@ async function launch(){
   return page;
 }
 async function state(page){
-  return page.evaluate(()=>new Promise((resolve,reject)=>{
-    const request=indexedDB.open('studyflow-standalone',1);
-    request.onerror=()=>reject(request.error);
-    request.onsuccess=()=>{
-      const tx=request.result.transaction('phone');
-      const table=tx.objectStore('phone'),data=table.get('data'),journal=table.get('sync-v2');
-      tx.oncomplete=()=>{resolve({tasks:data.result.tasks,journal:journal.result});request.result.close()};
-    };
-  }));
+  return page.evaluate(readPhone, 'both');
 }
 async function saved(page,count){
   for(let i=0;i<100;i++){

@@ -1,3 +1,4 @@
+import { load, persist } from './records';
 import {freshJournal,recordChanges,type Journal} from './journal';
 import { initial, schema, type Data, type Note } from './model';
 
@@ -24,7 +25,7 @@ export async function workspace() {
   let journal:Journal;
   let committed:Data;
   let applying:IDBTransaction|undefined;
-  function transaction(next?: Data, nextJournal?:Journal, remote=false) {
+  function transaction(next?: Data, nextJournal?:Journal, remote=false, draftOnly=false) {
     return new Promise<Data>((ok, fail) => {
       // Android/WebView can kill the renderer shortly after backgrounding.
       // Prefer disk-durable completion over relaxed write acknowledgements.
@@ -59,7 +60,28 @@ export async function workspace() {
           tx.abort();
           return;
         }
-        if(nextJournal){
+        if (saved === undefined) {
+          // Only initialize an empty store. Never overwrite a damaged profile.
+          const count = store.count();
+          count.onsuccess = () => {
+            if (count.result) {
+              invalid = Error('Phone storage is missing its revision.');
+              tx.abort();
+            } else proceed();
+          };
+          return;
+        }
+        if (!Number.isSafeInteger(saved) || saved < 0 || saved === Number.MAX_SAFE_INTEGER) {
+          invalid = Error('Invalid phone storage revision.');
+          tx.abort();
+          return;
+        }
+        proceed(saved);
+      };
+      function proceed(saved?: number) {
+        if(draftOnly){
+          state=journal;
+        }else if(nextJournal){
           state=nextJournal;
           store.put(state,'sync-v2');
         }else{
@@ -73,7 +95,7 @@ export async function workspace() {
           try {
             value = next ?? initial();
             newRevision = revision + 1;
-            store.put(value, 'data');
+            if (value !== committed) persist(store, committed, value, draftOnly);
             store.put(newRevision, 'revision');
           } catch (error) {
             invalid = error;
@@ -81,17 +103,18 @@ export async function workspace() {
           }
         } else {
           newRevision = saved;
-          const read = store.get('data');
-          read.onsuccess = () => {
-            try {
-              value = schema.parse(read.result);
-            } catch (error) {
-              invalid = error;
-              tx.abort();
+          load(store, (snapshot, legacy) => {
+            value = snapshot;
+            if (legacy) {
+              persist(store, undefined, snapshot);
+              store.put(++newRevision, 'revision');
             }
-          };
+          }, error => {
+            invalid = error;
+            tx.abort();
+          });
         }
-      };
+      }
     });
   }
   let data: Data;
@@ -122,6 +145,13 @@ export async function workspace() {
       return transaction(snapshot,await recordChanges(journal,committed,snapshot,restore));
     });
   }
+  // Drafts are local and never generate sync operations. Validate before
+  // queuing, then apply to the latest successful commit in queue order.
+  async function writeDraft(draft: Data['draft']) {
+    const snapshot = schema.shape.draft.parse(draft);
+    if (applying) applying.abort();
+    return enqueue(() => transaction({ ...committed, draft: snapshot }, undefined, false, true));
+  }
   // A protocol transition is serialized with ordinary saves. Recheck the
   // durable revision inside the queue, including after an earlier failed write.
   function transition(expected:number,change:(state:Journal,current:Data)=>Data|void){
@@ -132,7 +162,7 @@ export async function workspace() {
       return transaction(next?schema.parse(next):committed,state,!!next);
     });
   }
-  return {data,write,transition,journal:()=>structuredClone(journal)};
+  return {data,write,writeDraft,transition,journal:()=>structuredClone(journal)};
 }
 export function dataUrl(file: Blob) {
   return new Promise<string>((ok, fail) => {

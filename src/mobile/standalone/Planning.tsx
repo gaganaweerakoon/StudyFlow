@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -422,6 +422,16 @@ export function TaskEditor() {
     </Editor>
   );
 }
+function CollectionDetails({ subject, children }: { subject: boolean; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>{subject ? 'Syllabus' : 'Milestones'} & tasks</summary>
+      {expanded && children}
+    </details>
+  );
+}
+
 export function Collections() {
   const {
     data,
@@ -477,8 +487,7 @@ export function Collections() {
                 <small>
                   {done} of {all.length} complete
                 </small>
-                <details>
-                  <summary>{subject ? 'Syllabus' : 'Milestones'} & tasks</summary>
+                <CollectionDetails subject={subject}>
                   {topics.map((c) => (
                     <button
                       className="wide"
@@ -498,8 +507,8 @@ export function Collections() {
                   {!all.length && (
                     <Empty>Edit to add {subject ? 'syllabus topics' : 'milestones'}.</Empty>
                   )}
-                  {tasks.map(renderTask)}
-                </details>
+                  {tasks.length > 0 && <List items={tasks} render={renderTask} />}
+                </CollectionDetails>
               </>
             )}
             <button onClick={() => go(single, v.id)}>Edit {single.toLowerCase()}</button>

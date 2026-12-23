@@ -8,6 +8,20 @@ export default defineConfig({
   base: './',
   publicDir: resolve(import.meta.dirname, 'public'),
   plugins: [
+    {
+      name: 'standalone-katex-fonts',
+      enforce: 'pre',
+      apply: (config, env) => env.command === 'build' && !config.build?.outDir?.endsWith('pilot-web'),
+      transform(css, id) {
+        if (!id.endsWith('/katex/dist/katex.min.css')) return;
+        // Android 8+ WebView supports WOFF2. Only drop the two fallbacks
+        // when the exact same KaTeX face already has a WOFF2 source.
+        return css.replace(
+          /(url\((fonts\/KaTeX_[\w-]+)\.woff2\) format\("woff2"\)),url\(\2\.woff\) format\("woff"\),url\(\2\.ttf\) format\("truetype"\)/g,
+          '$1',
+        );
+      },
+    },
     react(),
     tailwindcss(),
     {

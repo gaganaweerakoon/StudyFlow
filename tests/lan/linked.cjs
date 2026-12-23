@@ -121,20 +121,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     if (process.env.LAN_TRACE) console.log('click', name);
     return p.getByRole('button', { name, exact: true }).click();
   };
-  const read = () =>
-    phone.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const db = indexedDB.open('studyflow-standalone', 1);
-          db.onsuccess = () => {
-            const r = db.result.transaction('phone').objectStore('phone').get('data');
-            r.onsuccess = () => {
-              resolve(r.result);
-              db.result.close();
-            };
-          };
-        }),
-    );
+  const read = () => phone.evaluate(require('../mobile/perf/read-phone.cjs'));
   const connection = async (value) => {
     offline = !value;
     await phone.evaluate(

@@ -29,18 +29,7 @@ async function test() {
       };
     });
     const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
-    const db = (page) => page.evaluate(() => new Promise((resolve, reject) => {
-      const open = indexedDB.open('studyflow-standalone', 1);
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const db = open.result;
-        const tx = db.transaction('phone');
-        tx.oncomplete = () => db.close();
-        const req = tx.objectStore('phone').get('data');
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      };
-    }));
+    const db = (page) => page.evaluate(require('../mobile/perf/read-phone.cjs'));
     const page = await context.newPage();
     await page.goto(url);
     await button(page, 'Focus').waitFor();
