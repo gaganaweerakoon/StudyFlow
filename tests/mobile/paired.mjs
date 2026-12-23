@@ -40,6 +40,7 @@ function windows(action,input=''){
   }
   await phone.shot('android-sync');
   windows('verify');
+  if(process.env.OFFLINE_INSTALLER)console.log('Windows pre-merge SQLite copy and one approved task verified');
   if(process.env.OFFLINE_INSTALLER){
     const settings=async()=>{await phone.click('More');await phone.click('Settings')};
     const fill=async title=>phone.run("(()=>{const e=document.querySelector('main:not([hidden]) input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,"+JSON.stringify(title)+");e.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -81,7 +82,7 @@ function windows(action,input=''){
   }
   await phone.click('Unpair both devices');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');
-  console.log('Native QR payload, matching challenge, safety backups, phone task on Windows and unpair verified');
+  console.log('Native QR payload, matching challenge, phone task on Windows and unpair verified');
   if(process.env.OFFLINE_INSTALLER){
     const backup=async()=>phone.run(`(()=>{const e=document.querySelector('select[aria-label="Settings section"]');e.value='4';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await backup();

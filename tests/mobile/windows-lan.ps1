@@ -29,7 +29,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot install Android image' }
 if ($LASTEXITCODE -ne 0) { throw 'Cannot create AVD' }
 $accel='auto'
 & "$sdk/emulator/emulator.exe" -accel-check
-if ($LASTEXITCODE -ne 0) { $accel='off' }
+if ($env:REQUIRE_ACCELERATION -eq '1') {
+  if ($LASTEXITCODE -ne 0) { throw 'Hardware acceleration unavailable before Android boot' }
+  $accel='on'
+} elseif ($LASTEXITCODE -ne 0) { $accel='off' }
 $emu = Start-Process "$sdk/emulator/emulator.exe" -ArgumentList @('-avd','LAN','-no-window','-no-audio','-no-snapshot','-no-boot-anim','-gpu','swiftshader_indirect','-memory','2048','-cores','2','-accel',$accel) -PassThru -RedirectStandardOutput "$PWD/out/emulator.log" -RedirectStandardError "$PWD/out/emulator.err"
 for ($i=0;$i -lt 100;$i++){
   Start-Sleep 10
@@ -38,7 +41,13 @@ for ($i=0;$i -lt 100;$i++){
   if ($boot -eq '1') { break }
   if ($i % 6 -eq 0) { Write-Host "Waiting for guest Android boot ($i)" }
 }
-if ($boot -ne '1') { throw 'Android did not boot in the Windows VM' }
+if ($boot -ne '1') {
+  Write-Host "Android boot timed out (acceleration: $accel)"
+  adb shell getprop init.svc.bootanim
+  adb shell getprop init.svc.zygote
+  adb shell getprop init.svc.surfaceflinger
+  throw 'Android did not boot in the Windows VM'
+}
 adb shell input keyevent 82
 adb install phone/StudyFlow-Mobile-debug.apk
 if ($LASTEXITCODE -ne 0) { throw 'Phone install failed' }

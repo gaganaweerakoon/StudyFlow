@@ -1,3 +1,4 @@
+import firstLaunch from '../lan/first-launch.cjs';
 import readPhone from './perf/read-phone.cjs';
 // Exercise the production Android web bundle with real IndexedDB. The bridge
 // invokes the disposable loopback fixture instead of Android's Keystore.
@@ -50,6 +51,7 @@ export async function browserLan(send,pairId,host,edit){
       throw Error('Timed out during '+reviews.read().state+' '+(reviews.read().message??''));
     }
     await page.goto('http://127.0.0.1:'+(process.env.QA_PORT||4180)+'/');
+    await firstLaunch(page);
     if(process.env.TRACE_SYNC)reviews.subscribe(()=>console.log(Math.floor(performance.now()),reviews.read().state,reviews.read().message));
     const sheet=page.locator('dialog[data-sync-review]');
     await sheet.waitFor();

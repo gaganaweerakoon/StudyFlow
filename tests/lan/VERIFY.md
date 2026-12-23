@@ -4,7 +4,24 @@ Use disposable workspaces with synthetic records only. Never attach QR images, i
 
 ## Reproduce a pair
 
-Fetch the two assigned branches and record the full commit IDs. Start a detached worktree at the PC commit, then apply the binary diff from af8d9900be3194164b57f150420e26583e6015e9 to the mobile commit with git apply --index. Record git write-tree. Keep this worktree local. Use the frozen project dependencies and install the separate offline frontend dependencies in .studyflow-preview. The test driver needs Playwright, Chromium, fake-indexeddb, tsx, jsqr and @resvg/resvg-js. PIP_DRIVER and PIP_CHROMIUM can point to installed Playwright and Chromium.
+For the three-agent verification queue, fetch the current implementation tips and combine them locally. Include the verification branch to pick up the test harness. Keep these temporary commits local. A merge conflict requires review by the file owner. Never continue a failed merge with a partial tree.
+
+```bash
+set -euo pipefail
+git fetch origin 'refs/heads/qa3/*:refs/remotes/origin/qa3/*'
+a=$(git rev-parse origin/qa3/android)
+b=$(git rev-parse origin/qa3/sync)
+c=$(git rev-parse qa3/verification)
+tree=$(git merge-tree --write-tree "$a" "$b")
+pair=$(git commit-tree "$tree" -p "$a" -p "$b" -m 'Disposable implementation pair')
+verified=$(git merge-tree --write-tree "$pair" "$c")
+candidate=$(git commit-tree "$verified" -p "$pair" -p "$c" -m 'Disposable verification checkout')
+git worktree add --detach "../verify-$candidate" "$candidate"
+cd "../verify-$candidate"
+printf 'Android %s\nSync %s\nVerification %s\nCandidate %s\nTree %s\n' "$a" "$b" "$c" "$candidate" "$verified"
+```
+
+Use the frozen project dependencies and install the separate offline frontend dependencies in .studyflow-preview. The test driver needs Playwright, Chromium, fake-indexeddb, tsx, jsqr and @resvg/resvg-js. PIP_DRIVER and PIP_CHROMIUM can point to installed Playwright and Chromium.
 
 Run from the combined root in a Bash shell.
 
@@ -12,17 +29,17 @@ Run from the combined root in a Bash shell.
 bun run lint
 (cd .studyflow-preview && npm run check)
 bun run build:offline
+node node_modules/vite/bin/vite.js build --config vite.android.config.ts
 cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage -p studyflow-local-companion
 cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage --example lan_store
 cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion --example lan_fixture
-TZ=Pacific/Honolulu node --import fake-indexeddb/auto --import tsx --test --test-concurrency=1 tests/mobile/{journal,combined-records}.mjs src/mobile/standalone/*.test.ts src/companion/{records,reconciliation}.test.ts tests/lan/{assets,exchange,writer}.test.ts tests/lan/{protocol,session}.test.mjs
-node tests/lan/review.cjs
-LAN_SAMPLES=20 LOOPBACK=1 node --import fake-indexeddb/auto --import tsx tests/mobile/native-transport.mjs
+TZ=Pacific/Honolulu node --import fake-indexeddb/auto --import tsx --test --test-concurrency=1 tests/mobile/{journal,combined-records,android-approval,receipt-recovery}.mjs src/mobile/standalone/*.test.ts src/companion/*.test.ts tests/lan/*.test.* tests/mobile/*.test.mjs tests/mobile/perf/*.test.mjs src/mobile/companionLogic.test.ts
+node --import fake-indexeddb/auto --import tsx --test tests/verification/independent/partial-replay.mjs
+python3 -B tests/mobile/paired_store_test.py
+bash tests/lan/combined.sh
 ```
 
-Start the development server in a separate terminal with
-`node_modules/.bin/vite --host 127.0.0.1 --port 4174 --strictPort`.
-Run `node tests/lan/linked.cjs`. LAN_STORE and LAN_FIXTURE can point to prebuilt examples from the same sources. Keep port 8475 free during the TLS test.
+The serial script needs ports 4174 (Vite), 4179 (Android web) and 8475 (Rust peer) free in an isolated test environment. It starts and stops the two web servers, exercises fresh onboarding, partial approval across a reload, the small-screen review, offline saves, pause and reconnect. The Android review fixture depends on the sync team's updated test in `fc8c476`. Set LAN_STORE and LAN_FIXTURE only to examples built from the checkout being tested. For the separate Windows emulator job use only the `verification_only` input in the Android companion workflow. It requires an accelerated disposable Windows host. Its QR scan event is injected. The release and offline installer workflows are outside this test.
 
 The linked test uses isolated Chromium contexts, the desktop provider and journal, temporary SQLite files, IndexedDB and the two React screens. It substitutes the IPC and network bridges. The latency script exercises pinned Rust loopback transport with synthetic stores, alternating edits in the same session. It reports nearest-rank p95 over 20 rounds. Neither test measures a device LAN.
 

@@ -3,6 +3,10 @@ name: Android companion preview
 on:
   workflow_dispatch:
     inputs:
+      verification_only:
+        description: Test both locally built apps on one Windows runner without uploading artifacts
+        type: boolean
+        default: false
       android_only:
         description: Build and verify Android without rebuilding Windows
         type: boolean
@@ -23,7 +27,7 @@ permissions:
 
 jobs:
   package-preview:
-    if: inputs.offline_pair != true
+    if: inputs.verification_only != true && inputs.offline_pair != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -119,7 +123,7 @@ jobs:
           retention-days: 7
 
   windows-preview:
-    if: inputs.offline_pair != true && inputs.android_only != true && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/integration/lan-ui')
+    if: inputs.verification_only != true && inputs.offline_pair != true && inputs.android_only != true && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/integration/lan-ui')
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -169,7 +173,6 @@ jobs:
 
   native-pair:
     needs: [package-preview, windows-preview]
-    if: always() && (github.ref == 'refs/heads/integration/compact-lan' || github.ref == 'refs/heads/integration/lan-ui') && needs.windows-preview.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -207,7 +210,7 @@ jobs:
       contents: read
     env:
       OFFLINE_INSTALLER: '1'
-    if: inputs.offline_pair == true && github.ref == 'refs/heads/integration/lan-ui'
+    if: inputs.verification_only != true && inputs.offline_pair == true && github.ref == 'refs/heads/integration/lan-ui'
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -246,3 +249,70 @@ jobs:
           name: native-pair-evidence
           path: out/paired/
           retention-days: 7
+
+  verification-pair:
+    name: Exact-revision Windows and Android emulator verification
+    if: inputs.verification_only == true
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+          dependency-graph: disabled
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: emulator platform-tools platforms;android-35 build-tools;35.0.0
+      - name: Require a disposable Windows runner with hardware acceleration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'A disposable GitHub-hosted runner is required' }
+          & "$env:ANDROID_HOME/emulator/emulator.exe" -accel-check
+          if ($LASTEXITCODE -ne 0) { throw 'Android hardware acceleration is unavailable on this runner' }
+      - name: Build the Windows Offline executable and Android debug APK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun install --frozen-lockfile
+          npm ci --prefix .studyflow-preview --no-audit --no-fund
+          bun run tauri build --config src-tauri/tauri.offline.conf.json --no-bundle -- --locked --no-default-features --features offline
+          node node_modules/vite/bin/vite.js build --config vite.android.config.ts
+          gradle -p android :app:assembleDebug
+          New-Item -ItemType Directory -Path pc,phone -Force | Out-Null
+          Copy-Item src-tauri/target/release/studyflow.exe pc/studyflow.exe
+          Copy-Item android/app/build/outputs/apk/debug/app-debug.apk phone/StudyFlow-Mobile-debug.apk
+          & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify phone/StudyFlow-Mobile-debug.apk
+          @(
+            "Source commit: $env:GITHUB_SHA"
+            "Windows Offline executable SHA-256: $((Get-FileHash pc/studyflow.exe).Hash)"
+            "Android debug APK SHA-256: $((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash)"
+            'Android 35 Google APIs x86_64 emulator on the same Windows runner.'
+          ) | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Exercise pairing and offline recovery with the existing native harness
+        shell: pwsh
+        env:
+          REQUIRE_ACCELERATION: '1'
+          # Enables the Offline edition scenarios in paired.mjs, including SQLite checks.
+          OFFLINE_INSTALLER: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot install the native harness dependencies' }
+          ./tests/mobile/windows-lan.ps1
