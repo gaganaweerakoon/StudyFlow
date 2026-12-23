@@ -55,10 +55,12 @@ dump() {
     adb exec-out cat /sdcard/recovery-qa.xml > "$evidence/ui.xml"
 }
 locate() {
-  python3 - "$evidence/ui.xml" "$1" "${2:-}" <<'PYTHON'
+  python3 - "$evidence/ui.xml" "$1" "${2:-}" "${3:-$pkg}" <<'PYTHON'
 import re, sys, xml.etree.ElementTree as ET
 for node in ET.parse(sys.argv[1]).iter('node'):
     a = node.attrib
+    if a.get('package') != sys.argv[4]:
+        continue
     if sys.argv[3] and not a.get('class', '').endswith(sys.argv[3]):
         continue
     if any(re.fullmatch(sys.argv[2], a.get(key, ''), re.I)
@@ -70,24 +72,56 @@ for node in ET.parse(sys.argv[1]).iter('node'):
 sys.exit(1)
 PYTHON
 }
-find_ui() {
+# The prior run screenshot/XML prove Pixel Launcher ANR obstructed StudyFlow's
+# visible welcome UI. Recover only that Android-owned launcher modal; never
+# dismiss a StudyFlow ANR or a generic system dialog. At most two recoveries.
+launcher_anrs=0
+recover_launcher_anr() {
   local coords
-  for ((i=0;i<12;i++)); do
-    if dump && coords="$(locate "$1" "${2:-}")"; then printf '%s\n' "$coords"; return; fi
+  locate "Pixel Launcher isn't responding" TextView android >/dev/null || return 1
+  if (( launcher_anrs >= 2 )); then
+    echo 'Repeated launcher ANR; failing rather than masking further errors' >&2
+    return 2
+  fi
+  launcher_anrs=$((launcher_anrs+1))
+  local action=Wait
+  if (( launcher_anrs == 2 )); then action='Close app'; fi
+  coords="$(locate "$action" Button android)" || return 2
+  cp "$evidence/ui.xml" "$evidence/launcher-anr-$launcher_anrs.xml"
+  adb exec-out screencap -p > "$evidence/launcher-anr-$launcher_anrs.png"
+  echo "Observed exact Android-owned Pixel Launcher ANR; selecting $action" >&2
+  read -r x y <<< "$coords"
+  adb shell input tap "$x" "$y"
+}
+find_ui() {
+  local coords recovery
+  located=
+  for ((i=0;i<18;i++)); do
+    if dump; then
+      if coords="$(locate "$1" "${2:-}")"; then
+        located="$coords"
+        return
+      fi
+      recovery=0
+      recover_launcher_anr || recovery=$?
+      if (( recovery == 2 )); then return 1; fi
+    fi
     sleep 1
   done
   echo "Visible UI selector not found: $1" >&2
   return 1
 }
 tap() {
-  local coords
-  coords="$(find_ui "$1" "${2:-}")"
-  read -r x y <<< "$coords"
+  local x y
+  find_ui "$1" "${2:-}"
+  read -r x y <<< "$located"
   adb shell input tap "$x" "$y"
 }
 capture() { adb exec-out screencap -p > "$evidence/$1.png"; }
 adb install "$baseline" | tee "$evidence/v7-install.txt"
 launch v7
+find_ui 'Continue without pairing'
+capture v7-welcome-unobstructed
 tap 'Continue without pairing'
 tap 'Skip for now'
 tap 'Tasks'

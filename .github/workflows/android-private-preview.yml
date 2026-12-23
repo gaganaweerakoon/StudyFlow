@@ -323,7 +323,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1111f8a5bf9c12b2c2874a49f44bafe18f37b0e9
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: tests/mobile/recovery-upgrade.sh
           sparse-checkout-cone-mode: false
@@ -340,8 +340,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 1111f8a5bf9c12b2c2874a49f44bafe18f37b0e9
-          echo '4b34230b4d160dcbe34c4e61c16c3d768e4d62c83b60a39b5d06be8f830c8942  tests/mobile/recovery-upgrade.sh' | sha256sum -c
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo '209ca8461ec7911c87b895c953e13b511c72bcb0c959ea7672d7b486033d3e59  tests/mobile/recovery-upgrade.sh' | sha256sum -c
           url='https://api.github.com/repos/gaganaweerakoon/StudyFlow/actions/artifacts/17656907180'
           curl --proto '=https' --fail --silent --show-error --retry 2 \
             -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
