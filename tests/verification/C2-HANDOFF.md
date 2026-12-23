@@ -59,4 +59,4 @@ Use [the paired test instructions](../lan/VERIFY.md) and [the benchmark guide](b
 
 The earlier sessions and `7137654` build were unavailable. C2 rebuilt the checkpoint and both comparisons, used a fresh Rust target for both examples, and ran the browser probes serially with other builds stopped and original timeouts unchanged. All runtime data was synthetic and confined to loopback.
 
-The private companion files are `verification.md`, `reproduce.md` and `C2-evidence.tar.gz`. The archive contains commands, logs, sample arrays and probe exit records. Its SHA-256 is `efe2870f7b81636fd19b5cb44516f489b5699f8a35c6d63a18f0846b9d2bfa4c`.
+The [verification report](f6da48a/README.md), [reproduction instructions](f6da48a/reproduce.md) and [sanitized evidence](f6da48a/evidence.json) cover this checkpoint. Raw logs, local paths, app data and binaries are excluded.
