@@ -55,11 +55,12 @@ test('restart at prepare and apply, duplicate commit, later edit and missing ack
   await phone.transition(rev,j=>{j.peer='pin';j.pc='windows'});
   const updated={...phone.data,tasks:[{...phone.data.tasks[0],title:'PC'}]};
   const key='tasks/'+updated.tasks[0].id;
-  const packet={phoneRev:rev,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
+  const packet={phoneRev:rev,pcRev:2,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
     reviewed:true,raw:await encodePhone(updated)};
   const check=()=>{};
   await assert.rejects(prepare(phone,phone.data,{...packet,reviewed:false},false,check));
-  const plan={id:'plan',phoneRev:rev,rows:[{id:key,key,options:['pc','phone']}]};
+  const plan={id:'plan',pcRev:2,phoneRev:rev,rows:[{id:key,key,kind:'edit',
+    pc:updated.tasks[0],phone:phone.data.tasks[0],options:['pc','phone']}]};
   await assert.rejects(prepare(phone,phone.data,packet,false,check,{...plan,id:'expired'}));
   const injected=await encodePhone({...updated,tasks:[...updated.tasks,freshTask('deferred')]});
   await assert.rejects(prepare(phone,phone.data,{...packet,raw:injected},false,check,plan),/Deferred/);

@@ -1,4 +1,5 @@
 import {categories} from '../../companion/records';
+import {canonical} from '../../companion/reconciliation';
 import type {Data} from './model';
 
 export interface Stage {
@@ -22,7 +23,8 @@ export function freshJournal():Journal {
 }
 
 async function equal(a:unknown,b:unknown){
-  if(JSON.stringify(a)!==JSON.stringify(b))return false;
+  if(a===b)return true;
+  if(canonical(a)!==canonical(b))return false;
   if(!a || !b || typeof a!=='object'||typeof b!=='object'||!('assets' in a)||!('assets' in b))return true;
   const left=a.assets as {file:Blob}[],right=b.assets as {file:Blob}[];
   for(let i=0;i<left.length;i++){

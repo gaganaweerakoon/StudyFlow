@@ -1,13 +1,64 @@
 import {validateFiles} from './files';
-import {categories} from '../../companion/records';
-import {decodePhone,encodePhone,project} from './projection';
+import {canonical,index,summary,type Index} from '../../companion/reconciliation';
+import {decodePhone,encodePhone} from './projection';
 import {backup,copies,type workspace} from './storage';
-import {freshJournal,recordChanges} from './journal';
 import type {Client,Plan} from './client';
 import {schema,type Data} from './model';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Reply=Awaited<ReturnType<Client['send']>>;
+
+function reviewMatches(actual:object|null,expected:object|null){
+  if(!actual||!expected)return actual===expected;
+  // Older v2 peers displayed the size and MIME type but no content digest.
+  if(!('assets' in actual)||!Array.isArray(actual.assets)||!('assets' in expected)||!Array.isArray(expected.assets))
+    return canonical(actual)===canonical(expected);
+  const expectedAssets=expected.assets;
+  return canonical({...actual,assets:actual.assets.map((asset,i)=>{
+    if(expectedAssets[i]?.contentSha256!==undefined)return asset;
+    const {contentSha256,...legacy}=asset;
+    return legacy;
+  })})===canonical(expected);
+}
+
+function checkApprovedRows(before:Index,after:Index,plan:Plan,choices:Extract<Reply,{action:'prepare'}>['choices']){
+  const rows=new Map(plan.rows.map(row=>[row.id,row]));
+  const retained=new Map<string,NonNullable<Index[string]>>();
+  const approved=new Set<string>();
+  for(const [id,choice] of Object.entries(choices)){
+    const row=rows.get(id);
+    if(!row||row.id!==row.key||!row.options.includes(choice)||row.kind==='unsupported')throw Error('Invalid approval.');
+    const prior=before[row.key],next=after[row.key];
+    const actual=summary(next);
+    if(choice==='phone'&&canonical(prior)!==canonical(next))throw Error('Approved phone record changed.');
+    if((choice==='pc'||choice==='both')&&!reviewMatches(actual,row.pc))throw Error('Approved Windows record changed.');
+    if(choice==='merge'){
+      if(!actual||!row.phone||!row.pc)throw Error('Invalid approved merge.');
+      const merged=Object.fromEntries(Object.entries(actual));
+      const fields=new Set([...Object.keys(merged),...Object.keys(row.phone),...Object.keys(row.pc)]);
+      for(const field of fields){
+        const value=Object.hasOwn(merged,field)?{[field]:merged[field]}:{};
+        const from=(side:NonNullable<typeof row.pc>)=>Object.hasOwn(side,field)?{[field]:side[field]}:{};
+        if(!reviewMatches(value,from(row.phone))&&!reviewMatches(value,from(row.pc)))throw Error('Approved merge contains a new value.');
+      }
+    }
+    if(choice==='both'){
+      if(!prior||!row.pc)throw Error('Invalid retained phone copy.');
+      retained.set(row.key,prior);
+    }
+    approved.add(row.key);
+  }
+  for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+    if(approved.has(key)||canonical(before[key])===canonical(after[key]))continue;
+    const added=after[key];
+    const original=added&&!before[key]&&[...retained].find(([oldKey,row])=>
+      oldKey.split('/')[0]===key.split('/')[0]&&canonical({...row,id:added.id})===canonical(added));
+    if(!original)throw Error('Deferred record changed.');
+    retained.delete(original[0]);
+  }
+  if(retained.size)throw Error('Missing retained phone copy.');
+}
+
 export async function prepare(store:Store,source:Data,reply:Extract<Reply,{action:'prepare'}>,
   live:boolean,check:()=>void,plan?:Plan){
   // Editors construct fields in UI order. Compare the same validated shape
@@ -19,43 +70,22 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     throw Error('Refresh the phone before preparing changes.');
   const next=decodePhone(raw);
   await validateFiles(next.notes);
-  const changes=(await recordChanges(freshJournal(),source,{...source,...next})).pending;
+  const before=index(await encodePhone(source));
+  const after=index(raw);
   if(reviewed){
     if(!plan||plan.id!==planId||plan.phoneRev!==rev||plan.pcRev!==reply.pcRev)
       throw Error('Approval does not match the current review.');
-    const approved=new Map<string,string>();
-    for(const [id,choice] of Object.entries(choices)){
-      const row=plan.rows.find(r=>r.id===id);
-      if(!row?.options.includes(choice)||row.kind==='unsupported')throw Error('Invalid approval.');
-      approved.set(row.key,choice);
-    }
-    // Keep-both creates one new ID for the exact original phone row.
-    const copiesNeeded=new Set([...approved].filter(([,v])=>v==='both').map(([k])=>k));
-    for(const change of changes){
-      const choice=approved.get(change.key);
-      if(choice&&choice!=='phone')continue;
-      const category=categories.find(k=>change.key.startsWith(k+'/'));
-      if(!category||change.deleted)throw Error('Deferred record changed.');
-      const added=next[category].find(row=>category+'/'+row.id===change.key);
-      const original=source[category].find(row=>copiesNeeded.has(category+'/'+row.id)&&
-        JSON.stringify({...row,id:added?.id})===JSON.stringify(added));
-      if(!added||!original||source[category].some(row=>row.id===added.id))
-        throw Error('Deferred record changed.');
-      copiesNeeded.delete(category+'/'+original.id);
-    }
-    if(copiesNeeded.size)throw Error('Missing retained phone copy.');
+    checkApprovedRows(before,after,plan,choices);
   }else{
-    if(changes.some(op=>op.deleted||op.key.startsWith('exceptions/')))throw Error('Review required for removals.');
-    for(const log of next.logs){
-      const prior=source.logs.find(row=>row.id===log.id);
-      if(JSON.stringify(prior?.handoff)!==JSON.stringify(log.handoff))
-        throw Error('Review timer transfers first.');
+    for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+      const prior=before[key],value=after[key];
+      if(canonical(prior)===canonical(value))continue;
+      if(!live)throw Error('Review required after reconnect.');
+      if(!value||key.startsWith('exceptions/'))throw Error('Review required for removals.');
+      if(canonical(prior?.handoff)!==canonical(value.handoff))throw Error('Review timer transfers first.');
+      if(canonical(prior?.assets??[])!==canonical(value.assets??[]))throw Error('Review attachment changes first.');
+      if(!Object.hasOwn(choices,key)||choices[key]==='phone'||choices[key]==='both')throw Error('Unapproved live record change.');
     }
-    const prior=JSON.parse(await encodePhone(source)).notes;
-    const assets=(rows:typeof prior)=>rows.filter((n:Data['notes'][number])=>n.assets.length)
-      .map((n:Data['notes'][number])=>[n.id,n.assets]).sort(([a]:string[],[b]:string[])=>a.localeCompare(b));
-    if(JSON.stringify(assets(prior))!==JSON.stringify(assets(JSON.parse(raw).notes)))
-      throw Error('Review attachment changes first.');
   }
   if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
   const selected=Object.keys(choices);
@@ -64,14 +94,6 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     const time=await copies.add(source);
     const copy=await copies.read(time);
     if(await backup(copy)!==await backup(source))throw Error('Recovery copy verification failed.');
-  }else{
-    const before=project(source);
-    if(!live && changes.length)
-      throw Error('Review required after reconnect.');
-    for(const category of categories){
-      const ids=new Set(next[category].map(row=>row.id));
-      if(before[category].some(row=>!ids.has(row.id)))throw Error('Review required for deletions.');
-    }
   }
   check();
   const peer=state.peer;
@@ -97,9 +119,10 @@ export async function applyCommit(store:Store,reply:Extract<Reply,{action:'commi
     return {...current,...records,lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
   });
 }
-export async function acknowledge(store:Store,tx:string){
+export async function acknowledge(store:Store,tx:string,check=()=>{}){
   const state=store.journal();
   await store.transition(state.rev,j=>{
+    check();
     if(j.receipt!==tx||j.baseline!==tx)throw Error('Stale receipt.');
     const applied=new Set(j.applied);
     j.pending=j.pending.filter(op=>op.rev>=(j.receiptRev??j.rev)||!applied.has(op.key));
