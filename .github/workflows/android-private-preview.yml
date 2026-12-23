@@ -6,6 +6,10 @@ on:
         description: 'Build a separate direct Android release candidate'
         type: boolean
         default: false
+      offline_signing:
+        description: 'Export unsigned direct APK for signing on the owner’s machine'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -110,7 +114,16 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun x vite build --config vite.android.config.ts
       - run: gradle -p android :app:assembleRelease
+      - name: Export unsigned APK for offline signing
+        if: inputs.offline_signing == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-unsigned-for-signing
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign and verify the direct candidate
+        if: inputs.offline_signing != true
         shell: bash
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -138,6 +151,7 @@ jobs:
           if grep -q application-debuggable package.txt; then exit 1; fi
           sha256sum StudyFlow-Android.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: inputs.offline_signing != true
         with:
           name: StudyFlow-Android-direct
           path: |

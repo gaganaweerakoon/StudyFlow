@@ -317,7 +317,7 @@ jobs:
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Pair StudyFlow for Android from Data & Backup on a trusted LAN.
+          - Pair StudyFlow for Android from Settings → Mobile Companion on a trusted LAN.
           - Confirm matching codes, review study records and create recovery copies.
           - Resolve conflicting edits when both devices reconnect.
           "@

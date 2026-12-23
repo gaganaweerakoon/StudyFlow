@@ -16,7 +16,7 @@ export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
     date: '22 December 2026',
     title: 'Android companion on your local network',
     highlights: [
-      'Pair an Android device in Data & Backup and confirm matching codes.',
+      'Pair an Android device in Mobile Companion and confirm matching codes.',
       'Review study records and create recovery copies before the first merge.',
       'Choose which conflicting changes to keep after working offline.',
     ],
