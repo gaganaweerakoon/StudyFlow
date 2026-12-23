@@ -13,6 +13,7 @@ mod credentials;
 mod ocr;
 mod focus_window;
 mod updater;
+mod android_catalog;
 
 use serde_json::Value;
 use std::path::PathBuf;
@@ -298,6 +299,7 @@ fn main() {
         focus_window::save_focus_overlay_position,
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
+        updater::latest_android_download,
         updater::check_for_app_update,
         updater::download_app_update,
         updater::prepare_for_update_install,
@@ -327,6 +329,7 @@ fn main() {
         focus_window::save_focus_overlay_position,
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
+        updater::latest_android_download,
         updater::check_for_app_update,
         updater::download_app_update,
         updater::prepare_for_update_install,
