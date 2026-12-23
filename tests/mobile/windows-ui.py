@@ -75,21 +75,53 @@ elif action=='invite':
 elif action=='confirm':
     click('Allow phone')
     locate('Unpair')
+elif action=='pair-settings':
+    click('Settings')
+    click('Mobile Companion')
+    locate('Pair phone')
+elif action in ('before-import','verify-import'):
+    if action=='verify-import' and locate('Review sync', True):
+        raise RuntimeError('Windows unexpectedly presented a first-pair review')
+    if os.environ.get('OFFLINE_INSTALLER'):
+        from paired_store import first_import_snapshot, check_first_import
+        directory=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'
+        if action=='before-import':
+            import sqlite3
+            last_error=None
+            for attempt in range(30):
+                try:
+                    snapshot=first_import_snapshot(directory)
+                except (ValueError,sqlite3.OperationalError) as error:
+                    last_error=error
+                    if attempt<29:
+                        time.sleep(.2)
+                else:
+                    print(json.dumps(snapshot))
+                    break
+            else:
+                raise RuntimeError('Windows seed did not become durably readable before pairing') from last_error
+        else:
+            check_first_import(directory,json.load(sys.stdin))
+    if action=='verify-import':
+        snap('windows-sync')
+        click('Tasks')
+        locate('Windows test task')
+        if locate('Unpaired Android record', True):
+            raise RuntimeError('First import uploaded the unpaired Android task')
 elif action=='verify':
-    snap('windows-sync')
-    click('Tasks')
     locate('Native LAN record')
     snap('windows-phone-task')
-    if os.environ.get('OFFLINE_INSTALLER'):
-        from paired_store import check_first_merge
-        check_first_merge(Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline')
 elif action=='desktop-task':
     from pywinauto.keyboard import send_keys
+    title=sys.stdin.readline().strip()
+    assert title in ('Windows test task','Windows live task')
+    if not locate('New task',True):
+        click('Tasks')
     click('New task')
-    send_keys('Windows test task',with_spaces=True)
+    send_keys(title,with_spaces=True)
     send_keys('{ENTER}')
-    locate('Windows test task')
-    snap('windows-both-tasks')
+    locate(title)
+    snap('windows-seed-task' if title=='Windows test task' else 'windows-both-tasks')
 elif action=='delete':
     click('Native LAN record')
     click('Delete task')

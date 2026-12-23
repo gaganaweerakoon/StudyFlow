@@ -164,7 +164,7 @@ jobs:
           retention-days: 7
 
   recovery-build:
-    if: inputs.direct == true && github.ref == 'refs/heads/mobile'
+    if: inputs.direct == true && github.ref == 'refs/heads/android/direct-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -196,7 +196,7 @@ jobs:
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/recovery-badging.txt"
-          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.directrecovery' versionCode='8' versionName='2.2.4'" "$RUNNER_TEMP/recovery-badging.txt"
+          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.directrecovery' versionCode='9' versionName='2.2.5'" "$RUNNER_TEMP/recovery-badging.txt"
           grep -Eq "^(minSdkVersion|sdkVersion):'26'" "$RUNNER_TEMP/recovery-badging.txt"
           if grep -qi application-debuggable "$RUNNER_TEMP/recovery-badging.txt"; then exit 1; fi
           sha256sum "$apk"
@@ -209,7 +209,7 @@ jobs:
 
   recovery-sign:
     needs: recovery-build
-    if: inputs.recovery_sign == true && github.ref == 'refs/heads/mobile'
+    if: inputs.direct == true && inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: android-recovery-signing
@@ -255,56 +255,64 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
-# Proposed job for the branch-only Android sealed preview workflow.
-# Append under jobs, do not attach to release/publish workflows.
   recovery-upgrade:
     needs: recovery-sign
-    if: inputs.recovery_sign == true && github.ref == 'refs/heads/mobile'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    if: inputs.direct == true && inputs.recovery_sign == true && github.ref == 'refs/heads/android/direct-recovery'
+    runs-on: windows-2025
+    timeout-minutes: 32
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools build-tools;35.0.0
+          packages: emulator platform-tools platforms;android-35 build-tools;35.0.0 system-images;android-35;google_apis;x86_64
       - uses: actions/download-artifact@v4
         with:
           name: Android-Recovery-signed-verification
           path: signed
-      - name: Enable KVM for the disposable emulator
-        shell: bash
+      - name: Retrieve public Recovery v8 and check exact candidate
+        shell: pwsh
+        timeout-minutes: 3
         run: |
-          set -eu
-          test -c /dev/kvm
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Verify the signed APK upgrades public v7 in place
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_SERIAL: emulator-5554
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-port: 5554
-          disable-animations: true
-          script: |
-            (cd signed && sha256sum -c SHA256SUMS.txt) && bash tests/mobile/recovery-upgrade.sh signed/StudyFlow-Android-Recovery.apk evidence
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong test checkout' }
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          & curl.exe --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 --max-time 40 'https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-recovery-v8/StudyFlow-Android-Recovery.apk' -o signed/Recovery-v8.apk
+          New-Item -Type Directory -Path evidence -Force | Out-Null
+          "Test and signed build commit: $env:GITHUB_SHA" | Set-Content evidence/recovery-candidate-source.txt
+      - name: Prepare the accelerated Pixel 4 emulator
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$env:ANDROID_HOME/emulator/emulator.exe" -accel-check
+          'no' | & "$env:ANDROID_HOME/cmdline-tools/latest/bin/avdmanager.bat" create avd -n StudyFlowRecovery -k 'system-images;android-35;google_apis;x86_64' -d pixel_4 --force
+      - name: Verify the real offline v8 to v9 upgrade
+        shell: pwsh
+        timeout-minutes: 17
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tests/mobile/recovery-upgrade-windows.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native upgrade verification failed' }
+          if (!(Test-Path evidence/native-summary.txt)) { throw 'No positive upgrade evidence' }
+          Get-Content evidence/native-summary.txt | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Android-Recovery-native-upgrade-evidence
+          name: Android-Recovery-Windows-native-upgrade-evidence
           path: evidence/
           retention-days: 2
           if-no-files-found: warn

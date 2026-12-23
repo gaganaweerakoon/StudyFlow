@@ -85,6 +85,46 @@ jobs:
           bun run build:offline
           PIP_DRIVER="$RUNNER_TEMP/pip-browser/node_modules/playwright" node offline/study-ui.cjs
 
+  pc-first-sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: bun install --frozen-lockfile
+      - name: Install isolated sync test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pc-import-test" fake-indexeddb@6.2.2 playwright@1.55.0 --no-audit --no-fund
+          test ! -e node_modules/fake-indexeddb
+          ln -s "$RUNNER_TEMP/pc-import-test/node_modules/fake-indexeddb" node_modules/fake-indexeddb
+          "$RUNNER_TEMP/pc-import-test/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify real protocol and IndexedDB first-import regression
+        run: node --import tsx --test tests/mobile/pc-first-import.test.mjs tests/lan/exchange.test.ts tests/mobile/safe-reconnect.test.mjs
+      - name: Build exact SQLite test fixture
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-storage --example lan_store
+      - name: Verify native SQLite before-import assertions
+        run: python3 -B tests/mobile/paired_store_test.py
+      - name: Pair the desktop and phone browser fixtures
+        timeout-minutes: 8
+        run: |
+          export PIP_DRIVER="$RUNNER_TEMP/pc-import-test/node_modules/playwright"
+          export PIP_CHROMIUM="$(node -e 'const {chromium}=require(process.env.PIP_DRIVER); console.log(chromium.executablePath())')"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4174 --strictPort &
+          VITE_PID=$!
+          trap 'kill "$VITE_PID" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/tests/lan/ >/dev/null
+          node tests/lan/linked.cjs
+
   windows-source:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest

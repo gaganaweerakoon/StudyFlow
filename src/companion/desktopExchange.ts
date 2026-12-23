@@ -214,7 +214,7 @@ export async function serveWorkspace(host: () => Host) {
           throw Error('Pairing changed.');
         active?.interrupt();
         active = new Session(peer, journal.pc, q, Date.now());
-        coordinator = new Coordinator(journal);
+        coordinator = new Coordinator(journal, true);
         replyGeneration = undefined;
         useAssets = q.capabilities.includes('assets-v1');
         localFiles = '';
@@ -251,7 +251,7 @@ export async function serveWorkspace(host: () => Host) {
       });
       if (stamp !== epoch) throw Error('Interrupted.');
       await respond(
-        useAssets ? { ...reply, capabilities: [...capabilities, 'assets-v1'] } : reply,
+        useAssets ? { ...reply, capabilities: [...reply.capabilities, 'assets-v1'] } : reply,
         q.action === 'ack',
       );
       if (fresh && stamp === epoch) replyGeneration = generation;

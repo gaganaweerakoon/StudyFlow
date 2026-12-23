@@ -147,8 +147,10 @@ async function expectReceipt(phone,before){
 export async function confirmReview(phone,side,initial=false){
   if(initial){
     const sheet="document.querySelector('dialog[data-sync-review][open]')";
-    await phone.wait(`${sheet}?.textContent.includes('Import study data')`,'first sync import summary');
-    const label=await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText`,'batch import button');
+    await phone.wait(`${sheet}?.getAttribute('aria-label')==='Import from Windows'`,'first Windows import summary');
+    await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText==='Back up and import'`,'verified recovery copy and import button');
+    if(await phone.run(`!!${sheet}?.querySelector('select')`))throw Error('First import must not offer per-record merge choices');
+    const label='Back up and import';
     const before=await receiptState(phone);
     await phone.click(label);
     await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'first import committed');

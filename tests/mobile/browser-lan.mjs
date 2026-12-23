@@ -56,13 +56,19 @@ export async function browserLan(send,pairId,host,edit){
     const sheet=page.locator('dialog[data-sync-review]');
     await sheet.waitFor();
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
-    const plan=reviews.read().plan;
-    assert.equal(plan.rows.length,1);
+    const before=structuredClone(host().snapshot),revision=host().revision;
+    assert.equal(await sheet.getAttribute('aria-label'),'Import from Windows');
+    assert.equal(reviews.read().plan,undefined,'Windows offers no review on first import');
     await sheet.getByRole('button',{name:'Not now',exact:true}).click();
     await page.waitForTimeout(1100);
     assert.equal(await sheet.isVisible(),false);
-    reviews.approve(plan,{[plan.rows[0].id]:'pc'});
+    assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
+    assert.deepEqual(host().snapshot,before);
+    await page.getByRole('button',{name:'Import from Windows',exact:true}).click();
+    await sheet.getByRole('button',{name:'Back up and import',exact:true}).click();
     await until(async()=> (await window.readPhone('sync-v2')).baseline&&!(await window.readPhone('sync-v2')).receipt);
+    assert.deepEqual(host().snapshot,before);
+    assert.equal(host().revision,revision);
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks[0]?.title),'Rust fixture');
     const start=performance.now();
     edit();
@@ -114,6 +120,6 @@ export async function browserLan(send,pairId,host,edit){
     await until(async()=> (await window.readPhone('data')).tasks.some(t=>t.title==='Changed while paused'));
     assert.deepEqual(await titles(),['Changed while paused','From Android']);
     console.log('Pause persisted across reload, blocked traffic and required approval on resume');
-    console.log('Chromium IndexedDB, deferred phone review, Windows approval, live edit and reload passed (ms)',elapsed,outgoing);
+    console.log('Chromium IndexedDB, deferred Android-only first import, live edit and reload passed (ms)',elapsed,outgoing);
   }finally{await browser.close()}
 }
