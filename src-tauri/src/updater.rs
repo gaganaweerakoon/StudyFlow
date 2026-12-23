@@ -290,3 +290,8 @@ mod tests {
         assert_eq!(sanitize_version_tag("///"), "unknown");
     }
 }
+
+#[tauri::command]
+pub async fn latest_android_download() -> Result<Option<crate::android_catalog::AndroidDownload>, String> {
+    crate::android_catalog::latest().await
+}
