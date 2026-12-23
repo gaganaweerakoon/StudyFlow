@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -38,6 +38,7 @@ function ordered(rows: Task[]) {
 }
 function TaskRow({ t }: { t: Task }) {
   const { data, go, start, save } = usePhone();
+  const dateLabel = useMemo(() => pretty(t.date), [t.date]);
   return (
     <div className="task row">
       <button
@@ -50,7 +51,7 @@ function TaskRow({ t }: { t: Task }) {
       <button className="plain grow" aria-label={'Edit ' + t.title} onClick={() => go('Task', t.id)}>
         <span style={{ textDecoration: t.done ? 'line-through' : '' }}>{t.title}</span>
         <small>
-          {pretty(t.date)}
+          {dateLabel}
           {t.time && ' · ' + t.time} · {t.minutes} min {t.priority === 'High' ? '· High' : ''}
         </small>
         <SubjectName value={t.subject} />
@@ -67,8 +68,8 @@ const renderTask = (t: Task) => <TaskRow key={t.id} t={t} />;
 export function Today() {
   const { data, go, start, now } = usePhone();
   const [progress, showProgress] = useState(false);
+  const rows = useMemo(() => ordered(data.tasks), [data.tasks]);
   const day = today(),
-    rows = ordered(data.tasks),
     open = rows.filter((t) => !t.done);
   const current = open.find(
     (t) =>
@@ -287,6 +288,14 @@ export function Tasks() {
   const [filter, set] = useState('Open'),
     [q, search] = useState(''),
     [subject, choose] = useState('');
+  const rows = useMemo(() => {
+    const query = q.toLowerCase();
+    return ordered(data.tasks.filter((task) =>
+      (filter === 'All' || task.done === (filter === 'Done')) &&
+      (!subject || task.subject === subject) &&
+      (!query || task.title.toLowerCase().includes(query)),
+    ));
+  }, [data.tasks, filter, subject, q]);
   return (
     <>
       <button className="primary" onClick={() => go('Task')}>
@@ -308,18 +317,7 @@ export function Tasks() {
           </button>
         ))}
       </div>
-      <List
-        items={ordered(
-          data.tasks.filter(
-            (t) =>
-              (filter === 'All' || t.done === (filter === 'Done')) &&
-              (!subject || t.subject === subject) &&
-              t.title.toLowerCase().includes(q.toLowerCase()),
-          ),
-        )}
-        render={renderTask}
-        empty="No matching tasks."
-      />
+      <List items={rows} render={renderTask} empty="No matching tasks." />
     </>
   );
 }
@@ -464,8 +462,8 @@ export function Collections() {
       {items.map((v) => {
         const topics = 'topics' in v ? v.topics : 'milestones' in v ? v.milestones : [];
         const tasks = data.tasks.filter((t) => (subject ? t.subject : t.goal) === v.id);
-        const all = [...topics, ...tasks],
-          done = all.filter((c) => c.done).length;
+        const total = topics.length + tasks.length;
+        const done = topics.filter((c) => c.done).length + tasks.filter((t) => t.done).length;
         return (
           <section key={v.id}>
             <h2>
@@ -483,28 +481,34 @@ export function Collections() {
             ) : (
               <>
                 {'deadline' in v && <small>Due {pretty(v.deadline)}</small>}
-                <progress max={all.length || 1} value={done} />
+                <progress max={total || 1} value={done} />
                 <small>
-                  {done} of {all.length} complete
+                  {done} of {total} complete
                 </small>
                 <CollectionDetails subject={subject}>
-                  {topics.map((c) => (
-                    <button
-                      className="wide"
-                      aria-pressed={c.done}
-                      key={c.id}
-                      onClick={() =>
-                        'topics' in v
-                          ? save({ subjects: put(data.subjects, { ...v, topics: putCheck(topics, c) }) })
-                          : save({ goals: put(data.goals, { ...v, milestones: putCheck(topics, c) }) })
-                      }
-                    >
-                      {c.done ? <Check /> : <Circle />}
-                      {c.title}
-                      {subject && (c.unit || c.chapter || c.confidence) && <small>{[c.unit,c.chapter,c.confidence&&('Confidence '+c.confidence+'/5')].filter(Boolean).join(' · ')}</small>}
-                    </button>
-                  ))}
-                  {!all.length && (
+                  {topics.length > 0 && (
+                    <List
+                      items={topics}
+                      moreLabel={subject ? 'Show more topics' : 'Show more milestones'}
+                      render={(c) => (
+                        <button
+                          className="wide"
+                          aria-pressed={c.done}
+                          key={c.id}
+                          onClick={() =>
+                            'topics' in v
+                              ? save({ subjects: put(data.subjects, { ...v, topics: putCheck(topics, c) }) })
+                              : save({ goals: put(data.goals, { ...v, milestones: putCheck(topics, c) }) })
+                          }
+                        >
+                          {c.done ? <Check /> : <Circle />}
+                          {c.title}
+                          {subject && (c.unit || c.chapter || c.confidence) && <small>{[c.unit,c.chapter,c.confidence&&('Confidence '+c.confidence+'/5')].filter(Boolean).join(' · ')}</small>}
+                        </button>
+                      )}
+                    />
+                  )}
+                  {!total && (
                     <Empty>Edit to add {subject ? 'syllabus topics' : 'milestones'}.</Empty>
                   )}
                   {tasks.length > 0 && <List items={tasks} render={renderTask} />}

@@ -86,17 +86,19 @@ export function List<T>({
   items,
   render,
   empty = 'Nothing here yet.',
+  moreLabel = 'Show more',
 }: {
   items: T[];
   render: (item: T) => ReactNode;
   empty?: string;
+  moreLabel?: string;
 }) {
   const [limit, more] = useState(30);
   return items.length ? (
     <>
       {items.slice(0, limit).map(render)}
       {items.length > limit && (
-        <button onClick={() => more(limit + 30)}>Show more ({items.length - limit})</button>
+        <button onClick={() => more(limit + 30)}>{moreLabel} ({items.length - limit})</button>
       )}
     </>
   ) : (
