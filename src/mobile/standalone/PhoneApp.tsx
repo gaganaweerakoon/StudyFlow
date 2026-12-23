@@ -368,7 +368,7 @@ const Destination = memo(function Destination({ visible, value }: {
       <main hidden={!visible} data-page={value.entry.page}>
         <div className="content">
           <Suspense fallback={<p role="status">Loading…</p>}>
-            <Screen />
+            <Screen visible={visible} />
           </Suspense>
         </div>
       </main>
