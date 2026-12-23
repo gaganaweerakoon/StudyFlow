@@ -41,6 +41,10 @@ export async function recordChanges(journal:Journal,before:Data,after:Data,resto
   if(restore){
     // Keep old operations for recovery, but never send old tombstones into a new history.
     next.baseline=undefined;
+    delete next.stage;
+    delete next.receipt;
+    delete next.receiptRev;
+    delete next.applied;
     next.rev++;
   }
   const entries:Journal['pending']=[];

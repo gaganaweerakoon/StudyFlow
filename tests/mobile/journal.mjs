@@ -92,6 +92,30 @@ test('claimed transfer IDs survive restores and stay out of portable backups',as
   assert.deepEqual((await workspace()).data.lanClaims,['already-claimed']);
 });
 
+test('restore invalidates pending stages and receipts from the previous history',async()=>{
+  const phone=await workspace();
+  const {rev,pc,peer}=phone.journal();
+  await phone.transition(rev,j=>{
+    j.stage={tx:'prepared',pc,peer,raw:'{}',rev,selected:[],choices:{},planId:'old-plan'};
+  });
+  await phone.write(phone.data,true);
+  let reopened=await workspace();
+  assert.equal(reopened.journal().stage,undefined);
+  const current=reopened.journal().rev;
+  await reopened.transition(current,j=>{
+    j.baseline=j.receipt='pending-ack';
+    j.receiptRev=current;
+    j.applied=['tasks/old'];
+  });
+  await reopened.write(reopened.data,true);
+  reopened=await workspace();
+  const state=reopened.journal();
+  assert.equal(state.pc,pc);
+  assert.equal(state.peer,peer);
+  for(const key of ['baseline','receipt','receiptRev','applied'])assert.equal(state[key],undefined);
+  assert.deepEqual(deletions(state),[]);
+});
+
 test('reviewing a phone file uses persisted field order and byte equality',async()=>{
   const store=await workspace();
   const file=new Blob(['same bytes'],{type:'text/plain'});
