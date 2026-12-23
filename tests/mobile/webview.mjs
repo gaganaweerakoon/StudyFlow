@@ -51,6 +51,7 @@ export async function attach(port){
 // selection and an explicit final confirmation for every reviewed transfer.
 export async function confirmReview(phone,side){
   await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
+  await phone.wait("(()=>{const rows=[...document.querySelectorAll('dialog[data-sync-review][open] select')];return rows.length>0 && rows.every(s=>!s.disabled)})()",'review decisions enabled');
   const selected=await phone.run(`(()=>{
     const sheet=document.querySelector('dialog[data-sync-review]');
     const choices=[...sheet.querySelectorAll('select')];
@@ -63,7 +64,10 @@ export async function confirmReview(phone,side){
     }
     return true;
   })()`);
-  if(!selected)throw Error('Unexpected review options in synthetic workspace');
+  if(!selected){
+    const states=await phone.run("Array.from(document.querySelectorAll('dialog[data-sync-review] select'),s=>({disabled:s.disabled,options:Array.from(s.options,o=>o.value)}))");
+    throw Error('Unexpected review options in synthetic workspace '+JSON.stringify(states));
+  }
   await phone.click('Review selection');
   await phone.click('Confirm and apply');
   await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'review dismissed after commit');
