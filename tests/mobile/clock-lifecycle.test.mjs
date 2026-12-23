@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {watchClock} from '../../src/mobile/standalone/clock.ts';
+
+test('Android pause, BFCache and renderer freeze overlap without duplicate clocks', t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'], now:1000});
+  globalThis.document = Object.assign(new EventTarget(), {hidden:false});
+  globalThis.window = Object.assign(new EventTarget(), {setTimeout,clearTimeout});
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const ticks = [];
+  const stop = watchClock(true, now => ticks.push(now));
+  const send = (name, target = window) => target.dispatchEvent(new Event(name));
+  send('studyflow-app-pause');
+  send('studyflow-app-pause');
+  send('freeze', document);
+  send('pagehide');
+  send('studyflow-lan-reset');
+  send('visibilitychange', document);
+  t.mock.timers.tick(20000);
+  send('pageshow');
+  send('resume', document);
+  t.mock.timers.tick(20000);
+  assert.deepEqual(ticks, [1000]);
+  send('studyflow-app-resume');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(ticks, [1000,41000,42000]);
+  stop();
+  send('studyflow-app-resume');
+  t.mock.timers.tick(5000);
+  assert.equal(ticks.length,3);
+});

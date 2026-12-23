@@ -1,26 +1,50 @@
 // The native alarms own notification deadlines. This clock only paints the UI.
-// Idle screens still need calendar boundaries and minute-based check-ins.
+// An activity pause, a frozen renderer and a hidden document can overlap.
+// Resuming any one of them must not restart the others' suspended clock.
 export function watchClock(running: boolean, tick: (now: number) => void) {
   let timer: number | undefined;
-  function stop() {
+  const stop = () => {
     window.clearTimeout(timer);
     timer = undefined;
-  }
+  };
   function refresh() {
     stop();
-    if (document.hidden) return;
+    if (document.hidden || suspended) return;
     const now = Date.now();
     tick(now);
     timer = window.setTimeout(refresh, running ? 1000 : 60000 - now % 60000);
   }
+  let suspended = 0;
+  function lifecycle(target: EventTarget, pause: string, resume: string) {
+    let paused = false;
+    const suspend = () => {
+      if (paused) return;
+      paused = true;
+      suspended++;
+      stop();
+    };
+    const wake = () => {
+      if (paused) suspended--;
+      paused = false;
+      refresh();
+    };
+    target.addEventListener(pause, suspend);
+    target.addEventListener(resume, wake);
+    return () => {
+      target.removeEventListener(pause, suspend);
+      target.removeEventListener(resume, wake);
+    };
+  }
+  const page = lifecycle(window, 'pagehide', 'pageshow');
+  const renderer = lifecycle(document, 'freeze', 'resume');
+  const activity = lifecycle(window, 'studyflow-app-pause', 'studyflow-app-resume');
   document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('pagehide', stop);
-  window.addEventListener('pageshow', refresh);
   refresh();
   return () => {
     stop();
     document.removeEventListener('visibilitychange', refresh);
-    window.removeEventListener('pagehide', stop);
-    window.removeEventListener('pageshow', refresh);
+    page();
+    renderer();
+    activity();
   };
 }
