@@ -45,3 +45,33 @@ test('idle heartbeats stay small and omit records',async()=>{
     assert.equal('raw' in reply,false);
   }
 });
+test('ordered native chunks keep a large frame live across the heartbeat window', async () => {
+  const { session, call, poll } = await start();
+  session.observeTransfer('large-upload', 2400, 2395, 2400);
+  session.observeTransfer('large-upload', 2400, 4795, 4800);
+  session.observeTransfer('large-upload', 2400, 7195, 7200);
+  assert.equal((await call(poll, 7220)).action, 'live');
+  session.observeTransfer('large-upload', 7200, 9600, 9600, true);
+  assert.equal((await call({ ...poll, seq: 2, requestId: 'r2' }, 11990)).action, 'live');
+});
+test('native progress cannot resurrect an expired session or extend paused approval', async () => {
+  const { session, call, poll } = await start();
+  session.observeTransfer('late', 3500, 3200, 3500);
+  await assert.rejects(call(poll, 3500), /Session expired/);
+
+  const paused = (await start()).session;
+  paused.interrupt('paused');
+  paused.observeTransfer('paused', 2400, 2395, 2400);
+  assert.equal(paused.valid(2400), false);
+});
+test('an unfinished transfer cannot renew a replay or a replacement generation', async () => {
+  const { session, call, poll } = await start();
+  await call(poll);
+  session.observeTransfer('replay', 2000, 2100, 2100);
+  await assert.rejects(call(poll, 4000), /Session expired/);
+
+  const other = await start();
+  other.session.observeTransfer('unfinished', 2000, 2800, 2800);
+  other.session.observeTransfer('replacement', 3100, 3200, 3200);
+  await assert.rejects(other.call(other.poll, 3200), /Session expired/);
+});

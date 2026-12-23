@@ -55,7 +55,8 @@ pub async fn local_companion(
                 studyflow_storage::Storage::open(&database.0).and_then(|store|store.lan_backup(&dest,revision)).map_err(|e|e.to_string())?;
                 Ok(Value::Null)
             }
-            "approve" | "receive" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),
+            "receive" => companion.receive_workspace(),
+            "approve" | "respond" => companion.workspace(&action, events.unwrap_or(Value::Null)),
             "focus_commands" => companion.drain_focus_commands(),
             "claim_focus_switch" => companion.claim_focus_switch(
                 switch_lease_id.as_deref().filter(|id| id.len() == 36).ok_or("Invalid focus switch lease.")?

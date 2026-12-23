@@ -12,6 +12,7 @@ interface Incoming {
   peer: string;
   generation: string;
   packet: string | null;
+  progress?: { ageMs: number; idleMs: number; download: boolean } | null;
 }
 interface Host {
   snapshot: WorkspaceSnapshot;
@@ -49,6 +50,7 @@ let useAssets = false;
 let localFiles = '';
 let phoneFiles: string[] = [];
 let saved: WorkspaceSnapshot | undefined;
+let replyGeneration: string | undefined;
 type View = { state: State; plan?: Plan; at?: number; message?: string; deciding?: boolean };
 let view: View = { state: paused ? 'paused' : 'offline' };
 const listeners = new Set<() => void>();
@@ -94,6 +96,7 @@ function interrupt(reason: 'interrupted' | 'paused' | 'revoked' = 'interrupted')
   localFiles = '';
   phoneFiles = [];
   saved = undefined;
+  replyGeneration = undefined;
   notify({ state: paused ? 'paused' : reason });
 }
 
@@ -103,7 +106,6 @@ export function watchWorkspace(host: () => Host) {
   for (const event of events) window.addEventListener(event, reset);
   document.addEventListener('visibilitychange', reset);
   const timer = setInterval(() => {
-    if (active && !active.valid(Date.now())) interrupt();
     if (!document.hidden && !paused) void serveWorkspace(host).catch(reset);
   }, 100);
   return () => {
@@ -175,14 +177,28 @@ function boundary(
 export async function serveWorkspace(host: () => Host) {
   if (running || paused) return;
   running = true;
-  const stamp = epoch;
+  let stamp = epoch;
   try {
+    const sampledAt = Date.now();
     const link = await native<Incoming | null>('receive');
+    if (epoch !== stamp) return;
     if (!link || (active && link.peer !== active.peer)) {
       if (active) interrupt('revoked');
       return;
     }
-    if (!link.packet || epoch !== stamp) return;
+    if (active) {
+      const now = Date.now();
+      const { progress } = link;
+      if (progress && progress.idleMs >= 0 && progress.ageMs >= progress.idleMs) {
+        if (!progress.download || link.generation === replyGeneration)
+          active.observeTransfer(link.generation, now - progress.ageMs, sampledAt - progress.idleMs, now, progress.download);
+      }
+      if (!active.valid(now)) {
+        interrupt();
+        stamp = epoch;
+      }
+    }
+    if (!link.packet) return;
     const { peer, generation } = link;
     const binding = { peer, generation };
     async function respond(value: object, synced = false) {
@@ -201,6 +217,7 @@ export async function serveWorkspace(host: () => Host) {
         active?.interrupt();
         active = new Session(peer, journal.pc, q, Date.now());
         coordinator = new Coordinator(journal);
+        replyGeneration = undefined;
         useAssets = q.capabilities.includes('assets-v1');
         localFiles = '';
         phoneFiles = [];
@@ -209,7 +226,9 @@ export async function serveWorkspace(host: () => Host) {
       if (!active || !coordinator) throw Error('Open a new session.');
       const owner = coordinator;
       const io = boundary(host, binding, stamp, owner);
+      let fresh = false;
       const reply = await active.exchange(peer, q, async (current) => {
+        fresh = true;
         if (current.action === 'snapshot') {
           const raw = useAssets ? await expandAssets(current.raw, localFiles) : current.raw;
           phoneFiles = await assetIds(raw);
@@ -237,6 +256,7 @@ export async function serveWorkspace(host: () => Host) {
         useAssets ? { ...reply, capabilities: [...capabilities, 'assets-v1'] } : reply,
         q.action === 'ack',
       );
+      if (fresh && stamp === epoch) replyGeneration = generation;
       if (active && epoch === stamp)
         notify({
           state: active.state,
@@ -248,8 +268,10 @@ export async function serveWorkspace(host: () => Host) {
       const error = e instanceof Error ? e.message.slice(0, 180) : 'Could not confirm sync. Retry.';
       const session = active?.id ?? 'expired';
       const journal = coordinator?.journal;
-      interrupt();
-      notify({ state: 'interrupted', message: error });
+      if (epoch === stamp) {
+        interrupt();
+        notify({ state: 'interrupted', message: error });
+      }
       await respond({
         v: 2,
         action: 'error',
