@@ -60,3 +60,13 @@ test('negotiate once and fail closed on stale, foreign or legacy messages',async
     await assert.rejects(invalid.send(1,null,{action:'poll'}));
   }
 });
+
+test('reject ambiguous review keys and non-receipt acknowledgement replies',async()=>{
+  const ambiguous=fake({action:'review',plan:{id:'review',pcRev:1,phoneRev:1,rows:[{
+    id:'tasks/approved',key:'tasks/other',kind:'delete',pc:null,phone:{title:'Other'},options:['pc'],
+  }]}});
+  await assert.rejects(ambiguous.send(1,null,{action:'hello'}),/ambiguous review/);
+  const receipt=fake({baseline:'tx'});
+  await receipt.send(1,'tx',{action:'hello'});
+  await assert.rejects(receipt.send(1,'tx',{action:'ack',tx:'tx'}),/Windows receipt/);
+});

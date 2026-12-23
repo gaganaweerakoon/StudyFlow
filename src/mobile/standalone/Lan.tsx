@@ -2,11 +2,11 @@ import { usePhone } from './shared';
 import {useEffect,useState} from 'react';
 
 declare global {
-  interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void}}
+  interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void;cancel?(id:string):void}}
 }
 interface Reply {
   id:string; error?:string; confirm?:string; pc?:string; pin?:string; pairId?:string;
-  empty?:boolean; waiting?:boolean; connected?:boolean; removed?:boolean;
+  empty?:boolean; waiting?:boolean; connected?:boolean; removed?:boolean; revoked?:boolean;
   chunk?:string; final?:boolean; accepted?:boolean;
 }
 export function native(action:string,fields:object={},signal?:AbortSignal):Promise<Reply>{
@@ -18,14 +18,18 @@ export function native(action:string,fields:object={},signal?:AbortSignal):Promi
       clearTimeout(timeout);
       window.removeEventListener('studyflow-workspace',receive);
     }
-    function abort(){finish();reject(signal?.reason)}
+    function cancel(error:unknown){
+      finish();
+      try{window.StudyFlowLan?.cancel?.(id)}finally{reject(error)}
+    }
+    function abort(){cancel(signal?.reason)}
     function receive(e:Event){
       const result=(e as CustomEvent<Reply>).detail;
       if(result.id!==id)return;
       finish();
       if(result.error)reject(Error(result.error));else resolve(result);
     }
-    const timeout=setTimeout(()=>{finish();reject(Error('PC unavailable. Retrying on the LAN.'))},65000);
+    const timeout=setTimeout(()=>cancel(Error('PC unavailable. Retrying on the LAN.')),65000);
     window.addEventListener('studyflow-workspace',receive);
     signal?.addEventListener('abort',abort,{once:true});
     try{window.StudyFlowLan!.request(id,JSON.stringify({action,...fields}))}
@@ -41,20 +45,31 @@ export function Lan(){
   const bridge=window.StudyFlowLan;
   const {exchange,data,save}=usePhone();
   useEffect(()=>{
-    if(!bridge)return;
-    let stopped=false;
+    if(!bridge||busy)return;
+    const control=new AbortController();
+    const {signal}=control;
     let timer:number;
     async function refresh(){
       try{
-        const status=await native('status');
-        if(stopped)return;
+        const status=await native('status',{},signal);
+        signal.throwIfAborted();
         set(status);
-        if(status.pc){
-          const reply=await native('ping');
-          if(!stopped)report(reply.waiting?'Waiting for confirmation on Windows':'Connected via LAN');
+        if(status.confirm){
+          const reply=await native('ping',{},signal);
+          if(reply.connected){
+            set({...status,confirm:undefined,pairId:reply.pairId});
+            report('');
+          }
         }
-      }catch(e){if(!stopped)report(String(e))}
-      if(!stopped)timer=window.setTimeout(refresh,6000);
+      }catch(e){
+        if(!signal.aborted){
+          const current=await native('status',{},signal).catch(()=>undefined);
+          if(signal.aborted)return;
+          if(current)set(current);
+          report(String(e));
+        }
+      }
+      if(!signal.aborted)timer=window.setTimeout(refresh,2000);
     }
     function scanned(e:Event){
       const {code,error}=(e as CustomEvent).detail;
@@ -67,19 +82,21 @@ export function Lan(){
     }
     window.addEventListener('studyflow-scan',scanned);
     void refresh();
-    return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('studyflow-scan',scanned)};
+    return ()=>{control.abort();clearTimeout(timer);window.removeEventListener('studyflow-scan',scanned)};
   },[bridge,busy]);
   if(!bridge)return <p>LAN pairing requires StudyFlow for Android.</p>;
   async function run(action:string){
     wait(true);
+    const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
+    pairing(true);
     try{
-      window.dispatchEvent(new Event('studyflow-lan-reset'));
       const result=await native(action,{qr});
-      if(result.removed)save({lan:undefined});
+      if(result.removed||(result.confirm&&data.lan))save({lan:undefined});
+      set(await native('status'));
       scan('');
       report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
     }catch(e){report(String(e))}
-    finally{wait(false);window.dispatchEvent(new Event('studyflow-lan-reset'))}
+    finally{wait(false);pairing(false)}
   }
   return <section>
     <h2>Windows companion</h2>
@@ -88,10 +105,13 @@ export function Lan(){
       <strong>{device.pc}</strong>
       {device.confirm && <p>Confirm this code on your PC only if it matches · {device.confirm}</p>}
       {!device.confirm && <>
-        <small>Last study sync · {data.lan?new Date(data.lan.at).toLocaleString():'Never'}</small>
+        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
         <p role="status">{exchange.status}</p>
         <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
-        {data.lan && <button onClick={()=>save({lan:{...data.lan!,paused:!data.lan!.paused}})}>{data.lan.paused?"Resume live sync":"Pause live sync"}</button>}
+        {device.pin&&device.pairId&&<button onClick={()=>{
+          const current=data.lan??{peer:device.pin+'|'+device.pairId,at:0,pc:{},phone:{}};
+          save({lan:{...current,paused:!data.lan?.paused}});
+        }}>{data.lan?.paused?'Resume live sync':'Pause live sync'}</button>}
       </>}
       <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
       <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>

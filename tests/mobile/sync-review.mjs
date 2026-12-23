@@ -7,14 +7,18 @@ try{
   page.setDefaultTimeout(60000);
   page.on('pageerror',error=>console.error(error));
   await page.addInitScript(()=>{
+    localStorage.setItem('phone.welcome','1');
     window.actions=[];
+    window.cancelled=[];
     let reply='';
-    window.StudyFlowLan={request(id,raw){
+    let decided=false;
+    window.StudyFlowLan={cancel(id){window.cancelled.push(id)},request(id,raw){
       const q=JSON.parse(raw);
       let result={pc:'Test PC',pin:'pin',pairId:'pair',connected:true};
       if(q.action==='put'){
         const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(q.chunk),c=>c.charCodeAt(0))));
         window.actions.push(p);
+        decided=p.action==='decide';
         const plan={id:'plan',pcRev:1,phoneRev:p.phoneRev,rows:Array.from({length:120},(_,i)=>({
           id:'tasks/'+i,key:'tasks/'+i,kind:'conflict',phone:{title:'පාඩම '+i},pc:null,options:['pc','phone']
         }))};
@@ -23,7 +27,10 @@ try{
         reply=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(response))));
         result={accepted:true};
       }
-      if(q.action==='get')result={chunk:reply,final:true};
+      if(q.action==='get'){
+        result={chunk:reply,final:true};
+        if(decided){window.lateReply={id,...result};return}
+      }
       queueMicrotask(()=>dispatchEvent(new CustomEvent('studyflow-workspace',{detail:{id,...result}})));
     }};
   });
@@ -41,6 +48,7 @@ try{
   assert.equal(await dialog.isVisible(),false);
   await page.getByText('Review sync · 120').click();
   await dialog.getByText('Review selection').click();
+  assert.equal(await dialog.getByText('tasks/0 · conflict · Delete on this phone',{exact:true}).count(),1);
   const decisions=()=>page.evaluate(()=>window.actions.filter(p=>p.action==='decide'));
   assert.deepEqual(await decisions(),[]);
   await dialog.getByText('Confirm and apply').click();
@@ -49,8 +57,14 @@ try{
   assert.equal(sent.length,1);
   assert.equal(sent[0].planId,'plan');
   assert.deepEqual(sent[0].choices,{'tasks/0':'pc'});
+  await page.waitForFunction(()=>window.lateReply);
   await page.evaluate(()=>dispatchEvent(new Event('studyflow-lan-pause')));
   await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.cancelled.includes(window.lateReply.id)),true);
+  await page.evaluate(()=>{
+    dispatchEvent(new CustomEvent('studyflow-workspace',{detail:window.lateReply}));
+    dispatchEvent(new Event('studyflow-lan-network'));
+  });
   const paused=await page.evaluate(()=>window.actions.length);
   await page.waitForTimeout(800);
   assert.equal(await page.evaluate(()=>window.actions.length),paused);

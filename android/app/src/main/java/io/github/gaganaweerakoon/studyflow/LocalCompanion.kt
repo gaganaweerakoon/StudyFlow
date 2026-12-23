@@ -121,7 +121,8 @@ internal object LocalCompanion {
         return found.distinct().take(8)
     }
 
-    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null, switchRequest: String? = null, focusScope: String? = null, workspace: JSONObject? = null): JSONObject {
+    fun request(raw: String, token: String?, command: String? = null, sessionId: String? = null, record: String? = null, switchRequest: String? = null, focusScope: String? = null, workspace: JSONObject? = null, work: WorkspaceRequest? = null): JSONObject {
+        work?.checkActive()
         val endpoint = JSONObject(raw)
         val hosts = nearbyHosts(endpoint)
         val port = endpoint.getInt("port")
@@ -169,36 +170,45 @@ internal object LocalCompanion {
         val attempts = mutableListOf<String>()
         fun remaining(limit: Int): Int = (deadline - SystemClock.elapsedRealtime()).coerceIn(1L, limit.toLong()).toInt()
         fun connectTo(host: String, discovered: Boolean, tcpTimeoutMs: Int = TCP_CONNECT_TIMEOUT_MS): JSONObject? {
+            work?.checkActive()
             if (SystemClock.elapsedRealtime() >= deadline) return null
             var stage = "TCP"
             return try {
                 Socket().use { transport ->
-                    transport.connect(InetSocketAddress(host, port), remaining(tcpTimeoutMs))
-                    transport.soTimeout = remaining(TLS_HANDSHAKE_TIMEOUT_MS)
-                    (context.socketFactory.createSocket(transport, host, port, true) as SSLSocket).use { socket ->
-                        stage = "TLS"
-                        socket.soTimeout = remaining(TLS_HANDSHAKE_TIMEOUT_MS)
-                        socket.startHandshake()
-                        stage = "calendar"
-                        socket.soTimeout = remaining(CALENDAR_RESPONSE_TIMEOUT_MS)
-                        val output = DataOutputStream(socket.getOutputStream())
-                        output.writeInt(bytes.size)
-                        output.write(bytes)
-                        output.flush()
-                        val input = DataInputStream(socket.getInputStream())
-                        val size = input.readInt()
-                        require(size in 1..2_100_000) { "Invalid StudyFlow calendar response." }
-                        val reply = ByteArray(size)
-                        input.readFully(reply)
-                        JSONObject(String(reply, Charsets.UTF_8)).also {
-                            val source = if (discovered) "found on local hotspot/Wi-Fi" else "from PC QR code"
-                            it.put("diagnostic", "$host:$port • $source • " +
-                                "${if (it.has("error")) "PC rejected request" else "connected"} • " +
-                                "${SystemClock.elapsedRealtime() - started} ms")
+                    work?.attach(transport)
+                    try {
+                        transport.connect(InetSocketAddress(host, port), remaining(tcpTimeoutMs))
+                        transport.soTimeout = remaining(TLS_HANDSHAKE_TIMEOUT_MS)
+                        (context.socketFactory.createSocket(transport, host, port, true) as SSLSocket).use { socket ->
+                            stage = "TLS"
+                            socket.soTimeout = remaining(TLS_HANDSHAKE_TIMEOUT_MS)
+                            socket.startHandshake()
+                            stage = "calendar"
+                            socket.soTimeout = remaining(CALENDAR_RESPONSE_TIMEOUT_MS)
+                            work?.checkActive()
+                            val output = DataOutputStream(socket.getOutputStream())
+                            output.writeInt(bytes.size)
+                            output.write(bytes)
+                            output.flush()
+                            val input = DataInputStream(socket.getInputStream())
+                            val size = input.readInt()
+                            require(size in 1..2_100_000) { "Invalid StudyFlow calendar response." }
+                            val reply = ByteArray(size)
+                            input.readFully(reply)
+                            work?.checkActive()
+                            JSONObject(String(reply, Charsets.UTF_8)).also {
+                                val source = if (discovered) "found on local hotspot/Wi-Fi" else "from PC QR code"
+                                it.put("diagnostic", "$host:$port • $source • " +
+                                    "${if (it.has("error")) "PC rejected request" else "connected"} • " +
+                                    "${SystemClock.elapsedRealtime() - started} ms")
+                            }
                         }
+                    } finally {
+                        work?.detach(transport)
                     }
                 }
             } catch (error: Exception) {
+                work?.checkActive()
                 val result = when (error) {
                     is ConnectException -> "refused"
                     is SocketTimeoutException -> "timed out"

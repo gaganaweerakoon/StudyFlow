@@ -1,4 +1,4 @@
-import {acceptHandoff} from '../companion/handoff';
+import {acceptHandoff, persistHandoff} from '../companion/handoff';
 import {publishRows} from '../companion/coordinator';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
@@ -2489,6 +2489,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setFocusTimer(timer => prepareFocusCompletion(measured(timer)));
   }, [pushToast, setFocusTimer]);
 
+  // A timer transfer is a local ownership change. Serialize it with sync
+  // and publish the clock, claim and history only after the exact save.
+  const saveHandoff = useCallback((timer: FocusTimerState, history: FocusHistoryItem[], claims?: string[]) => {
+    const base = snapshot;
+    const writer = exactWriter;
+    const current = () => mountedWorkspaceRef.current && exactWriterRef.current === writer &&
+      latestSnapshotRef.current === base && !workspaceReplacementRef.current && !reviewedAttempt.current &&
+      !taskWorkspaceReplacingRef.current && !phoneSwitchWrite.current && !inFlightA04CommitRef.current &&
+      latestFocusTimerOrder.current.through === issuedFocusTimerDispatch.current;
+    if (!writer || !current()) {
+      pushToast('Save the current workspace before transferring the timer.');
+      return;
+    }
+    const pending = queueExclusiveWorkspaceWrite(async () => {
+      if (!current()) return 'retry';
+      await saveLatestOrdinaryWorkspace();
+      await writer.save.flushOrdinary?.();
+      if (!current() || savedSnapshot.current !== base || writer.hasPending() || writer.isBusy()) return 'retry';
+      const xp = claims ? 0 : 60;
+      const next = {
+        ...base, focusClock: { at: Date.now(), timer }, focusHistory: history, xpPoints: base.xpPoints + xp,
+        preferences: claims ? { ...base.preferences, lanClaims: claims } : base.preferences,
+      };
+      phoneSwitchWrite.current = workspaceReplacementRef.current = true;
+      const transfer = persistHandoff(writer, next, () => {
+        if (!mountedWorkspaceRef.current || exactWriterRef.current !== writer) throw Error('Workspace changed');
+        pipFocusTimerEpoch.current++;
+        const sequence = ++issuedFocusTimerDispatch.current;
+        flushSync(() => {
+          if (claims) setPreferences(prev => ({ ...prev, lanClaims: claims }));
+          setFocusLedger(prev => ({
+            ...prev, timer, xpPoints: prev.xpPoints + xp,
+            focusHistory: publishRows(base.focusHistory, history)(prev.focusHistory),
+            timerOrder: settleFocusTimerDispatch(prev.timerOrder, sequence),
+          }));
+        });
+        if (latestPlannerFocusTimer.current !== timer) throw Error('Clock changed');
+        savedSnapshot.current = next;
+      });
+      writer.save.trackDeferredWrites?.(transfer.then(() => {}));
+      const result = await transfer;
+      if (result === 'unverified') {
+        setSaveError('Reopen StudyFlow to verify the timer transfer before editing.');
+        return result;
+      }
+      phoneSwitchWrite.current = workspaceReplacementRef.current = false;
+      // Flush any unrelated edits that arrived during the exact write.
+      void saveLatestOrdinaryWorkspace().catch(() => {});
+      return result;
+    });
+    void pending.then(result => pushToast(result === 'saved'
+      ? claims ? 'Remaining time is ready in Focus. Start when ready.' : 'Time saved. Review the transfer on next sync.'
+      : result === 'retry' ? 'Transfer not saved. Check storage and try again.' : 'Reopen StudyFlow to verify the transfer.'),
+      () => pushToast('Transfer not saved. Check storage and try again.'));
+  }, [snapshot, exactWriter, queueExclusiveWorkspaceWrite, saveLatestOrdinaryWorkspace, pushToast]);
+
   const submitFocusCompletion = useCallback(
     (rating: number, handoff=false) => {
       if (phoneSwitchWrite.current) return;
@@ -2537,6 +2593,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         qualityRating: rating,
       };
 
+      if (handoff) {
+        const once = recordFocusCompletionOnce(focusHistory, focusTimer, entry);
+        if (!entry.handoff || !once.recorded) return;
+        saveHandoff({
+          ...next, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
+          phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: endedAt, activeSpans: undefined,
+          completedRunIds: once.completedRunIds,
+        }, once.history);
+        return;
+      }
+
       // Only the currently displayed pending run may be consumed, and never twice.
       pipFocusTimerEpoch.current++;
       const sequence = ++issuedFocusTimerDispatch.current;
@@ -2568,7 +2635,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (logged) void saveLatestOrdinaryWorkspace().then(
         () => pushToast('Focus session logged'), () => pushToast('Focus save failed. Retry saving before closing.'));
     },
-    [focusTimer, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
+    [focusTimer, focusHistory, saveHandoff, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
@@ -4486,15 +4553,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
             latestSnapshotRef.current!==snapshot || inFlightA04CommitRef.current){
             pushToast('Finish the current session or break, or check for a previous transfer.');return;
           }
-          flushSync(()=>{
-            setPreferences(prev=>({...prev,lanClaims:claim.lanClaims}));
-            setFocusHistory(prev=>prev.map(l=>l.id===id?{...l,handoff:undefined}:l));
-            setFocusTimer(claim.timer);
-          });
-          void saveLatestOrdinaryWorkspace().then(
-            ()=>pushToast('Remaining time is ready in Focus. Start when ready.'),
-            ()=>pushToast('Transfer not saved. Check local storage before starting.')
-          );
+          saveHandoff(claim.timer, focusHistory.map(row => row.id === id ? { ...row, handoff: undefined } : row), claim.lanClaims);
         },
         dismissFocusCompletion,
         pendingSessionPrompt,

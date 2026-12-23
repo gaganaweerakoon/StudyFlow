@@ -55,11 +55,12 @@ test('restart at prepare and apply, duplicate commit, later edit and missing ack
   await phone.transition(rev,j=>{j.peer='pin';j.pc='windows'});
   const updated={...phone.data,tasks:[{...phone.data.tasks[0],title:'PC'}]};
   const key='tasks/'+updated.tasks[0].id;
-  const packet={phoneRev:rev,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
+  const packet={phoneRev:rev,pcRev:2,pc:'windows',tx:'transfer',planId:'plan',choices:{[key]:'pc'},
     reviewed:true,raw:await encodePhone(updated)};
   const check=()=>{};
   await assert.rejects(prepare(phone,phone.data,{...packet,reviewed:false},false,check));
-  const plan={id:'plan',phoneRev:rev,rows:[{id:key,key,options:['pc','phone']}]};
+  const plan={id:'plan',pcRev:2,phoneRev:rev,rows:[{id:key,key,kind:'edit',
+    pc:updated.tasks[0],phone:phone.data.tasks[0],options:['pc','phone']}]};
   await assert.rejects(prepare(phone,phone.data,packet,false,check,{...plan,id:'expired'}));
   const injected=await encodePhone({...updated,tasks:[...updated.tasks,freshTask('deferred')]});
   await assert.rejects(prepare(phone,phone.data,{...packet,raw:injected},false,check,plan),/Deferred/);
@@ -89,6 +90,30 @@ test('claimed transfer IDs survive restores and stay out of portable backups',as
   assert.ok(!(await backup(claimed.data)).includes('already-claimed'));
   await claimed.write(empty(),true);
   assert.deepEqual((await workspace()).data.lanClaims,['already-claimed']);
+});
+
+test('restore invalidates pending stages and receipts from the previous history',async()=>{
+  const phone=await workspace();
+  const {rev,pc,peer}=phone.journal();
+  await phone.transition(rev,j=>{
+    j.stage={tx:'prepared',pc,peer,raw:'{}',rev,selected:[],choices:{},planId:'old-plan'};
+  });
+  await phone.write(phone.data,true);
+  let reopened=await workspace();
+  assert.equal(reopened.journal().stage,undefined);
+  const current=reopened.journal().rev;
+  await reopened.transition(current,j=>{
+    j.baseline=j.receipt='pending-ack';
+    j.receiptRev=current;
+    j.applied=['tasks/old'];
+  });
+  await reopened.write(reopened.data,true);
+  reopened=await workspace();
+  const state=reopened.journal();
+  assert.equal(state.pc,pc);
+  assert.equal(state.peer,peer);
+  for(const key of ['baseline','receipt','receiptRev','applied'])assert.equal(state[key],undefined);
+  assert.deepEqual(deletions(state),[]);
 });
 
 test('reviewing a phone file uses persisted field order and byte equality',async()=>{
