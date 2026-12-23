@@ -22,7 +22,7 @@ def locate(label,optional=False):
     if optional: return None
     if sys.argv[1]=='setup':
         snap('desktop-setup-error')
-        print('Visible UI:',[c.window_text()[:35] for c in controls if c.window_text()][:80],file=sys.stderr)
+        print('Desktop setup controls found:',len(controls),file=sys.stderr)
     raise RuntimeError('Missing desktop control' if label.isdigit() else 'Missing '+label)
 def click(label):
     item=locate(label)
@@ -59,6 +59,9 @@ elif action=='verify':
     click('Tasks')
     locate('Native LAN record')
     snap('windows-phone-task')
+    if os.environ.get('OFFLINE_INSTALLER'):
+        from paired_store import check_first_merge
+        check_first_merge(Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline')
 elif action=='desktop-task':
     from pywinauto.keyboard import send_keys
     click('New task')

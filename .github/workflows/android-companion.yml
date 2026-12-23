@@ -308,6 +308,7 @@ jobs:
       - name: Exercise pairing and offline recovery with the existing native harness
         shell: pwsh
         env:
+          REQUIRE_ACCELERATION: '1'
           # Enables the Offline edition scenarios in paired.mjs, including SQLite checks.
           OFFLINE_INSTALLER: '1'
         run: |
