@@ -37,20 +37,17 @@ function hierarchy(){
     try{adb(['shell','rm','-f',DUMP],2500);}catch{}
   }
 }
-function affirmative(nodes,prompt,choice){
+function affirmative(nodes,prompt,choice,observed){
   const expected=nodes.filter(n=>n.package===APP&&n.text===prompt);
-  if(expected.length!==1)return undefined;
   const button=(id,labels)=>nodes.filter(n=>n.package===APP&&n.enabled==='true'&&
     n['resource-id']===id&&labels.includes(n.text));
   const ok=button('android:id/button1',['OK','Ok']);
   const cancel=button('android:id/button2',['Cancel','CANCEL']);
-  if(ok.length!==1||cancel.length!==1)return undefined;
+  observed.prompt ||= expected.length===1;
+  observed.ok ||= ok.length===1;
+  observed.cancel ||= cancel.length===1;
+  if(expected.length!==1||ok.length!==1||cancel.length!==1)return undefined;
   return choice==='accept'?ok[0]:cancel[0];
-}
-function handoffControl(nodes,label){
-  const matches=nodes.filter(n=>n.package===APP&&n.class==='android.widget.Button'&&
-    n.enabled==='true'&&(n.text===label||n['content-desc']===label));
-  return matches.length===1?matches[0]:undefined;
 }
 async function find(select,label){
   const deadline=Date.now()+25000;
@@ -80,18 +77,20 @@ function diagnostics(){
 export async function androidConfirm(phone,label,prompt,choice){
   const emulator=['ro.boot.qemu','ro.kernel.qemu'].some(p=>adb(['shell','getprop',p]).trim()==='1');
   if(!emulator)throw Error('Run Android prompt test only on a disposable emulator');
-  await phone.wait('(()=>{const label='+JSON.stringify(label)+';const b=[...document.querySelectorAll("main:not([hidden]) button")].find(b=>!b.disabled&&b.offsetWidth&&b.innerText.trim()===label);if(!b)return false;b.scrollIntoView({block:"center"});return true})()','enabled Android '+label);
-  let stage='handoff button';
+  let stage='hit-tested WebView touch';
+  const observed={prompt:false,ok:false,cancel:false};
   try{
-    tap(await find(nodes=>handoffControl(nodes,label),stage));
+    const touch=await phone.touchButton(label);
     stage='exact native confirmation';
-    tap(await find(nodes=>affirmative(nodes,prompt,choice),stage));
+    tap(await find(nodes=>affirmative(nodes,prompt,choice,observed),stage));
+    stage='WebView touch acknowledgement';
+    await touch.finish();
     stage='native prompt dismissal';
     await find(nodes=>nodes.some(n=>n.package===APP)&&!nodes.some(n=>n.package===APP&&n.text===prompt)?{}:undefined,stage);
   }catch(error){
     // Only these fixed stage names and booleans are emitted. No hierarchy,
     // screenshots, dialogs, connection details, invitations, or tokens.
-    console.error('Synthetic Android focus diagnostic:',JSON.stringify({stage,choice,...diagnostics()}));
+    console.error('Synthetic Android focus diagnostic:',JSON.stringify({stage,choice,observed,...diagnostics()}));
     throw error;
   }
 }
