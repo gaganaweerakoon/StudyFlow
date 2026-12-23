@@ -116,7 +116,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         // A local save can finish during a metadata-only heartbeat. Its reply
         // carries no records or decision. Keep the ordered session and poll the
         // new durable revision, without applying anything from the old one.
-        if(!hello&&!decision&&reply.action==='live'&&source.data!==source.current()){
+        if(!hello&&!decision&&(reply.action==='live'||reply.action==='pending')&&source.data!==source.current()){
           signal.throwIfAborted();
           last=Date.now();
           delay=100;
@@ -259,6 +259,5 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       window.removeEventListener('pageshow',reset);
     };
   },[paused,store]);
-  useEffect(()=>{if(!saved)show(undefined)},[saved]);
-  return {status,busy,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
+  return {status,busy:busy||!saved,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
 }
