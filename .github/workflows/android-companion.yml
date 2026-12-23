@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       offline_pair:
-        description: 'Verify the signed 2.2.1 candidate against the previously checked preview APK'
+        description: 'Verify the signed 2.2.2 candidate against the previously checked preview APK'
         type: boolean
         default: false
 

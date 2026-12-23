@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.1';
+export const APP_VERSION = '2.2.2';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,15 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.2',
+    date: '23 December 2026',
+    title: 'Workspace and companion updates',
+    highlights: [
+      'Update earlier 2.2.1 builds to the integrated workspace and performance improvements.',
+      'Find the Android download QR and pairing controls in Mobile Companion.',
+    ],
+  },
   {
     version: '2.2.1',
     date: '22 December 2026',
