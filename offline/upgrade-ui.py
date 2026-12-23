@@ -24,7 +24,7 @@ config = json.loads(Path("src-tauri/tauri.offline.conf.json").read_text(encoding
 version = config['version']
 title = config['app']['windows'][0]['title']
 baseline = os.environ['BASELINE']
-assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2')
+assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3')
 candidate = os.environ.get('CANDIDATE')
 name = f"StudyFlow-Offline_{baseline}_x64-setup.exe"
 length, expected = json.loads(Path("tests/windows-updater/releases.json").read_text())[baseline][name]
@@ -123,7 +123,7 @@ try:
         click("Restart & Update")
         app.wait(timeout=90)
         # Only the old executable determines this path.
-        if baseline in ('2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2'):
+        if baseline in ('2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3'):
             backup = fixed.parent / 'Safety' / 'StudyFlow-pre-update.studyflow.sqlite'
             wait_for(backup.is_file)
         else:
