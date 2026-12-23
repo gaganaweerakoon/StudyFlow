@@ -6,6 +6,12 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 ![StudyFlow 2.2 dashboard with planned versus actual study time, today’s sessions, and the quick-start focus timer](docs/screenshots/dashboard.jpg)
 
+## Approved mobile UI
+
+[Open StudyFlow Mobile](https://studyflow-mobile.bountifulchant16.chatgpt.site) or run `npm run dev:mobile` and visit http://127.0.0.1:47831/. The [approved Pip archive](previews/pip/pip.zip) is the UI baseline for mobile development. Run `npm run build:mobile` to extract and verify it in an empty `previews/pip/dist` directory.
+
+Choose **Continue without pairing** for local browser storage, or try **Pair with your PC** using sample code `482716`. Settings → Connected devices lets you revisit the demo. Live PC sync requires native services. The standalone Android build and its existing storage remain separate from this browser preview.
+
 ## Install or update
 
 - **New installation** — Open the [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) and download the Windows file ending in `_x64-setup.exe`.
