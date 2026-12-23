@@ -45,7 +45,14 @@ function windows(action,input=''){
     await fill('Transfer check');
     await phone.run(`(()=>{const e=document.querySelector('main:not([hidden]) input[type=file]');const d=new DataTransfer();d.items.add(new File(['a'.repeat(280000)],'proof.txt',{type:'text/plain'}));e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await phone.click('Save note');
-    await confirmReview(phone,'phone');
+    try {
+      await confirmReview(phone,'phone');
+    } catch (error) {
+      // SQLite's own exact-byte assertion distinguishes commit/reporting issues from a stalled transfer.
+      try { windows('file'); console.error('Diagnostic: attachment already committed to Windows SQLite'); }
+      catch { console.error('Diagnostic: exact attachment is not yet verified in Windows SQLite'); }
+      throw error;
+    }
     windows('file');
     console.log('Verified attachment bytes in Windows SQLite');
     const adb=(...args)=>execFileSync('adb',['shell',...args]);

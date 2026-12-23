@@ -47,6 +47,45 @@ export async function attach(port){
   return {run,click,wait,shot,close:()=>socket.close()};
 }
 
+// Inspect only counts/flags in the disposable synthetic IndexedDB, never records or tokens.
+async function receiptState(phone){
+  return phone.run(`new Promise((resolve,reject)=>{
+    const open=indexedDB.open('studyflow-standalone',1);
+    open.onerror=()=>reject(Error('Cannot inspect synthetic journal'));
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction('phone'),q=tx.objectStore('phone').get('sync-v2');
+      tx.onabort=()=>{db.close();reject(Error('Cannot read synthetic journal'))};
+      tx.oncomplete=()=>{
+        db.close();
+        const j=q.result;
+        resolve(j?{revision:j.rev,baseline:!!j.baseline,receipt:!!j.receipt,stage:!!j.stage,
+          pending:j.pending?.length??0}:null);
+      };
+    };
+  })`);
+}
+async function expectReceipt(phone,before){
+  try{
+    await phone.wait("[...document.querySelectorAll('main:not([hidden]) [role=status]')].some(e=>e.innerText==='Live')",'durable receipt');
+    const after=await receiptState(phone);
+    if(!after?.baseline||after.receipt||after.stage||after.revision<=before?.revision)
+      throw Error('Sync status did not match a newer acknowledged IndexedDB revision');
+  }catch(error){
+    const journal=await receiptState(phone).catch(()=>null);
+    const ui=await phone.run(`(()=>{
+      const visible=[...document.querySelectorAll('main:not([hidden]) [role=status],main:not([hidden]) [role=alert]')].map(x=>x.innerText);
+      const keywords=['Live','Offline','Awaiting review','Review pending changes','Checking pending changes',
+        'Commit uncertain','Windows did not respond','Preparing','Approval','Pairing changed','Restart transfer',
+        'Invalid','Review expired','Windows changed','Finish the active editor','Interrupted','checksum',
+        'Missing prepared files','Missing staged file','Pending edits','Approved phone record changed','Deferred record changed'];
+      return {statuses:keywords.filter(k=>visible.some(v=>v.toLowerCase().includes(k.toLowerCase()))),
+        dialog:!!document.querySelector('dialog[data-sync-review][open]')};
+    })()`).catch(()=>null);
+    console.error('Synthetic receipt diagnostics:',JSON.stringify({before,journal,ui}));
+    throw error;
+  }
+}
+
 // The disposable profile is seeded by the caller. Require the expected
 // selection and an explicit final confirmation for every reviewed transfer.
 export async function confirmReview(phone,side,initial=false){
@@ -54,9 +93,10 @@ export async function confirmReview(phone,side,initial=false){
     const sheet="document.querySelector('dialog[data-sync-review][open]')";
     await phone.wait(`${sheet}?.textContent.includes('Import study data')`,'first sync import summary');
     const label=await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText`,'batch import button');
+    const before=await receiptState(phone);
     await phone.click(label);
     await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'first import committed');
-    await phone.wait("[...document.querySelectorAll('main:not([hidden]) [role=status]')].some(e=>e.innerText==='Live')",'durable receipt');
+    await expectReceipt(phone,before);
     return;
   }
   await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
@@ -78,10 +118,11 @@ export async function confirmReview(phone,side,initial=false){
     throw Error('Unexpected review options in synthetic workspace '+JSON.stringify(states));
   }
   await phone.click('Review selection');
+  const before=await receiptState(phone);
   await phone.click('Confirm and apply');
   await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'review dismissed after commit');
   if(!await phone.run("document.body.innerText.includes('Windows companion')")){
     await phone.click('More');await phone.click('Settings');
   }
-  await phone.wait("[...document.querySelectorAll('main:not([hidden]) [role=status]')].some(e=>e.innerText==='Live')",'durable receipt');
+  await expectReceipt(phone,before);
 }

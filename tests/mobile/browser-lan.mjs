@@ -58,7 +58,7 @@ export async function browserLan(send,pairId,host,edit){
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
     const plan=reviews.read().plan;
     assert.equal(plan.rows.length,1);
-    await sheet.getByText('Decide later').click();
+    await sheet.getByRole('button',{name:'Not now',exact:true}).click();
     await page.waitForTimeout(1100);
     assert.equal(await sheet.isVisible(),false);
     reviews.approve(plan,{[plan.rows[0].id]:'pc'});
