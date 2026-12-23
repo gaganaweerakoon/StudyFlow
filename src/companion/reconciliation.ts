@@ -1,3 +1,4 @@
+import { sha256Utf8Sync } from '../domain/canonicalJson';
 import type { Choice, Choices, Plan, Row } from './protocol';
 
 export const categories = [
@@ -26,6 +27,29 @@ export function canonical(x: unknown): string {
   );
 }
 const equal = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+// Exact desktop values supplement the rounded phone controls only while those
+// controls still represent the same value. A phone edit supersedes its shadow.
+export function normalizeTask<T extends { done: boolean; minutes: number; time: string; sync?: Record<string, unknown> }>(task: T): T {
+  if (!task.sync) return task;
+  const sync = { ...task.sync };
+  const minutes = (n: number) => Math.min(600, Math.max(1, Math.round(n) || 25));
+  if (task.done) delete sync.status;
+  if (typeof sync.estimatedMinutes === 'number' && task.minutes !== minutes(sync.estimatedMinutes))
+    delete sync.estimatedMinutes;
+  if (typeof sync.durationHours === 'number' && task.minutes !== minutes(sync.durationHours * 60))
+    delete sync.durationHours;
+  if (typeof sync.startHour === 'number') {
+    const n = Math.max(0, Math.min(1439, Math.round(sync.startHour * 60)));
+    const projected = [Math.floor(n / 60), n % 60].map(v => String(v).padStart(2, '0')).join(':');
+    if (task.time !== projected) delete sync.startHour;
+  }
+  if (Object.keys(sync).length === Object.keys(task.sync).length) return task;
+  const result = { ...task };
+  if (Object.keys(sync).length) result.sync = sync;
+  else delete result.sync;
+  return result;
+}
+
 export function index(raw: string): Index {
   const data = JSON.parse(raw);
   const result: Index = {};
@@ -35,7 +59,7 @@ export function index(raw: string): Index {
       if (typeof row?.id !== 'string' || !row.id) throw Error('Missing stable ID');
       const key = category + '/' + row.id;
       if (result[key]) throw Error('Duplicate ID: ' + key);
-      result[key] = row;
+      result[key] = category === 'tasks' ? normalizeTask(row) : row;
     }
   }
   for (const [id, count] of Object.entries(data.reviews ?? {})) result['reviews/' + id] = { id, count };
@@ -97,7 +121,7 @@ function checkLinks(before: Index, after: Index) {
   }
 }
 
-function summary(row: Item | undefined) {
+export function summary(row: Item | undefined) {
   if (!row) return null;
   if (!Array.isArray(row.assets)) return row;
   return {
@@ -107,11 +131,22 @@ function summary(row: Item | undefined) {
       const bytes =
         Math.floor(((file.length - comma - 1) * 3) / 4) -
         (file.endsWith('==') ? 2 : file.endsWith('=') ? 1 : 0);
-      return { ...rest, bytes, type: file.slice(5, comma - 7) };
+      return { ...rest, bytes, contentSha256: sha256Utf8Sync(file), type: file.slice(5, comma - 7) };
     }),
   };
 }
 function destructive(old: Item, next: Item) {
+  // A partial client must not silently clear rich fields that it cannot edit.
+  const prior = old.sync as Record<string, unknown> | undefined;
+  const current = next.sync as Record<string, unknown> | undefined;
+  if (prior) {
+    for (const [key, value] of Object.entries(prior)) {
+      const field = current?.[key];
+      if (field === undefined || field === null) return true;
+      if (Array.isArray(value) && (!Array.isArray(field) || value.length > field.length ||
+        value.some(v => v?.id && !field.some(item => item?.id === v.id)))) return true;
+    }
+  }
   for (const field of ['assets', 'topics', 'milestones', 'questions', 'ink']) {
     const a = old[field],
       b = next[field];
@@ -175,6 +210,13 @@ export function differences(
       base = ancestor?.[key];
     if (equal(a, b)) {
       if (a) common[key] = a;
+      else if (base && !(tombstones.pc.has(key) && tombstones.phone.has(key))) {
+        // Neither endpoint can supply the row. Keep its last acknowledged
+        // version across partial approvals until recovery or proven deletion.
+        common[key] = base;
+        rows.push({ id: key, key, kind: 'unsupported', pc: null, phone: null, options: [],
+          reason: 'Missing on both devices without confirmed deletions. Restore from a safety copy.' });
+      }
       continue;
     }
     if (base) common[key] = base;
@@ -252,7 +294,7 @@ export function differences(
       if (choice === 'both') {
         const copyId = crypto.randomUUID();
         const newKey = key.split('/')[0] + '/' + copyId;
-        if (pc[newKey] || phone[newKey]) throw Error('ID collision');
+        if (left[newKey] || right[newKey] || ancestor?.[newKey]) throw Error('ID collision');
         left[newKey] = right[newKey] = base[newKey] = { ...phone[key], id: copyId };
       }
       const row = choice === 'merge' ? merges[key] : choice === 'phone' ? phone[key] : pc[key];

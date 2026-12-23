@@ -96,7 +96,10 @@ export class Coordinator {
     this.review = undefined;
     return { action: 'prepare', tx, raw, reviewed, planId: review.diff.plan.id, choices };
   }
-  private async acknowledge(io: Boundary, commit: Commit) {
+  private async acknowledge(io: Boundary, commit: Commit, phoneRev: number) {
+    // Even an unchanged prepare increments the phone revision in the same
+    // transaction as its receipt. A replay of the staging revision proves nothing.
+    if (phoneRev <= commit.phoneRev) throw Error('Stale phone receipt.');
     const { tx, ancestor, pending } = commit;
     const { phone } = this.journal.state;
     await this.read(io);
@@ -114,7 +117,7 @@ export class Coordinator {
       this.originalBaseline = q.baseline;
       if (state.committed) {
         const c = state.committed;
-        if (q.receipt === c.tx && q.baseline === c.tx) await this.acknowledge(io, c);
+        if (q.receipt === c.tx && q.baseline === c.tx) await this.acknowledge(io, c, q.phoneRev);
         else if (q.phoneRev === c.phoneRev && q.baseline === (state.baseline ?? null))
           return { action: 'commit', tx: c.tx, raw: c.raw };
         else {
@@ -129,9 +132,10 @@ export class Coordinator {
     if (q.action === 'ack') {
       if (q.baseline !== q.tx || state.committed?.tx !== q.tx) throw Error('Unexpected acknowledgement.');
       const c = state.committed;
-      await this.acknowledge(io, c);
+      await this.acknowledge(io, c, q.phoneRev);
       // The next poll must fetch deferred rows, or edits made while awaiting ack.
       if (
+        q.phoneRev !== c.phoneRev + 1 ||
         c.pending.length ||
         this.preparedAtCommit === undefined ||
         this.preparedAtCommit !== this.journal.pcRev
