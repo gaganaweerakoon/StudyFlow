@@ -283,6 +283,7 @@ fn main() {
         offline_commands::offline_copy,
         offline_commands::backup_info,
         reminders::reminder_startup,
+        reminders::reminder_enabled,
         reminders::show_study_reminder,
         load_snapshot,
         save_snapshot,

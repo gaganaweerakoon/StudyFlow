@@ -207,3 +207,94 @@
   background-repeat: no-repeat;
   background-size: 5px 5px;
 }
+
+.sf-reminder-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  min-width: 0;
+}
+.sf-prefs .sf-reminder-settings .pref-block[data-slot='card'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--pad);
+}
+.sf-reminder-settings .pref-block > h2 {
+  margin: 0 0 4px;
+}
+.sf-prefs .sf-reminder-settings :is(.pref-row, .sf-lead) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 0;
+  border: 0;
+  line-height: 1.4;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.sf-prefs .sf-reminder-settings .pref-switches > * + * {
+  border-top: 1px solid var(--border-subtle);
+}
+.sf-prefs .sf-reminder-settings .pref-switches > :last-child {
+  padding-bottom: 0;
+}
+.sf-reminder-settings .pref-row > div {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+}
+.sf-prefs .sf-reminder-settings .pref-row > div > div:first-child,
+.sf-prefs .sf-reminder-settings .sf-lead > span {
+  font-weight: 550;
+}
+.sf-prefs .sf-reminder-settings .pref-row > div > div + div {
+  margin-top: 3px;
+  white-space: normal;
+  text-wrap: wrap;
+  max-width: none;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.sf-reminder-settings .pref-row a {
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 13px;
+}
+.sf-reminder-settings .pref-row [role='switch'] {
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border: 0;
+  border-radius: 12px;
+}
+.sf-reminder-settings .pref-row [role='switch'] span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.sf-reminder-settings .pref-actions {
+  padding-top: 12px;
+}
+.sf-reminder-settings :is(.sf-lead select, .sf-time input) {
+  font-size: 13px;
+  background-color: var(--soft);
+  border-color: var(--border-subtle);
+  min-height: 36px;
+  border-radius: 8px;
+}
+.sf-reminder-settings .sf-lead select {
+  width: 148px;
+}
+.sf-reminder-settings [data-pref='sounds'] > button {
+  align-self: flex-start;
+}
+@container settings (max-width: 365px) {
+  .sf-prefs .sf-reminder-settings :is(.sf-lead, .pref-row:has(a)) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}

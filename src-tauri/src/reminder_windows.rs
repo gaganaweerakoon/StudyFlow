@@ -69,6 +69,11 @@ fn escape(s: &str) -> String {
 // Keep the event sources alive while Windows holds the visible notifications.
 static RECENT: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
 
+pub fn enabled(app_id: &str) -> windows::core::Result<bool> {
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
+    Ok(notifier.Setting()? == NotificationSetting::Enabled)
+}
+
 pub fn notify(
     app_id: &str,
     title: &str,

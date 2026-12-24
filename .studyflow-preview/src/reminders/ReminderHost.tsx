@@ -5,7 +5,7 @@ import { Bell, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useCalendarZone } from '../study/calendarZone';
 import type { NotificationItem } from '../types/studyflow';
-import { focusAlerts, minute, quietAt, schedule } from './schedule';
+import { focusAlerts, quietAt, schedule } from './schedule';
 import { sendAlert } from './delivery';
 import './reminders.css';
 
@@ -42,10 +42,6 @@ export function ReminderHost() {
       ? listen<string>('study-reminder-open', ({ payload }) => {
           if (!live.current) return;
           const { app, open } = latest.current;
-          if (payload === 'test') {
-            app.setRoute('dashboard');
-            return;
-          }
           const item = app.notifications.find((n) => n.id === payload && n.id.startsWith('pc:'));
           if (item) open(item);
         })
@@ -81,7 +77,11 @@ export function ReminderHost() {
     const p = app.preferences;
     app.deliverReminder(item);
     if (quietAt(stamp, p.quietHours) || n.id.startsWith('pc:weekly:')) return;
-    if (n.route !== 'focus' || !app.pendingSessionPrompt || !n.id.startsWith('pc:start:')) show(item);
+    if (
+      p.inAppBanners !== false &&
+      (n.route !== 'focus' || !app.pendingSessionPrompt || !n.id.startsWith('pc:start:'))
+    )
+      show(item);
     if (p.desktopNotifications)
       void sendAlert(
         item,
@@ -143,7 +143,7 @@ export function ReminderHost() {
     last.current = app.focusTimer;
   }, [app.focusTimer, app.preferences, app.focusHistory, app.notifications]);
 
-  if (!banner) return null;
+  if (!banner || app.preferences.inAppBanners === false) return null;
   return (
     <aside className="sf-alert" aria-live="polite">
       <button

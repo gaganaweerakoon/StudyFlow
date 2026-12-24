@@ -3,9 +3,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Monitor, Moon, Timer, CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SettingsSwitch } from '../components/ui/SettingsSwitch';
-import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { permission, sendAlert } from './delivery';
+import { permission } from './delivery';
 import { defaults, quietDefaults } from './schedule';
 
 export function WindowsStartup() {
@@ -66,46 +65,58 @@ function Lead({ label, value, change }: { label: string; value: number; change: 
   );
 }
 export function ReminderPreferences() {
-  const { preferences: p, updatePreferences: update, setRoute } = useApp();
+  const { preferences: p, updatePreferences: update } = useApp();
   const [access, setAccess] = useState(permission);
-  const [status, report] = useState('');
+  const [nativeEnabled, setNativeEnabled] = useState<boolean>();
+  const [dismissed, setDismissed] = useState(false);
   const quiet = p.quietHours ?? quietDefaults;
   useEffect(() => {
-    const refresh = () => setAccess(permission());
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, []);
-  const allow = async () => {
-    try {
-      const state = permission() === 'default' ? await Notification.requestPermission() : permission();
-      setAccess(state);
-      if (state === 'native' || state === 'granted') return true;
-    } catch {
+    let disposed = false;
+    const refresh = () => {
       setAccess(permission());
+      if (isTauri())
+        void invoke<boolean>('reminder_enabled')
+          .then((enabled) => {
+            if (!disposed) setNativeEnabled(enabled);
+          })
+          .catch(() => {
+            if (!disposed) setNativeEnabled(false);
+          });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  const native = access === 'native';
+  const framed =
+    !native && typeof window !== 'undefined' && window.top !== window.self && access !== 'granted';
+  const guidance =
+    native && nativeEnabled === false
+      ? 'Allow StudyFlow under System → Notifications in Windows Settings.'
+      : framed
+        ? 'Open StudyFlow in its own tab to allow browser notifications.'
+        : access === 'denied'
+          ? 'Allow notifications in your browser’s site settings, then return here.'
+          : access === 'unsupported'
+            ? 'This browser supports in-app reminders only.'
+            : '';
+  async function changeDelivery(enabled: boolean) {
+    if (enabled && permission() === 'default') {
+      try {
+        const result = await Notification.requestPermission();
+        setAccess(result);
+        setDismissed(result === 'default');
+        if (result !== 'granted') return;
+      } catch {
+        setAccess('unsupported');
+        return;
+      }
     }
-    report('System alerts are unavailable. You can still read reminders in StudyFlow.');
-    return false;
-  };
-  const test = async () => {
-    if (!(await allow())) return;
-    try {
-      await sendAlert(
-        {
-          id: 'test',
-          title: 'StudyFlow reminders',
-          detail: 'Your test alert is ready. Click to open Dashboard.',
-          read: false,
-          time: '',
-          route: 'dashboard',
-        },
-        p.soundAlerts === false,
-        () => setRoute('dashboard'),
-      );
-      report('Test sent. Click the notification to open Dashboard.');
-    } catch {
-      report('Could not show the test. Check notification permissions and Do Not Disturb.');
-    }
-  };
+    update({ desktopNotifications: enabled });
+  }
   return (
     <>
       <Card className="pref-block" data-pref="alerts">
@@ -113,41 +124,42 @@ export function ReminderPreferences() {
           <Monitor />
           Delivery
         </h2>
-        <SettingsSwitch
-          label="Desktop notifications"
-          checked={p.desktopNotifications && (access === 'native' || access === 'granted')}
-          description="Show system alerts in addition to the in-app inbox."
-          onChange={async (enabled) => {
-            report('');
-            update({ desktopNotifications: enabled && (await allow()) });
-          }}
-        />
-        <div className="pref-actions">
-          <Button variant="outline" onClick={test}>
-            Send test notification
-          </Button>
-          <span className="pref-note">
-            {access === 'native'
-              ? 'Windows notifications'
-              : access === 'granted'
-                ? 'Permission granted'
-                : access === 'denied'
-                  ? 'Blocked in browser settings'
-                  : access === 'unsupported'
-                    ? 'Use a supported browser'
-                    : 'Permission needed'}
-          </span>
-        </div>
-        <p className="pref-note" role="status">
-          {status ||
-            (isTauri()
-              ? 'Keep StudyFlow open or minimized. Set up Windows startup in General.'
-              : 'Keep this tab open. Windows startup is available in the installed PC app.')}
-        </p>
         <div className="pref-switches">
           <SettingsSwitch
+            label="In-app banners"
+            description="Show a brief alert in StudyFlow. Reminders stay in your inbox."
+            checked={p.inAppBanners !== false}
+            onChange={(inAppBanners) => update({ inAppBanners })}
+          />
+          {guidance ? (
+            <div className="pref-row" role="status">
+              <div>
+                <div>Desktop notifications</div>
+                <div>{guidance}</div>
+              </div>
+              {framed && (
+                <a href="#settings/notifications" target="_blank" rel="noopener noreferrer">
+                  Open in new tab
+                </a>
+              )}
+            </div>
+          ) : (
+            <SettingsSwitch
+              label="Desktop notifications"
+              checked={p.desktopNotifications && (native ? nativeEnabled === true : access === 'granted')}
+              description={
+                native
+                  ? 'Show Windows alerts while StudyFlow is open or minimized.'
+                  : dismissed && access === 'default'
+                    ? 'Turn on and choose Allow in the browser prompt.'
+                    : 'Show browser alerts while this tab is open.'
+              }
+              onChange={changeDelivery}
+            />
+          )}
+          <SettingsSwitch
             label="Today’s plan"
-            description="See your next session, due tasks and exams on the first launch of the day."
+            description="See your next session, tasks and exams when you first open StudyFlow each day."
             checked={p.startupBriefing !== false}
             onChange={(startupBriefing) => update({ startupBriefing })}
           />

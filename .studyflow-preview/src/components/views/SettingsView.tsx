@@ -89,7 +89,7 @@ const SECTIONS: {
 const groups:Record<SettingsSection,[string,string,string][]> = {
  general:[['profile','Workspace profile','name program major course email identity'],['region','Language and region','app language timezone clock schedule calendar'],['access','Startup and accessibility','startup launch windows motion contrast keyboard last view'],['keys','Keyboard shortcuts','command palette search control undo notes']],
  appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
- notifications:[['alerts','Delivery','windows notifications test today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['sounds','Sounds','audio chime test timer']],
+ notifications:[['alerts','Delivery','windows notifications banners today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['sounds','Sounds','audio chime test timer']],
  assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
  mobile:[['mobile','Mobile Companion','phone Android QR download pairing LAN sync']],
  backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
@@ -341,13 +341,13 @@ export const SettingsView: React.FC = () => {
               <SettingsSwitch label="Show focus streak on Dashboard" description="Show consecutive study days in your dashboard summary." checked={preferences.showFocusStreak!==false} onChange={showFocusStreak=>updatePreferences({showFocusStreak})}/>
             </PrefCard>
           </>}
-          {section==='notifications'&&<>
+          {section==='notifications'&&<div className="sf-reminder-settings">
             <ReminderPreferences/>
             <PrefCard id="sounds" title="Sounds" icon={Volume2}>
               <SettingsSwitch label="Sound alerts & focus chimes" description="Play a chime for scheduled sessions and focus alerts." checked={preferences.soundAlerts!==false} onChange={soundAlerts=>updatePreferences({soundAlerts})}/>
               <Button variant="outline" className="self-start" onClick={()=>{playSessionStartChime();pushToast('Chime preview started')}}><Volume2/>Test chime</Button>
             </PrefCard>
-          </>}
+          </div>}
           {section==='assistant'&&<>
             <AssistantSettings privacyPanel={<PrefCard id="privacy" icon={ShieldCheck} title="Privacy and context">
               <p className="pref-note">Choose what Pip can share with Gemini. Local commands run on this device.</p>

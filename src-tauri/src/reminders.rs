@@ -20,6 +20,22 @@ pub fn reminder_startup(window: WebviewWindow, change: Option<bool>) -> Result<b
 }
 
 #[tauri::command]
+pub fn reminder_enabled(window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        platform::enabled(&window.app_handle().config().identifier).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 pub fn show_study_reminder(
     window: WebviewWindow,
     id: String,
@@ -28,7 +44,7 @@ pub fn show_study_reminder(
     silent: bool,
 ) -> Result<(), String> {
     if window.label() != "main"
-        || !(id == "test" || id.starts_with("pc:"))
+        || !id.starts_with("pc:")
         || id.len() > 1024
         || title.len() > 256
         || detail.len() > 4096

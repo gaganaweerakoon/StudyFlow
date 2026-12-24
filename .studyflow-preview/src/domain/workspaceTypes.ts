@@ -199,6 +199,7 @@ export interface UserPreferences {
   focusAlwaysOnTop?: boolean;
   ambientSound: 'None' | 'Soft Rain' | 'Library Hum' | 'Brown Noise';
   desktopNotifications: boolean;
+  inAppBanners?: boolean;
   sessionLeadMinutes?: number;
   sessionStartAlerts?: boolean;
   sleepLeadMinutes?: number;
