@@ -23,7 +23,9 @@ export const clock = (ms: number) => {
   const seconds = Math.floor(Math.abs(ms) / 1000);
   return (
     (ms < 0 ? '+' : '') +
-    String(Math.floor(seconds / 60)).padStart(2, '0') +
+    String(Math.floor(seconds / 3600)).padStart(2, '0') +
+    ':' +
+    String(Math.floor(seconds / 60) % 60).padStart(2, '0') +
     ':' +
     String(seconds % 60).padStart(2, '0')
   );
@@ -125,6 +127,7 @@ export function profileNames(profile?: {name: string; firstName?: string; lastNa
   return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
 }
 const preferences=z.object({
+  focusSaver:z.boolean().default(true),
   quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),

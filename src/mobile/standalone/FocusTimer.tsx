@@ -1,3 +1,4 @@
+import { useDialHold } from './FocusSaver';
 import { useDateLocale } from './dateLocale';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -57,9 +58,10 @@ function Dial({
   showElapsed: boolean;
   toggle?: () => void;
 }) {
+  const hold = useDialHold();
   return (
     <div className="ft-face">
-      <div className="ft-dial">
+      <div className="ft-dial" {...hold}>
         <svg viewBox="0 0 180 180" aria-hidden="true">
           <circle
             cx="90"

@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { StudyTools } from './StudyTools';
 import { usePhone, Link } from './shared';
-import { empty, today, type Data } from './model';
+import { defaults, empty, today, type Data } from './model';
 import { backup, restore } from './storage';
 import { ReminderSettings } from './ReminderSettings';
 
@@ -158,6 +158,15 @@ export function Settings() {
       )}
       {tab === 'notifications' && (
         <>
+          <Card>
+            <Heading icon={Timer}>Focus screensaver</Heading>
+            <label className="row">
+              <input type="checkbox" checked={data.preferences?.focusSaver !== false}
+                onChange={e=>save({preferences:{...(data.preferences ?? defaults),focusSaver:e.target.checked}})}/>
+              Show after 15 seconds of inactivity during focus
+            </label>
+            <small>Shows the session name and time over the lock screen. Hold the Focus timer for 3 seconds to open it manually. Swipe up to exit. Android still requires your usual unlock.</small>
+          </Card>
           <Card>
             <Heading icon={Timer}>Focus breaks</Heading>
             <label>

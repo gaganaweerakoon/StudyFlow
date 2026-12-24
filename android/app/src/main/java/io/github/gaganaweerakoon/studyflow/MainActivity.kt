@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream
 class MainActivity : Activity() {
     private val standalone get() = !packageName.endsWith(".connectedpilot")
     private var rendererLost = false
+    private val focusDisplay = FocusDisplay(this) { resumed && !rendererLost }
     private var documents: PhoneDocuments? = null
 
     private fun phoneBack() {
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
         if (standalone && ::webView.isInitialized) emit("studyflow-lan-network", JSONObject())
     }
     override fun onPause() {
+        if (standalone && FocusDisplay.run?.auto == true && getSystemService(android.os.PowerManager::class.java)?.isInteractive == false) focusDisplay.show()
         resumed = false
         if (!syncActive) interruptWorkspaceRequests(foreground = false)
         if (standalone && ::webView.isInitialized) {
@@ -424,6 +426,7 @@ class MainActivity : Activity() {
             if (!standalone) {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
+                addJavascriptInterface(focusDisplay, "FocusDisplay")
                 addJavascriptInterface(ModelBridge(), "PhonePip")
                 addJavascriptInterface(WorkspaceBridge(), "StudyFlowLan")
                 webChromeClient = documents

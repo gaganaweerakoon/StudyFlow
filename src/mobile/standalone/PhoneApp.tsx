@@ -25,6 +25,7 @@ import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
+import { FocusSaver } from './FocusSaver';
 import { usePhoneReminders } from './reminders';
 import './phone.css';
 import './dashboard.css';
@@ -503,6 +504,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
         busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
+      <FocusSaver timer={durable.timer} auto={prefs.focusSaver !== false} now={now}/>
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (
