@@ -82,13 +82,22 @@ async function checkFocusAndAlarm() {
   const live=()=>shell('dumpsys','notification','--noredact').split('NotificationRecord(').some(x=>x.includes(pkg)&&x.includes('id=7301')&&x.includes('studyflow_current_status')&&/android\.chronometerCountDown=[^\n]*true/.test(x));
   assert.ok(live(),'Android must receive a live countdown');
   await evaluate("document.querySelector('.ft-dial').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0}))");
-  await sleep(3700);
-  const saver=()=>shell('dumpsys','activity','activities').split('\n').some(x=>/ResumedActivity|topResumedActivity/.test(x)&&x.includes('FocusSaverActivity'));
-  assert.ok(saver(),'Long hold did not show the native focus display');
+  const waitActivity=async name=>{
+    for(let i=0;i<24;i++){
+      const current=shell('dumpsys','window').split('\n').find(x=>x.includes('mCurrentFocus='));
+      if(current?.includes(pkg)&&current.includes(name))return;
+      await sleep(300);
+    }
+    throw Error('Android input focus never reached '+name);
+  };
+  await sleep(3000);
+  await waitActivity('FocusSaverActivity');
+  // Wait for the window to finish drawing before delivering the one swipe.
+  await sleep(900);
   const [w,h]=shell('wm','size').match(/(\d+)x(\d+)/).slice(1).map(Number);
   shell('input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
-  await sleep(1300);
-  assert.ok(!saver());
+  await waitActivity('MainActivity');
+  await sleep(900);
   await evaluate("(()=>{const ok=window.confirm;window.confirm=()=>true;document.querySelector('.ft-discard').click();window.confirm=ok})()");
   await sleep(1000);
   assert.ok(!live(),'Ended focus must remove the clock');
