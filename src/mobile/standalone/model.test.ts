@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, freshTask, repeat, change, elapsed, finish, schema, initial, type Timer } from './model';
+import { clock, defaults, empty, freshTask, repeat, change, elapsed, finish, schema, initial, type Timer } from './model';
 import { restore } from './storage';
 test('Calendar recurrence follows local dates across month and year boundaries', () => {
   const items = repeat(freshTask('Read', '2026-12-26'), 3, 7);
@@ -120,4 +120,15 @@ test('selective reset keeps scheduled tasks separate from Planner events and lea
   assert.equal(resetSelected(workspace,['Study data']).pinnedBadge,'');
   assert.equal(workspace.pinnedBadge,'first');
   assert.equal(workspace.tasks.length,3);
+});
+
+test('focus display always includes hours, minutes and seconds', () => {
+  assert.equal(clock(0), '00:00:00');
+  assert.equal(clock(3599999), '00:59:59');
+  assert.equal(clock(3600000), '01:00:00');
+  assert.equal(clock(5400000), '01:30:00');
+  assert.equal(clock(-62000), '+00:01:02');
+  assert.equal(clock(36000000), '10:00:00');
+  assert.equal(defaults.focusSaver,true);
+  assert.equal(schema.parse({...empty(),preferences:{focusSaver:false}}).preferences?.focusSaver,false);
 });

@@ -1,0 +1,92 @@
+.sf-night[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  background: black;
+  color: #fafafa;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font:
+    400 min(5vw, 6vh) system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  touch-action: none;
+  user-select: none;
+  padding: 3vmin;
+  text-align: center;
+  flex-direction: column;
+  line-height: 1.16;
+}
+.sf-night time {
+  font-size: 1.35em;
+  margin-bottom: 6vh;
+}
+.sf-night div {
+  color: #dbe3ee;
+  margin-bottom: 7vh;
+  max-width: 85vw;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sf-night div:before {
+  content: '';
+  display: inline-block;
+  vertical-align: 0.12em;
+  background: #73f6ba;
+  box-shadow: 0 0 0.5em #73f6ba88;
+  width: 0.47em;
+  height: 0.47em;
+  border-radius: 100%;
+  margin-right: 0.65em;
+}
+.sf-night small {
+  color: #a4a5ac;
+  letter-spacing: 0.21em;
+  text-transform: uppercase;
+  font-size: 0.69em;
+}
+.sf-night strong {
+  font-size: min(19vw, 30vh);
+  font-weight: 250;
+  letter-spacing: -0.04em;
+}
+.sf-night aside {
+  height: 1vmin;
+  width: min(79vw, 126vh);
+  background: #2a2b2e;
+  border-radius: 2em;
+  margin: 4vh 0 5vh;
+}
+.sf-night i {
+  display: block;
+  background: #73f6ba;
+  border-radius: inherit;
+  height: 100%;
+}
+.sf-night b {
+  color: #73f6ba;
+  font-weight: 400;
+  font-size: 1.9em;
+  margin-bottom: 1vh;
+}
+@media (orientation: landscape) {
+  .sf-night time,
+  .sf-night div {
+    margin-bottom: 4vh;
+  }
+  .sf-night aside {
+    margin: 4vh 0;
+  }
+}
+.ft-dial {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
