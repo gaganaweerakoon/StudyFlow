@@ -7,6 +7,7 @@ import { wakeConfig } from './WakeSettings';
 import { useNotificationPermission } from './reminders';
 import type { Route } from './shared';
 
+import { collection } from './medals';
 const storage = 'studyflow.mobile.inbox.1';
 const tabs = ['All', 'Unread', 'Upcoming'] as const;
 function read(): Notice[] {
@@ -49,7 +50,8 @@ export function MobileInbox({ command, data, go, backupFailed, update, home }: P
   const alarm = wakeConfig(p);
   const initial = useRef(data.timer);
   const [recovery, setRecovery] = useState(!!initial.current);
-  const awards = useRef(new Set(data.earnedMedals));
+  const earned = useMemo(() => collection(data).earned.map((b) => b.title), [data]);
+  const awards = useRef(new Set(earned));
   const previous = useRef('');
   const schedule = useMemo(
     () => buildNotices(data, now, backupFailed, update),
@@ -101,7 +103,7 @@ export function MobileInbox({ command, data, go, backupFailed, update, home }: P
         page: 'Settings',
         target: 'notifications',
       });
-    for (const name of data.earnedMedals ?? []) {
+    for (const name of earned) {
       if (!awards.current.has(name) && p.awards)
         due.push({
           id: 'earned-' + name,

@@ -22,17 +22,20 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 10
-        versionName = "2.2.1"
+        versionName = "2.2.6"
     }
 
     buildFeatures { buildConfig = true }
     buildTypes {
         release {
-            applicationIdSuffix = ".direct"
+            applicationIdSuffix = ".directrecovery"
+            resValue "string", "recovery_app_name", "StudyFlow Recovery"
+            buildConfigField "String", "DIRECT_UPDATE_TAG_PREFIX", '"android-recovery-v"'
             buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowProductionOrigin")
         }
         debug {
             buildConfigField "String", "ANDROID_UPDATE_ORIGIN", mobileOrigin("studyflowPreviewOrigin")
+            buildConfigField "String", "DIRECT_UPDATE_TAG_PREFIX", '""'
             applicationIdSuffix = connectedPilot ? ".connectedpilot" : ".mobilepreview4"
             versionNameSuffix = "-preview"
         }
