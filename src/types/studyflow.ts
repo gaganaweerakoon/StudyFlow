@@ -297,6 +297,7 @@ export interface FlashcardDeck {
 }
 
 export interface ExamItem {
+  subjectIds?: string[];
   id: string;
   title: string;
   subjectId: string;

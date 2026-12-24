@@ -114,6 +114,9 @@ function links(key: string, row: Item) {
   link('decks', row.deckId);
   link('quizzes', row.quizId);
   const meta = row.sync as Record<string, unknown> | undefined;
+  if (key.startsWith('exams/') && Array.isArray(meta?.subjectIds)) {
+    for (const id of meta.subjectIds) if (id !== row.subject) link('subjects', id);
+  }
   link('tasks', meta?.linkedTaskId);
   link('notes', meta?.noteId);
   link('notes', meta?.sourceNoteId);

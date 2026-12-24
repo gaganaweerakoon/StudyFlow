@@ -1,3 +1,4 @@
+import { unlinkExamSubject } from './examSubjects';
 import { SubjectAppearance } from './SubjectArt';
 import { Button } from '../../components/ui/button';
 import { LearningCollections } from './LearningCollections';
@@ -200,7 +201,7 @@ export function CollectionEditor() {
         subjects: data.subjects.filter((s) => s.id !== v.id),
         tasks: data.tasks.map(unlink),
         goals: data.goals.map(unlink),
-        exams: data.exams.map(unlink),
+        exams: data.exams.map((exam) => unlinkExamSubject(exam, v.id)),
         notes: data.notes.map(unlink),
         decks: data.decks.map(unlink),
         quizzes: data.quizzes.map(unlink),

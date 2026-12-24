@@ -1,3 +1,4 @@
+import { examSubjectIds } from '../mobile/standalone/examSubjects';
 import { z } from 'zod';
 import type { WorkspaceSnapshot as Workspace } from '../domain/workspaceTypes';
 import { empty, type Data } from '../mobile/standalone/model';
@@ -93,6 +94,7 @@ const fields = {
     .partial(),
   exam: z
     .object({
+      subjectIds: z.array(id),
       weightPercent: number,
       prepProgress: number,
       targetGrade: text,
@@ -312,22 +314,26 @@ export function toPhone(w: Workspace): Records {
     subject: v.subjectId ?? '',
   }));
   d.cards = w.flashcards;
-  d.exams = w.exams.map((e) => ({
-    ...extra({
-      weightPercent: e.weightPercent || undefined,
-      prepProgress: e.prepProgress || undefined,
-      targetGrade: e.targetGrade || undefined,
-      syllabusTopics: e.syllabusTopics?.length ? e.syllabusTopics : undefined,
-      mockHistory: e.mockHistory?.length ? e.mockHistory : undefined,
-    }),
-    id: e.id,
-    title: e.title,
-    subject: e.subjectId ?? '',
-    date: e.date,
-    time: e.time?.slice(0, 5) ?? '',
-    room: e.room ?? '',
-    grade: extras(e).phoneGrade ?? '',
-  }));
+  d.exams = w.exams.map((e) => {
+    const ids = [...new Set([e.subjectId, ...(e.subjectIds ?? [])].filter(Boolean))];
+    return {
+      ...extra({
+        subjectIds: ids.length > 1 ? ids : undefined,
+        weightPercent: e.weightPercent || undefined,
+        prepProgress: e.prepProgress || undefined,
+        targetGrade: e.targetGrade || undefined,
+        syllabusTopics: e.syllabusTopics?.length ? e.syllabusTopics : undefined,
+        mockHistory: e.mockHistory?.length ? e.mockHistory : undefined,
+      }),
+      id: e.id,
+      title: e.title,
+      subject: ids[0] ?? '',
+      date: e.date,
+      time: e.time?.slice(0, 5) ?? '',
+      room: e.room ?? '',
+      grade: extras(e).phoneGrade ?? '',
+    };
+  });
   d.logs = w.focusHistory.map((l) => ({
     ...extra({
       startedAtMs: l.startedAtMs,
@@ -551,6 +557,7 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
     mockHistory: [],
     ...p,
     ...metadata('exam', e),
+    ...(p?.subjectIds || e.sync?.subjectIds ? { subjectIds: examSubjectIds(e) } : {}),
     id: e.id,
     title: e.title,
     subjectId: e.subject,

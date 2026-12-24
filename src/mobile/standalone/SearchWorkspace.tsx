@@ -1,3 +1,4 @@
+import { examSubjects } from './examSubjects';
 import { isPlannerBlock } from './model';
 import { LibraryRow } from './WorkspaceUI';
 import {
@@ -88,7 +89,10 @@ export function SearchWorkspace({ visible = true }: { visible?: boolean }) {
         s.topics.map((t) => [t.unit, t.chapter, t.title].join(' ')).join(' '),
       ),
     );
-    data.exams.forEach((e) => include('Exam', 'Exam', e.id, e.title, e.room));
+    data.exams.forEach((e) => {
+      const { label, names } = examSubjects(e, data.subjects);
+      include('Exam', 'Exam', e.id, e.title, [e.room, label, names].join(' '));
+    });
     data.cards.forEach((c) => include('Flashcard', 'Deck', c.deckId, c.front, c.back));
     data.quizzes.forEach((q) =>
       include('Practice', 'Test', q.id, q.title, q.questions.map((v) => v.prompt).join(' ')),

@@ -1,3 +1,4 @@
+import { examSubjects } from './examSubjects';
 import { useMemo, useState } from 'react';
 import {
   BookOpen,
@@ -129,7 +130,7 @@ function AgendaEntry({ item }: { item: Entry }) {
           <strong>{row.title}</strong>
           <small>
             {item.kind === 'exam' ? (
-              ['Exam', item.row.room].filter(Boolean).join(' · ')
+              ['Exam', examSubjects(item.row, data.subjects).label, item.row.room].filter(Boolean).join(' · ')
             ) : (
               <>
                 <span>{subject?.title}</span>

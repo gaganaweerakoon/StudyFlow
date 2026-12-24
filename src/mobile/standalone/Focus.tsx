@@ -1,3 +1,4 @@
+import { examSubjectIds } from './examSubjects';
 import { LibraryRow, Metrics, Segments } from './WorkspaceUI';
 import { Timer } from 'lucide-react';
 import { Card } from '../../components/ui/card';
@@ -240,7 +241,7 @@ export function Analytics() {
           ))}
         {data.exams
           .filter(
-            (e) => e.grade && e.date >= start && e.date <= end && (!subject || e.subject === subject),
+            (e) => e.grade && e.date >= start && e.date <= end && (!subject || examSubjectIds(e).includes(subject)),
           )
           .map((e) => (
             <p key={e.id}>

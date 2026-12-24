@@ -1,3 +1,4 @@
+import { setExamSubjects } from './examSubjects';
 import type { Data, Task } from './model';
 
 export const resetGroups=['Study data','Subjects','Tasks','Calendar'] as const;
@@ -21,7 +22,8 @@ export function resetSelected(data:Data,selected:ResetGroup[]):Data{
   }
   if(selected.includes('Subjects')){
     next.subjects=[];
-    for(const record of [...next.tasks,...next.logs,...next.goals,...next.notes,...next.exams,
+    next.exams=next.exams.map(exam=>setExamSubjects(exam, []));
+    for(const record of [...next.tasks,...next.logs,...next.goals,...next.notes,
       ...next.decks,...next.quizzes,...next.attempts,next.draft,next.timer])if(record)record.subject='';
   }
   next.tasks=next.tasks.filter(t=>!selected.includes(group(t)));
