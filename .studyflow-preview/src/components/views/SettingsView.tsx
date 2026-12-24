@@ -1,3 +1,4 @@
+import {ReminderPreferences,WindowsStartup} from '../../reminders/Preferences';
 import { Smartphone } from 'lucide-react';
 import { DesktopPairing } from '../../companion/DesktopPairing';
 import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
@@ -88,7 +89,7 @@ const SECTIONS: {
 const groups:Record<SettingsSection,[string,string,string][]> = {
  general:[['profile','Workspace profile','name program major course email identity'],['region','Language and region','app language timezone clock schedule calendar'],['access','Startup and accessibility','startup launch windows motion contrast keyboard last view'],['keys','Keyboard shortcuts','command palette search control undo notes']],
  appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
- notifications:[['alerts','Study reminders','session exam deadlines weekly digest analytics alerts'],['sounds','Sounds','audio chime test timer']],
+ notifications:[['alerts','Delivery','windows notifications test today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['sounds','Sounds','audio chime test timer']],
  assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
  mobile:[['mobile','Mobile Companion','phone Android QR download pairing LAN sync']],
  backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
@@ -210,6 +211,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const [section, setSection] = useState<SettingsSection>(() => {
+    if (location.hash==='#settings/notifications') return 'notifications';
     if (settingsRequested) return 'assistant';
     if (update.availableUpdate) return 'updates';
     return 'general';
@@ -231,6 +233,7 @@ export const SettingsView: React.FC = () => {
   const root=React.useRef<HTMLDivElement>(null);
   const [destination,jump]=useState<{id:string}>();
   const go=(id:SettingsSection,target?:string)=>{
+    if (location.hash==='#settings/notifications' && id!=='notifications') history.replaceState(null,'','#settings');
     setSection(id);jump({id:target||''});
   };
   React.useLayoutEffect(()=>{
@@ -295,7 +298,7 @@ export const SettingsView: React.FC = () => {
             <PrefCard id="access" icon={Accessibility} title="Startup and accessibility">
               <div className="pref-switches">
                 <SettingsSwitch label="Reopen last active view" description="Return to the last page you used when you open StudyFlow." checked={preferences.reopenLastView!==false} onChange={v=>updatePreferences({reopenLastView:v})}/>
-                {!isSitesBuild&&<SettingsSwitch label="Start StudyFlow with Windows" description="Open StudyFlow when you sign in to Windows." checked={!!preferences.launchOnStartup} onChange={v=>updatePreferences({launchOnStartup:v})}/>}
+                <WindowsStartup/>
                 <SettingsSwitch label="Reduce motion" description="Limit transitions and card animations." checked={!!preferences.reducedMotion} onChange={reducedMotion=>updatePreferences({reducedMotion})}/>
                 <SettingsSwitch label="Stronger text contrast" description="Make secondary text and keyboard focus easier to see." checked={!!preferences.highContrastText} onChange={highContrastText=>updatePreferences({highContrastText})}/>
               </div>
@@ -339,14 +342,7 @@ export const SettingsView: React.FC = () => {
             </PrefCard>
           </>}
           {section==='notifications'&&<>
-            <PrefCard id="alerts" title="Study reminders" icon={Bell}>
-              <div className="pref-switches">
-                <SettingsSwitch label="Session start reminders" description="Get alerts for planned sessions and focus overtime." checked={!!preferences.desktopNotifications} onChange={desktopNotifications=>updatePreferences({desktopNotifications})}/>
-                <SettingsSwitch label="Exam readiness alerts" description="Get a reminder when an exam is one week away." checked={!!preferences.examReminders} onChange={examReminders=>updatePreferences({examReminders})}/>
-                <SettingsSwitch label="Weekly analytics summary" description="See your logged and planned hours on Sunday evening." checked={!!preferences.weeklyDigest} onChange={weeklyDigest=>updatePreferences({weeklyDigest})}/>
-              </div>
-              {isSitesBuild&&<p className="pref-note">Keep this tab open for reminders. Browser notification permissions apply to system alerts.</p>}
-            </PrefCard>
+            <ReminderPreferences/>
             <PrefCard id="sounds" title="Sounds" icon={Volume2}>
               <SettingsSwitch label="Sound alerts & focus chimes" description="Play a chime for scheduled sessions and focus alerts." checked={preferences.soundAlerts!==false} onChange={soundAlerts=>updatePreferences({soundAlerts})}/>
               <Button variant="outline" className="self-start" onClick={()=>{playSessionStartChime();pushToast('Chime preview started')}}><Volume2/>Test chime</Button>

@@ -12,6 +12,8 @@ mod offline_commands;
 mod credentials;
 mod ocr;
 mod focus_window;
+#[cfg(feature = "offline")]
+mod reminders;
 mod updater;
 
 use serde_json::Value;
@@ -280,6 +282,8 @@ fn main() {
         lan::local_companion,
         offline_commands::offline_copy,
         offline_commands::backup_info,
+        reminders::reminder_startup,
+        reminders::show_study_reminder,
         load_snapshot,
         save_snapshot,
         inspect_legacy_backup,

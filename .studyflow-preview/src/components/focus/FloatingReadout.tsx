@@ -11,12 +11,11 @@ interface ReadoutProps {
   rest: boolean;
   stopwatch: boolean;
   dotColor?: string;
-  native?: boolean;
 }
 
 // This choice belongs to the display only. Switching it never sends a timer command.
 export function FloatingReadout({status, value, elapsedSeconds, secondsLeft, totalSeconds,
-  rest, stopwatch, dotColor, native}: ReadoutProps) {
+  rest, stopwatch, dotColor}: ReadoutProps) {
   const [elapsed, setElapsed] = useState(false);
   // During a break the clock keeps the earned Focus time frozen.
   const phaseSeconds = rest ? totalSeconds - secondsLeft : elapsedSeconds;
@@ -26,7 +25,7 @@ export function FloatingReadout({status, value, elapsedSeconds, secondsLeft, tot
   const mode = elapsed || stopwatch ? 'Elapsed time' : countdown;
   return (
     <div className="floating-readout">
-      <div className="readout-state" role="status" data-tauri-drag-region={native || undefined}>
+      <div className="readout-state" role="status">
         <i aria-hidden="true" style={{backgroundColor:dotColor}}/>
         <span>{status}</span>
         {elapsed && <span>· Elapsed</span>}

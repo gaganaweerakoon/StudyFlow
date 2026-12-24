@@ -1,8 +1,3 @@
-import {useEffect} from 'react'
-import {localClock,validZone} from './study/intervals'
-import {getDeviceTimeZone} from './utils/timezones'
-import {studyChart} from './utils/workspaceMetrics'
-import {calculateStudyAdherence} from './utils/studyLogic'
 import { observeNumericLabels } from "./numericLabels"
 import {useLayoutEffect,useRef} from 'react'
 import {useApp} from './context/AppContext'
@@ -14,36 +9,8 @@ const workspaceRoutes = [
 
 export function WorkspaceEffects(){
  useLayoutEffect(observeNumericLabels,[])
- const {route,setRoute,setSelectedSubjectId,preferences,pushToast,sessions,exams,focusHistory}=useApp()
- const zone=preferences.calendarZone&&validZone(preferences.calendarZone)?preferences.calendarZone:getDeviceTimeZone()
+ const {route,setRoute,setSelectedSubjectId,preferences}=useApp()
  const initial=useRef(true)
- useEffect(()=>{
-   const remind=()=>{
-     const now=localClock(zone)(Date.now())
-     const day=now.slice(0,10)
-     const date=new Date(day+'T12:00:00')
-     const once=(key:string,message:()=>string)=>{
-       const id='studyflow.reminder.'+key
-       if(localStorage.getItem(id)===day)return
-       localStorage.setItem(id,day)
-       pushToast(message())
-     }
-     if(preferences.examReminders){
-       const upcoming=new Date(Date.parse(day)+7*86400000).toISOString().slice(0,10)
-       const titles=exams.filter(exam=>exam.date===upcoming).map(exam=>exam.title)
-       if(titles.length)once('exam',()=> 'Exams in one week · '+titles.join(', '))
-     }
-     if(preferences.weeklyDigest&&date.getDay()===0&&Number(now.slice(11,13))>=18){
-       once('weekly',()=>{
-         const stats=calculateStudyAdherence(studyChart('weekly',sessions,focusHistory,{date,zone,creditCompletedBlocks:false,precise:true}))
-         return 'This week · '+stats.totalActual.toFixed(1)+'h logged · '+stats.totalPlanned.toFixed(1)+'h planned'
-       })
-     }
-   }
-   remind()
-   const timer=setInterval(remind,60000)
-   return ()=>clearInterval(timer)
- },[zone,exams,sessions,focusHistory,preferences.examReminders,preferences.weeklyDigest,pushToast])
  const pending=useRef<string|null>(null)
  const currentRoute=useRef(route)
  currentRoute.current=route

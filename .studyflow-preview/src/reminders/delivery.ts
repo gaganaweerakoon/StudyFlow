@@ -1,0 +1,21 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import type { NotificationItem } from '../types/studyflow';
+
+export function permission() {
+  if (isTauri()) return 'native';
+  return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+}
+
+export async function sendAlert(item: NotificationItem, silent: boolean, open: () => void) {
+  if (isTauri()) {
+    await invoke('show_study_reminder', { id: item.id, title: item.title, detail: item.detail, silent });
+    return;
+  }
+  if (permission() !== 'granted') throw Error('Desktop alerts are unavailable');
+  const toast = new Notification(item.title, { body: item.detail, tag: item.id, silent });
+  toast.onclick = () => {
+    toast.close();
+    window.focus();
+    open();
+  };
+}

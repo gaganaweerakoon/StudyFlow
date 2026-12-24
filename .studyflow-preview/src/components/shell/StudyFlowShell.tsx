@@ -1,3 +1,4 @@
+import { ReminderHost } from '../../reminders/ReminderHost';
 import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
 import {lazy,Suspense} from 'react';
@@ -159,6 +160,7 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
         </div>
 
         <CommandPalette />
+        <ReminderHost />
         <SessionStartBanner />
         <FloatingMiniTimer />
         <FloatingAssistant />

@@ -102,12 +102,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
         { id: 'assistant', label: 'AI Assistant', icon: Bot, count: companionUnreadCount },
       ],
     },
-    {
-      title: 'Personal',
-      items: [
-        { id: 'settings', label: 'Settings', icon: Settings, dot: Boolean(updateAvailableVersion) },
-      ],
-    },
   ];
 
   const handleNavigate = (id: NavRoute) => {
@@ -222,13 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
                       onClick={() => handleNavigate(item.id)}
                       aria-label={compact ? item.label : undefined}
                       aria-current={active ? 'page' : undefined}
-                      title={
-                        item.id === 'settings' && updateAvailableVersion
-                          ? `${item.label} (Update v${updateAvailableVersion} available)`
-                          : compact
-                            ? item.label
-                            : undefined
-                      }
+                      title={compact ? item.label : undefined}
                       className={`group relative w-full flex items-center rounded-lg text-[13px] font-medium transition-colors duration-150 ${
                         compact ? 'justify-center px-0 py-2' : 'justify-between px-2.5 py-1.5'
                       }`}
@@ -310,6 +298,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
             </div>
           )}
 
+          <button className="nav-settings" type="button" aria-label="Settings"
+            title={updateAvailableVersion ? 'Settings · Update v'+updateAvailableVersion+' available' : 'Settings'}
+            aria-current={route==='settings'?'page':undefined} onClick={()=>handleNavigate('settings')}>
+            <Settings size={17} strokeWidth={1.75}/>
+            {!compact&&'Settings'}
+            {updateAvailableVersion&&<span><Download size={13}/>{!compact&&'Update'}</span>}
+          </button>
           <button
             type="button"
             onClick={() => handleNavigate('settings')}

@@ -1,22 +1,22 @@
-/* Keep text, focus rings and controls opaque over the translucent surface. */
+/* Fade the idle clock only. Controls return to full contrast on interaction. */
 .timer-surface {
-  background-color: var(--bg-elevated);
+  background:var(--bg-elevated);
+  opacity:.25;
+  isolation:isolate;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
 }
-.timer-surface:not(:hover):not(:has(:focus-visible)) {
-  background-color: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
-  --text-secondary: color-mix(in srgb, var(--text-primary) 83%, var(--bg-elevated));
+.timer-surface:is(:hover,:active,:focus-within,[data-dragging=true]) {opacity:1}
+@media (prefers-reduced-transparency:reduce), (forced-colors:active), (prefers-contrast:more) {
+  .timer-surface {opacity:1}
 }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .timer-surface:not(:hover):not(:has(:focus-visible)) {
-    background-color: var(--bg-elevated);
-    --text-secondary: inherit;
-  }
+@media (prefers-reduced-motion:no-preference) {
+  .timer-surface:not([data-motion="false"]):not([data-reduced-motion="true"]) { transition:opacity 150ms ease; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .timer-surface:not([data-motion="false"]):not([data-reduced-motion="true"]) {
-    transition: background-color 140ms ease;
-  }
-}
+.timer-surface .readout-state {line-height:14px}
+.timer-surface .readout-time {font-size:17px;letter-spacing:-.05em;white-space:nowrap}
+.timer-surface .readout-state i {width:6px;height:6px;box-shadow:0 0 0 2px color-mix(in srgb,currentColor 8%,transparent)}
 .floating-readout { min-width: 0; flex: 1; }
 .readout-state {
   display: flex;
@@ -37,7 +37,7 @@
   letter-spacing: -.04em;
   color: var(--text-primary);
 }
-.focus-widget .readout-time { font-size: 25px; letter-spacing: -.055em; }
+.focus-widget .readout-time { font-size: 18px; }
 .timer-surface .readout-time button {
   display: block;
   width: 100%;

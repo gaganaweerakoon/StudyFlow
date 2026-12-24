@@ -391,6 +391,10 @@ export interface ChallengeItem {
 }
 
 export interface NotificationItem {
+  event?: {id:string; date:string};
+  createdAt?: number;
+  snoozedUntil?: number;
+  expiresAt?: number;
   id: string;
   title: string;
   detail: string;

@@ -67,6 +67,7 @@ export const FloatingMiniTimer: React.FC = () => {
     elementRef,
     position,
     isDragging,
+    wasDraggedRef,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
@@ -76,7 +77,7 @@ export const FloatingMiniTimer: React.FC = () => {
     storageKey: 'studyflow_floating_mini_timer_pos',
     margin: 12,
     visible: shouldShow,
-    ignoreSelector: 'button, a, input, select, textarea',
+    ignoreSelector: 'button:not(.readout-time button), a, input, select, textarea',
   });
 
   useMiniBounds(elementRef, shouldShow, position);
@@ -122,7 +123,14 @@ export const FloatingMiniTimer: React.FC = () => {
   return (
     <div
       ref={elementRef}
+      data-dragging={isDragging}
       onPointerDown={handlePointerDown}
+      onClickCapture={e=>{
+        if(wasDraggedRef.current && e.detail>0 && (e.target as HTMLElement).closest('.readout-time')){
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
@@ -130,7 +138,7 @@ export const FloatingMiniTimer: React.FC = () => {
         if ((e.target as HTMLElement | null)?.closest('button')) return;
         resetPosition();
       }}
-      className={`timer-surface fixed data-[reduced-motion=true]:[&_*]:transition-none motion-reduce:[&_*]:transition-none [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[var(--text-primary)] [&_button:focus-visible]:outline-offset-[-2px] max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-80' : 'w-72'} rounded-xl overflow-hidden select-none touch-none ${
+      className={`timer-surface fixed data-[reduced-motion=true]:[&_*]:transition-none motion-reduce:[&_*]:transition-none [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[var(--text-primary)] [&_button:focus-visible]:outline-offset-[-2px] max-w-[calc(100vw-24px)] z-40 ${expanded ? 'w-[280px]' : isTauri() ? 'w-[252px]' : 'w-[224px]'} rounded-xl overflow-hidden select-none touch-none ${
         position ? '' : 'bottom-4 right-4'
       } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
@@ -143,10 +151,10 @@ export const FloatingMiniTimer: React.FC = () => {
       aria-label="Floating Focus Mini-Timer"
       title="Drag to move timer · Double-click to reset position"
     >
-      <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex flex-1 items-center gap-2 min-w-0">
+      <div className="px-1.5 py-1 flex items-center justify-between gap-1">
+        <div className="flex flex-1 items-center gap-1 min-w-0">
           <span
-            className="text-[var(--text-secondary)] opacity-55 shrink-0 flex items-center"
+            className="text-[var(--text-secondary)] w-5 h-9 shrink-0 flex items-center justify-center"
             aria-hidden="true"
           >
             <GripVertical className="w-3.5 h-3.5" />
@@ -157,12 +165,12 @@ export const FloatingMiniTimer: React.FC = () => {
             dotColor={isBreak ? '#10B981' : focusTimer.running ? subject?.color ?? 'var(--accent)' : '#F59E0B'} />
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={focusTimer.completionModalOpen ? () => setRoute('focus') : toggleFocusRunning}
             aria-label={focusTimer.completionModalOpen ? 'Review in Focus' : focusTimer.running ? 'Pause timer' : 'Resume timer'}
-            className="w-8 h-8 rounded-lg flex items-center justify-center transition-opacity hover:opacity-90 cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center transition-opacity hover:opacity-90 cursor-pointer"
             style={{
               backgroundColor: isBreak ? 'color-mix(in srgb, #10B981 16%, var(--bg-elevated))' : 'var(--accent-soft)',
               color: 'var(--text-primary)',
@@ -180,7 +188,7 @@ export const FloatingMiniTimer: React.FC = () => {
             aria-expanded={expanded}
             aria-label={expanded ? 'Collapse mini timer' : 'Expand mini timer'}
             title={expanded ? 'Collapse' : 'Expand'}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            className="w-6 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -190,7 +198,7 @@ export const FloatingMiniTimer: React.FC = () => {
               onClick={() => void openFocusOverlay(expanded)}
               aria-label="Pop out always-on-top window"
               title="Pop out always-on-top window"
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+              className="w-6 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
@@ -200,7 +208,7 @@ export const FloatingMiniTimer: React.FC = () => {
             onClick={() => setMiniTimerVisible(false)}
             aria-label="Hide floating timer without stopping"
             title="Hide without stopping"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
+            className="w-6 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -290,7 +298,7 @@ export const FloatingMiniTimer: React.FC = () => {
         </div>
       )}
 
-      <div className="h-1 w-full" style={{ backgroundColor: 'var(--bg-surface-subtle)' }}>
+      <div className="h-0.5 w-full" style={{ backgroundColor: 'var(--bg-surface-subtle)' }}>
         <div
           className="h-full transition-all duration-300"
           style={{

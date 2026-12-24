@@ -1,3 +1,4 @@
+import {Inbox} from '../../reminders/Inbox';
 import {Button} from '../ui/button'
 import { useAchievementGallery } from '../shell/AchievementGallery';
 import { openNotification } from '../shell/notificationDestination';
@@ -9,7 +10,7 @@ import { THEME_OPTIONS, ACCENT_PRESETS } from '../../data/mockData';
 
 export function DashboardActions() {
   const { theme, setTheme, density, setDensity, accentColor, setAccentColor, notifications,
-    markAllNotificationsRead, markNotificationRead, setRoute } = useApp();
+    markNotificationRead, setRoute } = useApp();
   const gallery = useAchievementGallery();
   const { openCompanionMessage } = useAssistant();
   const unreadNotifications = notifications.filter(n => !n.read).length;
@@ -139,71 +140,10 @@ export function DashboardActions() {
       )}
 
       {/* Popover: Notifications */}
-      {openMenu === 'notifications' && (
-        <div
-          role="dialog"
-          aria-label="Notifications"
-          className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-4rem)] rounded-xl overflow-hidden z-50"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-floating)',
-          }}
-        >
-          <div
-            className="flex items-center justify-between px-3.5 py-2.5"
-            style={{ borderBottom: '1px solid var(--border-subtle)' }}
-          >
-            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-              Notifications
-            </span>
-            {unreadNotifications > 0 && (
-              <button
-                type="button"
-                onClick={markAllNotificationsRead}
-                className="text-[11.5px] font-medium hover:underline"
-                style={{ color: 'var(--accent)' }}
-              >
-                Mark all read
-              </button>
-            )}
-          </div>
-          <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-            {notifications.length === 0 ? (
-              <p className="px-3.5 py-5 text-center text-[12px] text-[var(--text-muted)]">
-                You’re all caught up.
-              </p>
-            ) : (
-              notifications.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => {
-                    markNotificationRead(n.id);
-                    openNotification(n, setRoute, openCompanionMessage, gallery?.destination);
-                    setOpenMenu(null);
-
-                  }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--bg-surface-hover)] transition-colors"
-                  style={{ backgroundColor: n.read ? 'transparent' : 'var(--accent-soft)' }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">
-                      {n.title}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)] shrink-0">
-                      {n.time}
-                    </span>
-                  </div>
-                  <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                    {n.detail}
-                  </p>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+      {openMenu === 'notifications' && <Inbox close={()=>setOpenMenu(null)} legacy={n=>{
+        markNotificationRead(n.id);
+        openNotification(n, setRoute, openCompanionMessage, gallery?.destination);
+      }}/>}
     </div>
   );
 }

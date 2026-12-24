@@ -40,7 +40,7 @@ export function historyRanges(row:FocusHistoryItem):Interval[] {
   return start && end && start < end ? [{start,end}] : [];
 }
 
-function parseWallClockMs(date:string, normalizedTime:string, tz:string):number {
+export function parseWallClockMs(date:string, normalizedTime:string, tz:string):number {
   const clock = localClock(tz);
   const target = date + ' ' + normalizedTime;
   const utcGuess = Date.parse(date + 'T' + normalizedTime + 'Z');

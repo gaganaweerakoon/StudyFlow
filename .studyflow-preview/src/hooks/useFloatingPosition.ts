@@ -135,7 +135,10 @@ export function useFloatingPosition<T extends HTMLElement = HTMLDivElement>({
       };
 
       try {
-        event.currentTarget.setPointerCapture(event.pointerId);
+        // Capture on the digits themselves so a stationary tap still toggles
+        // the readout and a drag can continue outside the small timer.
+        const capture = (event.target as HTMLElement).closest<HTMLElement>('.readout-time button') ?? event.currentTarget;
+        capture.setPointerCapture(event.pointerId);
       } catch {
         // Ignore if pointer capture is unsupported
       }

@@ -8,10 +8,10 @@ use tauri::{
 };
 
 pub const FOCUS_WINDOW_LABEL: &str = "focus-timer";
-const COMPACT_WIDTH: f64 = 296.0;
-const COMPACT_HEIGHT: f64 = 68.0;
-const EXPANDED_WIDTH: f64 = 332.0;
-const EXPANDED_HEIGHT: f64 = 214.0;
+const COMPACT_WIDTH: f64 = 224.0;
+const COMPACT_HEIGHT: f64 = 48.0;
+const EXPANDED_WIDTH: f64 = 304.0;
+const EXPANDED_HEIGHT: f64 = 188.0;
 #[path = "focus_geometry.rs"]
 mod geometry;
 

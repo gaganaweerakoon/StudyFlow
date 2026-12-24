@@ -9,6 +9,7 @@ import {siteRecovery,isSitesBuild} from '../siteMode';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
 import {useCabinet, type Cabinet} from '../achievements/useCabinet';
 import type {Ledger as AchievementLedger} from '../achievements/ledger';
+import {quietNow} from '../reminders/schedule';
 import {getDeviceTimeZone} from '../utils/timezones';
 import { hasOverlaySession } from '../utils/focusOverlay';
 import { confirmPublication } from '../companion/publication';
@@ -174,7 +175,6 @@ import {
   currentStudySessionRemaining,
   detectPlannedSessionInterruption,
   endFocusBreakState,
-  formatHoursMinutesCompact,
   pendingFocusElapsedSeconds,
   prepareFocusCompletion,
   reconcileFocusTimer,
@@ -190,7 +190,7 @@ import {
   type PlannerFocusStartResult,
   type PendingSessionPrompt,
 } from '../utils/focusTimerLogic';
-import { playSessionStartChime, showBrowserSessionNotification } from '../utils/soundAlert';
+import { playSessionStartChime } from '../utils/soundAlert';
 import {
   createEmptyOutreachLedger,
   normalizeCompanionFollowUps,
@@ -462,6 +462,8 @@ interface AppContextValue {
   notifications: NotificationItem[];
   addPipNotification: (item: NotificationItem) => void;
   markAllNotificationsRead: () => void;
+  snoozeReminder: (id:string, until:number) => void;
+  deliverReminder: (item:NotificationItem) => void;
   markNotificationRead: (id: string) => void;
 
   companionOutreachLedger: CompanionOutreachLedger;
@@ -1877,7 +1879,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const lastActionPhase = useRef(actionPhase);
   useEffect(() => {
     if (lastActionPhase.current !== actionPhase) {
-      if (preferences.soundAlerts !== false) playSessionStartChime();
+      if (preferences.soundAlerts !== false && !quietNow(preferences)) playSessionStartChime();
       lastActionPhase.current = actionPhase;
     }
   }, [actionPhase, preferences.soundAlerts]);
@@ -1889,8 +1891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     if (!focusTimer.startedAtMs) { overtimeNotified.current = undefined; return; }
     if (overtimeReached && overtimeNotified.current !== focusTimer.startedAtMs) {
       overtimeNotified.current = focusTimer.startedAtMs;
-      if (preferences.soundAlerts !== false) playSessionStartChime();
-      if (preferences.desktopNotifications) showBrowserSessionNotification('Planned focus time reached', 'Your session is continuing in overtime. Finish when ready.');
+      if (preferences.soundAlerts !== false && !quietNow(preferences)) playSessionStartChime();
     }
   }, [overtimeReached, focusTimer.startedAtMs, preferences.desktopNotifications, preferences.soundAlerts]);
 
@@ -1902,7 +1903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusTimer.running || focusTimer.elapsedSeconds > 0 || Boolean(focusTimer.pausedFocus);
 
   useEffect(() => {
-    if (!isFocusEngaged) {
+    if (!isFocusEngaged || preferences.sessionStartAlerts===false) {
       setPendingSessionPrompt(null);
       return;
     }
@@ -1924,17 +1925,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         now,
         alertedKeys: alertedSessionKeysRef.current,
       });
-      if (detected) {
+      if (detected && !quietNow(preferences)) {
         alertedSessionKeysRef.current.add(detected.occurrenceKey);
         setPendingSessionPrompt(detected);
-        playSessionStartChime();
-        const sub = subjects.find((s) => s.id === detected.session.subjectId);
-        if (preferences.desktopNotifications) {
-          showBrowserSessionNotification(
-            'Planned study session starting',
-            `${sub ? `${sub.code} · ` : ''}${detected.session.title} (${formatHoursMinutesCompact(detected.remainingSeconds)} left)`
-          );
-        }
+        if (preferences.soundAlerts !== false) playSessionStartChime();
       }
     };
 
@@ -1949,8 +1943,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     focusTimer.calendarSessionId,
     focusTimer.phase,
     sessions,
-    subjects,
-    preferences.desktopNotifications,
+    preferences.sessionStartAlerts, preferences.soundAlerts, preferences.quietHours, preferences.calendarZone,
   ]);
 
   const dismissPendingSessionPrompt = useCallback(() => {
@@ -3733,6 +3726,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     setXpPoints(points => points + 80);
   }, []);
 
+  const snoozeReminder = useCallback((id:string, until:number) => {
+    setNotifications(prev => prev.map(n => n.id === id ? {...n,read:true,snoozedUntil:until} : n));
+  }, []);
+  const deliverReminder = useCallback((item:NotificationItem) => {
+    setNotifications(prev => {
+      let count = 0;
+      return [item,...prev.filter(n => n.id !== item.id && (!n.id.startsWith('pc:') ||
+        (n.snoozedUntil && n.snoozedUntil>(item.createdAt??0)) || ++count < 150))];
+    });
+  }, []);
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
@@ -4796,7 +4799,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         xpPoints: xpPoints + ledgerPoints,
         notifications,
         addPipNotification,
-        markAllNotificationsRead,
+        markAllNotificationsRead, snoozeReminder, deliverReminder,
         markNotificationRead,
         companionOutreachLedger,
         updateCompanionOutreachLedger,

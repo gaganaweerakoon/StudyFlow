@@ -26,6 +26,7 @@ type Prefs = { expanded: boolean };
 export const FocusOverlayWindow: React.FC = () => {
   const [payload, setPayload] = useState<FocusOverlayPayload>();
   const [expanded, setExpanded] = useState(false);
+  const [dragError, setDragError] = useState(false);
   const [resizing, setResizing] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [visible, setVisible] = useState(!document.hidden);
@@ -121,10 +122,18 @@ export const FocusOverlayWindow: React.FC = () => {
 
   return (
     <section aria-label="StudyFlow floating timer" className="focus-widget timer-surface"
+      onMouseDown={event=>{
+        if(event.button!==0 || (event.target as HTMLElement).closest('button'))return;
+        event.preventDefault();
+        const win=getCurrentWindow();
+        setDragError(false);
+        void win.startDragging().then(()=>invoke('save_focus_overlay_position'))
+          .catch(()=>setDragError(true));
+      }}
       data-state={label} data-motion={!reduced} data-closing={expanded && resizing}>
       <div className="widget-row">
-        <div className="widget-grip" data-tauri-drag-region><GripVertical size={16} /></div>
-        <FloatingReadout key={payload.token + payload.phase} native status={label} value={value}
+        <div className="widget-grip" title={dragError ? "Could not move the timer. Try again." : "Drag to move timer"}><GripVertical size={16} /></div>
+        <FloatingReadout key={payload.token + payload.phase} status={dragError ? "Drag failed" : label} value={value}
           elapsedSeconds={elapsed} secondsLeft={left} totalSeconds={payload.totalSeconds}
           rest={rest} stopwatch={stopwatch} />
         <button className="widget-primary" aria-label={action} title={action}

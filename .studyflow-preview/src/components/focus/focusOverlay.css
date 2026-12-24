@@ -2,8 +2,8 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
 .focus-widget {
   --status: var(--accent);
   height: 100%;
-  padding-inline: 11px;
-  border-radius: 15px;
+  padding-inline: 6px;
+  border-radius: 14px;
   border: 1px solid var(--border-strong);
   box-shadow: inset 0 1px 0 #ffffff0d, var(--shadow-subtle);
   user-select: none;
@@ -17,8 +17,8 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
   align-items: center;
   gap: 6px;
 }
-.widget-row { height: 66px; gap: 4px; }
-.widget-grip { width: 20px; height: 100%; cursor: grab; color: var(--text-secondary); }
+.widget-row { height: 46px; gap: 2px; cursor: grab; }
+.widget-grip { width: 24px; height: 100%; cursor: grab; color: var(--text-secondary); }
 .widget-grip * { pointer-events: none; }
 .widget-grip:active { cursor: grabbing; }
 .focus-widget i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--status); }
@@ -26,27 +26,27 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
   cursor: pointer;
   justify-content: center;
   color: var(--text-secondary);
-  width: 30px;
+  width: 26px;
   height: 32px;
   border-radius: 9px;
   transition: background-color 120ms, transform 120ms;
 }
 .focus-widget button svg { width: 16px; height: 16px; }
 .focus-widget .widget-primary {
-  width: 38px;
-  height: 38px;
+  width: 28px;
+  height: 28px;
   margin-right: 2px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--status) 16%, var(--bg-elevated));
   color: color-mix(in srgb, var(--status) 46%, var(--text-primary));
 }
-.widget-body { padding: 10px 5px 0; border-top: 1px solid var(--border-subtle); display: grid; gap: 6px; }
+.widget-body { padding: 7px 4px 0; border-top: 1px solid var(--border-subtle); display: grid; gap: 6px; }
 .widget-body strong { font: 650 14px/20px var(--font-display); }
 .widget-meta, .widget-stats { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; }
 .widget-stats { justify-content: space-between; font-variant-numeric: tabular-nums; }
 .widget-track { height: 4px; border-radius: 4px; background: var(--bg-surface-hover); }
 .widget-track div { background: var(--status); border-radius: inherit; height: 100%; }
-.widget-actions { margin-top: 6px; }
+.widget-actions { margin-top: 2px; }
 .widget-actions button { flex: 1; font-size: 12px; font-weight: 550; background: var(--bg-surface-subtle); }
 .widget-actions button svg { width: 14px; }
 .focus-widget button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
@@ -60,10 +60,13 @@ html:has(.focus-widget), body:has(.focus-widget), #root:has(.focus-widget) { bac
 
 .widget-meta > span { min-width: 0; }
 .widget-row button { flex-shrink: 0; }
-.widget-body { max-height: calc(100% - 66px); overflow: auto; }
+.widget-body { max-height: calc(100% - 46px); overflow: auto; }
 .widget-actions button { width: auto; flex: 1 0 auto; padding-inline: 5px; }
 .widget-actions { flex-wrap: wrap; padding-bottom: 5px; }
 .widget-actions button:focus-visible, .widget-row button:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: -2px;
 }
+
+.focus-widget .widget-actions button{font-size:11.5px;padding-inline:4px;gap:3px}
+.focus-widget .widget-row svg{width:15px;height:15px}

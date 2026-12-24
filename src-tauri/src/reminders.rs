@@ -1,0 +1,54 @@
+use tauri::WebviewWindow;
+#[cfg(windows)]
+#[path = "reminder_windows.rs"]
+mod platform;
+
+#[tauri::command]
+pub fn reminder_startup(window: WebviewWindow, change: Option<bool>) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    #[cfg(windows)]
+    {
+        platform::startup(change)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = change;
+        Err("Startup requires Windows.".into())
+    }
+}
+
+#[tauri::command]
+pub fn show_study_reminder(
+    window: WebviewWindow,
+    id: String,
+    title: String,
+    detail: String,
+    silent: bool,
+) -> Result<(), String> {
+    if window.label() != "main"
+        || !(id == "test" || id.starts_with("pc:"))
+        || id.len() > 1024
+        || title.len() > 256
+        || detail.len() > 4096
+    {
+        return Err("Invalid reminder".into());
+    }
+    #[cfg(windows)]
+    {
+        use tauri::{Emitter, Manager};
+        let app = window.app_handle().clone();
+        let identifier = app.config().identifier.clone();
+        platform::notify(&identifier, &title, &detail, silent, move || {
+            let _ = crate::focus_window::focus_main_window(app.clone());
+            let _ = app.emit_to("main", "study-reminder-open", id.clone());
+        })
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = silent;
+        Err("Native alerts require Windows.".into())
+    }
+}

@@ -1,0 +1,209 @@
+.sf-alert,
+.sf-inbox {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  box-shadow: var(--shadow-floating);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+}
+.sf-alert button,
+.sf-inbox button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+}
+.sf-alert button:hover,
+.sf-inbox button:hover {
+  background: var(--bg-surface-hover);
+}
+.sf-alert button:focus-visible,
+.sf-inbox button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.sf-alert {
+  position: fixed;
+  z-index: 70;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  width: min(420px, calc(100vw - 32px));
+}
+.sf-alert button {
+  padding: 14px;
+}
+.sf-alert button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.sf-alert svg {
+  flex: none;
+  color: var(--accent-text);
+}
+.sf-inbox {
+  position: absolute;
+  z-index: 60;
+  right: 0;
+  top: calc(100% + 9px);
+  width: min(400px, calc(100vw - 48px));
+  max-height: min(65vh, 540px);
+  display: flex;
+  flex-direction: column;
+}
+.sf-inbox header,
+.sf-inbox nav,
+.sf-inbox footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  flex: none;
+}
+.sf-inbox header {
+  padding-bottom: 0;
+}
+.sf-inbox h2 {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0 auto 0 4px;
+  letter-spacing: -0.03em;
+}
+.sf-inbox header button,
+.sf-inbox nav button,
+.sf-inbox footer button {
+  padding: 7px 9px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.sf-inbox nav button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+}
+.sf-inbox nav button[aria-pressed='true'] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.sf-inbox-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sf-inbox-list article,
+.sf-inbox footer {
+  border-top: 1px solid var(--border-subtle);
+}
+.sf-inbox article[data-new='true'] {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.sf-inbox-list .sf-inbox-row {
+  width: 100%;
+  align-items: flex-start;
+  padding: 13px 15px;
+  gap: 11px;
+}
+.sf-inbox-row i {
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.sf-inbox-row span,
+.sf-alert span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.sf-inbox-row strong,
+.sf-alert strong {
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+.sf-inbox-row small,
+.sf-alert small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin-top: 3px;
+}
+.sf-inbox-row time {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  max-width: 85px;
+  text-align: right;
+}
+.sf-inbox-list p,
+.sf-inbox-empty {
+  padding: 5px 16px 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.sf-inbox-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px;
+}
+.sf-inbox footer {
+  justify-content: flex-end;
+  padding-block: 5px;
+}
+.sf-inbox footer button,
+.sf-inbox .sf-snooze {
+  font-weight: 550;
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.sf-inbox .sf-snooze {
+  margin: -6px 10px 10px 54px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.sf-lead,
+.sf-time {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 530;
+}
+.sf-lead {
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sf-lead select,
+.sf-time input {
+  padding: 8px 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  font: inherit;
+}
+.sf-lead select {
+  appearance: none;
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 52%,
+    calc(100% - 11px) 52%;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}

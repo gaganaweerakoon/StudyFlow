@@ -199,6 +199,15 @@ export interface UserPreferences {
   focusAlwaysOnTop?: boolean;
   ambientSound: 'None' | 'Soft Rain' | 'Library Hum' | 'Brown Noise';
   desktopNotifications: boolean;
+  sessionLeadMinutes?: number;
+  sessionStartAlerts?: boolean;
+  sleepLeadMinutes?: number;
+  bedtimeAlerts?: boolean;
+  startupBriefing?: boolean;
+  focusAlerts?: boolean;
+  stretchAlerts?: boolean;
+  examTomorrow?: boolean;
+  quietHours?: { enabled: boolean; start: string; end: string };
   soundAlerts?: boolean;
   examReminders: boolean;
   weeklyDigest: boolean;
