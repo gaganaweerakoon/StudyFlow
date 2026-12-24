@@ -80,7 +80,7 @@ elif action=='pair-settings':
     click('Mobile Companion')
     locate('Pair phone')
 elif action in ('before-import','verify-import'):
-    if action=='verify-import' and locate('Review sync', True):
+    if action=='verify-import' and locate('Review offline changes', True):
         raise RuntimeError('Windows unexpectedly presented a first-pair review')
     if os.environ.get('OFFLINE_INSTALLER'):
         from paired_store import first_import_snapshot, check_first_import
@@ -147,20 +147,27 @@ elif action in ('offline-original','offline-tombstone'):
         time.sleep(.2)
     else:
         raise RuntimeError('Missing durable Windows task deletion before reconnect')
-elif action=='safe-row':
+elif action=='resolve-offline':
+    locate('Review offline changes')
+    click('Keep PC data')
+    click('Apply changes')
     import sqlite3
     db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
     with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
         data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
     titles=[item['title'] for item in data['tasks']]
-    assert titles.count('Independent offline change')==1
+    assert 'Independent offline change' not in titles
     assert 'Offline rename' not in titles and 'Native LAN record' not in titles
 elif action=='file':
     import sqlite3,base64
     db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
-    with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
-        data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
-    note=next(x for x in data['notes'] if x['title']=='Transfer check')
+    for _ in range(80):
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as con:
+            data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
+        note=next((x for x in data['notes'] if x['title']=='Transfer check'),None)
+        if note: break
+        time.sleep(.25)
+    assert note
     assert base64.b64decode(note['phoneAssets'][0]['file'].split(',')[1])==b'a'*280000
 elif action=='handoff':
     click('Settings')

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { reviews } from './desktopExchange';
 import type { Choices, Plan, Row } from './protocol';
-import { FirstSyncSummary, firstSyncAdditions } from './FirstSyncSummary';
 
 const labels = { pc: 'Keep Windows', phone: 'Keep phone', both: 'Keep both', merge: 'Merge fields' };
 const direction = (r: Row) =>
@@ -42,13 +41,20 @@ export function SyncStatus() {
     </div>
   );
 }
+function title(row: Row) {
+  const record = (row.phone ?? row.pc ?? {}) as Record<string, unknown>;
+  const text = [record.title, record.name, record.front, record.question, record.date].find(
+    (v) => typeof v === 'string' && v.trim(),
+  );
+  return text ? String(text).slice(0, 120) : row.key.split('/')[0] + ' · ' + row.kind;
+}
 function details(row: Row) {
   const pc = row.pc as Record<string, unknown> | null,
     phone = row.phone as Record<string, unknown> | null;
   const format = (value: unknown) =>
     value === undefined ? '—' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   return [...new Set([...Object.keys(pc ?? {}), ...Object.keys(phone ?? {})])]
-    .filter((k) => format(pc?.[k]) !== format(phone?.[k]))
+    .filter((k) => !/^(id|sync|assets)$|Id$/i.test(k) && format(pc?.[k]) !== format(phone?.[k]))
     .map((k) => (
       <div key={k} className="mt-2">
         <strong>{k}</strong>
@@ -71,8 +77,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
   );
   const [selected, setSelected] = useState<Choices>({});
   const [filter, setFilter] = useState('');
-  const [showDetails, setShowDetails] = useState(false);
-  const first = !showDetails && Object.keys(firstSyncAdditions(plan).choices).length > 0;
+  const [expanded, expand] = useState(false);
   const [summary, setSummary] = useState(false);
   const [error, setError] = useState('');
   const [names, setNames] = useState({ phone: 'Phone', pc: 'Windows' });
@@ -97,7 +102,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
         className="fixed bottom-5 right-5 z-[100] rounded-xl bg-indigo-700 px-4 py-3 text-sm text-white shadow-lg"
         onClick={() => setOpen(true)}
       >
-        Review sync ({plan.rows.length})
+        Review offline changes ({plan.rows.length})
       </button>
     );
   const visible = plan.rows.filter((r) =>
@@ -113,20 +118,59 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
       <section
         role="dialog"
         aria-modal="true"
-        aria-label={first ? "Import study data" : "Review workspace changes"}
-        className={`sync-modal flex max-h-[90vh] w-full ${first ? "max-w-lg" : "max-w-3xl"} flex-col gap-3 rounded-2xl p-5 text-sm shadow-xl`}
+        aria-label="Review offline changes"
+        className={`sync-modal flex max-h-[90vh] w-full max-w-xl flex-col gap-3 rounded-2xl p-5 text-sm shadow-xl`}
       >
-        {first ? <FirstSyncSummary plan={plan} busy={deciding} error={error} defer={defer}
-          details={()=>setShowDetails(true)} apply={choices=>{
-            try { reviews.approve(plan,choices); } catch(e) { setError(String(e)); }
-          }}/> : <>
         <h2 className="text-lg font-semibold">
-          {summary ? 'Confirm selected changes' : 'Review workspace changes'}
+          {summary ? 'Confirm selected changes' : 'Review offline changes'}
         </h2>
         <p>
           {names.pc} ↔ {names.phone} · Last sync {at ? new Date(at).toLocaleString() : 'never'}
         </p>
+        <p className="font-medium">
+          {['add', 'edit', 'move', 'delete', 'conflict', 'unsupported']
+            .map((kind) => {
+              const n = plan.rows.filter((row) => row.kind === kind).length;
+              return n
+                ? n +
+                    ' ' +
+                    {
+                      add: 'new',
+                      edit: 'edited',
+                      move: 'moved',
+                      delete: 'deleted',
+                      conflict: 'conflicting',
+                      unsupported: 'unsupported',
+                    }[kind]
+                : '';
+            })
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
         {!summary && (
+          <div className="flex flex-wrap gap-3">
+            {(['phone', 'pc'] as const).map((side) => (
+              <button
+                key={side}
+                disabled={deciding}
+                className="rounded-lg border px-3 py-2"
+                onClick={() => {
+                  const choices: Choices = {};
+                  for (const row of plan.rows) if (row.options.includes(side)) choices[row.id] = side;
+                  setSelected(choices);
+                  setError('');
+                  if (Object.keys(choices).length !== plan.rows.length) expand(true);
+                }}
+              >
+                {side === 'phone' ? 'Accept phone changes' : 'Keep PC data'}
+              </button>
+            ))}
+            <button className="underline" onClick={() => expand(!expanded)}>
+              {expanded ? 'Hide details' : 'Review individually'}
+            </button>
+          </div>
+        )}
+        {expanded && !summary && (
           <label>
             Show{' '}
             <select className="rounded border p-1" value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -139,46 +183,54 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
             </select>
           </label>
         )}
-        <div className="min-h-0 overflow-y-auto">
-          {!visible.length && <p role="status">No changes match this filter.</p>}
-          {visible.map((r) => (
-            <article className="space-y-2 border-t py-3" key={r.id}>
-              <p className="break-words font-semibold">
-                {r.kind} · {r.key} · {direction(r)}
-              </p>
-              {r.reason && <p>{r.reason}</p>}
-              {details(r)}
-              {summary ? (
-                <strong>{((selected[r.id] === 'pc' && !r.pc) || (selected[r.id] === 'phone' && !r.phone))
-                  ? 'Confirm deletion' : labels[selected[r.id]]}</strong>
-              ) : (
-                <label>
-                  Decision{' '}
-                  <select
-                    aria-label={'Decision for ' + r.key}
-                    value={selected[r.id] ?? ''}
-                    className="rounded border p-1"
-                    onChange={(e) => {
-                      const choices = { ...selected };
-                      const option = r.options.find((v) => v === e.target.value);
-                      if (option) choices[r.id] = option;
-                      else delete choices[r.id];
-                      setSelected(choices);
-                      setError('');
-                    }}
-                  >
-                    <option value="">Defer</option>
-                    {r.options.map((v) => (
-                      <option key={v} value={v}>
-                        {(v === 'pc' || v === 'phone') && !r[v] ? 'Confirm deletion' : labels[v]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </article>
-          ))}
-        </div>
+        {(expanded || summary) && (
+          <div className="min-h-0 overflow-y-auto">
+            {!visible.length && <p role="status">No changes match this filter.</p>}
+            {visible.map((r) => (
+              <article className="space-y-2 border-t py-3" key={r.id}>
+                <p className="break-words font-semibold">
+                  {title(r)} · {direction(r)}
+                </p>
+                {r.reason && <p>{r.reason}</p>}
+                <details>
+                  <summary>Compare changes</summary>
+                  {details(r)}
+                </details>
+                {summary ? (
+                  <strong>
+                    {(selected[r.id] === 'pc' && !r.pc) || (selected[r.id] === 'phone' && !r.phone)
+                      ? 'Confirm deletion'
+                      : labels[selected[r.id]]}
+                  </strong>
+                ) : (
+                  <label>
+                    Decision{' '}
+                    <select
+                      aria-label={'Decision for ' + title(r)}
+                      value={selected[r.id] ?? ''}
+                      className="rounded border p-1"
+                      onChange={(e) => {
+                        const choices = { ...selected };
+                        const option = r.options.find((v) => v === e.target.value);
+                        if (option) choices[r.id] = option;
+                        else delete choices[r.id];
+                        setSelected(choices);
+                        setError('');
+                      }}
+                    >
+                      <option value="">Defer</option>
+                      {r.options.map((v) => (
+                        <option key={v} value={v}>
+                          {(v === 'pc' || v === 'phone') && !r[v] ? 'Confirm deletion' : labels[v]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
         <p>
           {count} selected · {plan.rows.length - count} deferred
         </p>
@@ -206,7 +258,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
             className="rounded-lg bg-indigo-700 px-4 py-2 text-white disabled:opacity-50"
             disabled={!count || deciding}
             onClick={() => {
-              if (!summary) {
+              if (!summary && expanded) {
                 setSummary(true);
                 return;
               }
@@ -217,10 +269,9 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
               }
             }}
           >
-            {deciding ? 'Preparing…' : summary ? 'Approve selected changes' : 'Review selection'}
+            {deciding ? 'Preparing…' : summary || !expanded ? 'Apply changes' : 'Review selection'}
           </button>
         </div>
-      </>}
       </section>
     </div>
   );

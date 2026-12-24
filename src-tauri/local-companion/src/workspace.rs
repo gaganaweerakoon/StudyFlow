@@ -206,7 +206,7 @@ impl Server {
                     }
                     x.downloaded=end;
                 }
-                json!({"chunk":&x.outbound[offset..end],"final":end==x.outbound.len()})
+                json!({"chunk":&x.outbound[offset..end],"total":x.outbound.len(),"final":end==x.outbound.len()})
             }
             _=>json!({"connected":true})
         }
@@ -358,7 +358,9 @@ mod tests {
         server.exchange.outbound = "A".repeat(2 * CHUNK + 4);
         let download = |offset| json!({"action":"workspace_get", "generation":generation, "offset":offset});
         assert!(server.exchange_at(&download(CHUNK), &key, at(5100))["error"].is_string());
-        assert_eq!(server.exchange_at(&download(0), &key, at(7400))["final"], false);
+        let first = server.exchange_at(&download(0), &key, at(7400));
+        assert_eq!(first["total"], 2 * CHUNK + 4);
+        assert_eq!(first["final"], false);
         assert_eq!(server.exchange_at(&download(0), &key, at(9800))["final"], false);
         assert_eq!(server.exchange_at(&download(CHUNK), &key, at(9900))["final"], false);
         assert!(server.exchange_at(&download(2 * CHUNK), &key, at(12900))["error"].is_string());

@@ -1,6 +1,7 @@
+import {focusSnapshot,type Command} from '../../companion/sharedFocus';
 import {z} from 'zod';
 import {transfer} from './transfer';
-import {pcInitial,safeReconnect} from '../../companion/protocol';
+import {pcReview,pcInitial,safeReconnect} from '../../companion/protocol';
 
 export const capabilities=['review','receipts','tombstones'];
 const id=z.string().min(1).max(256);
@@ -18,6 +19,7 @@ const plan=z.object({
 }).refine(p=>p.pcImport ? p.initial===true&&p.rows.length===0 : p.rows.length>0);
 export type Plan=z.infer<typeof plan>;
 const header=z.object({
+  focus:focusSnapshot.optional(),
   v:z.literal(2),requestId:id,phone:id,pc:id,session:id,seq:revision,
   phoneRev:revision,pcRev:revision,baseline:id.nullable(),capabilities:z.array(id),
 });
@@ -25,13 +27,13 @@ const response=z.discriminatedUnion('action',[
   header.extend({action:z.literal('snapshot'),assets:z.array(id).optional(),recovery:z.literal(true).optional()}),
   header.extend({action:z.enum(['live','pending'])}),
   header.extend({action:z.literal('review'),plan}),
-  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice),reconnectSafe:z.literal(true).optional(),pcImport:z.literal(true).optional()}),
+  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice),reconnectSafe:z.literal(true).optional(),autoPlan:plan.optional(),pcImport:z.literal(true).optional()}),
   header.extend({action:z.literal('commit'),tx:id,raw:z.string()}),
   header.extend({action:z.literal('error'),error:z.string()}),
 ]);
 type Action=
   | {action:'hello';receipt?:string;history?:true}
-  | {action:'poll'}
+  | {action:'poll';control?:Command}
   | {action:'snapshot';raw:string;deleted:string[]}
   | {action:'decide';planId:string;pcRev:number;choices:Record<string,Choice>}
   | {action:'ready'|'ack'|'cancel';tx:string};
@@ -44,15 +46,17 @@ export class Client {
   private files=false;
   get supportsFiles(){return this.files}
   constructor(readonly phone:string,private pc:string|null,private request:Parameters<typeof transfer>[1],
-    readonly signal:AbortSignal){}
-  async send(phoneRev:number,baseline:string|null,action:Action){
+    readonly signal:AbortSignal, private readonly liveWorkspace=false){}
+  async send(phoneRev:number,baseline:string|null,action:Action,progress?:(fraction:number)=>void){
     if(this.failed||this.busy||(!this.session)!==(action.action==='hello')) throw Error('Reconnect to Windows.');
     this.busy=true;
     try{
       const packet={...action,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
-        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect,pcInitial]}:{})};
-      const parsed=response.safeParse(await transfer(packet,this.request,this.signal));
+        // Older Windows clients treat safeReconnect as permission to accept
+        // offline phone edits automatically. Only opt into one policy.
+        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',pcInitial,this.liveWorkspace?pcReview:safeReconnect]}:{})};
+      const parsed=response.safeParse(await transfer(packet,this.request,this.signal,progress));
       if(!parsed.success)throw Error('Incompatible Windows client. Update both devices.');
       const r=parsed.data;
       if(r.phone!==this.phone || (this.pc!==null && r.pc!==this.pc) ||
@@ -60,6 +64,9 @@ export class Client {
          r.seq!==this.seq || r.phoneRev!==phoneRev || !capabilities.every(c=>r.capabilities.includes(c)))
         throw Error('Windows identity, capabilities or revision changed.');
       if(r.action==='error')throw Error(r.error);
+      if(this.liveWorkspace && r.action==='prepare' && r.reconnectSafe &&
+         Object.values(r.choices).some(choice=>choice!=='pc'))
+        throw Error('Review offline phone changes on Windows before syncing.');
       if(r.action==="commit" && action.action!=="hello" && (action.action!=="ready" || r.tx!==action.tx))throw Error("Unexpected commit.");
       if(r.action==='review' && (r.plan.phoneRev!==phoneRev || r.plan.pcRev!==r.pcRev ||
          r.plan.rows.some(row=>row.id!==row.key) ||

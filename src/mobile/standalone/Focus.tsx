@@ -1,3 +1,4 @@
+import {displayClock,type Mirror} from '../../companion/sharedFocus';
 import { useState, type CSSProperties } from 'react';
 import { Award, History as HistoryIcon, Pause, Play, Coffee, Timer, SlidersHorizontal, Target } from 'lucide-react';
 import { takeHandoff, freshTask, clock, elapsed, change, finish, put, today, shift, pretty, duration } from './model';
@@ -14,8 +15,47 @@ function FocusDial({ value, status, fraction = 1, end }: { value: string; status
     </div>
   );
 }
+function SharedTimer({timer}:{timer:Mirror}){
+  const {exchange,now}=usePhone();
+  const [rating,rate]=useState(3);
+  const {elapsed,remaining,display}=displayClock(timer,now);
+  const rest=timer.phase==='break';
+  const status=timer.pending?'Ready to save':!timer.running?'Paused':rest?'Break remaining':
+    timer.stopwatch?'Elapsed':remaining<0?'Overtime':'Time remaining';
+  const send=exchange.controlFocus;
+  return <section className="center focus-card">
+    <small>{timer.disconnected?'Disconnected from':'Shared with'} {exchange.peer}</small>
+    <FocusDial value={clock(display)} status={status}
+      fraction={timer.stopwatch?1:Math.min(1,Math.max(0,remaining/Math.max(1,timer.total*1000)))}/>
+    <h2>{timer.title||'Focus'}</h2>
+    <SubjectName value={timer.subject}/>
+    <small>{clock(elapsed)} focused</small>
+    {timer.disconnected?<><p>Showing the last Windows timer. Reconnect to control it.</p>
+      <button onClick={exchange.standalone}>Use a separate offline timer</button></>:<>
+    {!timer.pending&&<>
+      <button className="primary" disabled={exchange.controlling}
+        onClick={()=>send({action:timer.running?'pause':'resume'})}>
+        {timer.running?<><Pause size={18}/>Pause</>:<><Play size={18}/>Resume</>}
+      </button>
+      <button disabled={exchange.controlling} onClick={()=>send({action:rest?'end_break':'take_break'})}>
+        <Coffee size={18}/>{rest?'End break':'Take a break'}
+      </button>
+    </>}
+    {timer.canFinish&&<>
+      <label>Focus rating
+        <select value={rating} onChange={e=>rate(Number(e.target.value))}>
+          {[1,2,3,4,5].map(n=><option key={n} value={n}>{n} / 5</option>)}
+        </select>
+      </label>
+      <button disabled={exchange.controlling} onClick={()=>send({action:'finish',rating})}>Finish &amp; save</button>
+    </>}
+    {!timer.pending&&<button className="plain danger" disabled={exchange.controlling} onClick={()=>{
+      if(confirm('Discard this session on both devices?'))send({action:'reset'});
+    }}>Discard session</button>}</>}
+  </section>;
+}
 export function Focus() {
-  const { data, now, save, commit, start, go } = usePhone();
+  const { data, now, save, commit, start, go, exchange } = usePhone();
   const [task, set] = useState(() => ({...freshTask('Focus'),minutes:data.preferences?.quickMinutes??25}));
   const [complete, mark] = useState(false);
   const t = data.timer;
@@ -30,9 +70,10 @@ export function Focus() {
   const end = t?.mode === 'paused' || left <= 0 ? '' : new Date(now + left).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   return (
     <>
-      {!t&&data.logs.filter(l=>l.handoff?.to==='android'&&!data.lanClaims?.includes(l.id)&&!data.logs.some(row=>row.id==='handoff:'+l.id)).map(l=><button key={l.id} onClick={()=>void commit(data,takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
+      {exchange.notice&&<p role="status">{exchange.notice}</p>}
+      {!exchange.focus&&!t&&data.logs.filter(l=>l.handoff?.to==='android'&&!data.lanClaims?.includes(l.id)&&!data.logs.some(row=>row.id==='handoff:'+l.id)).map(l=><button key={l.id} onClick={()=>void commit(data,takeHandoff(data,l.id,Date.now()))}>Continue from Windows · {l.title} · {clock(l.handoff!.remainingMs)}</button>)}
       <button type="button" className="focus-settings"  onClick={() => go('Settings')}><SlidersHorizontal size={17} /> Timer settings</button>
-      {t ? (
+      {!t&&exchange.focus?.active?<SharedTimer timer={exchange.focus}/>:t ? (
         <section className="center focus-card">
           <FocusDial value={clock(left)} status={status} fraction={fraction} end={end} />
           <h2>{t.title}</h2>
@@ -117,7 +158,7 @@ export function Focus() {
                 </button>
               ))}
             </div>
-            <button className="primary"><Play size={18} />Start focus</button>
+            <button className="primary" disabled={exchange.controlling}><Play size={18} />Start focus</button>
           </section>
           <section className="focus-inputs">
           <h2>Session setup</h2>

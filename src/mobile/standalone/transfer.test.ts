@@ -7,6 +7,7 @@ test('one generation, ordered chunks and Unicode across chunk boundaries',async(
   const packet={text:'සිංහල'.repeat(14000)};
   let upload='',generation='';
   const reply=pack(JSON.stringify(packet));
+  const progress:number[]=[];
   assert.deepEqual(await transfer(packet,async(action,f:any)=>{
     generation ||= f.generation;
     assert.equal(f.generation,generation);
@@ -16,11 +17,13 @@ test('one generation, ordered chunks and Unicode across chunk boundaries',async(
       if(f.final)assert.deepEqual(JSON.parse(unpack(upload)),packet);
       return {accepted:true};
     }
-    return {chunk:reply.slice(f.offset,f.offset+chunkSize),final:f.offset+chunkSize>=reply.length};
-  }),packet);
+    return {total:reply.length,chunk:reply.slice(f.offset,f.offset+chunkSize),final:f.offset+chunkSize>=reply.length};
+  },undefined,n=>progress.push(n)),packet);
+  assert.equal(progress[0],chunkSize/reply.length);
+  assert.equal(progress.at(-1),1);
 });
 test('reject malformed, truncated, oversized and revoked responses',async()=>{
-  for(const result of [{chunk:'',final:true},{chunk:'YQ==',final:false},
+  for(const result of [{chunk:'YQ==',total:8,final:true},{chunk:'',final:true},{chunk:'YQ==',final:false},
     {chunk:'A'.repeat(chunkSize+1),final:true},{chunk:'!!!!',final:true},{revoked:true}]){
     await assert.rejects(transfer({},async action=>action==='put'?{accepted:true}:result));
   }
@@ -69,4 +72,20 @@ test('reject ambiguous review keys and non-receipt acknowledgement replies',asyn
   const receipt=fake({baseline:'tx'});
   await receipt.send(1,'tx',{action:'hello'});
   await assert.rejects(receipt.send(1,'tx',{action:'ack',tx:'tx'}),/Windows receipt/);
+});
+
+test('updated phone never grants older Windows automatic approval of offline phone edits',async()=>{
+  let reply='';
+  const client=new Client('phone','windows',async(action,f:any)=>{
+    if(action==='put'){
+      const request=JSON.parse(unpack(f.chunk));
+      assert.ok(request.capabilities.includes('pc-review-live-v1'));
+      assert.ok(!request.capabilities.includes('safe-reconnect-v1'));
+      reply=pack(JSON.stringify({...request,session:'session',pcRev:1,capabilities,action:'prepare',
+        tx:'tx',planId:'plan',raw:'{}',choices:{'tasks/offline':'phone'},reviewed:false,reconnectSafe:true}));
+      return {accepted:true};
+    }
+    return {chunk:reply,final:true};
+  },new AbortController().signal,true);
+  await assert.rejects(client.send(1,'base',{action:'hello'}),/Review offline phone changes/);
 });

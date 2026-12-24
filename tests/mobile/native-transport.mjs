@@ -6,7 +6,7 @@ import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {Resvg} from '@resvg/resvg-js';
 import decode from 'jsqr';
-import {attach,confirmReview} from './webview.mjs';
+import {attach,confirmImport} from './webview.mjs';
 import {serveWorkspace} from '../../src/companion/desktopExchange.ts';
 const pc=spawn(process.env.LAN_FIXTURE||'src-tauri/target/debug/examples/lan_fixture',[],{stdio:['pipe','pipe','inherit']});
 const pending=[];
@@ -116,7 +116,7 @@ try{
    assert.match(candidate.code,/^[0-9]{6}$/,'Internal approval is bound to the pending invitation');
    const oldHost=structuredClone(hostData),oldRevision=revision;
    await call('approve',candidate.code);
-   await confirmReview(phone,undefined,true);
+   await confirmImport(phone);
    assert.deepEqual(hostData,oldHost,'First import must not edit Windows');
    assert.equal(revision,oldRevision,'First import must not advance the Windows workspace revision');
    assert.equal(safety,undefined,'Only Android needs a first-import recovery copy');
@@ -150,7 +150,7 @@ try{
    hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title:'LAN change after restart'}:t)};
    revision++;
    phone=await open();
-   await confirmReview(phone,'pc');
+   assert.equal(await phone.run("!!document.querySelector('dialog[data-sync-review]')"),false);
    await phone.click('Tasks');
    await phone.wait("document.body.innerText.includes('LAN change after restart')",'edited task');
    console.log('Rust to Android edit and Keystore restart passed');

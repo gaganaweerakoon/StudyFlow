@@ -1,3 +1,4 @@
+import type {Command,Intent,Mirror} from '../../companion/sharedFocus';
 import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
 import {useEffect,useRef,useState} from 'react';
@@ -6,7 +7,7 @@ import {encodePhone} from './projection';
 import type {Data} from './model';
 import type {workspace} from './storage';
 import {Client,type Plan,type Choice} from './client';
-import {deletions,hasSyncHistory} from './journal';
+import {startNewPair,deletions,hasSyncHistory} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Decision={plan:Plan;choices:Record<string,Choice>};
@@ -14,6 +15,12 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
   const [status,report]=useState('Offline');
   const [busy,wait]=useState(false);
   const [plan,show]=useState<Plan>();
+  const [focus,mirror]=useState<Mirror>();
+  const [controlling,setControlling]=useState(false);
+  const [notice,notify]=useState('');
+  const pendingControl=useRef<Command|undefined>(undefined);
+  const [step,progress]=useState<number>();
+  const [problem,fail]=useState('');
   const [peer,name]=useState('');
   const latest=useRef({data,saved,current,editor});
   latest.current={data,saved,current,editor};
@@ -35,6 +42,13 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     let timer:number;
     let delay=500;
     function interrupt(){
+      if(pendingControl.current)notify('Connection interrupted. Check the timer on Windows.');
+      pendingControl.current=undefined;
+      setControlling(false);
+      // The running clock belongs to Windows. Keep its last anchor through a
+      // network loss without creating a second local timer or queuing stale controls.
+      const retain=!stopped && !pairing && latest.current.data.lan?.peer===pin+'|'+pair;
+      mirror(previous=>retain&&previous?.active?{...previous,disconnected:true}:undefined);
       control.abort();
       control=new AbortController();
       connection=undefined;
@@ -75,6 +89,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         const confirmation=device.pin&&device.confirm?await native('ping',{},signal):undefined;
         if(!device.pin||device.confirm){
           interrupt();
+          mirror(undefined);
           report(device.confirm?'Waiting for confirmation':'Offline');
           delay=confirmation?.connected?100:2000;
           return;
@@ -97,22 +112,31 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
             // A new confirmed QR pairing has no shared history with the old pair.
             await store.transition(state.rev,j=>{
               check();
-              delete j.pc;delete j.peer;delete j.stage;delete j.baseline;
-              delete j.receipt;delete j.applied;delete j.receiptRev;
-              j.resetRev=j.rev;
+              startNewPair(j);
             });
             state=store.journal();
           }
           const identity={pin,pairId:pair};
           connection=new Client(state.phone,state.pc??null,(action,fields,control)=>
-            native(action,{...fields,...identity},control),signal);
+            native(action,{...fields,...identity},control),signal,true);
         }
         const client=connection;
         if(decision&&(decision.plan.id!==currentPlan?.id||decision.plan.pcRev!==currentPlan.pcRev||decision.plan.phoneRev!==state.rev))throw Error('Review expired.');
-        if(decision)wait(true);
+        if(decision){wait(true);fail('');progress(0)}
+        const command=!hello&&!decision?pendingControl.current:undefined;
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt,...(hasSyncHistory(state)?{history:true as const}:{})}:decision?
-          {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'});
+          {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll',control:command},decision ? progress : undefined);
+        signal.throwIfAborted();
+        function updateClock(value:typeof reply.focus){
+          if(value)mirror({...value,received:Date.now()});
+        }
+        updateClock(reply.focus);
+        if(command){
+          pendingControl.current=undefined;
+          setControlling(false);
+          notify(reply.focus?.accepted?'':'The timer changed. Check its current state and try again.');
+        }
         // A local save can finish during a metadata-only heartbeat. Its reply
         // carries no records or decision. Keep the ordered session and poll the
         // new durable revision, without applying anything from the old one.
@@ -175,12 +199,15 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.action==='prepare'){
           writable();
           const tx=reply.tx;
+          const importing=reply.pcImport===true;
+          if(importing)progress(1);
           if(client.supportsFiles)reply.raw=await receiveFiles(
             reply.raw,reply.pcImport?'{"notes":[]}':await encodePhone(source.data));
-          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan);
+          await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan,importing ? progress : undefined);
+          if(importing)progress(4);
           await verifyPair();
           writable();
-          reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx});
+          reply=await client.send(state.rev,state.baseline??null,{action:'ready',tx},importing ? fraction=>progress(4+fraction*.9) : undefined);
           check();
           if(reply.action!=='commit')throw Error('Commit uncertain. Reconnecting.');
         }
@@ -195,28 +222,32 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
             }
             const committed=await applyCommit(store,reply,writable);
             if(source.current()===source.data)adopt(committed);
+            if(currentPlan?.pcImport)progress(5);
           }
           signal.throwIfAborted();
           const applied=store.journal();
           reply=await client.send(applied.rev,tx,{action:'ack',tx});
           if(reply.baseline!==tx)throw Error('Waiting for Windows receipt.');
           await acknowledge(store,tx,()=>signal.throwIfAborted());
+          updateClock(reply.focus);
+          if(currentPlan?.pcImport){progress(6);fail('')}
           currentPlan=undefined;
           show(undefined);
         }
         last=Date.now();
         delay=500;
         switch(reply.action){
-          case 'review':live=false;currentPlan=reply.plan;show(reply.plan);report('Review pending changes.');break;
+          case 'review':live=false;currentPlan=reply.plan;progress(undefined);show(reply.plan.pcImport?reply.plan:undefined);report(reply.plan.pcImport?'Ready to import':'Review offline changes on Windows.');break;
           case 'pending':
-            if(currentPlan?.phoneRev===store.journal().rev)show(currentPlan);
-            report('Awaiting review');
+            if(currentPlan?.pcImport && currentPlan.phoneRev===store.journal().rev)show(currentPlan);
+            report(currentPlan?.pcImport?'Ready to import':currentPlan?'Review offline changes on Windows.':'Waiting for Windows');
             break;
-          case 'live':live=true;currentPlan=undefined;show(undefined);report('Live');break;
+          case 'live':fail('');live=true;currentPlan=undefined;show(undefined);report('Live');break;
           default:throw Error('Recovery required. No phone records changed.');
         }
       }catch(error){
         if(!signal.aborted){
+          if(currentPlan?.pcImport||decision){fail(String(error));progress(undefined)}
           interrupt();
           report(String(error));
           delay=Math.min(15000,delay*2);
@@ -235,6 +266,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       }
     }
     function reset(){
+      progress(undefined);
       interrupt();
       report('Interrupted');
       delay=500;
@@ -280,5 +312,15 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       window.removeEventListener('pageshow',reset);
     };
   },[paused,store]);
-  return {status,busy:busy||!saved,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
+  function controlFocus(intent:Intent){
+    if(!focus||focus.disconnected||pendingControl.current||Date.now()-focus.received>3000){
+      notify('Waiting for the Windows timer. Try again when connected.');
+      return;
+    }
+    pendingControl.current={token:focus.token,intent};
+    setControlling(true);
+    notify('');
+    trigger.current();
+  }
+  return {status,focus,standalone:()=>{if(focus?.disconnected)mirror(undefined)},controlling,controlFocus,notice,step,problem,busy:busy||!saved,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
 }

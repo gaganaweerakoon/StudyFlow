@@ -24,6 +24,13 @@ export interface Journal {
 export function hasSyncHistory(journal:Journal) {
   return !!(journal.hadBaseline||journal.baseline||journal.receipt||journal.resetRev!==undefined);
 }
+// Only a new, confirmed native pairing identity can start a new import.
+// A lost receipt or a restored database on the same pairing stays in recovery.
+export function startNewPair(j:Journal) {
+  delete j.pc; delete j.peer; delete j.stage; delete j.baseline;
+  delete j.receipt; delete j.applied; delete j.receiptRev;
+  delete j.hadBaseline; delete j.resetRev;
+}
 export function freshJournal():Journal {
   return {phone:crypto.randomUUID(),rev:0,pending:[]};
 }

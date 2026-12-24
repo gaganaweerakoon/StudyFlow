@@ -1,3 +1,4 @@
+import {displayClock} from '../../companion/sharedFocus';
 import { DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
 import { watchClock } from './clock';
 import { Welcome } from './Welcome';
@@ -228,6 +229,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     set(committed);
     setDurable(committed);
   });
+  const shared=!active && exchange.focus?.active?exchange.focus:undefined;
+  const liveExchange=useRef(exchange);
+  liveExchange.current=exchange;
   const go = useCallback((page: Route, id?: string, parent?: string) => {
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
@@ -240,7 +244,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   function leave() {
     if (replacing.current) return true;
     const sheet=document.querySelector('dialog[data-sync-review][open]');
-    if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
+    if(sheet){if(sheet.dispatchEvent(new Event('cancel',{cancelable:true})))(sheet as HTMLDialogElement).close();return true}
     if (menuOpen) {
       setMenuOpen(false);
       return true;
@@ -323,8 +327,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       window.removeEventListener('studyflow-open-focus', widget);
     };
   }, [editor, menuOpen, go]);
-  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick),
-    [active?.mode, active?.since]);
+  useEffect(() => watchClock(!!shared?.running || active?.mode === 'focus' || active?.mode === 'break', tick),
+    [active?.mode, active?.since,shared?.token]);
   useEffect(() => {
     if (!window.StudyFlowWidget) return;
     const now = Date.now();
@@ -340,7 +344,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         events,
         theme: durable.theme,
         updatedAt: now,
-        focus: savedTimer && {
+        focus: shared ? {title:shared.title,phase:shared.phase,running:shared.running,
+          stopwatch:shared.stopwatch,seconds:Math.round(displayClock(shared,now).display/1000)} : savedTimer && {
           title: savedTimer.title,
           phase: savedTimer.mode,
           running: savedTimer.mode !== 'paused',
@@ -349,9 +354,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         },
       }),
     );
-  }, [durable.timer, durable.tasks, durable.theme]);
+  }, [durable.timer, durable.tasks, durable.theme, shared?.token]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
+    const link=liveExchange.current;
+    if(!latest.current.timer && link.focus){
+      if(!link.focus.active)link.controlFocus({action:'start',title:t.title,task:custom?'':t.id,subject:t.subject,minutes:t.minutes});
+      go('Focus');
+      return;
+    }
     if (!latest.current.timer) {
       save({
         timer: {
@@ -418,8 +429,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {replacementError && <div className="save-warning" role="alert">{replacementError}
         <button onClick={() => setReplacementError('')}>Dismiss</button>
       </div>}
+      {exchange.problem&&!exchange.plan&&<p role="alert">{exchange.problem}</p>}
       {exchange.plan&&!editor&&<SyncReview key={exchange.plan.id} plan={exchange.plan}
-        peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
+        peer={exchange.peer} step={exchange.step} problem={exchange.problem} auto={!menuOpen}
         busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
       <CheckIns data={durable} now={now}/>
@@ -431,6 +443,11 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
           value={{ exchange, entry: item, data, save, commit, go, back, date, selectDate, start, now }}
         />
       ))}
+      {shared && surface !== 'Focus' && !editor && (
+        <button className="mini" onClick={()=>go('Focus')}>
+          <Timer size={18}/>{shared.pending?'Finish':!shared.running?'Paused':shared.phase==='break'?'Break':'Focus'} · {clock(displayClock(shared,now).display)}
+        </button>
+      )}
       {active && surface !== 'Focus' && !editor && (
         <button className="mini" onClick={() => go('Focus')}>
           <Timer size={18} />
@@ -441,7 +458,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {!editor && (
         <PhoneNavigation
           page={surface}
-          isFocusing={!!active && active.mode !== 'paused'}
+          isFocusing={!!shared?.running || !!active && active.mode !== 'paused'}
           menuOpen={menuOpen}
           setMenuOpen={setMenuOpen}
           go={go}
@@ -481,6 +498,9 @@ const Destination = memo(function Destination({ visible, value }: {
   }
   if (!next.visible) return true;
   const page = b.entry.page;
+  if (page==='Today'&&a.exchange.focus?.token!==b.exchange.focus?.token)return false;
+  if (page==='Focus'&&(a.exchange.focus!==b.exchange.focus || a.exchange.notice!==b.exchange.notice ||
+    a.exchange.controlling!==b.exchange.controlling))return false;
   if (page === 'Plan' && a.date !== b.date) return false;
   if (page === 'Settings' && (a.exchange.status !== b.exchange.status ||
       a.exchange.busy !== b.exchange.busy || a.exchange.plan !== b.exchange.plan ||

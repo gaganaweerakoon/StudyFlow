@@ -63,7 +63,7 @@ function checkApprovedRows(before:Index,after:Index,plan:Plan,choices:Extract<Re
 }
 
 export async function prepare(store:Store,source:Data,reply:Extract<Reply,{action:'prepare'}>,
-  live:boolean,check:()=>void,plan?:Plan){
+  live:boolean,check:()=>void,plan?:Plan, progress?:(step:number)=>void){
   // Editors construct fields in UI order. Compare the same validated shape
   // as IndexedDB and the decoded peer, including File versus Blob wrappers.
   source=schema.parse(source);
@@ -80,10 +80,26 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
       hasSyncHistory(state)||reply.baseline!==null||state.stage||Object.keys(choices).length!==1||
       choices[pcImportChoice]!=='pc'||sha256Utf8Sync(raw)!==plan.pcImport.digest)
       throw Error('The Windows import no longer matches its confirmation. Review again.');
-    if(source.timer)throw Error('Finish the current timer before replacing the local workspace.');
+
   }else if(plan?.pcImport){
     throw Error('An initial Windows import must match its explicit confirmation.');
   }else if(reviewed){
+    if(reply.autoPlan){
+      if (!state.baseline || state.baseline !== reply.baseline || (!live && !reply.reconnectSafe))
+        throw Error('Live update needs a current baseline.');
+      plan=reply.autoPlan;
+      const edited=new Set(state.pending.map(op=>op.key));
+      for(const row of plan.rows){
+        const side=choices[row.id];
+        if(!side)continue;
+        const source=row.kind==='delete'?(row.pc?'phone':'pc'):row.source;
+        if(side!==source || side==='both' || row.kind==='unsupported' ||
+          (reply.reconnectSafe && side!=='pc') ||
+          (side==='pc' && edited.has(row.key)) ||
+          !reviewMatches(summary(before[row.key]),row.phone))
+          throw Error('The automatic update no longer matches this device.');
+      }
+    }
     if(!plan||plan.id!==planId||plan.phoneRev!==rev||plan.pcRev!==reply.pcRev)
       throw Error('Approval does not match the current review.');
     checkApprovedRows(before,after,plan,choices);
@@ -102,7 +118,8 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
       if(!Object.hasOwn(choices,key)||choices[key]==='phone'||choices[key]==='both')throw Error('Unapproved live record change.');
     }
   }
-  if(source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
+  if(!reply.pcImport&&source.timer&&next.logs.some(row=>row.id===source.timer?.id))throw Error('Finish the current timer first.');
+  progress?.(2);
   const selected=Object.keys(choices);
   if(reviewed){
     if(!selected.length)throw Error('No approved changes.');
@@ -111,6 +128,7 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     if(await backup(copy)!==await backup(source))throw Error('Recovery copy verification failed.');
   }
   check();
+  progress?.(3);
   const peer=state.peer;
   await store.transition(rev,j=>{
     check();
@@ -138,7 +156,7 @@ export async function applyCommit(store:Store,reply:Extract<Reply,{action:'commi
     j.hadBaseline=true;
     j.applied=stage.selected;
     delete j.stage;
-    return {...current,...records,lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
+    return {...current,...records,...(stage.pcImport?{timer:null,draft:null,lanClaims:[]}:{}),lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
   });
 }
 export async function acknowledge(store:Store,tx:string,check=()=>{}){

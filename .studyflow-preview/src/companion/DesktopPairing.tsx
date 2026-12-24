@@ -1,3 +1,4 @@
+import {PairDialog,useSharedTimer} from '../../../src/companion/LivePairing';
 import {ReviewSurface,SyncStatus} from '../../../src/companion/Review';
 import { watchWorkspace } from '../../../src/companion/desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
@@ -9,8 +10,11 @@ import { useApp } from '../context/AppContext';
 export function LocalWorkspaceSync(){
   const {confirmCompanionSnapshot}=useApp();
   const {companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
-  const host=useRef({snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
-  host.current={snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
+  const app=useApp();
+  const focus=useSharedTimer(app);
+  const current={focus,snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
+  const host=useRef(current);
+  host.current=current;
   useEffect(()=>{
     if(!isTauri())return;
     return watchWorkspace(()=>host.current);
@@ -81,14 +85,22 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network. Android first imports the Windows workspace without changing it. After that, non-conflicting edits sync both ways; conflicts and removals wait for review. Preferences, credentials, chats and running timers stay on each device.
+          Pair on your local network. Android first imports the Windows workspace without changing it. Study data and Focus controls sync live. Review offline phone edits here. Preferences, sign-ins and chats stay private.
         </p>
       </div>
 
       {link?.workspace && <SyncStatus/>}
       {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
         <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
-      {link?.candidate && <div role="status">Allow {link.candidate.name} to pair with this PC? <button disabled={busy} onClick={()=>void run('approve')}>Allow phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
+      {link?.candidate && <PairDialog key={link.candidate.code} title="Pair this phone?" close={()=>{if(!busy)void run('reject')}}>
+        <p>Allow <strong>{link.candidate.name}</strong> to sync study data and control the Focus timer on this PC?</p>
+        <p className="my-3 text-sm">Only approve the phone that just scanned your QR code.</p>
+        <div className="flex justify-end gap-4">
+          <button disabled={busy} onClick={()=>void run('reject')}>Reject</button>
+          <button className="rounded-lg bg-indigo-700 px-4 py-2 text-white" disabled={busy} onClick={()=>void run('approve')}>Allow phone</button>
+        </div>
+        {status&&<p role="status">{status}</p>}
+      </PairDialog>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
@@ -187,7 +199,8 @@ export function DesktopPairing() {
         </div>
       )}
 
-      {qr && (
+      {qr && !link?.candidate && (
+        <PairDialog title="Scan to pair" close={()=>setQr(undefined)}>
         <div
           className="rounded-xl p-4 space-y-2.5 inline-block"
           style={{
@@ -206,6 +219,8 @@ export function DesktopPairing() {
             On your phone, tap Scan QR code. This code expires in two minutes.
           </p>
         </div>
+        <button className="block mt-3 underline" onClick={()=>setQr(undefined)}>Close</button>
+        </PairDialog>
       )}
 
       {status && (

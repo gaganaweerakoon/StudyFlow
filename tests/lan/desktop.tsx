@@ -3,11 +3,11 @@ import { toPhone } from '../../src/companion/desktopRecords';
 import { createRoot } from 'react-dom/client';
 import { AppProvider, useApp, type WorkspaceSnapshot } from '../../src/context/AppContext';
 import { loadSnapshot, snapshotWriter } from '../../src/desktop/storage';
-import { PublishCompanionCalendar } from '../../src/companion/DesktopPairing';
+import { DesktopPairing, PublishCompanionCalendar } from '../../src/companion/DesktopPairing';
 function Surface() {
   const app = useApp();
   Object.assign(window, { fixture: app, reviews, records: () => toPhone(app.companionWorkspace) });
-  return <PublishCompanionCalendar />;
+  return <><PublishCompanionCalendar />{location.search.includes("pair") && <DesktopPairing />}</>;
 }
 async function start() {
   const state = await loadSnapshot<WorkspaceSnapshot>('workspace');

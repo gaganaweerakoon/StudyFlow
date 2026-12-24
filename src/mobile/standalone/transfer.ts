@@ -3,12 +3,12 @@ import {pack, unpack} from '../../companion/records';
 export const packetLimit = 48 * 1024 * 1024;
 export const chunkSize = 256 * 1024;
 type Request = (action:string, fields:object, signal?:AbortSignal) => Promise<{
-  accepted?:boolean; chunk?:string; final?:boolean; removed?:boolean; revoked?:boolean;
+  accepted?:boolean; chunk?:string; total?:number; final?:boolean; removed?:boolean; revoked?:boolean;
 }>;
 
 // Each retry starts from zero with a fresh transport generation. The protocol
 // transaction ID inside the packet survives retries.
-export async function transfer(packet:object, request:Request, signal?:AbortSignal):Promise<unknown>{
+export async function transfer(packet:object, request:Request, signal?:AbortSignal, progress?:(fraction:number)=>void):Promise<unknown>{
   signal?.throwIfAborted();
   const generation = crypto.randomUUID();
   const payload = pack(JSON.stringify(packet));
@@ -27,7 +27,7 @@ export async function transfer(packet:object, request:Request, signal?:AbortSign
   let reply = '';
   let waits = 0;
   for(;;){
-    const {chunk,final} = await send('get',{offset:reply.length});
+    const {chunk,final,total} = await send('get',{offset:reply.length});
     if(chunk === undefined && final === undefined){
       if(++waits > 150) throw Error('Windows did not respond.');
       await new Promise(resolve=>setTimeout(resolve,100));
@@ -38,6 +38,11 @@ export async function transfer(packet:object, request:Request, signal?:AbortSign
        reply.length + chunk.length > packetLimit || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk) ||
        (!final && chunk.includes('='))) throw Error('Invalid or oversized Windows transfer.');
     reply += chunk;
+    if(total!==undefined){
+      if(!Number.isSafeInteger(total)||total>packetLimit||total<reply.length||final!==(reply.length===total))
+        throw Error('Invalid Windows transfer length.');
+      progress?.(reply.length/total);
+    }
     if(final) return JSON.parse(unpack(reply));
   }
 }

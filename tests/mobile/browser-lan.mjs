@@ -57,7 +57,7 @@ export async function browserLan(send,pairId,host,edit){
     await sheet.waitFor();
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
     const before=structuredClone(host().snapshot),revision=host().revision;
-    assert.equal(await sheet.getAttribute('aria-label'),'Import from Windows');
+    assert.equal(await sheet.locator('h2').textContent(),'Import StudyFlow Database');
     assert.equal(reviews.read().plan,undefined,'Windows offers no review on first import');
     await sheet.getByRole('button',{name:'Not now',exact:true}).click();
     await page.waitForTimeout(1100);
@@ -65,7 +65,7 @@ export async function browserLan(send,pairId,host,edit){
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
     assert.deepEqual(host().snapshot,before);
     await page.getByRole('button',{name:'Import from Windows',exact:true}).click();
-    await sheet.getByRole('button',{name:'Back up and import',exact:true}).click();
+    await sheet.getByRole('button',{name:'Pair & import',exact:true}).click();
     await until(async()=> (await window.readPhone('sync-v2')).baseline&&!(await window.readPhone('sync-v2')).receipt);
     assert.deepEqual(host().snapshot,before);
     assert.equal(host().revision,revision);
@@ -112,14 +112,9 @@ export async function browserLan(send,pairId,host,edit){
     const titles=()=>page.evaluate(async()=> (await window.readPhone('data')).tasks.map(t=>t.title).sort());
     assert.deepEqual(await titles(),['From Android','Windows edit']);
     await click('Resume live sync');
-    await sheet.waitFor();
-    assert.deepEqual(await titles(),['From Android','Windows edit']);
-    await sheet.locator('select').selectOption('pc');
-    await click('Review selection');
-    await click('Confirm and apply');
     await until(async()=> (await window.readPhone('data')).tasks.some(t=>t.title==='Changed while paused'));
     assert.deepEqual(await titles(),['Changed while paused','From Android']);
-    console.log('Pause persisted across reload, blocked traffic and required approval on resume');
+    console.log('Pause persisted across reload, blocked traffic and caught up without mobile approval on resume');
     console.log('Chromium IndexedDB, deferred Android-only first import, live edit and reload passed (ms)',elapsed,outgoing);
   }finally{await browser.close()}
 }

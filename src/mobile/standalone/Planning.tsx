@@ -69,7 +69,7 @@ function TaskRow({ t }: { t: Task }) {
 }
 const renderTask = (t: Task) => <TaskRow key={t.id} t={t} />;
 export function Today() {
-  const { data, go, start, now } = usePhone();
+  const { data, go, start, now, exchange } = usePhone();
   const [progress, showProgress] = useState(false);
   const rows = useMemo(() => ordered(data.tasks), [data.tasks]);
   const day = today(),
@@ -85,7 +85,7 @@ export function Today() {
   const due = rows.filter((t) => t.date === day),
     done = due.filter((t) => t.done).length;
   const total = data.logs.filter((l) => l.date === day).reduce((n, l) => n + l.ms, 0);
-  const timer = data.timer;
+  const timer = data.timer ?? (exchange.focus?.active ? exchange.focus : null);
   const heading = timer?.title || top?.title || 'Ready to study?';
   const blocksLeft = due.filter((task) => !task.done && task.time).length;
   let streak=0;

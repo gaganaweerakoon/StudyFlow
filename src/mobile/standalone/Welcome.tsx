@@ -112,7 +112,7 @@ export function Welcome({ complete, initial }: {
               <b>1. Open StudyFlow on your PC</b>
               <p>In the Windows app, choose Pair phone.</p>
               <b>2. Scan and confirm</b>
-              <p>Open the scanner in Settings and scan the QR code. Compare the digits on both devices before approving.</p>
+              <p>Open the scanner in Settings and scan the QR code. Allow this phone on Windows, then tap Pair &amp; import to replace the study data on this phone.</p>
             </div>
             <button type="button" className="primary" disabled={busy} onClick={() => void finish(true)}>Open pairing settings</button>
           </> : <p>LAN pairing requires StudyFlow for Android. You can use this browser independently.</p>}

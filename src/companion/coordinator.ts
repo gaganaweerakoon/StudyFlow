@@ -1,4 +1,4 @@
-import { pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
+import { pcReview, pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
 import { sha256Utf8Sync } from '../domain/canonicalJson';
 import { canonical, differences, index, serialize, countExistingMissingLinks, type Index } from './reconciliation';
 
@@ -36,6 +36,7 @@ type Prepared = { commit: Commit; pc: string; pcRev: number; original: string; p
 export class Coordinator {
   journal: Journal;
   private live = false;
+  private desktopDecisions = false;
   private canReconnectSafely = false;
   private recoveryLineage = false;
   private seenRev = -1;
@@ -155,6 +156,7 @@ export class Coordinator {
     const state = this.journal.state;
     if (state.phone && state.phone !== q.phone) throw Error('Different paired workspace.');
     if (q.action === 'hello') {
+      this.desktopDecisions = q.capabilities?.includes(pcReview) === true;
       this.originalBaseline = q.baseline;
       this.recoveryLineage = q.history === true;
       this.canReconnectSafely = q.capabilities?.includes(safeReconnect) === true;
@@ -232,6 +234,7 @@ export class Coordinator {
         return this.snapshot();
       }
       if (q.action === 'decide') {
+        if (this.authoritativeFirst) throw Error('Review offline changes on Windows.');
         if (!this.review) throw Error('Review expired.');
         validateDecision(this.review.diff.plan, q);
         if (!this.approval) this.approve(this.review.diff.plan, q.choices);
@@ -267,6 +270,35 @@ export class Coordinator {
     );
     if (!state.baseline && q.baseline === null && !this.recoveryLineage) diff.plan.initial = true;
     const review = { diff, pc, phone: q.raw, baseline: q.baseline };
+    if (this.desktopDecisions && known && state.ancestor) {
+      const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
+      const candidates: Choices = {};
+      for (const row of diff.plan.rows) {
+        // A new phone record may be rejected on Windows, including its linked
+        // dependents. The ordinary link checks still apply to the whole batch.
+        if (!row.pc && row.phone && row.source === 'phone' && !row.options.includes('pc')) row.options.push('pc');
+        if (held.has(row.key) || row.kind === 'unsupported') continue;
+        // A proven deletion is one-sided only when the survivor is unchanged.
+        const source = row.kind === 'delete' ? (row.pc ? 'phone' : 'pc') : row.source;
+        if (!source || (!this.live && source !== 'pc')) continue;
+        // Independent creations can share a title. Overlapping timer
+        // intervals and two edits of one record still need an explicit choice.
+        if (row.kind === 'conflict' && (row.key.startsWith('logs/') || (row.pc && row.phone))) continue;
+        if (source === 'merge' && row.reason) continue;
+        if (row.options.includes(source)) candidates[row.key] = source;
+      }
+      const choices = diff.safeSubset(candidates);
+      diff.explainDeferred(candidates, choices);
+      if (Object.keys(choices).length) {
+        // Use the same verified backup path for destructive live edits. The
+        // receiver validates the complete change set before staging the write.
+        const protect = Object.keys(choices).some(key => !diff.auto[key]);
+        const result = await this.prepare(review, choices, protect, io);
+        if (result.action === 'prepare') return { ...result,
+          ...(protect ? {autoPlan:diff.plan} : {}),
+          ...(!this.live ? {reconnectSafe:true as const} : {}) };
+      }
+    }
     if (!diff.plan.rows.length) {
       if (
         !known ||
@@ -279,7 +311,7 @@ export class Coordinator {
       this.live = true;
       return { action: 'live' };
     }
-    if (known && state.ancestor && (this.live || this.canReconnectSafely)) {
+    if (!this.desktopDecisions && known && state.ancestor && (this.live || this.canReconnectSafely)) {
       const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
       const reconnect = !this.live;
       // An older phone cannot validate an automatic write after a reconnect.

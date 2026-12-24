@@ -1,5 +1,5 @@
-import {attach,confirmReview} from './webview.mjs';
-import {androidConfirm,focusFixtureState} from './android-confirm.mjs';
+import {attach,confirmImport} from './webview.mjs';
+
 import {durableOfflineFixture,watchTestNetwork} from './offline-fixture.mjs';
 import assert from 'node:assert/strict';
 
@@ -45,7 +45,7 @@ function windows(action,input=''){
     throw Error('Android still exposes a redundant pairing confirmation step');
   windows('confirm');
   try{
-    await confirmReview(phone,undefined,true);
+    await confirmImport(phone);
   }catch(e){
     await phone.shot('first-merge-diagnostic');
     console.error(await phone.run("[...document.querySelectorAll('main:not([hidden]) [role=status]')].map(e=>e.innerText.replace(/[0-9]{6,}/g,'…').slice(0,180))"));
@@ -76,14 +76,6 @@ function windows(action,input=''){
     await fill('Transfer check');
     await phone.run(`(()=>{const e=document.querySelector('main:not([hidden]) input[type=file]');const d=new DataTransfer();d.items.add(new File(['a'.repeat(280000)],'proof.txt',{type:'text/plain'}));e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await phone.click('Save note');
-    try {
-      await confirmReview(phone,'phone');
-    } catch (error) {
-      // SQLite's own exact-byte assertion distinguishes commit/reporting issues from a stalled transfer.
-      try { windows('file'); console.error('Diagnostic: attachment already committed to Windows SQLite'); }
-      catch { console.error('Diagnostic: exact attachment is not yet verified in Windows SQLite'); }
-      throw error;
-    }
     windows('file');
     console.log('Verified attachment bytes in Windows SQLite');
     const adb=(...args)=>execFileSync('adb',['shell',...args],{timeout:12000});
@@ -105,42 +97,18 @@ function windows(action,input=''){
       adb('cmd','connectivity','airplane-mode','disable');adb('svc','wifi','enable');adb('svc','data','enable');
     }
     await phone.wait('navigator.onLine && window.__sfTestNetwork?.online','Android WebView acknowledged reconnection');
-    await phone.wait(`(()=>{
-      const d=document.querySelector('dialog[data-sync-review]');
-      if(d?.open)return d.textContent.includes('Offline rename')&&d.textContent.includes('Delete versus edit');
-      const b=[...document.querySelectorAll('button')].find(x=>!x.disabled&&x.offsetWidth&&/^Review sync · \\d+$/.test(x.innerText.trim()));
-      b?.click();return false;
-    })()`,'edit versus deletion');
-    windows('safe-row');
-    console.log('Independent offline task committed before the edit/delete conflict was approved');
-    await phone.shot('conflict');
-    await confirmReview(phone,'pc');
+    windows('resolve-offline');
+    assert.equal(await phone.run("!!document.querySelector('dialog[data-sync-review]')"),false);
     await phone.click('Tasks');
-    await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Offline rename')",'deletion');
-    await phone.shot('resolved');
-    await settings();
-    console.log('Concurrent deletion and offline rename resolved after reconnect');
-    await phone.click('Tasks');
+    await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Offline rename')",'Windows kept its deletion');
     await phone.click('Start Windows test task');
-    await new Promise(resolve=>setTimeout(resolve,1200));
-    const handoff='Finish here and hand off to Windows';
-    const prompt='Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?';
-    const running=await focusFixtureState(phone);
-    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered,'Android durably owns the running timer');
-    await androidConfirm(phone,handoff,prompt,'cancel');
-    const cancelled=await focusFixtureState(phone,running.timerId);
-    assert.ok(cancelled.timerId===running.timerId&&cancelled.owned&&!cancelled.saved&&!cancelled.offered,
-      'Cancel retains Android timer ownership and offers no handoff');
-    console.log('Android native confirmation cancel preserved timer ownership');
-    await androidConfirm(phone,handoff,prompt,'accept');
-    await phone.wait(`document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Windows test task')`,
-      'review of the explicitly offered Windows handoff');
-    const offered=await focusFixtureState(phone,running.timerId);
-    assert.ok(!offered.timerId&&offered.saved&&offered.offered,'Android durably saved the elapsed interval and offered the remainder');
-    await confirmReview(phone,'phone');
-    windows('handoff');
-    console.log('Windows accepted remaining focus from Android');
-
+    await phone.wait("document.body.innerText.includes('Shared with')",'Shared Focus');
+    await phone.wait("document.body.innerText.includes('Finish & save')",'Active session');
+    await phone.click('Pause');
+    await phone.click('Resume');
+    await phone.click('Finish & save');
+    await phone.wait("!document.body.innerText.includes('Finish & save')",'Focus saved by PC');
+    await settings();
   }
   await phone.click('Unpair both devices');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');

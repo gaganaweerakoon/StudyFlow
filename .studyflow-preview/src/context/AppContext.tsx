@@ -420,6 +420,7 @@ interface AppContextValue {
 
   focusTimer: FocusTimerState;
   focusClock: { at: number; timer: FocusTimerState };
+  startSharedFocus: (title:string,subject:string,task:string,minutes:number)=>void;
   applyPhoneFocusAction: (command: PhoneFocusAction) => void;
   canCommitPhoneFocusSwitch: boolean;
   phoneFocusSwitchAuthority: string | undefined;
@@ -4714,6 +4715,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         clearStudyLabLaunch,
         focusTimer,
         focusClock,
+        startSharedFocus:(title,subject,task,minutes)=>{
+          if (workspaceReplacementRef.current || !Number.isInteger(minutes) || minutes<1 || minutes>600) return;
+          const event=task.startsWith('event:')?sessions.find(s=>s.id===task.slice(6)):undefined;
+          const linked=tasks.find(t=>t.id===(event?.linkedTaskId??task));
+          if(task&&!event&&!linked)return;
+          if(subject&&!subjects.some(s=>s.id===subject))return;
+          setFocusTimer(prev=>{
+            if(prev.running||prev.startedAtMs!=null||prev.completionModalOpen||prev.elapsedSeconds||prev.phase!=='focus'||prev.runId)return prev;
+            const now=Date.now();
+            return stampRunningWallClock({...prev,mode:'Custom',manualDurationOverride:true,
+              startedAtMs:now,running:true,totalSeconds:minutes*60,secondsLeft:minutes*60,
+              taskTitle:event?.title??linked?.title??title,taskId:linked?.id,subjectId:event?.subjectId??linked?.subjectId??subject,
+              calendarSessionId:event?.id??null,activeSpans:undefined,mobileRunId:undefined},now);
+          });
+        },
         applyPhoneFocusAction,
         canCommitPhoneFocusSwitch,
         phoneFocusSwitchAuthority:canCommitPhoneFocusSwitch ? currentPhoneSwitchAuthority() : undefined,

@@ -1,7 +1,9 @@
+import {focusCommand,type Command,type SharedFocus} from './sharedFocus.ts';
 // Workspace protocol inside the authenticated workspace_put/get channel.
 // No platform imports. IDs are opaque and never authorize a native request.
 export const capabilities = ['review', 'receipts', 'tombstones'];
 export const safeReconnect = 'safe-reconnect-v1';
+export const pcReview = 'pc-review-live-v1';
 export const pcInitial = 'pc-initial-import-v1';
 export const pcImportChoice = 'initial/windows';
 export const limits = { packet: 48 * 1024 ** 2, chunk: 256 * 1024, heartbeat: 500, silence: 3000 };
@@ -16,12 +18,12 @@ export type Plan = { id:string; pcRev:number; phoneRev:number; initial?:boolean;
 type Header = { v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
 export type Request = Header & { pc:string|null; session:string|null } & (
   {action:'hello'; capabilities:string[]; receipt?:string; history?:true} |
-  {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]} |
+  {action:'poll';control?:Command} | {action:'snapshot'; raw:string; deleted:string[]} |
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
-export type Result = {action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
-  {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices; reconnectSafe?:true; pcImport?:true} |
-  {action:'commit'; tx:string; raw:string} | {action:'error'; error:string};
+export type Result = {focus?: SharedFocus} & ({action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
+  {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices; reconnectSafe?:true; autoPlan?:Plan; pcImport?:true} |
+  {action:'commit'; tx:string; raw:string} | {action:'error'; error:string});
 export type Reply = Header & { pc:string; session:string; pcRev:number; capabilities:string[] } & Result;
 
 function id(x:unknown): x is string {
@@ -42,7 +44,7 @@ export function request(value:unknown):Request {
   } else {
     if(!id(m.session)||!id(m.pc)||!m.seq)throw Error('Missing session');
     switch(m.action){
-      case 'poll': break;
+      case 'poll': if(m.control!==undefined)focusCommand.parse(m.control); break;
       case 'snapshot':
         if(typeof m.raw!=='string'||!Array.isArray(m.deleted)||!m.deleted.every(k=>typeof k==='string')) throw Error('Invalid snapshot');
         break;

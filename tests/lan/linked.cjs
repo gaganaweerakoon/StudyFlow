@@ -37,6 +37,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     offline = true,
     buffer = '',
     paired = true;
+  let candidate,approved=false;
   const traffic = [],
     errors = [];
   const inspect = (value) => {
@@ -45,7 +46,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     if (process.env.LAN_TRACE)
       console.log(
         Date.now(),
-        msg.action,
+        msg.action, msg.control?.intent?.action||'', msg.focus?.accepted??'',
         value.length,
         msg.error || msg.plan?.rows.map((r) => r.kind + ' ' + r.key.split('/')[0]) || '',
       );
@@ -59,6 +60,14 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   }
   await pc.exposeFunction('transport', (message) => {
     const { action, events } = message;
+    if(action==='status')return {pc:'Desktop',phone:approved?'Phone':null,candidate};
+    if(action==='invite')return {qr:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',seconds:120};
+    if(action==='approve'){
+      assert.equal(events,candidate.code);
+      candidate=undefined;
+      approved=true;
+      return;
+    }
     if (action === 'receive') return paired ? { peer: 'pair', generation, packet } : null;
     if (action === 'respond') {
       assert.equal(events.generation, generation);
@@ -104,7 +113,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       return { accepted: true };
     }
     if (r.action === 'get' && reply)
-      return { chunk: reply.slice(r.offset, r.offset + 262144), final: r.offset + 262144 >= reply.length };
+      return { total:reply.length, chunk: reply.slice(r.offset, r.offset + 262144), final: r.offset + 262144 >= reply.length };
     return { connected: true, pairId: 'pair' };
   });
   await phone.addInitScript(() => {
@@ -120,6 +129,13 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const click = (name, p = phone) => {
     if (process.env.LAN_TRACE) console.log('click', name);
     return p.getByRole('button', { name, exact: true }).click();
+  };
+  const waitStored=async predicate=>{
+    for(let i=0;i<200;i++){
+      if(predicate(await read()))return;
+      await phone.waitForTimeout(100);
+    }
+    throw Error('Timed out waiting for committed phone data');
   };
   const read = () => phone.evaluate(require('../mobile/perf/read-phone.cjs'));
   const readCopies = () => phone.evaluate(() => new Promise((ok, fail) => {
@@ -150,15 +166,12 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       timeout: 20000,
     });
     const rows = await pc.evaluate(() => reviews.read().plan.rows);
-    const dialog = phone.locator('dialog[data-sync-review]');
-    await dialog.waitFor({ state: 'attached' });
-    if (!(await dialog.isVisible())) await click('Review sync · ' + n);
-    for (const row of rows) await dialog.getByText(row.key, { exact: true }).waitFor();
+    assert.equal(await phone.locator('dialog[data-sync-review]').count(),0,'only Windows can review offline changes');
     return rows;
   };
   const approve = async (p) => {
     await click('Review selection', p);
-    await click(p === phone ? 'Confirm and apply' : 'Approve selected changes', p);
+    await click('Apply changes', p);
   };
   const edit = async (from, to) => {
     if (!(await phone.getByRole('button', { name: 'Edit ' + from, exact: true }).isVisible()))
@@ -168,8 +181,21 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     await click('Save task');
   };
   try {
-    await pc.goto(origin + '/tests/lan/');
+    await pc.goto(origin + '/tests/lan/?pair');
     await pc.waitForFunction(() => window.fixture);
+    await click('Pair phone',pc);
+    const qr=pc.getByRole('dialog',{name:'Scan to pair'});
+    await qr.waitFor();
+    assert.ok(await qr.evaluate(el=>el.matches(':modal')));
+    candidate={name:'Phone',code:'123456'};
+    const confirm=pc.getByRole('dialog',{name:'Pair this phone?'});
+    await confirm.waitFor();
+    assert.ok(await confirm.evaluate(el=>el.matches(':modal')));
+    assert.equal(await qr.count(),0);
+    await click('Allow phone',pc);
+    await confirm.waitFor({state:'hidden'});
+    assert.ok(approved);
+    console.log('QR and pairing approval use separate modal dialogs');
     await phone.goto(origin + '/mobile');
     await require('./first-launch.cjs')(phone);
     await click('Add task');
@@ -191,10 +217,16 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     const deferredTitles = ['Deferred Windows one', 'Deferred Windows two'];
     for (const title of ['Desktop task', ...deferredTitles]) await addDesktop(title);
     await pc.waitForFunction(() => fixture.tasks.length === 3);
+    const extra=Array.from({length:298},(_,i)=>'Import test '+i);
+    await pc.evaluate(titles=>{
+      const {id,...fields}=fixture.tasks[0];
+      for(const title of titles)fixture.addTask({...fields,title},true);
+    },extra);
+    await pc.waitForFunction(()=>fixture.tasks.length===301);
     await pc.evaluate(() => fixture.confirmCompanionSnapshot());
     await pc.reload();
     await phone.reload();
-    await pc.waitForFunction(() => window.fixture?.tasks.length === 3);
+    await pc.waitForFunction(() => window.fixture?.tasks.length === 301);
     await phone.getByText('Pre-pair phone only', { exact: true }).first().waitFor();
     const oldPhone = await read();
     const oldCopies = new Set((await readCopies()).map(([key]) => key));
@@ -202,7 +234,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     const initialTraffic = traffic.length;
     assert.deepEqual(oldPhone.tasks.map((t) => t.title), ['Pre-pair phone only']);
     await connection(true);
-    const importDialog = phone.getByRole('dialog', { name: 'Import from Windows' });
+    const importDialog = phone.getByRole('dialog', { name: 'Import StudyFlow Database' });
     await importDialog.waitFor();
     assert.equal(await importDialog.locator('select').count(), 0);
     assert.equal(await pc.evaluate(() => Boolean(reviews.read().plan)), false);
@@ -213,7 +245,15 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(backup, 0);
     await click('Import from Windows');
     await importDialog.waitFor();
-    await click('Back up and import');
+    assert.ok(Number((await importDialog.innerText()).match(/(\d+) records/)?.[1])>=301);
+    assert.ok(await importDialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.LAN_SHOTS)await phone.screenshot({path:process.env.LAN_SHOTS+'/import.png'});
+    await click('Pair & import');
+    await importDialog.getByRole('progressbar').waitFor();
+    if(process.env.LAN_SHOTS){
+      await phone.locator('progress[value="4"]').waitFor();
+      await phone.screenshot({path:process.env.LAN_SHOTS+'/progress.png'});
+    }
     await live();
     assert.equal(backup, 0);
     assert.deepEqual(await sql({ action: 'load_snapshot' }), originalPc);
@@ -222,7 +262,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.ok(readyIndex >= initialTraffic);
     assert.ok(!traffic.slice(initialTraffic, readyIndex).some((t) => t.action === 'snapshot'));
     const imported = await read();
-    assert.deepEqual(imported.tasks.map((t) => t.title).sort(), ['Desktop task', ...deferredTitles].sort());
+    assert.deepEqual(imported.tasks.map((t) => t.title).sort(), ['Desktop task', ...deferredTitles,...extra].sort());
     const recovery = (await readCopies()).find(([key, tasks]) => !oldCopies.has(key)
       && tasks.some((task) => task.title === 'Pre-pair phone only'));
     assert.ok(recovery, 'first import retained a verified phone recovery copy');
@@ -230,6 +270,14 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(imported.theme, 'light');
     assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
     console.log('Android-only first import, verified prior copy, no Windows review or workspace write passed');
+
+    assert.equal(traffic.filter(t=>t.action==='decide').length,1);
+    await pc.evaluate(()=>fixture.deleteTasks(fixture.tasks.filter(t=>t.title.startsWith('Import test ')).map(t=>t.id)));
+    await waitStored(data=>data.tasks.length===3);
+    await live();
+    assert.equal(backup,1);
+    const bulkBackups=backup;
+    console.log('301 tasks imported with one decision, live bulk delete synchronized');
 
     // Divergence and selective approval only belong to an established pairing.
     await click('Tasks');
@@ -240,42 +288,33 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       && fixture.tasks.some((task) => task.title === 'Phone task'));
     await live();
     await connection(false);
-    await pc.evaluate((titles) => fixture.deleteTasks(fixture.tasks
-      .filter((t) => titles.includes(t.title)).map((t) => t.id)), deferredTitles);
-    await pc.waitForFunction(() => fixture.tasks.length === 2);
+    // Phone changes made while disconnected must wait for Windows.
+    await edit('Deferred Windows one','Offline first');
+    await edit('Deferred Windows two','Offline second');
     await connection(true);
-    const pending = await waitPlan(2);
-    assert.ok(pending.every((row) => row.kind === 'delete' && !row.pc));
-    await click('Review later', pc);
-    await click('Decide later');
-    assert.equal((await read()).tasks.length, 4);
-    assert.equal(backup, 0);
-    await click('Review sync (2)', pc);
-    const selected = pending.find((row) => row.phone.title === deferredTitles[0]);
-    const held = pending.find((row) => row.phone.title === deferredTitles[1]);
-    await pc.getByLabel('Decision for ' + selected.key).selectOption('pc');
+    const pending=await waitPlan(2);
+    assert.ok(pending.every(row=>row.source==='phone'));
+    await click('Review later',pc);
+    assert.equal(backup,bulkBackups);
+    await click('Review offline changes (2)',pc);
+    await click('Review individually',pc);
+    await pc.getByLabel('Decision for Offline first').selectOption('phone');
     await approve(pc);
-    const remaining = await waitPlan(1);
-    assert.equal(remaining[0].key, held.key);
-    assert.equal((await read()).tasks.length, 3);
-    assert.equal(await pc.evaluate(() => fixture.tasks.length), 2);
-
-    // Deferred rows must survive both storage reloads and reconnect.
+    await waitPlan(1);
     await connection(false);
-    await Promise.all([pc.reload(), phone.reload()]);
-    await pc.waitForFunction(() => window.fixture?.tasks.length === 2);
-    const phoneTitles = (await read()).tasks.map((t) => t.title).sort();
-    assert.deepEqual(phoneTitles, ['Desktop task', 'Phone task', deferredTitles[1]].sort());
+    await pc.reload();
+    await pc.waitForFunction(()=>window.fixture?.tasks.some(t=>t.title==='Offline first'));
     await connection(true);
-    const resumed = await waitPlan(1);
-    assert.equal(resumed[0].key, held.key);
-    assert.equal(backup, 1);
-    await phone.locator('dialog[data-sync-review] select').selectOption('pc');
-    await approve(phone);
+    await waitPlan(1);
+    await click('Keep PC data',pc);
+    await click('Apply changes',pc);
     await live();
-    assert.equal(backup, 2);
-    assert.deepEqual((await read()).tasks.map((t) => t.title).sort(), ['Desktop task', 'Phone task']);
-    console.log('Post-import defer, partial Windows approval, reopen and Android approval passed');
+    assert.equal(backup,bulkBackups+2);
+    assert.deepEqual((await read()).tasks.map(t=>t.title).sort(),['Deferred Windows two','Desktop task','Offline first','Phone task']);
+    await pc.evaluate(()=>fixture.deleteTasks(fixture.tasks.filter(t=>['Offline first','Deferred Windows two'].includes(t.title)).map(t=>t.id)));
+    await waitStored(data=>data.tasks.length===2);
+    await live();
+    console.log('PC-only offline review, partial decision, restart and live deletion passed');
     const id = (await read()).tasks.find((t) => t.title === 'Phone task').id;
     // Measure an uninterrupted idle window, separately from reconnect traffic.
     // A scheduler stall on the test host must still expire the real session.
@@ -295,9 +334,47 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       idle.length,
       idle.reduce((sum, t) => sum + t.size, 0),
     );
+    await click('Focus');
+    await click('Start focus');
+    await pc.waitForFunction(()=>fixture.focusTimer.running);
+    await phone.getByText('Shared with Desktop',{exact:true}).waitFor();
+    await pc.waitForFunction(()=>fixture.focusTimer.elapsedSeconds>=2);
+    await click('Pause');
+    await pc.waitForFunction(()=>!fixture.focusTimer.running);
+    await phone.getByRole('button',{name:'Resume',exact:true}).waitFor();
+    await pc.evaluate(()=>fixture.toggleFocusRunning());
+    await phone.getByRole('button',{name:'Pause',exact:true}).waitFor();
+    await connection(false);
+    await phone.getByText('Disconnected from Desktop',{exact:true}).waitFor();
+    assert.equal(await pc.evaluate(()=>fixture.focusTimer.running),true);
+    await connection(true);
+    await phone.getByText('Shared with Desktop',{exact:true}).waitFor();
+    await click('Take a break');
+    await pc.waitForFunction(()=>fixture.focusTimer.phase==='break');
+    await click('End break');
+    await pc.waitForFunction(()=>fixture.focusTimer.phase==='focus'&&!fixture.focusTimer.running);
+    await click('Resume');
+    await pc.waitForFunction(()=>fixture.focusTimer.running);
+    await phone.getByRole('button',{name:'Pause',exact:true}).waitFor();
+    await click('Finish & save');
+    await pc.waitForFunction(()=>fixture.focusHistory.length===1);
+    await waitStored(data=>data.logs.length===1);
+    assert.equal((await read()).timer,null);
+    assert.equal((await read()).logs[0].id,await pc.evaluate(()=>fixture.focusHistory[0].id));
+    await pc.evaluate(()=>fixture.resetFocusTimer());
+    await phone.getByRole('button',{name:'Start focus'}).waitFor();
+    await pc.evaluate(()=>fixture.toggleFocusRunning());
+    await click('Pause');
+    await pc.waitForFunction(()=>!fixture.focusTimer.running);
+    phone.once('dialog',d=>d.accept());
+    await click('Discard session');
+    await pc.waitForFunction(()=>!fixture.focusTimer.startedAtMs);
+    await live();
+    await click('Tasks');
+    console.log('Shared timer in both directions, break, pause, finish once and discard passed');
     const initialBackups = backup;
     await pc.evaluate((id) => fixture.updateTask(id, { title: 'Live Windows' }), id);
-    await phone.getByText('Live Windows', { exact: true }).first().waitFor();
+    await phone.locator('main:not([hidden])').getByText('Live Windows', { exact: true }).first().waitFor();
     await live();
     await edit('Live Windows', 'Phone task');
     await pc.waitForFunction(
@@ -311,19 +388,14 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     await connection(true);
     const [conflict] = await waitPlan(1);
     assert.equal(conflict.kind, 'conflict');
-    await pc.getByLabel('Decision for ' + conflict.key).selectOption('pc');
-    await approve(pc);
+    await click('Keep PC data',pc);
+    await click('Apply changes',pc);
     await live();
     assert.ok((await read()).tasks.some((t) => t.title === 'Windows edit'));
     await pc.evaluate((id) => fixture.deleteTasks([id]), id);
-    const [deletion] = await waitPlan(1);
-    assert.equal(deletion.pc, null);
-    await phone.waitForTimeout(1200);
-    assert.equal((await read()).tasks.length, 2);
-    await phone.locator('dialog[data-sync-review] select').selectOption('pc');
-    await approve(phone);
+    await waitStored(data=>data.tasks.length===1);
     await live();
-    assert.equal((await read()).tasks.length, 1);
+    assert.equal(await phone.locator('dialog[data-sync-review]').count(),0);
     await pc.reload();
     await phone.reload();
     await live();
@@ -356,8 +428,8 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     const [attachment] = await waitPlan(1);
     assert.ok(attachment.key.startsWith('notes/'));
     assert.equal((await sql({ action: 'load_snapshot' })).data.notes.length, 0);
-    await pc.getByLabel('Decision for ' + attachment.key).selectOption('phone');
-    await approve(pc);
+    await click('Accept phone changes',pc);
+    await click('Apply changes',pc);
     await live();
     const firstFile = (await sql({ action: 'load_snapshot' })).data.notes[0].phoneAssets[0].file;
     assert.deepEqual(Buffer.from(firstFile.split(',')[1], 'base64'), bytes);

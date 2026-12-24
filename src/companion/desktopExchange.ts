@@ -1,3 +1,4 @@
+import {FocusBridge,type FocusHost} from './sharedFocus';
 import { assetIds, compactAssets, expandAssets } from './assets';
 import { Coordinator, type Journal, type Boundary } from './coordinator';
 import { canonical, index } from './reconciliation';
@@ -15,6 +16,7 @@ interface Incoming {
   progress?: { ageMs: number; idleMs: number; download: boolean } | null;
 }
 interface Host {
+  focus?: FocusHost;
   snapshot: WorkspaceSnapshot;
   revision?: number;
   commit?: (w: WorkspaceSnapshot, update: object, valid: () => void) => Promise<void>;
@@ -42,6 +44,7 @@ export async function durableRecords(host: () => Host, expected?: string) {
 }
 
 const native = <T>(action: string, events?: object) => invoke<T>('local_companion', { action, events });
+let focusBridge = new FocusBridge();
 let active: Session | undefined;
 let running = false;
 let paused = typeof localStorage !== 'undefined' && localStorage.getItem('studyflow-lan-paused') === '1';
@@ -213,6 +216,7 @@ export async function serveWorkspace(host: () => Host) {
         if (stamp !== epoch || (journal.state.phone && journal.state.phone !== q.phone))
           throw Error('Pairing changed.');
         active?.interrupt();
+        focusBridge = new FocusBridge();
         active = new Session(peer, journal.pc, q, Date.now());
         coordinator = new Coordinator(journal, true);
         replyGeneration = undefined;
@@ -247,6 +251,14 @@ export async function serveWorkspace(host: () => Host) {
           result = { ...result, raw: await compactAssets(result.raw, known) };
         }
         const journal = owner.journal;
+        // Run control only inside the authenticated, ordered exchange. A
+        // detached, stale or retransmitted poll cannot act on the next timer.
+        if (host().focus && journal.state.baseline && result.action!=='error') {
+          io.assertActive();
+          const control=current.action==='poll' ? current.control : undefined;
+          const focus=focusBridge.handle(()=>host().focus!,control);
+          result={...result,focus};
+        }
         return { result, pcRev: journal.pcRev, baseline: journal.state.baseline ?? null };
       });
       if (stamp !== epoch) throw Error('Interrupted.');

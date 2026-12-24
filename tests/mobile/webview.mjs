@@ -142,45 +142,15 @@ async function expectReceipt(phone,before){
   }
 }
 
-// The disposable profile is seeded by the caller. Require the expected
-// selection and an explicit final confirmation for every reviewed transfer.
-export async function confirmReview(phone,side,initial=false){
-  if(initial){
+// One Android consent. Any later review belongs exclusively to Windows.
+export async function confirmImport(phone){
     const sheet="document.querySelector('dialog[data-sync-review][open]')";
-    await phone.wait(`${sheet}?.getAttribute('aria-label')==='Import from Windows'`,'first Windows import summary');
-    await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText==='Back up and import'`,'verified recovery copy and import button');
+    await phone.wait(`${sheet}?.querySelector('h2')?.innerText==='Import StudyFlow Database'`,'first Windows import summary');
+    await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText==='Pair & import'`,'verified recovery copy and import button');
     if(await phone.run(`!!${sheet}?.querySelector('select')`))throw Error('First import must not offer per-record merge choices');
-    const label='Back up and import';
+    const label='Pair & import';
     const before=await receiptState(phone);
     await phone.click(label);
     await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'first import committed');
     await expectReceipt(phone,before);
-    return;
-  }
-  await phone.wait("document.querySelector('dialog[data-sync-review][open] select')!==null",'review');
-  await phone.wait("(()=>{const rows=[...document.querySelectorAll('dialog[data-sync-review][open] select')];return rows.length>0 && rows.every(s=>!s.disabled)})()",'review decisions enabled');
-  const selected=await phone.run(`(()=>{
-    const sheet=document.querySelector('dialog[data-sync-review]');
-    const choices=[...sheet.querySelectorAll('select')];
-    const side=${JSON.stringify(side??'')};
-    if(!choices.length||choices.some(c=>c.value||c.disabled||
-      (side?![...c.options].some(o=>o.value===side):c.options.length!==2)))return false;
-    for(const c of choices){
-      c.value=side||c.options[1].value;
-      c.dispatchEvent(new Event('change',{bubbles:true}));
-    }
-    return true;
-  })()`);
-  if(!selected){
-    const states=await phone.run("Array.from(document.querySelectorAll('dialog[data-sync-review] select'),s=>({disabled:s.disabled,options:Array.from(s.options,o=>o.value)}))");
-    throw Error('Unexpected review options in synthetic workspace '+JSON.stringify(states));
-  }
-  await phone.click('Review selection');
-  const before=await receiptState(phone);
-  await phone.click('Confirm and apply');
-  await phone.wait("!document.querySelector('dialog[data-sync-review][open]')",'review dismissed after commit');
-  if(!await phone.run("document.body.innerText.includes('Windows companion')")){
-    await phone.click('More');await phone.click('Settings');
-  }
-  await expectReceipt(phone,before);
 }

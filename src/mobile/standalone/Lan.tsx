@@ -117,7 +117,7 @@ export function Lan(){
   }
   return <section>
     <h2>Windows companion</h2>
-    <p>Use the same Wi-Fi or hotspot. First import your workspace from Windows. After that, compatible updates sync both ways. Settings, credentials and Pip conversations stay on each device.</p>
+    <p>Use the same Wi-Fi or hotspot. First import your workspace from Windows. Then study records and the Focus timer sync live. Review offline changes on Windows. Settings, credentials and Pip conversations stay on each device.</p>
     {device?.pc ? <>
       <strong>{device.pc}</strong>
       {device.confirm && <p>Waiting for Windows to allow this phone.</p>}
