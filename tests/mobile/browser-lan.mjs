@@ -4,7 +4,8 @@ import readPhone from './perf/read-phone.cjs';
 // invokes the disposable loopback fixture instead of Android's Keystore.
 import assert from 'node:assert/strict';
 import {reviews} from '../../src/companion/desktopExchange.ts';
-export async function browserLan(send,pairId,host,edit){
+export async function browserLan(send,confirm,approve,host,edit){
+  let pairId;
   const {chromium}=await import(process.env.PLAYWRIGHT_CORE||'playwright-core');
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
   try{
@@ -31,7 +32,7 @@ export async function browserLan(send,pairId,host,edit){
         }
         return result;
       }
-      if(action==='status')return {pc:'Synthetic PC',pin:'test-pin',pairId};
+      if(action==='status')return {pc:'Synthetic PC',pin:'test-pin',pairId,confirm:pairId?undefined:confirm};
       if(!['put','get','ping'].includes(action))throw Error('Unexpected bridge request');
       return send(action,fields);
     });
@@ -52,23 +53,41 @@ export async function browserLan(send,pairId,host,edit){
     }
     await page.goto('http://127.0.0.1:'+(process.env.QA_PORT||4180)+'/');
     await firstLaunch(page);
+    await page.getByRole('button',{name:'Home',exact:true}).first().click();
+    await page.getByRole('button',{name:'Settings',exact:true}).first().click();
+    await page.getByRole('button',{name:'Sync & pairing',exact:true}).click();
+    const digits=page.locator('[data-pairing-code]');
+    await digits.waitFor();
+    assert.ok(await digits.textContent()===confirm,'Phone must show the pending Windows code');
+    assert.equal(await page.locator('dialog[data-sync-review][open]').count(),0);
+    pairId=await approve();
+    await digits.waitFor({state:'hidden'});
+
+
     if(process.env.TRACE_SYNC)reviews.subscribe(()=>console.log(Math.floor(performance.now()),reviews.read().state,reviews.read().message));
     const sheet=page.locator('dialog[data-sync-review]');
     await sheet.waitFor();
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
-    const plan=reviews.read().plan;
-    assert.equal(plan.rows.length,1);
-    await sheet.getByText('Decide later').click();
+    const before=structuredClone(host().snapshot),revision=host().revision;
+    assert.equal(await sheet.getAttribute('aria-label'),'Import from Windows');
+    assert.equal(reviews.read().plan,undefined,'Windows offers no review on first import');
+    await sheet.getByRole('button',{name:'Not now',exact:true}).click();
     await page.waitForTimeout(1100);
     assert.equal(await sheet.isVisible(),false);
-    reviews.approve(plan,{[plan.rows[0].id]:'pc'});
+    assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks.length),0);
+    assert.deepEqual(host().snapshot,before);
+    await page.getByRole('button',{name:'Import from Windows',exact:true}).click();
+    await sheet.getByRole('button',{name:'Back up and import',exact:true}).click();
     await until(async()=> (await window.readPhone('sync-v2')).baseline&&!(await window.readPhone('sync-v2')).receipt);
+    assert.deepEqual(host().snapshot,before);
+    assert.equal(host().revision,revision);
     assert.equal(await page.evaluate(async()=> (await window.readPhone('data')).tasks[0]?.title),'Rust fixture');
     const start=performance.now();
     edit();
     await until(async()=> (await window.readPhone('data')).tasks.some(t=>t.title==='Windows edit'));
     const elapsed=Math.round(performance.now()-start);
     await until(async()=>!(await window.readPhone('sync-v2')).receipt);
+    await page.getByRole('button',{name:'Tasks',exact:true}).first().click();
     await page.getByRole('button',{name:'Add task',exact:true}).first().click();
     await page.locator('main:not([hidden]) input').first().fill('From Android');
     hold=true;
@@ -90,8 +109,9 @@ export async function browserLan(send,pairId,host,edit){
     assert.equal(host().snapshot.tasks.length,2);
     const click=name=>page.getByRole('button',{name,exact:true}).first().click();
     async function settings(){
-      await click('More');
+      await click('Home');
       await click('Settings');
+      await click('Sync & pairing');
     }
     await settings();
     await click('Pause live sync');
@@ -106,14 +126,10 @@ export async function browserLan(send,pairId,host,edit){
     const titles=()=>page.evaluate(async()=> (await window.readPhone('data')).tasks.map(t=>t.title).sort());
     assert.deepEqual(await titles(),['From Android','Windows edit']);
     await click('Resume live sync');
-    await sheet.waitFor();
-    assert.deepEqual(await titles(),['From Android','Windows edit']);
-    await sheet.locator('select').selectOption('pc');
-    await click('Review selection');
-    await click('Confirm and apply');
     await until(async()=> (await window.readPhone('data')).tasks.some(t=>t.title==='Changed while paused'));
     assert.deepEqual(await titles(),['Changed while paused','From Android']);
-    console.log('Pause persisted across reload, blocked traffic and required approval on resume');
-    console.log('Chromium IndexedDB, deferred phone review, Windows approval, live edit and reload passed (ms)',elapsed,outgoing);
+    assert.equal(await sheet.isVisible(),false);
+    console.log('Pause persisted across reload, blocked traffic and synced a safe edit on resume');
+    console.log('Chromium IndexedDB, deferred Android-only first import, live edit and reload passed (ms)',elapsed,outgoing);
   }finally{await browser.close()}
 }

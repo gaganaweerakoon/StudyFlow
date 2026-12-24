@@ -1,0 +1,282 @@
+/* Use the original illustrated banner across the standalone routes. */
+.phone {
+  --sf-max: 1040px;
+}
+.phone[data-theme='light'] {
+  background: #f1f3f9;
+}
+.phone .top.phone-banner {
+  min-height: 60px;
+  gap: 4px;
+  margin-block: 9px 3px;
+  width: calc(100% - 24px);
+  padding: 5px 78px 5px 16px;
+  flex: none;
+}
+.phone .top.phone-banner[data-surface='Today'] {
+  max-width: calc(var(--sf-max) - 48px);
+}
+.phone .top.phone-banner:is([data-surface='Tasks'],[data-surface='Exams']) {
+  max-width: 712px;
+}
+.phone .top.phone-banner :is(h1, strong) {
+  margin: 0;
+  font-size: 1.26em;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+  font-weight: 730;
+}
+.phone .top.phone-banner .phone-back {
+  min-width: 40px;
+  padding: 0;
+  min-height: 42px;
+}
+.phone .top.phone-banner .sf-icon {
+  width: 38px;
+  min-width: 38px;
+  height: 42px;
+}
+.phone .top.phone-banner .phone-banner-decoration {
+  width: 76px;
+}
+.phone .top.phone-banner .phone-banner-tile {
+  width: 38px;
+  height: 38px;
+}
+.phone .top.phone-banner .task-create {
+  border-radius: 11px;
+  min-height: 38px;
+  font-size: 0.92em;
+  padding: 6px 12px;
+  flex-wrap: nowrap;
+}
+.phone .sf-task .sf-edit svg.task-flag {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  display: inline-block;
+  margin: 0 0.35em 0 0;
+}
+.phone main:is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .content {
+  padding: 10px 12px 0;
+  max-width: calc(42rem + 24px);
+}
+.phone main:is([data-page='Task'],[data-page='Exam'],[data-page='Record']) form {
+  gap: 10px;
+}
+.phone .edit-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  border: 1px solid
+    color-mix(in srgb, var(--border-strong) 68%, var(--bg-surface));
+  padding: 14px;
+  box-shadow:
+    0 2px 4px #18274c08,
+    0 5px 15px #18274c07;
+}
+.phone .edit-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 1.04em;
+  letter-spacing: -0.025em;
+  font-family: inherit;
+  font-weight: 700;
+}
+.phone .edit-panel h2 svg {
+  width: 18px;
+  height: 18px;
+  color: var(--ink);
+}
+.phone .edit-panel :is(label, legend) {
+  font-size: var(--field-label);
+  font-weight: 620;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.phone .edit-panel label small {
+  display: inline;
+  font-size: 0.9em;
+  font-weight: 450;
+}
+.phone
+  .edit-panel
+  label
+  :is(input:not([type='checkbox']), textarea, button.sf-picker) {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  margin-top: 5px;
+  font-size: var(--field-value);
+  font-weight: 450;
+  line-height: 1.3;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+.phone .edit-panel label textarea {
+  display: block;
+  min-height: 4.75em;
+  resize: vertical;
+}
+.phone .edit-panel input::-webkit-date-and-time-value {
+  text-align: start;
+}
+.phone .edit-panel :is(input, textarea, button):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.phone .edit-panel .priority-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--bg-surface-subtle);
+  margin-top: 5px;
+}
+.phone .edit-panel .priority-options button {
+  padding: 4px;
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 0.92em;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-weight: 550;
+  gap: 6px;
+}
+.phone .edit-panel .priority-options button svg {
+  height: 1em;
+  width: 1em;
+}
+.phone .edit-panel .priority-options button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  font-weight: 650;
+  box-shadow: 0 1px 4px #17193416;
+}
+.priority-options [data-level='Low'] svg {
+  color: #139373;
+}
+.priority-options [data-level='Normal'] svg {
+  color: var(--primary);
+}
+.priority-options [data-level='High'] svg {
+  color: #ce4726;
+}
+.edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 11px;
+  align-items: end;
+}
+.phone .edit-grid label.edit-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  color: var(--text-primary);
+  font-weight: 550;
+}
+.phone .edit-grid label.edit-check input {
+  min-width: 20px;
+  min-height: 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+}
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 9px 0 calc(10px + env(safe-area-inset-bottom));
+  background: var(--bg-canvas);
+}
+.phone[data-theme='light'] :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
+  background: #f1f3f9;
+}
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save button {
+  border-radius: 12px;
+  min-height: 45px;
+}
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save .danger {
+  width: auto;
+  padding-inline: 14px;
+  flex: none;
+}
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save .primary {
+  flex: 1;
+}
+@media (max-width: 600px) {
+  .phone .top.phone-banner {
+    margin-block: 6px 0;
+    min-height: 56px;
+    padding-right: 68px;
+    gap: 2px;
+  }
+  .phone .top.phone-banner .phone-banner-decoration {
+    width: 66px;
+  }
+  .phone .top.phone-banner .phone-banner-tile {
+    width: 35px;
+    height: 35px;
+    border-radius: 11px;
+  }
+  .phone .top.phone-banner .phone-banner-sparkles {
+    width: 58px;
+  }
+  .phone .top.phone-banner[data-surface='Today'] .sf-icon {
+    width: 36px;
+    min-width: 36px;
+  }
+  .phone .edit-panel {
+    padding: 12px;
+    gap: 10px;
+  }
+}
+@media (max-width: 374px) {
+  .phone .top.phone-banner[data-surface='Today'] .sf-alert {
+    display: none;
+  }
+  .phone .top.phone-banner {
+    padding-inline-start: 12px;
+  }
+  .phone .top.phone-banner .task-create {
+    padding-inline: 7px;
+    font-size: 0.85em;
+  }
+  .phone .top.phone-banner :is(h1, strong) {
+    font-size: 1.12em;
+  }
+}
+@media (max-width: 359px) {
+  .edit-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.phone[data-large='true'] .edit-grid {
+  grid-template-columns: 1fr;
+}
+.phone[data-large='true'] .phone-banner {
+  flex-wrap: wrap;
+}
+.phone[data-large='true'] .phone-banner-title {
+  min-width: 5em;
+}
+@media (max-height: 440px) {
+  .phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
+    position: static;
+  }
+}

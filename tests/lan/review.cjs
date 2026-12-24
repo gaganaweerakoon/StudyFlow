@@ -29,7 +29,7 @@ const {chromium}=require(process.env.PIP_DRIVER||'playwright');
     }
     createRoot(document.getElementById('root')).render(<ReviewSurface/>);
     window.testReview=async()=>{
-      session=(await send('hello',{capabilities:['review','receipts','tombstones']})).session;
+      session=(await send('hello',{history:true,capabilities:['review','receipts','tombstones']})).session;
       const phone=empty();
       phone.tasks=[{...freshTask('සිංහල'),id:'x'},{...freshTask('Second'),id:'y'}];
       return send('snapshot',{raw:await encodeRecords(pick(phone)),deleted:[]});

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { reviews } from './desktopExchange';
 import type { Choices, Plan, Row } from './protocol';
+import { FirstSyncSummary, firstSyncAdditions } from './FirstSyncSummary';
 
 const labels = { pc: 'Keep Windows', phone: 'Keep phone', both: 'Keep both', merge: 'Merge fields' };
 const direction = (r: Row) =>
@@ -70,6 +71,8 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
   );
   const [selected, setSelected] = useState<Choices>({});
   const [filter, setFilter] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
+  const first = !showDetails && Object.keys(firstSyncAdditions(plan).choices).length > 0;
   const [summary, setSummary] = useState(false);
   const [error, setError] = useState('');
   const [names, setNames] = useState({ phone: 'Phone', pc: 'Windows' });
@@ -110,9 +113,13 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
       <section
         role="dialog"
         aria-modal="true"
-        aria-label="Review workspace changes"
-        className="sync-modal flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 rounded-2xl p-5 text-sm shadow-xl"
+        aria-label={first ? "Import study data" : "Review workspace changes"}
+        className={`sync-modal flex max-h-[90vh] w-full ${first ? "max-w-lg" : "max-w-3xl"} flex-col gap-3 rounded-2xl p-5 text-sm shadow-xl`}
       >
+        {first ? <FirstSyncSummary plan={plan} busy={deciding} error={error} defer={defer}
+          details={()=>setShowDetails(true)} apply={choices=>{
+            try { reviews.approve(plan,choices); } catch(e) { setError(String(e)); }
+          }}/> : <>
         <h2 className="text-lg font-semibold">
           {summary ? 'Confirm selected changes' : 'Review workspace changes'}
         </h2>
@@ -213,6 +220,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
             {deciding ? 'Preparing…' : summary ? 'Approve selected changes' : 'Review selection'}
           </button>
         </div>
+      </>}
       </section>
     </div>
   );

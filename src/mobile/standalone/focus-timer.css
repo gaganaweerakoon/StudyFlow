@@ -1,0 +1,430 @@
+.phone main[data-page='Focus'] .content {
+  height: 100%;
+  padding: 8px 12px 10px;
+  container-name: focus-page;
+  container-type: size;
+}
+.phone .ft {
+  --space: clamp(7px, 1.65cqh, 14px);
+  --row: clamp(41px, 7.5cqh, 52px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 96px;
+  gap: var(--space);
+  height: 100%;
+  min-height: 352px;
+}
+.phone .ft .ft-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows:
+    clamp(40px, 8cqh, 56px) minmax(0, 1fr) 44px var(--row)
+    calc(2 * var(--row) + 1px);
+  gap: var(--space);
+  padding: var(--space) 15px 0;
+}
+.ft-face {
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.ft-dial {
+  display: grid;
+  place-items: center;
+  grid-template-rows: 1fr 3.6em 1fr;
+  position: relative;
+  width: min(100cqh, 96cqw, 288px);
+  aspect-ratio: 1;
+  font-variant-numeric: tabular-nums;
+  font-size: min(8.5cqh, 8cqw, 24px);
+}
+.ft-dial > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--primary);
+}
+.ft[data-mode='break'] .ft-dial > svg {
+  color: #188775;
+}
+.ft[data-mode='paused'] .ft-dial > svg {
+  color: #938bb9;
+}
+.ft-dial span {
+  align-self: start;
+  font-size: clamp(11px, 0.65em, 15px);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ft-dial span:first-of-type {
+  align-self: end;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: clamp(10px, 0.6em, 13px);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.ft-dial strong {
+  letter-spacing: -0.055em;
+  line-height: 1;
+  font-weight: 680;
+}
+.ft-presets,
+.phone .ft [role='tablist'] {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: stretch;
+  gap: 4px;
+  background: var(--bg-surface-subtle);
+  border-radius: 11px;
+  padding: 3px;
+}
+.phone .ft .ft-presets button,
+.phone .ft [role='tab'] {
+  font-size: 0.9em;
+  height: 36px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  gap: 0;
+}
+.phone .ft .ft-presets button[aria-pressed='true'],
+.phone .ft [role='tab'][data-state='active'] {
+  background: var(--bg-surface);
+  box-shadow: 0 1px 4px #18244a20;
+  color: var(--ink);
+  font-weight: 720;
+}
+.ft-fields {
+  display: grid;
+  grid-template-columns: 1fr minmax(80px, 26%);
+  gap: 10px;
+}
+.phone .ft label {
+  font-size: var(--field-label);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.phone .ft label :is(input, button.sf-picker) {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: var(--field-value);
+  font-weight: 450;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  line-height: 1.3;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.phone .ft [role='tablist'] {
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  height: auto;
+}
+.phone .ft button.ft-item {
+  justify-content: start;
+  width: 100%;
+  height: auto;
+  min-height: 54px;
+  text-align: left;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  gap: 10px;
+  font-weight: 640;
+}
+.ft-item i {
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+.ft-item span {
+  flex: 1 1 0%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.phone .ft-item small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.87em;
+  font-weight: 470;
+  margin-top: 4px;
+}
+.ft-item svg {
+  color: var(--ink);
+  margin-right: 6px;
+}
+.phone .ft label.ft-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  justify-content: center;
+  min-height: 40px;
+}
+.phone .ft .ft-check [role='checkbox'] {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+.phone .ft .ft-check [data-state='checked'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.phone .ft .ft-main button.sf-solid,
+.phone .ft .ft-main button.ft-outline {
+  height: 100%;
+  font-size: 1em;
+  padding-inline: 6px;
+}
+.phone .ft .ft-main button.ft-outline {
+  color: var(--ink);
+  background: var(--tint);
+}
+.ft-controls {
+  display: flex;
+  gap: 8px;
+}
+.phone .ft .ft-controls button {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.ft-running {
+  text-align: center;
+  align-self: center;
+}
+.ft-running strong,
+.ft-running p,
+.ft-tools small,
+.phone .ft-item small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ft-running strong {
+  display: block;
+  font-size: 0.98em;
+}
+.phone .ft h2.ft-title {
+  align-self: center;
+  text-align: center;
+  font-size: clamp(1.15em, 3.2cqh, 1.4em);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ft-dial .ft-display {
+  color: var(--ink);
+}
+.phone .ft .ft-main button.ft-switch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: transparent;
+}
+.phone .ft .ft-switch:active {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+}
+
+.phone .ft-running p,
+.ft-tools small,
+.ft-today span {
+  font-size: 0.88em;
+  color: var(--text-secondary);
+}
+.ft-tools {
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+.phone .ft .ft-tools > button {
+  height: var(--row);
+  gap: 10px;
+  font-weight: 600;
+}
+.ft-tools small {
+  margin-left: auto;
+  flex: 1 1 0%;
+  text-align: right;
+  font-weight: 450;
+}
+.ft-tools svg:first-child,
+.ft-today svg {
+  color: var(--ink);
+}
+.ft-tools > button svg:last-child {
+  color: var(--text-muted);
+}
+.phone .ft .ft-tools > button + button {
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+.ft-end {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 1fr);
+  gap: 8px;
+  height: 40px;
+}
+.phone .ft .ft-end button.ft-discard {
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  height: 100%;
+  border-radius: 10px;
+}
+.phone .ft .ft-end svg {
+  width: 18px;
+  height: 18px;
+}
+.phone .ft .ft-today {
+  padding: 5px 15px 12px;
+  gap: 0;
+  justify-content: space-between;
+}
+.phone .ft .ft-today button:first-child {
+  font-weight: 700;
+  font-size: 1em;
+}
+.phone .ft .ft-today button:last-child {
+  color: var(--ink);
+}
+.phone .ft .ft-sheet [data-slot='tabs'] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+}
+.phone .ft .ft-sheet [role='tabpanel'] {
+  max-height: 55dvh;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.phone .ft .ft-sheet [role='tabpanel'] p {
+  padding: 14px 0;
+}
+.phone .ft .ft-sheet .sf-line button {
+  color: var(--ink);
+}
+.phone .ft .ft-sheet h2 {
+  font-size: 1.1em;
+}
+@container focus-page (height < 515px) {
+  .phone .ft {
+    grid-template-rows: minmax(0, 1fr) 70px;
+    --space: 6px;
+  }
+  .phone .ft .ft-today {
+    padding: 0 12px 6px;
+  }
+  .phone .ft .ft-main {
+    padding-inline: 10px;
+  }
+}
+@container focus-page (height < 525px) and (width < 500px) {
+  .phone .ft .ft-main {
+    grid-template-rows: 30px minmax(0, 1fr) 44px var(--row) calc(
+        2 * var(--row) + 1px
+      );
+  }
+  .phone .ft h2.ft-title {
+    -webkit-line-clamp: 1;
+    font-size: 1.16em;
+  }
+}
+@container focus-page (height < 407px) and (width < 500px) {
+  .phone .ft {
+    grid-template-rows: 1fr;
+  }
+  .phone .ft .ft-today {
+    display: none;
+  }
+}
+@container focus-page (width < 345px) {
+  .phone .ft .ft-main {
+    padding-inline: 9px;
+  }
+  .phone .ft .ft-main button,
+  .phone .ft .ft-today button {
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+.phone .ft .ft-main .ft-controls button {
+  flex: 1 1 0%;
+  width: 0;
+}
+.ft-dial {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ft-options {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 5px;
+}
+.phone .ft .ft-options button[data-slot='button'] {
+  color: var(--ink);
+}
+@container focus-page (width >= 500px) and (height < 445px) {
+  .phone .ft {
+    min-height: 184px;
+    grid-template-rows: 1fr 42px;
+  }
+  .phone .ft .ft-main {
+    grid-template-columns: minmax(0, 1fr) minmax(262px, 1.3fr);
+
+    align-content: center;
+    padding: 0 10px;
+    grid-template-rows: 30px 40px 38px 80px;
+    gap: 4px;
+  }
+  .phone .ft h2.ft-title {
+    grid-column: 2;
+    font-size: 1.1em;
+    -webkit-line-clamp: 1;
+  }
+  .ft-face {
+    grid-column: 1;
+    grid-row: 1 / 5;
+  }
+  .phone .ft .ft-today {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 10px;
+  }
+  .ft-today [role='progressbar'] {
+    display: none;
+  }
+  .ft-today .sf-line {
+    gap: 12px;
+  }
+}
+@container focus-page (width >= 500px) and (height < 252px) {
+  .phone .ft .ft-main {
+    grid-template-rows: 24px 38px 36px 76px;
+    gap: 3px;
+  }
+  .phone .ft .ft-main .ft-tools > button,
+  .phone .ft .ft-end {
+    height: 38px;
+  }
+  .phone .ft {
+    grid-template-rows: 1fr;
+  }
+  .phone .ft .ft-today {
+    display: none;
+  }
+}

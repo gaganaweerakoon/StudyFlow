@@ -16,8 +16,8 @@ export function shift(date: string, n: number) {
   d.setDate(d.getDate() + n);
   return localDate(d);
 }
-export const pretty = (day: string) =>
-  !day ? "Undated" : dateAt(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+export const pretty = (day: string, locale = 'en-US') =>
+  !day ? "Undated" : dateAt(day).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 export const clock = (ms: number) => {
   const seconds = Math.floor(Math.abs(ms) / 1000);
   return (
@@ -31,6 +31,11 @@ export const duration = (ms: number) =>
   ms < 60000
     ? Math.floor(ms / 1000) + 's'
     : Math.floor(ms / 3600000) + 'h ' + (Math.floor(ms / 60000) % 60) + 'm';
+export const subjectDesigns = [
+  'Book', 'Flasks', 'Atom', 'Graph', 'DNA', 'Globe',
+  'Code', 'Palette', 'Words', 'Chart', 'History', 'Space',
+] as const;
+export type SubjectDesign = typeof subjectDesigns[number];
 export const themes = [
   'light',
   'dark',
@@ -113,8 +118,12 @@ const message = z.object({
   decision: z.enum(['applied', 'dismissed']).optional(),
 });
 export const fonts = ['DM Sans','Plus Jakarta Sans','Lora','JetBrains Mono','Roboto Mono','Source Code Pro'] as const;
+export function profileNames(profile?: {name: string; firstName?: string; lastName?: string}) {
+  const [first, ...rest] = (profile?.name ?? '').trim().split(/\s+/);
+  return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
+}
 const preferences=z.object({
-  quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(120).default(''),field:text.max(120).default(''),email:text.max(120).default(''),
+  quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
   accent:z.union([color,z.literal('')]).default(''), smart:z.boolean().default(false),
@@ -138,7 +147,7 @@ export const schema = z
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,
     notifications: z.boolean().default(false),
-    subjects: z.array(z.object({ sync, id: key, title: key, color, topics: z.array(check) })),
+    subjects: z.array(z.object({ sync, id: key, title: key, color, illustration: z.enum(subjectDesigns).optional(), topics: z.array(check) })),
     goals: z.array(z.object({ ...base, deadline: optionalDay, milestones: z.array(check) })),
     tasks: z.array(task),
     exams: z.array(z.object({ ...base, date: day, time, room: text, grade: text })),
@@ -329,3 +338,8 @@ export function finish(data: Data, run: string, now: number, complete: boolean, 
     tasks: data.tasks.map((task) => (complete && task.id === t.task ? { ...task, done: true } : task)),
   };
 }
+
+// Desktop sessions share the phone task store but have reserved event IDs.
+export const isPlannerBlock = (row: Task) => row.id.startsWith('event:');
+export const isStudyBlock = (row: Task) =>
+  isPlannerBlock(row) && !!row.time && !/^(sleep|free time|break)$/i.test(row.title.trim());

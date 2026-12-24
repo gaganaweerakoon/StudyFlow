@@ -23,7 +23,7 @@ try{
           id:'tasks/'+i,key:'tasks/'+i,kind:'conflict',phone:{title:'පාඩම '+i},pc:null,options:['pc','phone']
         }))};
         const response={...p,pc:'workspace',pcRev:1,session:'session',capabilities:['review','receipts','tombstones'],
-          action:p.action==='hello'?'snapshot':p.action==='snapshot'?'review':'pending',plan};
+          action:p.action==='hello'?'review':'pending',plan};
         reply=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(response))));
         result={accepted:true};
       }
@@ -37,10 +37,11 @@ try{
   await page.goto('http://127.0.0.1:4179/');
   const dialog=page.locator('dialog[data-sync-review]');
   await dialog.waitFor();
-  assert.equal(await dialog.locator('select').count(),25);
+  assert.equal(await dialog.getByRole('combobox').count(),25);
   await dialog.getByText('Show more changes').click();
-  assert.equal(await dialog.locator('select').count(),50);
-  await dialog.locator('select').first().selectOption('pc');
+  assert.equal(await dialog.getByRole('combobox').count(),50);
+  await dialog.getByRole('combobox').first().click();
+    await page.getByRole('option',{name:/^Keep Windows/}).click();
   await page.setViewportSize({width:568,height:320});
   await page.evaluate(()=>window.studyFlowBack());
   await dialog.waitFor({state:'hidden'});

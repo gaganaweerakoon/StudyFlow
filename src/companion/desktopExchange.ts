@@ -104,14 +104,12 @@ export function watchWorkspace(host: () => Host) {
   const reset = () => interrupt();
   const events = ['pageshow', 'pagehide', 'offline', 'online'] as const;
   for (const event of events) window.addEventListener(event, reset);
-  document.addEventListener('visibilitychange', reset);
   const timer = setInterval(() => {
-    if (!document.hidden && !paused) void serveWorkspace(host).catch(reset);
+    if (!paused) void serveWorkspace(host).catch(reset);
   }, 100);
   return () => {
     clearInterval(timer);
     for (const event of events) window.removeEventListener(event, reset);
-    document.removeEventListener('visibilitychange', reset);
     reset();
   };
 }
@@ -216,7 +214,7 @@ export async function serveWorkspace(host: () => Host) {
           throw Error('Pairing changed.');
         active?.interrupt();
         active = new Session(peer, journal.pc, q, Date.now());
-        coordinator = new Coordinator(journal);
+        coordinator = new Coordinator(journal, true);
         replyGeneration = undefined;
         useAssets = q.capabilities.includes('assets-v1');
         localFiles = '';
@@ -253,7 +251,7 @@ export async function serveWorkspace(host: () => Host) {
       });
       if (stamp !== epoch) throw Error('Interrupted.');
       await respond(
-        useAssets ? { ...reply, capabilities: [...capabilities, 'assets-v1'] } : reply,
+        useAssets ? { ...reply, capabilities: [...reply.capabilities, 'assets-v1'] } : reply,
         q.action === 'ack',
       );
       if (fresh && stamp === epoch) replyGeneration = generation;

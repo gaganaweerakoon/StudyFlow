@@ -65,7 +65,7 @@ async function open(){
  adb('forward','tcp:9223','localabstract:webview_devtools_remote_'+adb('shell','pidof',pkg));
  const phone=await attach(9223);
  const reviewOpen=await phone.run("!!document.querySelector('dialog[data-sync-review][open]')");
- if(!reviewOpen){await phone.click('More');await phone.click('Settings')}
+ if(!reviewOpen){await phone.click('Home');await phone.click('Settings');await phone.click('Sync & pairing')}
  return phone;
 }
 const serve=setInterval(()=>void serveWorkspace(host),100);
@@ -111,28 +111,51 @@ try{
    phone=await open();
    await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'pairing');
    await phone.run("window.dispatchEvent(new CustomEvent('studyflow-scan',{detail:{code:"+JSON.stringify(invitation)+"}}))");
-   await phone.click('Confirm PC');
-   const challenge=await phone.wait("document.body.innerText.match(/matches · (\\d{6})/)?.[1]",'matching code');
+   await phone.wait("document.body.innerText.includes('Waiting for Windows to allow this phone.')",'Windows approval');
    const {candidate}=await call('status');
-   assert.ok(challenge===candidate.code,'Device identity');
-   await call('approve',challenge);
-   await confirmReview(phone);
-   assert.ok(safety,'Pre-merge safety copy');
-   assert.equal(hostData.tasks.filter(t=>t.title===title).length,1,'Exact saved phone task on PC');
+   assert.match(candidate.code,/^[0-9]{6}$/,'Internal approval is bound to the pending invitation');
+   assert.ok(await phone.run("document.querySelector('[data-pairing-code]')?.textContent")===(candidate.code),'Phone and PC confirmation digits differ');
+   const oldHost=structuredClone(hostData),oldRevision=revision;
+   await call('approve',candidate.code);
+   await confirmReview(phone,undefined,true);
+   assert.deepEqual(hostData,oldHost,'First import must not edit Windows');
+   assert.equal(revision,oldRevision,'First import must not advance the Windows workspace revision');
+   assert.equal(safety,undefined,'Only Android needs a first-import recovery copy');
+   assert.ok(await phone.run(`new Promise((ok,fail)=>{
+     const req=indexedDB.open('studyflow-standalone',1);
+     req.onerror=()=>fail(req.error);
+     req.onsuccess=()=>{
+       const db=req.result,tx=db.transaction('phone');
+       const copies=tx.objectStore('phone').getAll(IDBKeyRange.bound('copy:','copy;',true,true));
+       tx.oncomplete=()=>{db.close();ok(copies.result.some(copy=>copy.tasks.some(t=>t.title===${JSON.stringify(title)})));};
+       tx.onabort=()=>{db.close();fail(tx.error);};
+     };
+   })`),'Prior Android task survived in a recovery copy');
    await phone.shot('android-lan');
-   console.log('First merge and Android to Rust task passed');
    await phone.click('Tasks');
-   await phone.wait("document.body.innerText.includes('Rust fixture')",'Rust task');
+   await phone.wait("document.body.innerText.includes('Rust fixture')&&!document.body.innerText.includes("+JSON.stringify(title)+")",
+     'Windows task replaced the unpaired Android task');
    await phone.shot('pc-task-on-phone');
+   const postImportTitle='QAlive-'+Date.now();
+   await phone.click('Add task');
+   await phone.run(`(()=>{
+     const e=document.querySelector('main[data-page=Task]:not([hidden]) input');
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(postImportTitle)});
+     e.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);
+   await phone.click('Save task');
+   for(let attempt=0;attempt<80&&!hostData.tasks.some(t=>t.title===postImportTitle);attempt++)await sleep(250);
+   assert.equal(hostData.tasks.filter(t=>t.title===postImportTitle).length,1,'One post-import Android task reached the PC');
+   console.log('First Windows-only import, recovery and later Android-to-Rust task passed');
    phone.close();
    hostData={...hostData,tasks:hostData.tasks.map(t=>t.id==='test-pc-1'?{...t,title:'LAN change after restart'}:t)};
    revision++;
    phone=await open();
-   await confirmReview(phone,'pc');
+   await phone.wait("document.body.innerText.includes('Live')",'safe reconnect');
    await phone.click('Tasks');
    await phone.wait("document.body.innerText.includes('LAN change after restart')",'edited task');
    console.log('Rust to Android edit and Keystore restart passed');
-   await phone.click('More');await phone.click('Settings');await phone.click('Unpair both devices');
+   await phone.click('Home');await phone.click('Settings');await phone.click('Sync & pairing');await phone.click('Unpair both devices');await phone.click('Unpair');
    await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');
    assert.equal((await call('status')).phone,null);
    console.log('Phone initiated revocation passed');

@@ -1,5 +1,8 @@
+import { useDateLocale } from './dateLocale';
+import { Heading, useSettingsConfirm } from './SettingsUI';
+import { MonitorSmartphone, QrCode, Wifi, Smartphone, Monitor, ShieldCheck } from 'lucide-react';
 import { usePhone } from './shared';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 declare global {
   interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void;cancel?(id:string):void}}
@@ -38,12 +41,17 @@ export function native(action:string,fields:object={},signal?:AbortSignal):Promi
 }
 
 export function Lan(){
+  const locale = useDateLocale();
+  const [ask,confirmation]=useSettingsConfirm();
   const [device,set]=useState<Reply>();
   const [message,report]=useState('');
   const [busy,wait]=useState(false);
-  const [qr,scan]=useState('');
+  const [connecting,setConnecting]=useState(false);
+  const claiming=useRef(false);
   const bridge=window.StudyFlowLan;
   const {exchange,data,save}=usePhone();
+  const host=useRef({data,save});
+  host.current={data,save};
   useEffect(()=>{
     if(!bridge||busy)return;
     const control=new AbortController();
@@ -71,41 +79,58 @@ export function Lan(){
       }
       if(!signal.aborted)timer=window.setTimeout(refresh,2000);
     }
-    function scanned(e:Event){
+    async function scanned(e:Event){
+      if(claiming.current)return;
       const {code,error}=(e as CustomEvent).detail;
       if(!code){report(error||'Scan cancelled');return}
       try{
         const value=JSON.parse(code);
         if(typeof value.pc!=='string'||typeof value.code!=='string'||code.length>2048)throw Error();
-        scan(code);
-      }catch{report('Scan a fresh StudyFlow pairing code.')}
+      }catch{report('Scan a fresh StudyFlow pairing code.');return}
+      claiming.current=true;
+      setConnecting(true);
+      report('');
+      window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:true}));
+      try{
+        const result=await native('claim',{qr:code},signal);
+        if(result.confirm&&host.current.data.lan)host.current.save({lan:undefined});
+        set(await native('status',{},signal));
+        report(result.confirm?'Allow this phone on Windows to finish pairing.':'');
+      }catch(e){if(!signal.aborted)report(String(e))}
+      finally{
+        claiming.current=false;
+        setConnecting(false);
+        window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:false}));
+      }
     }
     window.addEventListener('studyflow-scan',scanned);
     void refresh();
     return ()=>{control.abort();clearTimeout(timer);window.removeEventListener('studyflow-scan',scanned)};
   },[bridge,busy]);
-  if(!bridge)return <p>LAN pairing requires StudyFlow for Android.</p>;
+
   async function run(action:string){
     wait(true);
     const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
     pairing(true);
     try{
-      const result=await native(action,{qr});
-      if(result.removed||(result.confirm&&data.lan))save({lan:undefined});
+      const result=await native(action);
+      if(result.removed)save({lan:undefined});
       set(await native('status'));
-      scan('');
-      report(result.removed?'Unpaired':result.confirm?'Check the code on Windows':'');
+      report(result.removed?'Unpaired':'');
     }catch(e){report(String(e))}
     finally{wait(false);pairing(false)}
   }
-  return <section>
+  return <>
+  {confirmation}
+  <section className="st-sync">
+    <div aria-hidden="true" className="st-connection"><Smartphone/><i/><Wifi/><i/><Monitor/></div>
     <h2>Windows companion</h2>
-    <p>Use the same Wi-Fi or hotspot. Settings, credentials and Pip conversations stay on each device.</p>
-    {device?.pc ? <>
-      <strong>{device.pc}</strong>
-      {device.confirm && <p>Confirm this code on your PC only if it matches · {device.confirm}</p>}
+    {!bridge ? <p>Open StudyFlow on Android to pair this phone with a Windows PC.</p> :
+    device?.pc ? <>
+      <strong><MonitorSmartphone/>{device.pc}</strong>
+      {device.confirm && <p>Waiting for Windows to allow this phone. Check that Windows shows <strong data-pairing-code>{device.confirm}</strong> before approving.</p>}
       {!device.confirm && <>
-        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
+        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString(locale):'Never'}</small>
         <p role="status">{exchange.status}</p>
         <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
         {device.pin&&device.pairId&&<button onClick={()=>{
@@ -113,13 +138,25 @@ export function Lan(){
           save({lan:{...current,paused:!data.lan?.paused}});
         }}>{data.lan?.paused?'Resume live sync':'Pause live sync'}</button>}
       </>}
-      <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
-      <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>
-    </> : qr ? <>
-      <p>Connect to {JSON.parse(qr).pc}?</p>
-      <button disabled={busy} onClick={()=>void run('claim')}>Confirm PC</button>
-      <button onClick={()=>scan('')}>Cancel</button>
-    </> : <button disabled={busy} onClick={()=>bridge.scan()}>Scan Windows QR code</button>}
+      <button disabled={busy} className="danger" onClick={async()=>{if(await ask('Unpair both devices?', 'This stops sync and removes the pairing on both devices.', 'Unpair'))void run('revoke')}}>Unpair both devices</button>
+      <button disabled={busy} onClick={async()=>{if(await ask('Forget this PC?', 'The saved key will be removed here. Disconnect the phone in Windows to revoke access.', 'Forget'))void run('forget')}}>Forget on this phone</button>
+    </> : <button className="primary" disabled={busy||connecting} onClick={()=>bridge.scan()}>
+      <QrCode/>{connecting?'Connecting…':'Scan Windows QR code'}
+    </button>}
     <p role="status">{message}</p>
   </section>
+  {!device?.pc&&<section>
+    <Heading icon={QrCode}>Pair your devices</Heading>
+    <ol className="st-steps">
+      <li>Connect both devices to the same Wi-Fi network or hotspot.</li>
+      <li>Open pairing in StudyFlow on Windows and scan the QR code with the Android app.</li>
+      <li>Compare the digits on both devices, then allow the phone on Windows.</li>
+    </ol>
+  </section>}
+  <section>
+    <Heading icon={ShieldCheck}>What syncs</Heading>
+    <p>The first import replaces study data on this phone with your Windows workspace after a recovery copy is saved. Compatible changes then sync both ways.</p>
+    <small>Settings, credentials and Pip conversations stay on each device.</small>
+  </section>
+  </>
 }

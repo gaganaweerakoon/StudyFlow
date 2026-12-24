@@ -1,4 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Search as Lens, Inbox } from 'lucide-react';
+import { Picker } from './Picker';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Check as Tick, Plus, Trash2, type LucideIcon } from 'lucide-react';
 import { id, type Data, type Check, type Task } from './model';
 
@@ -7,8 +11,8 @@ export const titles = {
   Plan: 'Planner',
   Focus: 'Focus timer',
   Study: 'Study',
-  Lab:'Study lab',
-  Find:'Search workspace',
+  Lab: 'Study lab',
+  Find: 'Search workspace',
   More: 'More',
   Tasks: 'Tasks',
   Goals: 'Goals',
@@ -44,7 +48,7 @@ interface Context {
   exchange: ReturnType<typeof import('./Exchange').useLanExchange>;
   data: Data;
   commit: (source: Data, patch: Partial<Data>, restore?: boolean) => Promise<boolean>;
-  save: (patch: Partial<Data>, restore?:boolean) => void;
+  save: (patch: Partial<Data>, restore?: boolean) => void;
   go: (page: Route, id?: string, parent?: string) => void;
   back: () => void;
   entry: Entry;
@@ -68,7 +72,7 @@ export function Link({
 }) {
   const { go } = usePhone();
   return (
-    <button className="link" onClick={() => go(to)}>
+    <Button variant="ghost" className="link" onClick={() => go(to)}>
       <span className="symbol">
         <Icon size={22} />
       </span>
@@ -77,11 +81,16 @@ export function Link({
         {hint && <small>{hint}</small>}
       </span>
       <ChevronRight size={18} />
-    </button>
+    </Button>
   );
 }
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+  return (
+    <Card className="ws-empty">
+      <Inbox size={24} />
+      {children}
+    </Card>
+  );
 }
 export function List<T>({
   items,
@@ -99,7 +108,9 @@ export function List<T>({
     <>
       {items.slice(0, limit).map(render)}
       {items.length > limit && (
-        <button onClick={() => more(limit + 30)}>{moreLabel} ({items.length - limit})</button>
+        <button onClick={() => more(limit + 30)}>
+          {moreLabel} ({items.length - limit})
+        </button>
       )}
     </>
   ) : (
@@ -111,14 +122,14 @@ export function SubjectSelect({ value, onChange }: { value: string; onChange: (i
   return (
     <label>
       Subject
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <Picker value={value} onValueChange={(picked) => onChange(picked)}>
         <option value="">General</option>
         {data.subjects.map((s) => (
           <option key={s.id} value={s.id}>
             {s.title}
           </option>
         ))}
-      </select>
+      </Picker>
     </label>
   );
 }
@@ -136,20 +147,39 @@ export function Editor({
   submit,
   remove,
   label = 'Save',
+  changed,
+  disabled,
 }: {
   children: ReactNode;
   submit: () => void;
   remove?: () => void;
   label?: string;
+  changed?: boolean;
+  disabled?: boolean;
 }) {
-  const { back } = usePhone();
-  const [dirty, set] = useState(false);
+  const { back, entry } = usePhone();
+  const [interacted, set] = useState(false);
+  const dirty = changed ?? interacted;
   useEffect(() => {
     if (!dirty) return;
     const guard = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const deleteButton = remove && (
+    <button
+      type="button"
+      className="danger"
+      onClick={(event) => {
+        event.stopPropagation();
+        confirmation.current?.showModal();
+      }}
+    >
+      <Trash2 size={18} />
+      Delete
+    </button>
+  );
   return (
     <form
       className="editor"
@@ -160,29 +190,54 @@ export function Editor({
       onChange={() => set(true)}
       onSubmit={(e) => {
         e.preventDefault();
+        if (disabled) return;
         submit();
         back();
       }}
     >
-      {children}
-      {remove && (
-        <button
-          type="button"
-          className="danger"
-          onClick={() => {
-            if (confirm('Delete this item? This cannot be undone.')) {
-              remove();
-              back();
-            }
-          }}
-        >
-          <Trash2 size={18} />
-          Delete
-        </button>
-      )}
+      {entry.page === 'Task' || entry.page === 'Exam' || entry.page === 'Record' ? children : <Card className="ws-form">{children}</Card>}
       <div className="save">
-        <button className="primary">{label}</button>
+        {deleteButton}
+        {entry.page === 'Task' ? (
+          <button className="primary">{label}</button>
+        ) : (
+          <Button type="submit" disabled={disabled} className="primary">
+            <Tick />
+            {label}
+          </Button>
+        )}
       </div>
+      {remove && (
+        <dialog
+          className="editor-confirm"
+          ref={confirmation}
+          aria-label="Confirm deletion"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2>{entry.page === 'Subject' ? 'Delete subject?' : entry.page === 'Goal' ? 'Delete goal?' : entry.page === 'Exam' ? 'Delete exam?'  : entry.page === 'Record' ? 'Delete session?' : 'Delete this item?'}</h2>
+          <p>
+            {entry.page === 'Subject'
+              ? 'The subject and its syllabus will be deleted. Linked items will be kept without a subject.'
+              : entry.page === 'Goal'
+                ? 'The goal and its milestones will be deleted. Linked tasks will be kept.'
+                : entry.page === 'Exam' ? 'This removes the exam and its result from your planner. Subject tasks will be kept.' : 'This cannot be undone.'}
+          </p>
+          <div>
+            <button type="button" onClick={() => confirmation.current?.close()}>Cancel</button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                confirmation.current?.close();
+                remove();
+                back();
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </dialog>
+      )}
     </form>
   );
 }
@@ -196,56 +251,103 @@ export function Checklist({
   change: (rows: Check[]) => void;
 }) {
   const [text, set] = useState('');
+  const [query, search] = useState('');
+  const [editing, edit] = useState('');
+  const matches = rows.filter((r) =>
+    [r.title, r.unit, r.chapter].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  function add() {
+    if (!text.trim()) return;
+    change([...rows, { id: id(), title: text.trim(), done: false }]);
+    set('');
+    search('');
+  }
   return (
-    <section>
-      <h2>{name}</h2>
-      {rows.map((r) => (
-        <div className="row" key={r.id}>
-          <button
-            type="button"
-            className="grow"
-            aria-pressed={r.done}
-            onClick={() => change(putCheck(rows, r))}
-          >
-            {r.done && <Tick />}
-            {r.title}
-          </button>
-          <button
-            type="button"
-            aria-label={'Remove ' + r.title}
-            onClick={() => change(rows.filter((v) => v.id !== r.id))}
-          >
-            <Trash2 size={18} />
-          </button>
-        </div>
-      ))}
-      {name==='Syllabus'&&rows.map(r=><details key={r.id}>
-        <summary>Organize · {r.title}</summary>
-        {(['unit','chapter'] as const).map(k=><label key={k}>{k==='unit'?'Unit':'Chapter'}
-          <input value={r[k]??''} onChange={e=>change(rows.map(row=>row.id===r.id?{...r,[k]:e.target.value}:row))}/></label>)}
-        <label>Confidence<select value={r.confidence??3} onChange={e=>change(rows.map(row=>row.id===r.id?{...r,confidence:+e.target.value}:row))}>
-          {[1,2,3,4,5].map(n=><option key={n}>{n}</option>)}
-        </select></label>
-      </details>)}
+    <section className="ws-checklist">
+      <div className="ws-bar">
+        <h2>{name}</h2>
+        <span className="ws-count">
+          {rows.filter((r) => r.done).length} / {rows.length}
+        </span>
+      </div>
       <div className="row">
         <input
           aria-label={'New ' + name}
           placeholder="Add an item"
           value={text}
           onChange={(e) => set(e.target.value)}
-        />
-        <button
-          type="button"
-          aria-label="Add item"
-          onClick={() => {
-            if (text.trim()) {
-              change([...rows, { id: id(), title: text.trim(), done: false }]);
-              set('');
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
             }
           }}
+        />
+        <Button
+          type="button"
+          className="primary"
+          aria-label="Add item"
+          disabled={!text.trim()}
+          onClick={add}
         >
           <Plus />
-        </button>
+        </Button>
+      </div>
+      {(rows.length > 7 || query) && <Search value={query} set={search} />}
+      {query && !matches.length && <small>No matching items.</small>}
+      <div className="ws-items">
+        {matches.map((r) => {
+          const patch = (partial: Partial<Check>) =>
+            change(rows.map((row) => (row.id === r.id ? { ...row, ...partial } : row)));
+          return (
+            <div key={r.id}>
+              <div className="ws-line">
+                <button type="button" aria-pressed={r.done} onClick={() => change(putCheck(rows, r))}>
+                  <span>{r.done && <Tick />}</span>
+                  {r.title}
+                </button>
+                {name === 'Syllabus' && (
+                  <Button
+                    type="button"
+                    aria-label={'Organize ' + r.title}
+                    aria-expanded={editing === r.id}
+                    onClick={() => edit(editing === r.id ? '' : r.id)}
+                  >
+                    <ChevronRight />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  aria-label={'Remove ' + r.title}
+                  onClick={() => change(rows.filter((v) => v.id !== r.id))}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+              {editing === r.id && (
+                <div className="ws-fields">
+                  {(['unit', 'chapter'] as const).map((k) => (
+                    <label key={k}>
+                      {k === 'unit' ? 'Unit' : 'Chapter'}
+                      <input value={r[k] ?? ''} onChange={(e) => patch({ [k]: e.target.value })} />
+                    </label>
+                  ))}
+                  <label>
+                    Confidence
+                    <Picker
+                      value={r.confidence ?? 3}
+                      onValueChange={(picked) => patch({ confidence: +picked })}
+                    >
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n}>{n}</option>
+                      ))}
+                    </Picker>
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -253,14 +355,20 @@ export function Checklist({
 export function putCheck(rows: Check[], r: Check) {
   return rows.map((v) => (v.id === r.id ? { ...v, done: !v.done } : v));
 }
-export function Search({ value, set }: { value: string; set: (value: string) => void }) {
+export function Search({ value, set, label = 'Search' }: { label?: string; value: string; set: (value: string) => void }) {
   return (
-    <input
-      aria-label="Search"
-      placeholder="Search"
-      type="search"
-      value={value}
-      onChange={(e) => set(e.target.value)}
-    />
+    <label className="ws-search">
+      <Lens size={17} />
+      <input
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault();
+        }}
+        aria-label={label}
+        placeholder={label}
+        type="search"
+        value={value}
+        onChange={(e) => set(e.target.value)}
+      />
+    </label>
   );
 }

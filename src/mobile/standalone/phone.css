@@ -14,7 +14,7 @@ body:has(.phone),
   line-height: 1.45;
   overflow-wrap: anywhere;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  --primary: #5044d7;
+  --primary: #4f46e5;
   --tint: #eeedff;
   --ink: #4338be;
 }
@@ -503,13 +503,7 @@ body:has(.phone),
   background: var(--tint);
 }
 .phone-nav-icon svg {
-  width: 20px;
-  height: 20px;
   stroke-width: 1.9;
-}
-.phone-navigation [data-route='Pip'] svg {
-  width: 24px;
-  height: 24px;
 }
 .phone-nav-icon i {
   position: absolute;
@@ -1168,10 +1162,9 @@ body:has(.phone),
 .phone[data-density=Compact] :is(section,.link,.stats) { padding:.72em }
 .phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em }
 .phone[data-density=Compact] :is(label,small) { font-size:.92em; line-height:1.5 }
-.phone[data-density=Compact] label :is(input,select,textarea) { font-size:1.08em }
+.phone[data-density=Compact] label :is(input,select,textarea) { font-size:var(--field-value) }
 .phone[data-density=Compact] nav.phone-navigation { padding:1px 4px max(env(safe-area-inset-bottom),2px) }
 .phone[data-density=Compact] .phone-navigation button { min-height:48px; padding:1px 0; gap:1px; font-size:.86em }
-.phone[data-density=Compact] button svg.lucide { width:18px; height:18px }
 .phone[data-density=Compact] .phone-nav-icon { height:22px; width:36px }
 .phone [data-page=Settings] input[type=checkbox] { flex:none; width:48px; appearance:auto; accent-color:var(--primary) }
 /* Keep the compact history icon independent of full-width disclosures. */
@@ -1234,7 +1227,7 @@ body:has(.phone),
 .phone .size-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px 0 12px }
 .phone .size-options button { display:grid; place-content:center; padding:6px 1px; font-size:.84em; min-height:52px }
 .phone .size-options small { color:inherit; font-size:.82em; font-weight:400 }
-.phone .size-options button[aria-pressed=true] { background:var(--primary); color:white }
+.phone .size-options button[aria-pressed=true] { background:var(--primary); color:var(--on-primary, white) }
 
 .phone .phone-search {
   position: fixed;
@@ -1283,7 +1276,7 @@ body:has(.phone),
   margin: 0;
   min-width: 0;
   border: 0;
-  font-size: max(16px, 1em);
+  font-size: var(--field-value);
 }
 .phone .phone-search header button {
   border-radius: 50%;
@@ -1295,34 +1288,6 @@ body:has(.phone),
 .phone .phone-search-results {
   display: grid;
   gap: 6px;
-}
-
-.phone .medal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.phone .medal-card {
-  align-items: center;
-  justify-content: flex-start;
-  text-align: center;
-  background: linear-gradient(155deg, var(--bg-surface), var(--bg-surface-subtle));
-}
-.phone .medal-card h2 {
-  margin: 0;
-  font-size: 1em;
-}
-.phone .medal-card img {
-  display: block;
-  width: min(100%, 64px);
-  height: auto;
-}
-.phone .medal-card[data-earned=false] img {
-  opacity: .58;
-}
-.phone .medal-card button {
-  width: 100%;
-  margin-top: auto;
 }
 
 .phone .home-greeting {
@@ -1438,4 +1403,70 @@ body:has(.phone),
   .phone .phone-banner { min-height: 48px; margin-block: 2px }
   .phone .phone-banner-decoration, .phone .phone-banner-title small { display: none }
   .phone[data-density] .phone-banner { padding-inline-end: 12px }
+}
+
+.phone .phone-accent-palette .phone-accent-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(75px, 100%), 1fr));
+  gap: 6px;
+}
+.phone .phone-accent-presets button {
+  gap: 5px;
+  position: relative;
+  flex-direction: column;
+  background: var(--bg-surface-subtle);
+  text-align: center;
+  padding: 8px 4px;
+  border-radius: 11px;
+  color: var(--text-primary);
+  font-size: .85em;
+}
+.phone .phone-accent-presets button[aria-pressed=true] {
+  background: var(--tint);
+  border-color: var(--primary);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.phone .phone-accent-swatch {
+  width: 22px;
+  height: 22px;
+  background: var(--swatch);
+  border-radius: 50%;
+  outline: 1px solid var(--border-subtle);
+}
+.phone .phone-accent-check {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+}
+.phone .phone-accent-custom {
+  display: grid;
+  grid-template-columns: minmax(85px, 1fr) minmax(122px, 1.7fr);
+  gap: 8px;
+}
+.phone .phone-accent-custom label {
+  font-size: .85em;
+}
+
+/* A standalone glyph keeps its size even when its caption sits below it.
+   Include the custom Pip mark without resizing illustrations. */
+:is(.phone, #intro) svg.lucide,
+.phone :is(.phone-nav-icon, .phone-banner-tile) > svg {
+  box-sizing: content-box;
+  font-size: inherit;
+  width: 18px !important;
+  height: 18px !important;
+  flex-shrink: 0;
+}
+
+/* Only glyphs in a line of text follow that line's type size. */
+:is(.phone, #intro) :is(
+  h1, h2, h3, h4, summary, p, small, strong, legend,
+  button:not([aria-label], [title], [role=checkbox], .sf-icon, .ws-find),
+  .task-create, .sf-picker, .sf-edit span, .sf-kicker, .sf-metrics span,
+  .exam-details label > span, .exam-info span, .st-hero > span,
+  .ws-when, .lc-date, .sub-meta, .an-diff
+) > svg.lucide {
+  width: 1em !important;
+  height: 1em !important;
 }

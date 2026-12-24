@@ -18,6 +18,7 @@ async function launch(){
   const page=context.pages()[0];
   page.setDefaultTimeout(60000);
   await page.goto(origin);
+  await page.getByRole('button',{name:'Tasks',exact:true}).first().click();
   await page.getByRole('button',{name:'Add task',exact:true}).first().waitFor();
   return page;
 }
@@ -52,8 +53,9 @@ try{
   page=await launch();
   assert.deepEqual(await state(page),edited);
   await button('Edit පාඩම').click();
-  page.once('dialog',dialog=>dialog.accept());
+
   await button('Delete').click();
+  await page.getByRole('dialog',{name:'Confirm deletion'}).getByRole('button',{name:'Delete'}).click();
   const deleted=await saved(page,3);
   assert.equal(deleted.journal.pending[2].deleted,true);
   assert.equal(deleted.tasks.length,0);

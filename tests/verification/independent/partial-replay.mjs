@@ -110,7 +110,7 @@ test('SQLite and phone journal retain deferred rows through stale review, partia
     };
     const snapshot = async () => sendPacket(packet('snapshot', { raw: await encodePhone(phone.data), deleted: [] }));
 
-    assert.equal((await hello()).action, 'snapshot');
+    assert.equal((await hello({ history: true })).action, 'snapshot');
     await phone.transition(phone.journal().rev, (state) => { state.peer = 'pair'; state.pc = pc; });
     const first = await snapshot();
     assert.equal(first.action, 'review', first.error);

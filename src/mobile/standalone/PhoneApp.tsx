@@ -1,23 +1,46 @@
+import { DateLocale } from './dateLocale';
+import { DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
 import { watchClock } from './clock';
 import { Welcome } from './Welcome';
 import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
-import { lazy, memo, type ContextType, useCallback, Suspense, useEffect, useRef, useState } from 'react';
-import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
+import { lazy, memo, type ContextType, type CSSProperties, useCallback, Suspense, useEffect, useRef, useState } from 'react';
+import {PipTools} from './PipTools';
+import {PipMark} from './PipMark';
+import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
-import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
-import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
+import { Today } from "./Dashboard";
+import { Exams, ExamEditor } from './Exams';
+import { Analytics } from './Analytics';
+import { Tasks } from './Tasks';
+import { Plan, TaskEditor, Collections, CollectionEditor } from './Planning';
+import { Focus, History, RecordEditor } from './Focus';
+import { Achievements } from './Achievements';
 import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { usePhoneReminders } from './reminders';
 import './phone.css';
+import './dashboard.css';
+import './tasks.css';
+import './mobile-polish.css';
+import './pip.css';
+import './workspace-ui.css';
+import './learning.css';
+import './exams.css';
+import './analytics.css';
+import './achievements.css';
+import './record.css';
+import './settings.css';
+import './study.css';
+import { sections } from './SettingsUI';
+import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
 const PhoneNavigation = memo(Navigation);
 const Notes = lazy(() => import('./Notes'));
@@ -27,11 +50,11 @@ const screens = {
   Tasks,
   Goals: Collections,
   Subjects: Collections,
-  Exams: Collections,
+  Exams,
   Task: TaskEditor,
   Goal: CollectionEditor,
   Subject: CollectionEditor,
-  Exam: CollectionEditor,
+  Exam: ExamEditor,
   Focus,
   History,
   Record: RecordEditor,
@@ -57,6 +80,8 @@ const screens = {
   Pip,
   Chat: Pip,
 };
+const studyPages: Route[] = ['Study', 'Notes', 'Note', 'Read', 'Flashcards', 'Deck', 'Card', 'Review', 'Practice', 'Test', 'Take', 'Result', 'Lab'];
+const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Record','Analytics','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
@@ -105,7 +130,7 @@ function accentText(hex: string) {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
   });
-  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#101118' : '#fff';
 }
 
 function Shell({ store,pair }: { store: Store; pair:boolean }) {
@@ -114,7 +139,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const [now, tick] = useState(Date.now),
     [stack, nav] = useState<Entry[]>(()=>{
       const initial:Entry[]=[{page:'Today'}];
-      if(pair)return [...initial,{page:'Settings'}];
+      if(pair)return [...initial,{page:'Settings',id:'sync'}];
       try {
         const last=localStorage.getItem('phone.last') as Route;
         if(store.data.preferences?.reopen && resumable.includes(last) && last!=='Today') initial.push({page:last});
@@ -146,7 +171,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     } catch { /* offline storage disabled */ }
   },[prefs.reopen,page]);
   const active = data.timer;
-  const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
+  const subjectAccent = prefs.smart && active ? data.subjects.find(s => s.id === active.subject)?.color : undefined;
+  const accent = normalizeAccentHex(subjectAccent ?? prefs.accent) ?? DEFAULT_ACCENT;
+  const darkTheme = !['light', 'warm', 'mist'].includes(data.theme);
   const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
   // Never acknowledge a previously failed workspace edit via a draft-only save.
@@ -225,7 +252,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     set(committed);
     setDurable(committed);
   });
+  const [conversation, resetConversation] = useState(0);
+  const pages = useRef(stack);
+  pages.current = stack;
   const go = useCallback((page: Route, id?: string, parent?: string) => {
+    const target = pages.current.findIndex(v => v.page === page && v.id === id);
+    const form = pages.current.findIndex(v => v.page === 'Flashcards');
+    if (target >= 0 && target < form && document.querySelector('[data-new-deck][data-dirty="true"]')
+      && !confirm('Discard this new deck?')) return;
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
       return i >= 0 ? prev.slice(0, i + 1) : [...prev, { page, id, parent }];
@@ -234,8 +268,20 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const back = useCallback(() => {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
+  const discard = useRef<HTMLDialogElement>(null);
   function leave() {
+    const confirmation = document.querySelector<HTMLDialogElement>('dialog.editor-confirm[open]');
+    if (confirmation) { confirmation.close(); return true; }
     if (replacing.current) return true;
+    const pipSheet = document.querySelector<HTMLDialogElement>('dialog.pip-chats[open]');
+    if(pipSheet){pipSheet.close();return true}
+    const popup = document.querySelector('.sf-options[role=listbox]');
+    if (popup) {
+      popup.dispatchEvent(new CustomEvent('picker-close'));
+      return true;
+    }
+    const focusSheet = document.querySelector<HTMLDialogElement>('dialog.ft-sheet[open]');
+    if (focusSheet) { focusSheet.close(); return true; }
     const sheet=document.querySelector('dialog[data-sync-review][open]');
     if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
     if (menuOpen) {
@@ -249,11 +295,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       return true;
     }
     if (stack.length < 2) return false;
-    if (
-      !document.querySelector('main:not([hidden]) [data-dirty="true"]') ||
-      confirm('Discard unsaved edits?')
-    )
-      back();
+    if (document.querySelector('main:not([hidden]) [data-dirty="true"]')) discard.current?.showModal();
+    else back();
     return true;
   }
   const handle = useRef(leave);
@@ -264,7 +307,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const surface = stack[surfaceIndex].page;
   const root = stack.length === 1;
   const pipPage = surface === 'Pip' || surface === 'Chat';
-  const BannerIcon = pipPage ? MessagesSquare : pageIcon(surface);
+  const section = surface === 'Settings' ? sections.find(item => item.id === stack[surfaceIndex].id) : undefined;
+  const BannerIcon = section?.icon ?? (pipPage ? PipMark : pageIcon(surface));
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -283,7 +327,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       if (!document.querySelector('[data-dirty="true"]')) go('Focus');
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || document.querySelector('.sf-options[role=listbox]')) return;
       if (e.key === 'Escape' && !e.isComposing) {
         const field = document.activeElement;
         if (editor && field instanceof HTMLElement && field.matches('input, textarea, select') &&
@@ -349,7 +393,10 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }, [durable.timer, durable.tasks, durable.theme]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
-    if (!latest.current.timer) {
+    const current = latest.current.timer;
+    if (current && (custom || current.task !== t.id) &&
+        !confirm('A session for “' + current.title + '” is active. Return to it? “' + t.title + '” will not start.')) return;
+    if (!current) {
       save({
         timer: {
           id: id(),
@@ -368,6 +415,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     go('Focus');
   }, [save, go]);
   return (
+    <DateLocale.Provider value={prefs.language === 'English (UK)' ? 'en-GB' : 'en-US'}>
     <div
       className="phone"
       inert={replacing.current}
@@ -376,27 +424,64 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
       style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
-        ...(accent?{'--primary':accent,'--on-primary':accentText(accent),'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
+        '--field-label': 0.75 * data.scale + 'rem',
+        '--field-value': 0.8125 * data.scale + 'rem',
+        '--primary': accent, '--on-primary': accentText(accent),
+        '--tint': `color-mix(in srgb, ${accent} ${darkTheme ? 18 : 10}%, var(--bg-surface))`,
+        '--ink': `color-mix(in srgb, ${accent} 38%, var(--text-primary))` } as CSSProperties}
     >
-      <div className="top phone-banner">
+      <dialog ref={discard} className="editor-confirm" aria-label="Discard changes">
+        <h2>Discard changes?</h2>
+        <p>Your unsaved edits will be lost.</p>
+        <div>
+          <button onClick={()=>discard.current?.close()}>Keep editing</button>
+          <button className="danger" onClick={()=>{discard.current?.close(); back()}}>Discard</button>
+        </div>
+      </dialog>
+      <header className="top phone-banner" data-surface={surface}>
         {surfaceIndex > 0 && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
         <div className="phone-banner-title grow">
-          {surface === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
-          {surface === 'Today' && prefs.name
-            ? <h1 className="home-greeting">Welcome, {prefs.name}</h1>
-            : <strong>{surface === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[surface]}</strong>}
+          {surface === 'Today' ? <strong>StudyFlow</strong> :
+            <h1>{section ? section.title : surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : surface === 'Exam' ? (stack[surfaceIndex].id ? 'Edit exam' : 'New exam') : pipPage ? 'Pip' : titles[surface]}</h1>}
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
+        {surface === 'Exams' && (
+          <button className="task-create primary" aria-label="Add exam" onClick={() => go('Exam')}>
+            <Plus size={16} /><span>Add<span className="exam-add-label"> exam</span></span>
+          </button>
+        )}
+        {surface==='Tasks' && <button className="task-create primary" onClick={()=>go('Task')}><Plus size={16}/>Add task</button>}
+        {surface==='Today' && <button className="sf-icon" aria-label="Search" onClick={()=>go('Find')}><Search/></button>}
+        {pipPage && <PipTools chats={data.chats} current={stack[surfaceIndex].id}
+          open={chatId=>{
+            if(chatId) go('Chat',chatId);
+            else {
+              const drafts = document.querySelectorAll<HTMLTextAreaElement>('.pip-composer textarea');
+              if (Array.from(drafts).some(field => field.value) &&
+                  !confirm('Discard unsent text and start a new conversation?')) return;
+              resetConversation(n => n + 1);
+              go('Pip');
+              requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('main[data-page=Pip] .pip-composer textarea')?.focus());
+            }
+          }}
+          remove={()=>{
+            save({chats:data.chats.filter(c=>c.id!==stack[surfaceIndex].id)});
+            go('Pip');
+          }} />}
+        {surface==='Today' && <>
+          <button className="sf-icon sf-alert" aria-label="Notifications" onClick={()=>go('Settings','notifications')}><Bell/></button>
+          <button className="sf-icon" aria-label="Settings" onClick={()=>go('Settings')}><SettingsIcon/></button>
+        </>}
         <div className="phone-banner-decoration" aria-hidden="true">
           <Sparkles className="phone-banner-sparkles" />
           <span className="phone-banner-tile"><BannerIcon /></span>
         </div>
-      </div>
+      </header>
       {status && status !== 'Saving…' && (
         <div className="save-warning" role="alert">
           {status}
@@ -421,7 +506,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (
         <Destination
-          key={item.page + ':' + item.id}
+          key={item.page + ':' + item.id + (item.page === 'Pip' ? ':' + conversation : '')}
           visible={i === surfaceIndex || i === stack.length - 1}
           value={{ exchange, entry: item, data, save, commit, go, back, date, selectDate, start, now }}
         />
@@ -443,6 +528,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         />
       )}
     </div>
+    </DateLocale.Provider>
   );
 }
 
@@ -456,8 +542,8 @@ const Destination = memo(function Destination({ visible, value }: {
   return (
     <Phone.Provider value={value}>
       {value.entry.page === 'Find' ? <SearchWorkspace visible={visible} /> :
-      <main hidden={!visible} data-page={value.entry.page}>
-        <div className="content">
+      <main hidden={!visible} data-page={value.entry.page} data-study={studyPages.includes(value.entry.page) || undefined}>
+        <div className={customLayouts.includes(value.entry.page) ? "content" : "content ws"}>
           <Suspense fallback={<p role="status">Loading…</p>}>
             <Screen visible={visible} />
           </Suspense>

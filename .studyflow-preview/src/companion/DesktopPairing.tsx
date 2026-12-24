@@ -46,8 +46,8 @@ export function DesktopPairing() {
   }, [qr]);
 
   useEffect(() => {
-    if (link?.workspace) setQr(undefined);
-  }, [link?.workspace]);
+    if (link?.workspace || link?.candidate) setQr(undefined);
+  }, [link?.workspace, link?.candidate]);
 
   async function run(action: 'invite' | 'disconnect' | 'test' | 'approve' | 'reject') {
     setBusy(true);
@@ -81,14 +81,14 @@ export function DesktopPairing() {
           Mobile Companion
         </h2>
         <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network to sync study records and note files. Review pending changes on either device. Preferences, credentials, chats and running timers stay on each device.
+          Android backs up its data before importing this Windows workspace. Later edits sync both ways on your local network. Review conflicts and removals before applying them. Preferences, credentials, chats and running timers stay on each device.
         </p>
       </div>
 
       {link?.workspace && <SyncStatus/>}
       {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
         <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
-      {link?.candidate && <div role="status">Allow this phone to read and merge study records after review. Check {link.candidate.name} shows {link.candidate.code}. <button disabled={busy} onClick={()=>void run('approve')}>Confirm matching phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
+      {link?.candidate && <div role="status">The first import only changes Android. Check {link.candidate.name} shows {link.candidate.code}. <button disabled={busy} onClick={()=>void run('approve')}>Confirm matching phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
       {link?.pc && (
         <div
           className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"

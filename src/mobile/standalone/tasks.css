@@ -1,0 +1,271 @@
+/* The compact list shares its typography, cards and row controls with Home. */
+.phone main:is([data-page='Tasks'],[data-page='Exams']) .content {
+  max-width: 760px;
+  padding: 1.45em 24px calc(2em + env(safe-area-inset-bottom));
+}
+.task-page .sf-heading {
+  margin-bottom: 16px;
+}
+.task-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(135px, 1fr);
+  gap: 9px;
+  margin-bottom: 11px;
+}
+.task-query,
+.task-filter {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  padding-inline: 12px;
+  border-radius: 11px;
+  color: var(--text-secondary);
+  position: relative;
+  min-height: 42px;
+  box-shadow: 0 1px 2px #19224506;
+}
+.task-controls svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.task-controls > div:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.phone .task-page .task-query input {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--field-value);
+  outline: 0;
+}
+.phone .task-page .task-query input {
+  height: 40px;
+  flex: 1;
+}
+.task-query input::placeholder {
+  font-size: inherit;
+  color: var(--text-secondary);
+}
+.task-query input::-webkit-search-cancel-button {
+  display: none;
+}
+.phone .task-page .task-query button {
+  min-width: 34px;
+  min-height: 38px;
+  margin-right: -10px;
+}
+.task-filter span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+  font-size: 0.91em;
+  font-weight: 550;
+}
+.task-filter i {
+  flex: none;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+}
+.task-filter svg:last-of-type {
+  width: 14px;
+}
+.phone .task-page [data-slot='tabs'] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.phone .task-page [data-slot='tabs-list'] {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 4px;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-muted) 14%, var(--bg-canvas));
+}
+.phone .task-page button[role='tab'] {
+  color: var(--text-secondary);
+  padding: 5px 0;
+  min-height: 36px;
+  font-size: 0.9em;
+  font-weight: 620;
+  gap: 6px;
+}
+.phone .task-page button[role='tab'][data-state='active'] {
+  color: var(--ink);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 4px #0b173c1a;
+}
+.task-page [role='tab'] span,
+.task-count {
+  font-size: 0.86em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--text-muted) 11%, transparent);
+  border-radius: 20px;
+}
+.task-page [role='tab'][data-state='active'] span {
+  background: var(--tint);
+}
+.task-page [role='tabpanel']:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+.task-page [role='tabpanel'][hidden],
+.task-group [hidden] {
+  display: none;
+}
+.phone .task-page .task-group {
+  padding: 0 16px;
+}
+.phone .task-page .task-group h2 {
+  font-size: 1em;
+}
+.phone .task-page .task-toggle {
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 6px 0;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 1.04em;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+.task-toggle > svg:first-child {
+  color: var(--ink);
+}
+.task-toggle .task-day {
+  flex: 1;
+  text-align: end;
+  font-weight: 500;
+  font-size: 0.8em;
+  color: var(--text-secondary);
+  letter-spacing: normal;
+}
+.task-toggle .task-chevron {
+  color: var(--text-secondary);
+}
+.task-toggle[aria-expanded='false'] .task-chevron {
+  transform: rotate(-90deg);
+}
+.task-page .task-count {
+  font-size: 0.78em;
+  background: var(--tint);
+  color: var(--ink);
+}
+.task-page [data-group='late'] {
+  --ink: var(--danger-text, #b43b37);
+  --tint: var(--danger-bg, #fff0ec);
+}
+.task-page [data-group='late'] .sf-scroll {
+  max-height: min(16rem, 39dvh);
+  padding: 0 3px;
+}
+.task-page .sf-task {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: none;
+  min-height: 60px;
+  padding-block: 7px;
+}
+.task-page .sf-edit span svg {
+  display: inline-block;
+  margin-inline-end: 5px;
+  color: var(--danger-text, #be4627);
+  vertical-align: baseline;
+}
+.task-page .sf-edit {
+  min-width: 0;
+}
+.phone .task-page .sf-task .sf-play {
+  min-width: 36px;
+  height: 36px;
+}
+.task-page .sf-play {
+  position: relative;
+}
+.task-page .sf-play::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.task-page .task-more {
+  width: 100%;
+  border-top: 1px solid var(--border-subtle);
+}
+.phone .task-page .task-empty {
+  align-items: center;
+  gap: 10px;
+  padding: 2em 1em;
+  text-align: center;
+}
+.task-empty > svg {
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  .phone main:is([data-page='Tasks'],[data-page='Exams']) .content {
+    padding: 12px 12px calc(20px + env(safe-area-inset-bottom));
+  }
+  .task-page .sf-heading {
+    margin-bottom: 11px;
+  }
+  .phone .task-page .task-group {
+    padding-inline: 13px;
+  }
+  .phone .task-page .task-toggle {
+    min-height: 44px;
+  }
+  .task-controls {
+    gap: 8px;
+    margin-bottom: 9px;
+    grid-template-columns: minmax(0, 1.45fr) minmax(142px, 1fr);
+  }
+  .task-filter,
+  .task-query {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .phone .task-page [data-slot='tabs'],
+  .task-page [role='tabpanel']:not([hidden]) {
+    gap: 10px;
+  }
+  .phone .task-page .sf-task {
+    min-height: 56px;
+    padding-block: 5px;
+    gap: 9px;
+  }
+}
+@media (max-width: 360px) {
+  .task-page [role='tab'] span {
+    padding-inline: 4px;
+  }
+  .phone .task-page button[role='tab'] {
+    gap: 3px;
+  }
+  .task-query > svg {
+    display: none;
+  }
+}
+.phone[data-large='true'] .task-controls {
+  grid-template-columns: 1fr;
+}
+.phone[data-large='true'] .task-page button[role='tab'] {
+  flex-wrap: wrap;
+}
+.phone[data-large='true'] .task-toggle .task-day {
+  font-size: 0;
+}

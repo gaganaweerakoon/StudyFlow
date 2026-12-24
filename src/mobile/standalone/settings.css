@@ -1,0 +1,567 @@
+/* Settings uses the workspace card and picker tokens. */
+.st-page {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.phone .ws .st-page :is(p, small) {
+  font-size: 0.84em;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  font-weight: 450;
+}
+.phone .ws .st-page :is(p, [role='status']):empty {
+  display: none;
+}
+.phone .ws .st-page .st-hero,
+.phone .ws .st-page .st-brand,
+.phone .ws .st-page .st-sync,
+.phone .ws .st-page .st-total {
+  background: linear-gradient(118deg, var(--bg-surface), var(--tint));
+  overflow: hidden;
+}
+.phone .ws .st-page .st-hero {
+  position: relative;
+  isolation: isolate;
+  justify-content: center;
+  gap: 2px;
+  min-height: 110px;
+  padding: 14px 36% 14px 16px;
+}
+.st-hero > span {
+  font-size: 0.81em;
+  color: var(--ink);
+  font-weight: 680;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.st-hero > span svg {
+  width: 15px;
+  height: 15px;
+}
+.st-hero > strong {
+  font-size: 1.24em;
+  letter-spacing: -0.04em;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.st-art {
+  position: absolute;
+  right: 2%;
+  width: 34%;
+  max-width: 150px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink);
+}
+.phone .ws .st-page .st-group {
+  font-size: 0.8em;
+  color: var(--text-secondary);
+  margin: 3px 4px 7px;
+  letter-spacing: 0.01em;
+}
+.phone .ws .st-page .st-menu {
+  padding: 0 12px;
+  gap: 0;
+  overflow: hidden;
+}
+.phone .ws .st-page .st-menu button {
+  padding: 10px 1px;
+  display: grid;
+  grid-template-columns: 37px minmax(0, 1fr) 18px;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 0.97em;
+  color: var(--text-primary);
+  font-weight: 665;
+  letter-spacing: -0.012em;
+}
+.phone .ws .st-page .st-menu button + button {
+  border-top: 1px solid var(--border-subtle);
+}
+.phone .ws .st-menu button:is(:active, :focus-visible) {
+  background: var(--tint);
+  outline-offset: -2px;
+}
+.st-menu button > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 12px;
+}
+
+.phone .ws .st-menu button > svg {
+  color: var(--text-secondary);
+  width: 17px;
+  height: 17px;
+}
+.phone .ws .st-menu small {
+  display: block;
+  margin-top: 2px;
+  letter-spacing: 0;
+}
+.phone .ws .st-page .st-heading,
+.phone main .ws .st-page details > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.phone .ws .st-page h2.st-heading {
+  font-size: .94em;
+  letter-spacing: -.015em;
+}
+.st-heading > svg,
+.phone main .st-page summary > svg {
+  color: var(--ink);
+  flex: none;
+  background: var(--tint);
+  border-radius: 9px;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+}
+.phone main .ws .st-page details > summary {
+  font-size: 0.92em;
+  padding: 7px 30px 7px 0;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+}
+.phone main .ws .st-page details[open] > summary {
+  padding-left: 6px;
+}
+.st-page details + details {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+}
+.phone .ws .st-page label:not(.row) {
+  font-size: var(--field-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.phone .ws .st-page :is(input:not([type='checkbox']), textarea, button.sf-picker) {
+  background: var(--bg-surface-subtle);
+  font-size: var(--field-value);
+  color: var(--text-primary);
+  border: 1px solid var(--edge);
+  font-weight: 500;
+}
+.phone .ws .st-page label.row {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-height: 42px;
+  font-size: var(--field-value);
+  color: var(--text-primary);
+  font-weight: 550;
+  cursor: pointer;
+}
+.phone .st-page label.row + .row {
+  border-top: 1px solid var(--border-subtle);
+  margin-top: -6px;
+  padding-top: 6px;
+}
+.phone .ws .st-page label.row input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  order: 2;
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: color-mix(in srgb, var(--text-secondary) 50%, var(--bg-surface));
+  width: 41px;
+  height: 24px;
+  border-radius: 20px;
+  padding: 3px;
+}
+.phone .ws .st-page .row input[type='checkbox']:before {
+  content: '';
+  background: white;
+  box-shadow: 0 1px 3px #09122445;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.phone .ws .st-page label.row input[type='checkbox']:checked {
+  background: var(--primary);
+  justify-content: flex-end;
+}
+.phone .st-page .row input[type='checkbox']:checked:before {
+  background: var(--on-primary);
+}
+.phone .ws .st-page .st-reset .row input[type='checkbox'] {
+  appearance: auto;
+  width: 21px;
+  height: 21px;
+}
+.phone .ws .st-page .st-reset .row input[type='checkbox']:before {
+  display: none;
+}
+.phone .ws .st-page button:not(.sf-picker) svg {
+  width: 17px;
+  height: 17px;
+}
+.phone
+  .ws
+  .st-page
+  button:not(.sf-picker, .primary, .danger, [aria-pressed], .st-menu button, .st-list button) {
+  color: var(--ink);
+  background: var(--tint);
+  border-color: transparent;
+  box-shadow: none;
+}
+.phone .ws .st-page button.danger {
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.phone .ws .st-page dialog button.danger {
+  background: #be123c;
+  color: white;
+}
+.phone .ws .st-page .size-options {
+  margin: 0 0 10px;
+}
+.phone .ws .st-page .size-options button {
+  padding: 4px 0;
+  font-size: 0.86em;
+  display: block;
+}
+.st-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.phone .ws .st-page .st-themes button {
+  display: block;
+  text-align: center;
+  padding: 0 0 5px;
+  overflow: hidden;
+  position: relative;
+  font-size: 0.8em;
+}
+.phone .ws .st-page .st-themes button > svg:first-child {
+  width: 100%;
+  height: 32px;
+  display: block;
+  margin-bottom: 4px;
+}
+.phone .ws .st-page .st-themes button[aria-pressed='true'] {
+  box-shadow: 0 0 0 1px var(--primary);
+  border-color: var(--primary);
+  background: var(--tint);
+  color: var(--ink);
+}
+.st-themes button > svg + svg {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 2px;
+  border-radius: 50%;
+}
+.phone .st-page .phone-accent-presets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.phone .st-page .phone-accent-presets button {
+  font-size: 0.76em;
+  padding-inline: 1px;
+}
+.phone .st-page input[type='color'] {
+  height: 42px;
+}
+.st-sample {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  background: var(--tint);
+  color: var(--ink);
+  padding: 11px;
+  border-radius: 11px;
+  font-size: 0.93em;
+}
+.st-sample code {
+  font-family: var(--font-mono);
+}
+.st-total > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  text-align: center;
+  font-size: 0.76em;
+  color: var(--text-secondary);
+}
+.st-total span + span {
+  border-left: 1px solid var(--edge);
+}
+.st-total b {
+  display: block;
+  font-size: 1.5em;
+  color: var(--ink);
+}
+.phone .ws .st-page .st-upload {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  align-items: center;
+  color: var(--ink);
+  background: var(--tint);
+  padding: 10px;
+  border-radius: 10px;
+  min-height: 42px;
+  font-size: 0.91em;
+}
+.st-upload svg,
+.st-sync strong svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.phone .ws .st-page .st-upload input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+.st-upload:focus-within {
+  outline: 2px solid var(--primary);
+}
+.st-upload:has(:disabled) {
+  opacity: 0.55;
+}
+.st-list {
+  max-height: 215px;
+  overflow: auto;
+  display: grid;
+  gap: 5px;
+}
+.phone .ws .st-page p.st-feedback {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  background: var(--tint);
+  box-shadow: var(--lift);
+  padding: 2px 4px 2px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+}
+.phone .ws .st-page .st-feedback button {
+  font-size: 1.4em;
+}
+.st-sync {
+  text-align: center;
+}
+.st-sync strong,
+.st-connection {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.st-connection svg {
+  width: 48px;
+  height: 48px;
+  background: var(--bg-surface);
+  box-shadow: var(--lift);
+  border: 1px solid var(--edge);
+  padding: 10px;
+  border-radius: 16px;
+}
+.st-connection svg:nth-child(3) {
+  background: none;
+  box-shadow: none;
+  border: none;
+  width: 25px;
+  padding: 0;
+}
+.st-connection i {
+  border-top: 2px dashed var(--border-strong);
+  width: 10%;
+}
+.st-steps {
+  display: grid;
+  gap: 12px;
+  font-size: 0.89em;
+  list-style: none;
+  counter-reset: step;
+}
+.st-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.st-steps li:before {
+  counter-increment: step;
+  content: counter(step);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 50%;
+  width: 25px;
+  height: 25px;
+  flex: none;
+}
+.st-news strong {
+  font-size: 0.94em;
+}
+.st-news + .st-news {
+  border-top: 1px solid var(--edge);
+  padding-top: 9px;
+}
+.phone .ws .st-brand .ws-icon {
+  width: 50px;
+  height: 50px;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-radius: 16px;
+  transform: rotate(-6deg);
+  margin: 4px 6px;
+}
+.phone .ws .st-brand .ws-icon svg {
+  color: var(--on-primary);
+  width: 26px;
+  height: 26px;
+}
+.phone .ws .st-brand h2 {
+  font-size: 1.25em;
+}
+.phone dialog[data-sync-review] section {
+  gap: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  border-radius: 14px;
+  padding: 12px;
+}
+.phone dialog[data-sync-review] :is(p, small) {
+  font-size: 0.9em;
+  color: var(--text-secondary);
+}
+.phone dialog[data-sync-review] button {
+  border-radius: 11px;
+  min-height: 42px;
+}
+@media (max-width: 359px) {
+  .phone .ws .st-page .st-menu button {
+    padding-block: 8px;
+    gap: 8px;
+  }
+  .phone .ws .st-page .st-hero {
+    padding-left: 12px;
+    font-size: 0.92em;
+  }
+  .phone .ws .st-page .st-themes button {
+    font-size: 0.74em;
+  }
+}
+.phone .ws .st-page .backup-review {
+  background: var(--tint);
+  border-color: var(--primary);
+}
+.phone .ws .st-page .backup-review strong {
+  font-size: 0.91em;
+}
+.phone .ws .st-page .st-menu button > span > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Field focus stays visible without a heavy inset stroke. */
+.phone:not([data-contrast=true]) .ws .st-page
+  :is(input:not([type=checkbox]), textarea, button.sf-picker):is(:focus-visible, [data-state=open]) {
+  border-color: var(--primary);
+  outline: 2px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  outline-offset: 0;
+  background: var(--bg-surface);
+}
+.phone .ws .st-page :is(input, textarea)::placeholder {
+  font: inherit;
+  color: var(--text-muted);
+  opacity: 1;
+}
+.phone .ws .st-page .st-usage {
+  margin-block: 12px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.phone .ws .st-page .st-usage h3 {
+  font-size: var(--field-label);
+  font-weight: 620;
+  color: var(--text-secondary);
+  letter-spacing: 0;
+}
+.st-usage-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 7px 0;
+  background: var(--tint);
+  border-radius: 11px;
+  padding-block: 12px;
+}
+.st-usage-totals div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  text-align: center;
+  padding-inline: 4px;
+  gap: 3px;
+}
+.st-usage-totals div + div {
+  border-inline-start: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.st-usage dt {
+  color: var(--text-secondary);
+  font-size: var(--field-label);
+  font-weight: 500;
+}
+.st-usage-totals dd {
+  font-size: 1.09em;
+  font-weight: 720;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.st-usage-rows div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 8px 1px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.st-usage-rows dd {
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: var(--field-label);
+  font-weight: 620;
+}
+.phone main .ws .st-page .st-usage details > summary {
+  font-size: var(--field-value);
+  font-weight: 620;
+  color: var(--ink);
+}
+.phone main .ws .st-page .st-usage details {
+  margin-top: 2px;
+}
+.st-usage small { display: block; }

@@ -1,5 +1,6 @@
-import { validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
-import { canonical, differences, index, serialize, type Index } from './reconciliation';
+import { pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
+import { sha256Utf8Sync } from '../domain/canonicalJson';
+import { canonical, differences, index, serialize, countExistingMissingLinks, type Index } from './reconciliation';
 
 export type Commit = { tx: string; raw: string; phoneRev: number; ancestor: Index; pending: string[] };
 export type PeerState = {
@@ -29,18 +30,22 @@ export interface Boundary {
 }
 type Diff = ReturnType<typeof differences>;
 type Review = { diff: Diff; pc: string; phone: string; baseline: string | null };
-type Prepared = { commit: Commit; pc: string; review: Review };
+type PcOffer = { plan: Plan; raw: string };
+type Prepared = { commit: Commit; pc: string; pcRev: number; original: string; pcImport?: true };
 
 export class Coordinator {
   journal: Journal;
   private live = false;
+  private canReconnectSafely = false;
+  private recoveryLineage = false;
   private seenRev = -1;
   private expectedSnapshot = false;
   private review?: Review;
+  private pcOffer?: PcOffer;
   private prepared?: Prepared;
   private approval?: Choices;
   private originalBaseline: string | null = null;
-  constructor(journal: Journal) {
+  constructor(journal: Journal, private readonly authoritativeFirst = false) {
     this.journal = journal;
   }
   get plan() {
@@ -57,10 +62,11 @@ export class Coordinator {
   }
   private snapshot(): Result {
     this.expectedSnapshot = true;
+    this.pcOffer = undefined;
     this.review = undefined;
     this.approval = undefined;
     this.prepared = undefined;
-    return { action: 'snapshot' };
+    return { action: 'snapshot', ...(this.recoveryLineage && this.originalBaseline === null ? {recovery:true as const} : {}) };
   }
   private async save(io: Boundary, state: PeerState, content?: string) {
     io.assertActive();
@@ -88,13 +94,48 @@ export class Coordinator {
     io.assertActive();
     if (io.changed()) throw Error('Windows changed during preparation.');
     this.prepared = {
-      review,
+      pcRev: review.diff.plan.pcRev,
+      original: review.pc,
       pc: serialize(review.pc, pc),
       commit: { tx, raw, ancestor, pending, phoneRev: this.seenRev },
     };
     this.approval = undefined;
     this.review = undefined;
     return { action: 'prepare', tx, raw, reviewed, planId: review.diff.plan.id, choices };
+  }
+  private async offerPc(io: Boundary, phoneRev: number): Promise<Result> {
+    const raw = await this.read(io);
+    const records = index(raw);
+    // Windows' persisted links (including existing missing targets) are
+    // imported verbatim; no new links are created relative to this snapshot.
+    const existingMissingLinks = countExistingMissingLinks(records);
+    const counts: Record<string, number> = {};
+    for (const key of Object.keys(records)) {
+      const category = key.startsWith('tasks/event:') ? 'schedule' : key.split('/')[0];
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+    const plan: Plan = { id: crypto.randomUUID(), pcRev: this.journal.pcRev, phoneRev, rows: [],
+      initial: true, pcImport: { digest: sha256Utf8Sync(raw), counts, existingMissingLinks } };
+    this.seenRev = phoneRev;
+    this.expectedSnapshot = false;
+    this.review = undefined;
+    this.approval = undefined;
+    this.prepared = undefined;
+    this.pcOffer = { plan, raw };
+    return { action: 'review', plan };
+  }
+  private async preparePcImport(q: Extract<Request, { action: 'decide' }>, io: Boundary): Promise<Result> {
+    const offer = this.pcOffer;
+    if (!offer || this.journal.state.baseline || q.baseline !== null) throw Error('Windows import has expired.');
+    validateDecision(offer.plan, q);
+    const raw = await this.read(io);
+    if (this.journal.pcRev !== offer.plan.pcRev || raw !== offer.raw)
+      return this.offerPc(io, q.phoneRev);
+    const tx = crypto.randomUUID();
+    this.prepared = { pc: raw, original: raw, pcRev: offer.plan.pcRev, pcImport: true,
+      commit: { tx, raw, ancestor: index(raw), pending: [], phoneRev: offer.plan.phoneRev } };
+    this.pcOffer = undefined;
+    return { action: 'prepare', tx, raw, reviewed: true, pcImport: true, planId: offer.plan.id, choices: q.choices };
   }
   private async acknowledge(io: Boundary, commit: Commit, phoneRev: number) {
     // Even an unchanged prepare increments the phone revision in the same
@@ -115,6 +156,8 @@ export class Coordinator {
     if (state.phone && state.phone !== q.phone) throw Error('Different paired workspace.');
     if (q.action === 'hello') {
       this.originalBaseline = q.baseline;
+      this.recoveryLineage = q.history === true;
+      this.canReconnectSafely = q.capabilities?.includes(safeReconnect) === true;
       if (state.committed) {
         const c = state.committed;
         if (q.receipt === c.tx && q.baseline === c.tx) await this.acknowledge(io, c, q.phoneRev);
@@ -126,6 +169,11 @@ export class Coordinator {
           await this.read(io);
           await this.save(io, { ...state, committed: undefined });
         }
+      }
+      if (this.authoritativeFirst && !this.journal.state.baseline && q.baseline === null && !q.receipt && !this.recoveryLineage) {
+        if (!q.capabilities.includes(pcInitial))
+          return { action: 'error', error: 'Update Android StudyFlow before importing the Windows workspace.' };
+        return this.offerPc(io, q.phoneRev);
       }
       return this.snapshot();
     }
@@ -150,6 +198,7 @@ export class Coordinator {
     if (q.action === 'cancel') {
       if (!this.prepared || this.prepared.commit.tx !== q.tx) throw Error('Expired transaction.');
       this.live = false;
+      if (this.prepared.pcImport) return this.offerPc(io, q.phoneRev);
       return this.snapshot();
     }
     if (q.action === 'ready') {
@@ -157,11 +206,11 @@ export class Coordinator {
       if (!p || q.tx !== p.commit.tx || q.phoneRev !== p.commit.phoneRev) throw Error('Stale preparation.');
       const before = await this.read(io);
       if (
-        this.journal.pcRev !== p.review.diff.plan.pcRev ||
-        canonical(index(before)) !== canonical(index(p.review.pc))
+        this.journal.pcRev !== p.pcRev ||
+        (p.pcImport ? before !== p.original : canonical(index(before)) !== canonical(index(p.original)))
       )
         throw Error('Windows changed before commit.');
-      const changed = canonical(index(before)) !== canonical(index(p.pc));
+      const changed = !p.pcImport && canonical(index(before)) !== canonical(index(p.pc));
       this.preparedAtCommit = changed ? this.journal.revision + 1 : this.journal.pcRev;
       await this.save(
         io,
@@ -171,6 +220,12 @@ export class Coordinator {
       return { action: 'commit', tx: q.tx, raw: p.commit.raw };
     }
     if (this.prepared) throw Error('Waiting for the prepared transaction.');
+    if (this.pcOffer) {
+      if (q.action !== 'poll' && q.action !== 'decide') throw Error('Confirm the initial Windows import on Android.');
+      if (io.changed() || q.phoneRev !== this.seenRev) return this.offerPc(io, q.phoneRev);
+      if (q.action === 'decide') return this.preparePcImport(q, io);
+      return { action: 'pending' };
+    }
     if (q.action === 'poll' || q.action === 'decide') {
       if (io.changed() || q.phoneRev !== this.seenRev) {
         if (this.review || this.approval) this.live = false;
@@ -210,6 +265,7 @@ export class Coordinator {
       { phoneRev: q.phoneRev, pcRev: this.journal.pcRev },
       crypto.randomUUID(),
     );
+    if (!state.baseline && q.baseline === null && !this.recoveryLineage) diff.plan.initial = true;
     const review = { diff, pc, phone: q.raw, baseline: q.baseline };
     if (!diff.plan.rows.length) {
       if (
@@ -223,13 +279,24 @@ export class Coordinator {
       this.live = true;
       return { action: 'live' };
     }
-    if (
-      this.live &&
-      known &&
-      !state.pending?.length &&
-      Object.keys(diff.auto).length === diff.plan.rows.length
-    ) {
-      return this.prepare(review, diff.auto, false, io);
+    if (known && state.ancestor && (this.live || this.canReconnectSafely)) {
+      const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
+      const reconnect = !this.live;
+      // An older phone cannot validate an automatic write after a reconnect.
+      // On reconnect, only take one-sided edits: merged fields wait until a
+      // live session or explicit review. Never take a row already in Review.
+      // A legacy phone can accept ordinary live edits, but keep mixed batches
+      // on the review path unless both peers understand this policy.
+      const candidates = Object.fromEntries(Object.entries(diff.auto)
+        .filter(([key, choice]) => !held.has(key) && (!reconnect || choice !== 'merge'))) as Choices;
+      const choices = diff.safeSubset(candidates);
+      diff.explainDeferred(candidates, choices);
+      const count = Object.keys(choices).length;
+      if (count && (this.canReconnectSafely || count === diff.plan.rows.length)) {
+        const result = await this.prepare(review, choices, false, io);
+        if (reconnect && result.action === 'prepare') return { ...result, reconnectSafe: true };
+        return result;
+      }
     }
     this.live = false;
     await this.save(io, { ...state, phone: q.phone, review: diff.plan });
