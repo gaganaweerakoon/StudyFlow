@@ -1,13 +1,22 @@
 import { examSubjectIds } from './examSubjects';
 import { isStudyBlock, shift, type Data } from './model';
 
-export function analyticsStats(data: Data, end: string, days: number, subject: string) {
-  const start = shift(end, 1 - days);
-  const previousStart = shift(start, -days);
-  const includes = (date: string) => date >= start && date <= end;
+export function analyticsStats(data: Data, end: string, period: number | 'all', subject: string) {
   const matches = (id: string) => !subject || id === subject;
-  const bars = Array.from({ length: days }, (_, i) => ({
-    date: shift(start, i),
+  const allTime = period === 'all';
+  // Keep long histories sparse. The average still includes rest days since the first log.
+  const dates = allTime
+    ? [
+        ...new Set(data.logs.filter((l) => matches(l.subject) && l.date <= end).map((l) => l.date)),
+      ].sort()
+    : Array.from({ length: period }, (_, i) => shift(end, i + 1 - period));
+  if (!dates.length) dates.push(end);
+  const start = dates[0];
+  const days = allTime ? 1 + (Date.parse(end) - Date.parse(start)) / 86400000 : period;
+  const previousStart = allTime ? start : shift(start, -days);
+  const includes = (date: string) => !!date && (allTime || date >= start) && date <= end;
+  const bars = dates.map((date) => ({
+    date,
     ms: 0,
     entries: [] as Data['logs'],
   }));
@@ -65,6 +74,8 @@ export function analyticsStats(data: Data, end: string, days: number, subject: s
     .sort((a, b) => b.ms - a.ms);
   return {
     start,
+    days,
+    allTime,
     total,
     previous,
     planned,

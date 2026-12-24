@@ -101,7 +101,7 @@ function Outlook() {
 }
 
 function Summary({ stats: s }: { stats: Stats }) {
-  const days = s.bars.length;
+  const days = s.days;
   const delta = s.total - s.previous;
   const Trend = delta > 0 ? TrendingUp : TrendingDown;
   return (
@@ -114,9 +114,25 @@ function Summary({ stats: s }: { stats: Stats }) {
         </span>
         <strong>{elapsed(s.total)}</strong>
         <div className="an-diff">
-          {delta !== 0 && <Trend size={15} />}
-          {delta ? (delta > 0 ? '+' : '−') + elapsed(Math.abs(delta)) : 'No change'} vs.{' '}
-          {days === 1 ? 'prior day' : 'prior ' + days + ' days'}
+          {s.allTime ? (
+            <>
+              <CalendarDays size={15} />
+              {s.sessions
+                ? 'Since ' +
+                  dateAt(s.start).toLocaleDateString('en', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })
+                : 'All time'}
+            </>
+          ) : (
+            <>
+              {delta !== 0 && <Trend size={15} />}
+              {delta ? (delta > 0 ? '+' : '−') + elapsed(Math.abs(delta)) : 'No change'} vs. prior{' '}
+              {days} days
+            </>
+          )}
         </div>
       </div>
       <div className="an-numbers">
@@ -127,7 +143,8 @@ function Summary({ stats: s }: { stats: Stats }) {
         <div>
           <small>Active days</small>
           <strong>
-            {s.active} / {days}
+            {s.active}
+            {!s.allTime && ' / ' + days}
           </strong>
         </div>
         <div>
@@ -159,15 +176,21 @@ function Daily({
   const days = s.bars.length;
   const [expanded, toggle] = useState(days === 1);
   const selected = s.bars.find((b) => b.date === picked) ?? s.peak;
+  const index = s.bars.indexOf(selected);
+  // Balance pages so an extra study day never sits on a chart by itself.
+  const pages = s.allTime ? Math.ceil(days / 14) : 1;
+  const pageSize = Math.ceil(days / pages);
+  const offset = Math.floor(index / pageSize) * pageSize;
+  const visible = s.bars.slice(offset, offset + pageSize);
   const axis = scale(s.peak.ms);
   const panel = useId();
-  const step = Math.ceil(days / 7);
+  const step = Math.ceil(visible.length / (s.allTime ? 4 : 7));
   return (
     <Card className="an-daily">
       <div className="an-heading">
         <h2>
           <ChartColumn />
-          Daily focus
+          {s.allTime ? 'Study days' : 'Daily focus'}
         </h2>
         <span>Planned · {elapsed(s.planned)}</span>
       </div>
@@ -194,8 +217,8 @@ function Daily({
                 <span>{elapsed(axis.limit / 2)}</span>
                 <span>0</span>
               </div>
-              <div className="an-bars" data-dense={days > 7}>
-                {s.bars.map((bar) => (
+              <div className="an-bars" data-dense={visible.length > 7}>
+                {visible.map((bar) => (
                   <button
                     type="button"
                     key={bar.date}
@@ -213,18 +236,23 @@ function Daily({
                     />
                   </button>
                 ))}
-                {s.bars.map(
+                {visible.map(
                   (bar, i) =>
-                    i % step === 0 && (
+                    i % step === (s.allTime ? Math.floor(step / 2) : 0) && (
                       <small
                         key={'label' + bar.date}
                         aria-hidden
                         data-selected={bar === selected}
-                        style={{ left: ((i + 0.5) * 100) / days + '%' }}
+                        style={{ left: ((i + 0.5) * 100) / visible.length + '%' }}
                       >
-                        {days === 7
-                          ? dateAt(bar.date).toLocaleDateString('en', { weekday: 'short' })
-                          : Number(bar.date.slice(-2))}
+                        {s.allTime
+                          ? dateAt(bar.date).toLocaleDateString('en', {
+                              month: 'short',
+                              day: 'numeric',
+                            })
+                          : days === 7
+                            ? dateAt(bar.date).toLocaleDateString('en', { weekday: 'short' })
+                            : Number(bar.date.slice(-2))}
                       </small>
                     ),
                 )}
@@ -236,7 +264,7 @@ function Daily({
               <button
                 aria-label="Previous day"
                 disabled={selected === s.bars[0]}
-                onClick={() => pick(shift(selected.date, -1))}
+                onClick={() => pick(s.bars[index - 1].date)}
               >
                 <ChevronLeft />
               </button>
@@ -250,7 +278,13 @@ function Daily({
             >
               <span>
                 {selected === s.peak && days > 1 && s.total > 0 && <b>Peak</b>}
-                {pretty(selected.date)}
+                {s.allTime
+                  ? dateAt(selected.date).toLocaleDateString('en', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })
+                  : pretty(selected.date)}
               </span>
               <strong>{elapsed(selected.ms)}</strong>
               <ChevronDown />
@@ -259,7 +293,7 @@ function Daily({
               <button
                 aria-label="Next day"
                 disabled={selected === s.bars[days - 1]}
-                onClick={() => pick(shift(selected.date, 1))}
+                onClick={() => pick(s.bars[index + 1].date)}
               >
                 <ChevronRight />
               </button>
@@ -366,8 +400,8 @@ function Results({ stats: s }: { stats: Stats }) {
 export function Analytics() {
   const { data, go } = usePhone();
   const [anchor, set] = useState('');
-  const end = anchor || today();
-  const [days, span] = useState(7);
+  const [days, span] = useState<number | 'all'>(7);
+  const end = days === 'all' ? today() : anchor || today();
   const [subject, choose] = useState('');
   const selected = data.subjects.find((s) => s.id === subject);
   const stats = analyticsStats(data, end, days, selected?.id ?? '');
@@ -381,31 +415,36 @@ export function Analytics() {
     <div className="sf analytics">
       <Segments
         label="Period"
-        values={['Day', '7 days', '14 days', '30 days']}
-        value={days === 1 ? 'Day' : days + ' days'}
-        change={(v) => span(parseInt(v) || 1)}
+        values={['7 days', '14 days', '30 days', 'All time']}
+        value={days === 'all' ? 'All time' : days + ' days'}
+        change={(v) => span(v === 'All time' ? 'all' : parseInt(v))}
       />
-      <div className="an-controls">
-        <div className="an-range">
-          <button aria-label="Previous period" onClick={() => set(shift(end, -days))}>
-            <ChevronLeft />
-          </button>
-          <label>
-            <CalendarDays />
-            {periodLabel(stats.start, end)}
-            <input
-              aria-label="Through"
-              type="date"
-              value={end}
-              onChange={(e) => {
-                if (e.target.value) set(e.target.value);
-              }}
-            />
-          </label>
-          <button aria-label="Next period" onClick={() => set(shift(end, days))}>
-            <ChevronRight />
-          </button>
-        </div>
+      <div
+        className="an-controls"
+        style={days === 'all' ? { gridTemplateColumns: '1fr' } : undefined}
+      >
+        {days !== 'all' && (
+          <div className="an-range">
+            <button aria-label="Previous period" onClick={() => set(shift(end, -days))}>
+              <ChevronLeft />
+            </button>
+            <label>
+              <CalendarDays />
+              {periodLabel(stats.start, end)}
+              <input
+                aria-label="Through"
+                type="date"
+                value={end}
+                onChange={(e) => {
+                  if (e.target.value) set(e.target.value);
+                }}
+              />
+            </label>
+            <button aria-label="Next period" onClick={() => set(shift(end, days))}>
+              <ChevronRight />
+            </button>
+          </div>
+        )}
         <Picker
           icon={selected ? <i style={{ background: selected.color }} /> : <ListFilter />}
           aria-label="Filter subjects"
@@ -420,7 +459,7 @@ export function Analytics() {
           ))}
         </Picker>
       </div>
-      {(selected || end !== today()) && (
+      {days !== 'all' && (selected || end !== today()) && (
         <div className="an-context">
           <span>
             {selected?.title || 'All subjects'} · {end.slice(0, 4)}

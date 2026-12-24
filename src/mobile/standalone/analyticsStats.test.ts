@@ -88,3 +88,26 @@ test('short sessions and empty periods keep exact durations', () => {
   assert.equal(s.active, 1);
   assert.equal(analyticsStats(d, '2026-03-09', 1, '').total, 0);
 });
+
+test('all time reaches beyond 30 days and uses calendar days for the average', () => {
+  const d = empty();
+  d.logs = [
+    log('2024-01-01', 5),
+    log('2024-03-01', 15),
+    log('2024-01-01', 30, 'b'),
+    log('2024-03-02', 100),
+  ];
+  d.exams = [
+    { id: '1', title: 'Final', subject: 'a', grade: 'A', date: '2023-12-01', time: '', room: '' },
+  ];
+  const s = analyticsStats(d, '2024-03-01', 'all', 'a');
+  assert.equal(s.total, 20 * 60000);
+  assert.equal(s.days, 61);
+  assert.equal(s.active, 2);
+  assert.equal(s.bars.length, 2);
+  assert.equal(s.results.length, 1);
+  assert.equal(analyticsStats(d, '2024-03-01', 'all', '').total, 50 * 60000);
+  const blank = analyticsStats(empty(), '2024-03-01', 'all', '');
+  assert.equal(blank.days, 1);
+  assert.equal(blank.sessions, 0);
+});
