@@ -148,12 +148,14 @@ export function Editor({
   remove,
   label = 'Save',
   changed,
+  disabled,
 }: {
   children: ReactNode;
   submit: () => void;
   remove?: () => void;
   label?: string;
   changed?: boolean;
+  disabled?: boolean;
 }) {
   const { back, entry } = usePhone();
   const [interacted, set] = useState(false);
@@ -188,17 +190,18 @@ export function Editor({
       onChange={() => set(true)}
       onSubmit={(e) => {
         e.preventDefault();
+        if (disabled) return;
         submit();
         back();
       }}
     >
-      {entry.page === 'Task' || entry.page === 'Exam' ? children : <Card className="ws-form">{children}</Card>}
+      {entry.page === 'Task' || entry.page === 'Exam' || entry.page === 'Record' ? children : <Card className="ws-form">{children}</Card>}
       <div className="save">
         {deleteButton}
         {entry.page === 'Task' ? (
           <button className="primary">{label}</button>
         ) : (
-          <Button type="submit" className="primary">
+          <Button type="submit" disabled={disabled} className="primary">
             <Tick />
             {label}
           </Button>
@@ -211,7 +214,7 @@ export function Editor({
           aria-label="Confirm deletion"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2>{entry.page === 'Subject' ? 'Delete subject?' : entry.page === 'Goal' ? 'Delete goal?' : entry.page === 'Exam' ? 'Delete exam?' : 'Delete this item?'}</h2>
+          <h2>{entry.page === 'Subject' ? 'Delete subject?' : entry.page === 'Goal' ? 'Delete goal?' : entry.page === 'Exam' ? 'Delete exam?'  : entry.page === 'Record' ? 'Delete session?' : 'Delete this item?'}</h2>
           <p>
             {entry.page === 'Subject'
               ? 'The subject and its syllabus will be deleted. Linked items will be kept without a subject.'

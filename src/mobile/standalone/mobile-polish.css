@@ -57,11 +57,11 @@
   display: inline-block;
   margin: 0 0.35em 0 0;
 }
-.phone main:is([data-page='Task'],[data-page='Exam']) .content {
+.phone main:is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .content {
   padding: 10px 12px 0;
   max-width: calc(42rem + 24px);
 }
-.phone main:is([data-page='Task'],[data-page='Exam']) form {
+.phone main:is([data-page='Task'],[data-page='Exam'],[data-page='Record']) form {
   gap: 10px;
 }
 .phone .edit-panel {
@@ -194,7 +194,7 @@
   margin: 0;
   padding: 0;
 }
-.phone :is([data-page='Task'],[data-page='Exam']) .save {
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -204,19 +204,19 @@
   padding: 9px 0 calc(10px + env(safe-area-inset-bottom));
   background: var(--bg-canvas);
 }
-.phone[data-theme='light'] :is([data-page='Task'],[data-page='Exam']) .save {
+.phone[data-theme='light'] :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
   background: #f1f3f9;
 }
-.phone :is([data-page='Task'],[data-page='Exam']) .save button {
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save button {
   border-radius: 12px;
   min-height: 45px;
 }
-.phone :is([data-page='Task'],[data-page='Exam']) .save .danger {
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save .danger {
   width: auto;
   padding-inline: 14px;
   flex: none;
 }
-.phone :is([data-page='Task'],[data-page='Exam']) .save .primary {
+.phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save .primary {
   flex: 1;
 }
 @media (max-width: 600px) {
@@ -276,7 +276,7 @@
   min-width: 5em;
 }
 @media (max-height: 440px) {
-  .phone :is([data-page='Task'],[data-page='Exam']) .save {
+  .phone :is([data-page='Task'],[data-page='Exam'],[data-page='Record']) .save {
     position: static;
   }
 }

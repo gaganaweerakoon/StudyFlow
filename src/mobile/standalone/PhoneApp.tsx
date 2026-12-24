@@ -33,6 +33,7 @@ import './workspace-ui.css';
 import './learning.css';
 import './exams.css';
 import './analytics.css';
+import './record.css';
 import {Annotations} from './Annotations'
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
@@ -74,7 +75,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
-const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Analytics','Focus','Pip','Chat'];
+const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Record','Analytics','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;

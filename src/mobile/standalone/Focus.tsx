@@ -1,5 +1,5 @@
 import { LibraryRow, Metrics, Segments } from './WorkspaceUI';
-import { Timer } from 'lucide-react';
+import { Star, Timer } from 'lucide-react';
 import { Card } from '../../components/ui/card';
 import { Progress } from '../../components/ui/progress';
 import { timeLabel } from './TaskItem';
@@ -47,47 +47,137 @@ export function History() {
 }
 export function RecordEditor() {
   const { entry, data, save } = usePhone();
-  const [l, set] = useState(() => data.logs.find((x) => x.id === entry.id)!);
+  const [original] = useState(() => data.logs.find((x) => x.id === entry.id)!);
+  const [l, set] = useState(original);
+  const initial = Math.floor(original.ms / 60000);
+  const [hours, h] = useState(String(Math.floor(initial / 60)));
+  const [minutes, m] = useState(String(initial % 60));
+  const total = Number(hours) * 60 + Number(minutes);
+  const ms = total === initial ? original.ms : total * 60000;
+  const valid = !!(hours || minutes) && Number(minutes) < 60 && Number.isSafeInteger(ms) && ms > 0;
+  function adjust(n: number) {
+    h(String(Math.floor(n / 60)));
+    m(String(n % 60));
+  }
+  function field(label: string, value: string, change: (s: string) => void) {
+    return (
+      <label>
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="00"
+          value={value}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            if (/^\d*$/.test(e.target.value)) change(e.target.value);
+          }}
+          onBlur={() => {
+            if (value) change(value.padStart(2, '0'));
+          }}
+          aria-invalid={!valid}
+        />
+        {label}
+      </label>
+    );
+  }
   return (
     <Editor
-      submit={() => save({ logs: put(data.logs, l) })}
+      label="Save session"
+      disabled={!valid}
+      changed={l !== original || ms !== original.ms || !valid}
+      submit={() => save({ logs: put(data.logs, { ...l, ms }) })}
       remove={() => save({ logs: data.logs.filter((x) => x.id !== l.id) })}
     >
-      <label>
-        Session name
-        <input required value={l.title} onChange={(e) => set({ ...l, title: e.target.value })} />
-      </label>
-      <label>
-        Date
-        <input
-          type="date"
-          required
-          max={today()}
-          value={l.date}
-          onChange={(e) => set({ ...l, date: e.target.value })}
-        />
-      </label>
-      <label>
-        Focused seconds
-        <input
-          type="number"
-          required
-          min={1}
-          value={Math.floor(l.ms / 1000) || ''}
-          onChange={(e) => set({ ...l, ms: +e.target.value * 1000 })}
-        />
-      </label>
-      <label>
-        Focus rating (0–5)
-        <input
-          type="number"
-          min={0}
-          max={5}
-          value={l.rating}
-          onChange={(e) => set({ ...l, rating: +e.target.value })}
-        />
-      </label>
-      <SubjectSelect value={l.subject} onChange={(subject) => set({ ...l, subject })} />
+      <Card className="edit-panel">
+        <label>
+          Session name
+          <input
+            required
+            pattern=".*\S.*"
+            value={l.title}
+            onChange={(e) => set({ ...l, title: e.target.value })}
+          />
+        </label>
+        <div className="edit-grid">
+          <label>
+            Date
+            <input
+              type="date"
+              required
+              max={today()}
+              value={l.date}
+              onChange={(e) => set({ ...l, date: e.target.value })}
+            />
+          </label>
+          <SubjectSelect value={l.subject} onChange={(subject) => set({ ...l, subject })} />
+        </div>
+      </Card>
+      <Card className="edit-panel rec-time">
+        <h2>
+          <Timer />
+          Focus time
+          <button type="button" className="plain" onClick={() => adjust(initial)}>
+            Reset
+          </button>
+        </h2>
+        <div className="rec-digits">
+          {field('Hours', hours, h)}
+          <strong>:</strong>
+          {field('Minutes', minutes, m)}
+        </div>
+        <div className="rec-steps">
+          {[-15, -5, 5, 15].map((n) => (
+            <button
+              key={n}
+              type="button"
+              disabled={total + n < 1 || !Number.isSafeInteger((total + n) * 60000)}
+              onClick={() => adjust(total + n)}
+            >
+              {n > 0 ? '+' : '−'}
+              {Math.abs(n)} min
+            </button>
+          ))}
+        </div>
+        {!valid ? (
+          <small role="alert">
+            {Number(minutes) >= 60
+              ? 'Minutes must be between 0 and 59.'
+              : 'Enter a valid duration of at least one minute.'}
+          </small>
+        ) : (
+          ms % 60000 !== 0 && (
+            <small>
+              Recorded time: {Math.floor(ms / 3600000)}h {initial % 60}m{' '}
+              {Number(((ms % 60000) / 1000).toFixed(3))}s
+            </small>
+          )
+        )}
+      </Card>
+      <Card className="edit-panel">
+        <h2>
+          <Star />
+          Focus rating
+          <small className="rec-value">{l.rating ? l.rating + ' / 5' : 'Unrated'}</small>
+        </h2>
+        <div className="rec-stars">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              aria-label={n + ' out of 5'}
+              aria-pressed={l.rating === n}
+              data-filled={n <= l.rating}
+              onClick={() => set({ ...l, rating: n === l.rating ? 0 : n })}
+            >
+              <Star size={21} fill={n <= l.rating ? 'currentColor' : 'none'} />
+            </button>
+          ))}
+          <button type="button" disabled={!l.rating} onClick={() => set({ ...l, rating: 0 })}>
+            Clear
+          </button>
+        </div>
+      </Card>
     </Editor>
   );
 }
