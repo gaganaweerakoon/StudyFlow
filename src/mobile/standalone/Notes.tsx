@@ -1,3 +1,7 @@
+import { LibraryBar, LibraryRow } from './WorkspaceUI';
+import { Card } from '../../components/ui/card';
+import { NotebookPen, Paperclip } from 'lucide-react';
+import { Picker } from './Picker';
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import math from 'remark-math';
@@ -22,7 +26,7 @@ export function Paper({
   const [page, turn] = useState(1),
     [count, pages] = useState(1),
     [zoom, scale] = useState(1);
-  const [tool, choose] = useState('Pan'),
+  const [tool, choose] = useState(change && !asset ? 'Pen' : 'Pan'),
     [current, draw] = useState<Stroke>();
   const [status, report] = useState(asset ? 'Opening PDF…' : '');
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -77,25 +81,28 @@ export function Paper({
     let render: { cancel(): void } | undefined;
     report('Opening PDF…');
     draw(undefined);
-    opened.doc.getPage(page).then(async sheet => {
-      if (cancelled) return;
-      const unit = sheet.getViewport({ scale: 1 });
-      const viewport = sheet.getViewport({ scale: Math.min(1400 / unit.width, 2000 / unit.height) });
-      surface.width = viewport.width;
-      surface.height = viewport.height;
-      size(viewport.width / viewport.height);
-      const task = sheet.render({ canvasContext: surface.getContext('2d'), viewport });
-      render = task;
-      try {
-        await task.promise;
-      } finally {
-        // PDF.js defers cleanup if another render of this page is pending.
-        (sheet as typeof sheet & { cleanup(): boolean }).cleanup();
-      }
-      if (!cancelled) report('');
-    }).catch(() => {
-      if (!cancelled) report('Cannot display this PDF. Try an unlocked file.');
-    });
+    opened.doc
+      .getPage(page)
+      .then(async (sheet) => {
+        if (cancelled) return;
+        const unit = sheet.getViewport({ scale: 1 });
+        const viewport = sheet.getViewport({ scale: Math.min(1400 / unit.width, 2000 / unit.height) });
+        surface.width = viewport.width;
+        surface.height = viewport.height;
+        size(viewport.width / viewport.height);
+        const task = sheet.render({ canvasContext: surface.getContext('2d'), viewport });
+        render = task;
+        try {
+          await task.promise;
+        } finally {
+          // PDF.js defers cleanup if another render of this page is pending.
+          (sheet as typeof sheet & { cleanup(): boolean }).cleanup();
+        }
+        if (!cancelled) report('');
+      })
+      .catch(() => {
+        if (!cancelled) report('Cannot display this PDF. Try an unlocked file.');
+      });
     return () => {
       cancelled = true;
       render?.cancel();
@@ -131,7 +138,13 @@ export function Paper({
               {t}
             </button>
           ))}
-          <button disabled={!ink.length} onClick={() => change(ink.slice(0, -1))}>
+          <button
+            disabled={!ink.some((s) => s.page === page)}
+            onClick={() => {
+              const last = ink.map((s) => s.page).lastIndexOf(page);
+              change(ink.filter((_, i) => i !== last));
+            }}
+          >
             Undo
           </button>
         </div>
@@ -202,7 +215,17 @@ export function Paper({
     </>
   );
 }
-function Attachment({ a, edit, visible }: { visible: boolean; a: Asset; edit?: (a?: Asset) => void }) {
+function Attachment({
+  a,
+  edit,
+  annotate,
+  visible,
+}: {
+  annotate?: (ink: Stroke[]) => void;
+  visible: boolean;
+  a: Asset;
+  edit?: (a?: Asset) => void;
+}) {
   const [url, set] = useState(''),
     [text, read] = useState('');
   useEffect(() => {
@@ -210,14 +233,25 @@ function Attachment({ a, edit, visible }: { visible: boolean; a: Asset; edit?: (
     let active = true;
     const u = URL.createObjectURL(a.file);
     set(u);
-    if (a.file.type === 'text/plain') void a.file.text().then(value => { if (active) read(value); });
-    return () => { active = false; URL.revokeObjectURL(u); };
+    if (a.file.type === 'text/plain')
+      void a.file.text().then((value) => {
+        if (active) read(value);
+      });
+    return () => {
+      active = false;
+      URL.revokeObjectURL(u);
+    };
   }, [a.file, visible]);
   return (
     <section>
       <strong>{a.name}</strong>
       {a.file.type === 'application/pdf' ? (
-        <Paper visible={visible} asset={a} ink={a.ink} change={edit ? (ink) => edit({ ...a, ink }) : undefined} />
+        <Paper
+          visible={visible}
+          asset={a}
+          ink={a.ink}
+          change={edit ? (ink) => edit({ ...a, ink }) : annotate}
+        />
       ) : a.file.type === 'text/plain' ? (
         <p className="answer">{text}</p>
       ) : (
@@ -303,16 +337,52 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
     });
     go('Note');
   }
+  const resume = old && data.draft?.id === old.id;
+  const updateInk = (next: Note) => save({ notes: put(data.notes, next) });
   if (entry.page === 'Read' && old)
     return (
       <>
-        <h2>{old.title}</h2>
-        <SubjectName value={old.subject} />
-        <button onClick={() => open(old)}>Edit note</button>
-        <Body n={old} />
-        {old.ink.length > 0 && <Paper ink={old.ink} />}
+        <Card>
+          <h2>{old.title}</h2>
+          <SubjectName value={old.subject} />
+          <div className="row">
+            <button className="grow" onClick={() => open(old)}>
+              {resume ? 'Resume draft' : 'Edit note'}
+            </button>
+            {!resume && (
+              <button
+                className="grow"
+                ref={drawingToggle}
+                aria-expanded={drawing}
+                onClick={() => pad(!drawing)}
+              >
+                {drawing ? 'Done annotating' : 'Annotate'}
+              </button>
+            )}
+          </div>
+        </Card>
+        {drawing && !resume && <Paper ink={old.ink} change={(ink) => updateInk({ ...old, ink })} />}
+        {old.body && (
+          <Card>
+            <Body n={old} />
+          </Card>
+        )}
+        {!drawing && old.ink.length > 0 && <Paper ink={old.ink} />}
         {old.assets.map((a) => (
-          <Attachment visible={visible} key={a.id} a={a} />
+          <Attachment
+            visible={visible}
+            key={a.id}
+            a={a}
+            annotate={
+              resume
+                ? undefined
+                : (ink) =>
+                    updateInk({
+                      ...old,
+                      assets: old.assets.map((v) => (v.id === a.id ? { ...v, ink } : v)),
+                    })
+            }
+          />
         ))}
         <button
           className="danger"
@@ -335,54 +405,60 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
     const patch = (p: Partial<Note>) => save({ draft: { ...n, ...p } });
     return (
       <>
-        <label>
-          Note title
-          <input value={n.title} onChange={(e) => patch({ title: e.target.value })} />
-        </label>
-        <div className="row">
-          <button onClick={() => toggle(!preview)}>{preview ? 'Edit' : 'Preview'}</button>
-          {!preview && (
-            <button
-              onClick={() => {
-                const t = body.current!;
-                const a = t.selectionStart;
-                patch({
-                  body:
-                    n.body.slice(0, a) +
-                    '$' +
-                    n.body.slice(a, t.selectionEnd) +
-                    '$' +
-                    n.body.slice(t.selectionEnd),
-                });
-                requestAnimationFrame(() => {
-                  t.focus();
-                  t.setSelectionRange(a + 1, a + 1);
-                });
-              }}
-            >
-              Equation
-            </button>
-          )}
-        </div>
-        {preview ? (
-          <Body n={n} />
-        ) : (
+        <Card>
           <label>
-            Markdown · use $x²$ for math
-            <textarea
-              className="writing"
-              ref={body}
-              value={n.body}
-              onChange={(e) => patch({ body: e.target.value })}
-            />
+            Note title
+            <input value={n.title} onChange={(e) => patch({ title: e.target.value })} />
           </label>
-        )}
-        <label>
-          Folder
-          <input value={n.folder} onChange={(e) => patch({ folder: e.target.value })} />
-        </label>
-        <SubjectSelect value={n.subject} onChange={(subject) => patch({ subject })} />
-        <button ref={drawingToggle} aria-expanded={drawing} onClick={() => pad(!drawing)}>{drawing ? 'Close drawing' : 'Drawing'}</button>
+          <div className="row">
+            <button onClick={() => toggle(!preview)}>{preview ? 'Edit' : 'Preview'}</button>
+            {!preview && (
+              <button
+                onClick={() => {
+                  const t = body.current!;
+                  const a = t.selectionStart;
+                  patch({
+                    body:
+                      n.body.slice(0, a) +
+                      '$' +
+                      n.body.slice(a, t.selectionEnd) +
+                      '$' +
+                      n.body.slice(t.selectionEnd),
+                  });
+                  requestAnimationFrame(() => {
+                    t.focus();
+                    t.setSelectionRange(a + 1, a + 1);
+                  });
+                }}
+              >
+                Equation
+              </button>
+            )}
+          </div>
+          {preview ? (
+            <Body n={n} />
+          ) : (
+            <label>
+              Markdown · use $x²$ for math
+              <textarea
+                className="writing"
+                ref={body}
+                value={n.body}
+                onChange={(e) => patch({ body: e.target.value })}
+              />
+            </label>
+          )}
+        </Card>
+        <Card>
+          <label>
+            Folder
+            <input value={n.folder} onChange={(e) => patch({ folder: e.target.value })} />
+          </label>
+          <SubjectSelect value={n.subject} onChange={(subject) => patch({ subject })} />
+        </Card>
+        <button ref={drawingToggle} aria-expanded={drawing} onClick={() => pad(!drawing)}>
+          {drawing ? 'Close drawing' : 'Drawing'}
+        </button>
         {drawing && <Paper ink={n.ink} change={(ink) => patch({ ink })} />}
         <label>
           Attach a PDF, image or text file
@@ -414,7 +490,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
         <button
           className="danger"
           onClick={async () => {
-            if (confirm('Discard this draft?') && await commit(data, { draft: null })) back();
+            if (confirm('Discard this draft?') && (await commit(data, { draft: null }))) back();
           }}
         >
           Discard draft
@@ -423,10 +499,13 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
           <button
             className="primary"
             onClick={async () => {
-              if (await commit(data, {
-                notes: put(data.notes, { ...n, title: n.title.trim() || 'Untitled' }),
-                draft: null,
-              })) back();
+              if (
+                await commit(data, {
+                  notes: put(data.notes, { ...n, title: n.title.trim() || 'Untitled' }),
+                  draft: null,
+                })
+              )
+                back();
             }}
           >
             Save note
@@ -438,32 +517,33 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
   return (
     <>
       {n && <button onClick={() => go('Note')}>Resume draft · {n.title || 'Untitled'}</button>}
-      <button className="primary" onClick={() => open()}>
-        New note
-      </button>
-      <Search value={q} set={set} />
-      <select aria-label="Folder" value={folder} onChange={(e) => filter(e.target.value)}>
-        <option value="">All folders</option>
-        {[...new Set(data.notes.map((r) => r.folder).filter(Boolean))].map((f) => (
-          <option key={f}>{f}</option>
-        ))}
-      </select>
+      <LibraryBar label="Library" count={data.notes.length} add="New note" open={() => open()} />
+      <div className="ws-pair">
+        <Search value={q} set={set} />
+        <Picker aria-label="Folder" value={folder} onValueChange={(picked) => filter(picked)}>
+          <option value="">All folders</option>
+          {[...new Set(data.notes.map((r) => r.folder).filter(Boolean))].map((f) => (
+            <option key={f}>{f}</option>
+          ))}
+        </Picker>
+      </div>
       <List
+        empty={q || folder ? 'No matching notes.' : 'Create a note to save text, drawings or files.'}
         items={data.notes.filter(
           (r) =>
             (!folder || r.folder === folder) &&
             (!q || (r.title + ' ' + r.body).toLowerCase().includes(q.toLowerCase())),
         )}
         render={(r) => (
-          <button className="link" key={r.id} onClick={() => go('Read', r.id)}>
-            <span>
-              {r.title}
-              <small>
-                {[r.folder, r.body.slice(0, 80)].filter(Boolean).join(' · ')}
-              </small>
-              <SubjectName value={r.subject} />
-            </span>
-          </button>
+          <LibraryRow
+            icon={r.assets.length ? Paperclip : NotebookPen}
+            key={r.id}
+            title={r.title || 'Untitled'}
+            onClick={() => go('Read', r.id)}
+          >
+            <small>{[r.folder, r.body.slice(0, 80)].filter(Boolean).join(' · ')}</small>
+            <SubjectName value={r.subject} />
+          </LibraryRow>
         )}
       />
     </>

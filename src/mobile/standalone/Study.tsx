@@ -1,3 +1,8 @@
+import { Progress } from '../../components/ui/progress';
+import { LibraryBar, LibraryRow } from './WorkspaceUI';
+import { Card as Panel } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
+import { Layers, FileCheck2, BookOpen, Plus, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { applyExactFlashcardReview } from '../../utils/flashcardReviewHistory';
 import { id, put, today, type Quiz } from './model';
@@ -8,6 +13,7 @@ function cardCount(n: number) {
 }
 export function Flashcards() {
   const { data, entry, go, save, back } = usePhone();
+  const [creating, create] = useState(false);
   const [q, set] = useState('');
   const [show, reveal] = useState(false);
   const [hint, peek] = useState(false);
@@ -20,7 +26,7 @@ export function Flashcards() {
     [subject, choose] = useState('');
   if (entry.page === 'Review')
     return active ? (
-      <section>
+      <Panel className="ws-review">
         <small>
           {deck?.title} · {seen.length} reviewed
         </small>
@@ -61,39 +67,51 @@ export function Flashcards() {
             </div>
           </>
         )}
-      </section>
+      </Panel>
     ) : (
-      <section>
+      <Panel className="ws-review">
         <h2>Review complete</h2>
         <p>
           {seen.length} {seen.length === 1 ? 'card' : 'cards'} reviewed. {due.length} still due.
         </p>
         <button onClick={back}>Return to deck</button>
-      </section>
+      </Panel>
     );
   if (deck)
     return (
       <>
-        <h2>{deck.title}</h2>
-        <SubjectName value={deck.subject} />
-        <button className="primary" onClick={() => go('Card', undefined, deck.id)}>
-          Add card
-        </button>
-        {due.length > 0 && (
-          <button onClick={() => go('Review', deck.id)}>Review {due.length} due</button>
-        )}
+        <Panel>
+          <h2>{deck.title}</h2>
+          <SubjectName value={deck.subject} />
+          <div className="row">
+            <Button
+              className={due.length ? 'grow' : 'primary grow'}
+              onClick={() => go('Card', undefined, deck.id)}
+            >
+              <Plus />
+              Add card
+            </Button>
+            {!!due.length && (
+              <Button className="primary grow" onClick={() => go('Review', deck.id)}>
+                Review {due.length} due
+              </Button>
+            )}
+          </div>
+        </Panel>
         <Search value={q} set={set} />
         <List
           items={cards.filter((c) => (c.front + c.back).toLowerCase().includes(q.toLowerCase()))}
           render={(c) => (
-            <button className="link" key={c.id} onClick={() => go('Card', c.id, deck.id)}>
-              <span>
-                {c.front}
-                <small>
-                  {c.mastery} · Due {c.nextReviewDate || 'today'}
-                </small>
-              </span>
-            </button>
+            <LibraryRow
+              icon={BookOpen}
+              title={c.front}
+              key={c.id}
+              onClick={() => go('Card', c.id, deck.id)}
+            >
+              <small>
+                {c.mastery} · Due {c.nextReviewDate || 'today'}
+              </small>
+            </LibraryRow>
           )}
         />
         <button
@@ -114,33 +132,54 @@ export function Flashcards() {
     );
   return (
     <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const deck = { id: id(), title, subject };
-          save({ decks: [deck, ...data.decks] });
-          name('');
-          go('Deck', deck.id);
-        }}
-      >
-        <label>
-          Deck name
-          <input required value={title} onChange={(e) => name(e.target.value)} />
-        </label>
-        <SubjectSelect value={subject} onChange={choose} />
-        <button className="primary">Create deck</button>
-      </form>
+      <LibraryBar
+        label="Decks"
+        count={data.decks.length}
+        expanded={creating}
+        add={creating ? 'Close' : 'New deck'}
+        open={() => create(!creating)}
+      />
+      {creating && (
+        <Panel>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const deck = { id: id(), title, subject };
+              save({ decks: [deck, ...data.decks] });
+              name('');
+              create(false);
+              go('Deck', deck.id);
+            }}
+          >
+            <label>
+              Deck name
+              <input required value={title} onChange={(e) => name(e.target.value)} />
+            </label>
+            <SubjectSelect value={subject} onChange={choose} />
+            <button className="primary">Create deck</button>
+          </form>
+        </Panel>
+      )}
+      {data.decks.length > 0 && <Search value={q} set={set} />}
       <List
-        items={data.decks}
-        empty="Create your first deck to add cards."
-        render={(d) => (
-          <button className="link" key={d.id} onClick={() => go('Deck', d.id)}>
-            <span>
-              {d.title}
-              <small>{cardCount(data.cards.filter((c) => c.deckId === d.id).length)}</small>
-            </span>
-          </button>
-        )}
+        items={data.decks.filter((d) => d.title.toLowerCase().includes(q.toLowerCase()))}
+        empty={q ? 'No matching decks.' : 'Create your first deck to add cards.'}
+        render={(d) => {
+          const rows = data.cards.filter((c) => c.deckId === d.id);
+          const due = rows.filter((c) => !c.nextReviewDate || c.nextReviewDate <= today()).length;
+          return (
+            <LibraryRow
+              icon={Layers}
+              title={d.title}
+              key={d.id}
+              onClick={() => go('Deck', d.id)}
+              aside={due > 0 ? <span className="ws-count">{due} due</span> : undefined}
+            >
+              <small>{cardCount(rows.length)}</small>
+              <SubjectName value={d.subject} />
+            </LibraryRow>
+          );
+        }}
       />
     </>
   );
@@ -223,7 +262,7 @@ export function TestEditor() {
         const edit = (patch: Partial<typeof q>) =>
           set({ ...v, questions: v.questions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
         return (
-          <section key={i}>
+          <Panel className="ws-question" key={i}>
             <label>
               Question {i + 1}
               <textarea required value={q.prompt} onChange={(e) => edit({ prompt: e.target.value })} />
@@ -256,7 +295,7 @@ export function TestEditor() {
                 Remove question
               </button>
             )}
-          </section>
+          </Panel>
         );
       })}
       <button type="button" onClick={() => set({ ...v, questions: [...v.questions, blank()] })}>
@@ -273,45 +312,72 @@ export function Practice() {
   if (!quiz)
     return (
       <>
-        <button className="primary" onClick={() => go('Test')}>
-          Create test
-        </button>
+        <LibraryBar
+          label="Tests"
+          count={data.quizzes.length}
+          add="Create test"
+          open={() => go('Test')}
+        />
         <List
           items={data.quizzes}
           empty="Create a test with short answers or multiple choices."
           render={(v) => (
-            <section key={v.id}>
+            <Panel className="ws-test" key={v.id}>
               <h2>{v.title}</h2>
               <SubjectName value={v.subject} />
-              <small>{v.questions.length} {v.questions.length === 1 ? 'question' : 'questions'}</small>
+              <small>
+                {v.questions.length} {v.questions.length === 1 ? 'question' : 'questions'}
+              </small>
               <div className="row">
                 <button className="primary grow" onClick={() => go('Take', v.id)}>
                   {v.answers.length ? 'Resume' : 'Start test'}
                 </button>
-                <button onClick={() => go('Test', v.id)}>Edit</button>
+                <Button onClick={() => go('Test', v.id)}>
+                  <Pencil />
+                  Edit
+                </Button>
               </div>
-            </section>
+            </Panel>
           )}
         />
         <h2>Past results</h2>
         <List
           items={data.attempts}
+          empty="Completed tests will appear here."
           render={(v) => (
-            <button key={v.id} onClick={() => go('Result', v.id)}>
-              {v.title} · {v.score}/{v.questions.length} · {v.date}
-            </button>
+            <LibraryRow
+              key={v.id}
+              icon={FileCheck2}
+              title={v.title}
+              onClick={() => go('Result', v.id)}
+              aside={
+                <span className="ws-count">
+                  {v.score}/{v.questions.length}
+                </span>
+              }
+            >
+              <small>{v.date}</small>
+            </LibraryRow>
           )}
         />
       </>
     );
+  const answered = result ? result.score : quiz.answers.filter((v) => v.trim()).length;
   return (
     <>
-      <h2>{quiz.title}</h2>
-      {result && (
-        <h2>
-          Score {result.score}/{result.questions.length}
-        </h2>
-      )}
+      <Panel>
+        <h2>{quiz.title}</h2>
+        <div className="ws-bar">
+          <small>{result ? 'Correct answers' : 'Answered'}</small>
+          <span className="ws-count">
+            {answered} / {quiz.questions.length}
+          </span>
+        </div>
+        <Progress
+          aria-label={result ? 'Score' : 'Answered'}
+          value={(100 * answered) / Math.max(1, quiz.questions.length)}
+        />
+      </Panel>
       {quiz.questions.map((q, i) => {
         const answer = quiz.answers[i] || '';
         const change = (a: string) =>
@@ -322,13 +388,13 @@ export function Practice() {
             }),
           });
         return (
-          <section key={i}>
+          <Panel className="ws-question" key={i}>
             <h3>
               {i + 1}. {q.prompt}
             </h3>
             {result ? (
               <>
-                <strong>
+                <strong className="ws-verdict" data-correct={correct(answer, q.answer)}>
                   {correct(answer, q.answer) ? 'Correct' : 'Incorrect'} · {answer || 'Skipped'}
                 </strong>
                 <p>Answer · {q.answer}</p>
@@ -346,7 +412,7 @@ export function Practice() {
                 <input value={answer} onChange={(e) => change(e.target.value)} />
               </label>
             )}
-          </section>
+          </Panel>
         );
       })}
       {test && (

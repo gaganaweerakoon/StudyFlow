@@ -1,0 +1,355 @@
+/* Only the calendar and agenda scroll. The dock shares the available space
+   with the app navigation, including the optional mini timer. */
+.phone main[data-page='Plan'] .content {
+  height: 100%;
+  padding: 0;
+}
+.phone .pl {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.phone .pl [data-slot='tabs'] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px 12px;
+  align-content: start;
+}
+.phone .pl [data-slot='tabs'],
+.phone .pl [role='tabpanel']:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+.phone .pl .pl-calendar {
+  padding: 6px 10px 10px;
+  gap: 7px;
+}
+.pl-nav,
+.phone .pl-nav label {
+  display: flex;
+  align-items: center;
+}
+.phone .pl-nav label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  min-height: 40px;
+  font-size: 1.04em;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+.pl-nav label svg,
+.pl-links svg {
+  color: var(--ink);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.pl-nav label:focus-within {
+  outline: 2px solid var(--primary);
+  border-radius: 7px;
+}
+.phone .pl-nav label input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  min-height: 0;
+  cursor: pointer;
+}
+.pl-nav input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.phone .pl .pl-nav button.pl-today {
+  background: var(--tint);
+  color: var(--ink);
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.86em;
+  font-weight: 650;
+  margin-right: 3px;
+}
+.phone .pl .pl-nav button:not(.pl-today) {
+  min-width: 34px;
+  color: var(--text-secondary);
+}
+.pl-nav button svg {
+  width: 18px;
+  height: 18px;
+}
+.pl-dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.phone .pl .pl-dates button[data-slot] {
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  height: 60px;
+  font-size: 1em;
+  line-height: 1.15;
+}
+.phone .pl-dates small,
+.phone .pl .pl-agenda small,
+.phone .pl-total {
+  font-size: 0.82em;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.phone .pl-dates button[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.phone .pl-dates button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.phone .pl-dates button[aria-pressed='true'] small {
+  color: inherit;
+}
+.pl-dots {
+  display: flex;
+  gap: 3px;
+  height: 5px;
+}
+.phone .pl-dots i {
+  margin: 0;
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+}
+.pl-dates button[aria-pressed='true'] .pl-dots i {
+  background: currentColor !important;
+}
+.phone .pl .pl-Month button[data-slot] {
+  height: 39px;
+  gap: 2px;
+  font-size: 0.91em;
+}
+.pl-Month strong {
+  font-weight: 580;
+}
+.pl-Month > small {
+  margin-bottom: 4px;
+}
+.phone .pl .pl-Week button[data-slot] {
+  height: 130px;
+  gap: 5px;
+}
+.phone .pl-Week .pl-bar + small {
+  font-size: clamp(10px, 2.7vw, 12px);
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.pl-bar {
+  height: 42px;
+  width: 12px;
+  background: var(--bg-surface-subtle);
+  border-radius: 4px;
+  display: flex;
+  align-items: flex-end;
+}
+.phone .pl-bar i {
+  margin: 0;
+  width: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+}
+.pl-Week [aria-pressed='true'] .pl-bar {
+  background: #ffffff40;
+}
+.pl-Week [aria-pressed='true'] .pl-bar i {
+  background: currentColor;
+}
+.pl-total {
+  padding: 7px 4px 3px;
+  border-top: 1px solid var(--border-subtle);
+}
+.phone .pl .pl-agenda {
+  padding: 0 14px 3px;
+}
+.pl-agenda > .sf-line {
+  min-height: 64px;
+  padding-block: 9px;
+}
+.phone .pl .pl-agenda button.sf-solid {
+  margin: 0;
+  font-size: 0.9em;
+  gap: 5px;
+  height: 37px;
+  padding: 0 12px;
+  flex: none;
+}
+.phone .pl .pl-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px 36px;
+  align-items: center;
+  gap: 14px;
+  padding-block: 6px;
+  min-height: 63px;
+}
+.phone .pl-entry .pl-edit {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  text-align: left;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.94em;
+  min-height: 48px;
+}
+.pl-time {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.phone .pl .pl-time small {
+  display: block;
+  font-size: 0.94em;
+}
+.pl-text {
+  border-left: 3px solid;
+  padding-left: 10px;
+  min-width: 0;
+}
+.pl-text strong,
+.phone .pl .pl-text small,
+.pl-text small span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.pl-text strong {
+  font-weight: 650;
+}
+.phone .pl .pl-text small {
+  font-size: 0.9em;
+  margin-top: 2px;
+}
+.pl-text small span {
+  display: inline-block;
+  max-width: 63%;
+  vertical-align: bottom;
+}
+.pl-entry[data-done='true'] .pl-text strong {
+  text-decoration: line-through;
+  color: var(--text-secondary);
+}
+.phone .pl .sf-task .sf-play {
+  background: var(--tint);
+  color: var(--ink);
+  border: 0;
+  border-radius: 50%;
+}
+.pl .sf-empty {
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.92em;
+}
+.pl .task-group .sf-scroll {
+  max-height: 35dvh;
+}
+.phone .pl .pl-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: none;
+  margin: 0 12px 7px;
+  padding: 3px;
+  box-shadow: 0 -3px 12px #16234508;
+}
+.phone .pl .pl-links button[data-slot] {
+  flex-direction: column;
+  height: 52px;
+  gap: 4px;
+  font-size: 0.82em;
+}
+@media (max-width: 365px) {
+  .phone .pl .pl-calendar {
+    padding-inline: 6px;
+  }
+  .phone .pl .pl-agenda {
+    padding-inline: 10px;
+  }
+  .phone .pl .pl-entry {
+    gap: 10px;
+  }
+  .phone .pl-nav label {
+    font-size: 0.94em;
+  }
+  .phone .pl-nav label svg {
+    display: none;
+  }
+  .phone .pl-dates small {
+    font-size: 0.75em;
+  }
+  .phone .pl-agenda .sf-solid {
+    padding: 0 8px;
+  }
+  .pl-text {
+    padding-left: 7px;
+  }
+  .pl-text small span {
+    max-width: 54%;
+  }
+}
+.phone[data-large='true'] .pl .pl-links {
+  grid-template-columns: 1fr 1fr;
+}
+.phone[data-large='true'] .pl .pl-dates button[data-slot] {
+  font-size: 16px;
+}
+.phone .pl .pl-Week button[data-slot] {
+  gap: 4px;
+}
+.phone .pl .pl-Day button[data-slot] {
+  gap: 2px;
+}
+.phone .pl .pl-dates button small {
+  line-height: 1.2;
+}
+.phone .pl .pl-entry button[role='checkbox']::before {
+  inset: -9px;
+}
+.phone .pl .pl-entry .sf-play::after {
+  inset: -3px;
+}
+.phone .pl .pl-entry .sf-play {
+  grid-column: 3;
+  width: 36px;
+}
+.phone .pl .pl-entry > svg {
+  grid-column: 3;
+  justify-self: center;
+}
+@media (max-width: 365px) {
+  .phone .pl [data-slot='tabs'] {
+    padding-inline: 8px;
+  }
+  .phone .pl .pl-links {
+    margin-inline: 8px;
+  }
+}
+@media (max-height: 470px) {
+  .phone .pl .pl-links button[data-slot] {
+    flex-direction: row;
+    height: 39px;
+  }
+}

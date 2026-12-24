@@ -6,12 +6,16 @@ import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
 import { lazy, memo, type ContextType, type CSSProperties, useCallback, Suspense, useEffect, useRef, useState } from 'react';
-import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
+import {PipTools} from './PipTools';
+import {PipMark} from './PipMark';
+import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
-import { Today, Plan, Tasks, TaskEditor, Collections, CollectionEditor } from './Planning';
+import { Today } from "./Dashboard";
+import { Tasks } from './Tasks';
+import { Plan, TaskEditor, Collections, CollectionEditor } from './Planning';
 import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
 import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
@@ -19,6 +23,14 @@ import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { usePhoneReminders } from './reminders';
 import './phone.css';
+import './dashboard.css';
+import './tasks.css';
+import './mobile-polish.css';
+import './pip.css';
+import './workspace-ui.css';
+import './learning.css';
+import {Annotations} from './Annotations'
+import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
 const PhoneNavigation = memo(Navigation);
 const Notes = lazy(() => import('./Notes'));
@@ -58,6 +70,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
+const customLayouts:Route[]=['Today','Plan','Tasks','Task','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
@@ -239,6 +252,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }, []);
   function leave() {
     if (replacing.current) return true;
+    const pipSheet = document.querySelector<HTMLDialogElement>('dialog.pip-chats[open]');
+    if(pipSheet){pipSheet.close();return true}
+    const popup = document.querySelector('.sf-options[role=listbox]');
+    if (popup) {
+      popup.dispatchEvent(new CustomEvent('picker-close'));
+      return true;
+    }
+    const focusSheet = document.querySelector<HTMLDialogElement>('dialog.ft-sheet[open]');
+    if (focusSheet) { focusSheet.close(); return true; }
     const sheet=document.querySelector('dialog[data-sync-review][open]');
     if(sheet){sheet.dispatchEvent(new Event('cancel',{cancelable:true}));return true}
     if (menuOpen) {
@@ -267,7 +289,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const surface = stack[surfaceIndex].page;
   const root = stack.length === 1;
   const pipPage = surface === 'Pip' || surface === 'Chat';
-  const BannerIcon = pipPage ? MessagesSquare : pageIcon(surface);
+  const BannerIcon = pipPage ? PipMark : pageIcon(surface);
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -286,7 +308,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       if (!document.querySelector('[data-dirty="true"]')) go('Focus');
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || document.querySelector('.sf-options[role=listbox]')) return;
       if (e.key === 'Escape' && !e.isComposing) {
         const field = document.activeElement;
         if (editor && field instanceof HTMLElement && field.matches('input, textarea, select') &&
@@ -383,25 +405,42 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         '--tint': `color-mix(in srgb, ${accent} ${darkTheme ? 18 : 10}%, var(--bg-surface))`,
         '--ink': `color-mix(in srgb, ${accent} 38%, var(--text-primary))` } as CSSProperties}
     >
-      <div className="top phone-banner">
+      <header className="top phone-banner" data-surface={surface}>
         {surfaceIndex > 0 && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
             <ArrowLeft />
           </button>
         )}
         <div className="phone-banner-title grow">
-          {surface === 'Today' && <small className="home-date"><CalendarDays size={14} />{new Date(now).toLocaleDateString(prefs.language.endsWith('(UK)')?'en-GB':'en-US',{weekday:'short',month:'short',day:'numeric'})}</small>}
-          {surface === 'Today' && prefs.name
-            ? <h1 className="home-greeting">Welcome, {prefs.name}</h1>
-            : <strong>{surface === 'Today' ? 'StudyFlow' : pipPage ? 'Pip' : titles[surface]}</strong>}
+          {surface === 'Today' ? <strong>StudyFlow</strong> :
+            <h1>{surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : pipPage ? 'Pip' : titles[surface]}</h1>}
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
+        {surface==='Tasks' && <button className="task-create primary" onClick={()=>go('Task')}><Plus size={16}/>Add task</button>}
+        {surface==='Today' && <button className="sf-icon" aria-label="Search" onClick={()=>go('Find')}><Search/></button>}
+        {pipPage && <PipTools chats={data.chats} current={stack[surfaceIndex].id}
+          open={chatId=>{
+            if(chatId) go('Chat',chatId);
+            else {
+              go('Pip');
+              requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('main[data-page=Pip] .pip-composer textarea')?.focus());
+            }
+          }}
+          remove={()=>{
+            save({chats:data.chats.filter(c=>c.id!==stack[surfaceIndex].id)});
+            go('Pip');
+          }} />}
+        <Annotations key={surface} page={surface==='Today'?'Home':titles[surface]}/>
+        {surface==='Today' && <>
+          <button className="sf-icon sf-alert" aria-label="Notifications" onClick={()=>go('Settings','notifications')}><Bell/></button>
+          <button className="sf-icon" aria-label="Settings" onClick={()=>go('Settings')}><SettingsIcon/></button>
+        </>}
         <div className="phone-banner-decoration" aria-hidden="true">
           <Sparkles className="phone-banner-sparkles" />
           <span className="phone-banner-tile"><BannerIcon /></span>
         </div>
-      </div>
+      </header>
       {status && status !== 'Saving…' && (
         <div className="save-warning" role="alert">
           {status}
@@ -462,7 +501,7 @@ const Destination = memo(function Destination({ visible, value }: {
     <Phone.Provider value={value}>
       {value.entry.page === 'Find' ? <SearchWorkspace visible={visible} /> :
       <main hidden={!visible} data-page={value.entry.page}>
-        <div className="content">
+        <div className={customLayouts.includes(value.entry.page) ? "content" : "content ws"}>
           <Suspense fallback={<p role="status">Loading…</p>}>
             <Screen visible={visible} />
           </Suspense>

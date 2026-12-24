@@ -1,0 +1,77 @@
+import { Flag, Play } from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import { Checkbox } from '../../components/ui/checkbox';
+import { usePhone } from './shared';
+import { dateAt, today, pretty, put, type Task } from './model';
+export function timeLabel(m: number) {
+  return m >= 60
+    ? Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '')
+    : m + ' min';
+}
+export function TaskItem({
+  task: t,
+  mode = 'schedule',
+}: {
+  task: Task;
+  mode?: 'schedule' | 'overdue' | 'list' | 'today';
+}) {
+  const { data, save, go, start } = usePhone();
+  const s = data.subjects.find((subject) => subject.id === t.subject);
+  const inList = mode === 'list' || mode === 'today';
+  const date =
+    mode === 'list' && t.date
+      ? dateAt(t.date).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          ...(t.date.slice(0, 4) !== today().slice(0, 4)
+            ? { year: 'numeric' }
+            : {}),
+        })
+      : '';
+  const when =
+    mode === 'overdue'
+      ? pretty(t.date)
+      : [date, t.time].filter(Boolean).join(' · ') || 'Any time';
+  return (
+    <div className="sf-task" data-done={t.done}>
+      <Checkbox
+        checked={t.done}
+        aria-label={(t.done ? 'Reopen ' : 'Complete ') + t.title}
+        onCheckedChange={() =>
+          save({ tasks: put(data.tasks, { ...t, done: !t.done }) })
+        }
+      />
+      <button
+        className="sf-edit"
+        title={t.title}
+        onClick={() => go('Task', t.id)}
+      >
+        <span>
+          {inList && t.priority === 'High' && (
+            <Flag className="task-flag" aria-label="High priority" size="1em" fill="currentColor" />
+          )}
+          {t.title}
+        </span>
+        <small>
+          {s && (
+            <>
+              <i style={{ background: s.color }} />
+              <strong className="sf-subject">{s.title}</strong> ·{' '}
+            </>
+          )}
+          {when} · {timeLabel(t.minutes)}
+        </small>
+      </button>
+      {!t.done && (
+        <Button
+          variant="ghost"
+          className="sf-play"
+          aria-label={'Focus on ' + t.title}
+          onClick={() => start(t)}
+        >
+          <Play />
+        </Button>
+      )}
+    </div>
+  );
+}

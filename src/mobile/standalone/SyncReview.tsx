@@ -1,3 +1,4 @@
+import { Picker } from './Picker';
 import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
 import { pcImportChoice } from '../../companion/protocol';
@@ -91,9 +92,9 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
           {row.reason&&<p>{row.reason}</p>}
           <Difference row={row}/>
           <label>Action
-            <select value={Object.hasOwn(choices,row.id)?choices[row.id]:''} disabled={busy||row.kind==='unsupported'}
-              onChange={event=>{
-                const next={...choices},value=event.target.value as Choice;
+            <Picker value={Object.hasOwn(choices,row.id)?choices[row.id]:''} disabled={busy||row.kind==='unsupported'}
+              onValueChange={picked=>{
+                const next={...choices},value=picked as Choice;
                 if(value)Object.defineProperty(next,row.id,{value,enumerable:true,configurable:true});
                 else delete next[row.id];
                 set(next);
@@ -103,7 +104,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
                 {option==='phone'?(row.phone?' → Windows':' · delete on Windows'):
                  option==='pc'?(row.pc?' → phone':' · delete on phone'):' · both devices'}
               </option>)}
-            </select>
+            </Picker>
           </label>
         </section>)}
         {limit<plan.rows.length&&<button onClick={()=>more(limit+25)}>Show more changes</button>}

@@ -1,0 +1,426 @@
+/* The header and composer stay in view while the conversation scrolls. */
+.phone
+  .phone-banner:is([data-surface='Pip'], [data-surface='Chat'])
+  .phone-banner-tile
+  svg {
+  width: 25px;
+  height: 25px;
+}
+.phone
+  .phone-banner:is([data-surface='Pip'], [data-surface='Chat'])
+  .phone-banner-title
+  small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.78em;
+  font-weight: 500;
+}
+.phone main:is([data-page='Pip'], [data-page='Chat']) .content {
+  padding: 0 12px;
+  max-width: 44rem;
+}
+.phone .pip-page .pip-chat-feed {
+  padding: 12px 2px 6px;
+  gap: 14px;
+}
+.phone .pip-page .pip-chat-feed > div:empty {
+  height: 0;
+  margin-top: -14px;
+}
+.pip-start {
+  display: grid;
+  gap: 12px;
+}
+.phone .pip-start [data-slot='card'],
+.phone .pip-start .pip-library button,
+.phone .pip-page .pip-response,
+.phone .pip-page .pip-composer {
+  border: 1px solid
+    color-mix(in srgb, var(--border-strong) 68%, var(--bg-surface));
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow:
+    0 2px 4px #18274c08,
+    0 5px 15px #18274c07;
+  border-radius: 16px;
+  padding: 14px;
+  gap: 0;
+}
+.phone .pip-start .pip-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #e7e3ff;
+  color: #27205c;
+  min-height: 150px;
+  justify-content: center;
+  padding: 16px 18px;
+  border: 0;
+}
+.phone .pip-cover img {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: 60% 53%;
+  z-index: -2;
+}
+.pip-cover > div {
+  max-width: 55%;
+}
+.phone .pip-cover h2 {
+  font-family: inherit;
+  margin: 0;
+  font-size: 1.58em;
+  letter-spacing: -0.045em;
+  line-height: 1.17;
+  font-weight: 750;
+  color: inherit;
+  text-wrap: balance;
+}
+.phone .pip-cover p {
+  margin: 5px 0 15px;
+  font-size: 0.9em;
+  font-weight: 530;
+  line-height: 1.3;
+  color: #464077;
+}
+.phone .pip-page .pip-cover button {
+  background: #31295f;
+  color: white;
+  border: none;
+  min-height: 39px;
+  padding: 0 13px;
+  gap: 7px;
+  border-radius: 10px;
+  font-size: 0.93em;
+}
+.phone .pip-page .pip-cover button svg {
+  width: 16px;
+  height: 16px;
+}
+.phone .pip-start .pip-ask {
+  padding: 12px 15px 4px;
+}
+.phone .pip-ask h2 {
+  font-size: 1.05em;
+  letter-spacing: -0.025em;
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+.phone .pip-page .pip-ask button,
+.phone button.pip-chat-link,
+.phone .pip-page button.pip-recent {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  justify-content: start;
+  gap: 11px;
+  padding: 7px 0;
+  border-radius: 0;
+  color: var(--text-primary);
+  font-weight: 570;
+  font-size: 0.96em;
+  white-space: normal;
+  text-align: left;
+  flex-wrap: nowrap;
+  min-height: 48px;
+  height: auto;
+}
+.phone .pip-page .pip-ask button + button,
+.phone button.pip-chat-link + button.pip-chat-link {
+  border-top: 1px solid var(--border-subtle);
+}
+.phone .pip-page .pip-action-icon {
+  width: 30px;
+  height: 30px;
+}
+.phone .pip-page .pip-action-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.phone .pip-ask button > svg:last-child,
+.phone .pip-recent > svg:last-child,
+.phone .pip-chat-link > svg:last-child {
+  margin-left: auto;
+  color: var(--text-muted);
+  width: 16px;
+  height: 16px;
+}
+.pip-library {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.phone .pip-start .pip-library button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 9px;
+  min-height: 66px;
+  height: auto;
+  font-size: 0.93em;
+  text-align: left;
+  padding: 10px 12px;
+  flex-wrap: nowrap;
+  white-space: normal;
+}
+.phone .pip-library small,
+.phone .pip-recent small {
+  font-size: 0.88em;
+  font-weight: 450;
+  color: var(--text-secondary);
+  display: block;
+  margin-top: 3px;
+}
+.phone .pip-page button.pip-recent {
+  padding: 3px 12px;
+  font-size: 0.92em;
+  border-radius: 12px;
+}
+.pip-recent > span,
+.pip-chat-link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .pip-recent > svg:first-child,
+.phone .pip-chat-link > svg:first-child {
+  color: var(--ink);
+}
+.phone .pip-page .pip-composer {
+  padding: 5px 6px 5px 12px;
+  border-radius: 18px;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+}
+.phone .pip-page .pip-composer:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.phone .pip-page .pip-composer textarea {
+  flex: 1;
+  outline: none;
+  padding: 9px 0;
+  min-height: 40px;
+  line-height: 22px;
+  font-size: max(16px, 1em);
+  max-height: min(22dvh, 112px);
+  field-sizing: content;
+  overflow: auto;
+}
+.phone .pip-page .pip-composer button {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 13px;
+  padding: 0;
+}
+.phone .pip-page .pip-composer button svg {
+  width: 20px;
+  height: 20px;
+}
+.phone .pip-page .pip-device {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.phone .pip-page .pip-chat-feed .pip-turn {
+  gap: 12px;
+  flex: none;
+}
+.phone .pip-page .pip-user-text {
+  font-size: 0.97em;
+  line-height: 1.4;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+}
+.phone .pip-page .pip-response {
+  border-top-left-radius: 5px;
+  gap: 9px;
+  max-width: 96%;
+  padding: 12px 14px;
+  min-width: min(220px, 90%);
+}
+.phone .pip-page .pip-response h2 {
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  font-size: 1em;
+}
+.phone .pip-answer {
+  display: grid;
+  gap: 1px;
+  font-size: 0.95em;
+}
+.phone .pip-answer p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.pip-result {
+  display: grid;
+  grid-template-columns: 4.2em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 0;
+  line-height: 1.36;
+  font-weight: 550;
+}
+.pip-result + .pip-result {
+  border-top: 1px solid var(--border-subtle);
+}
+.pip-result time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 0.91em;
+}
+.pip-result:last-child {
+  padding-bottom: 2px;
+}
+.pip-result small {
+  display: block;
+  color: var(--text-secondary);
+}
+.phone .pip-page .pip-proposal {
+  padding: 12px;
+  background: var(--tint);
+  gap: 8px;
+}
+.phone .pip-page .pip-proposal h3 {
+  font-size: 1em;
+}
+.phone .pip-page .pip-proposal button {
+  border-radius: 10px;
+  min-height: 42px;
+  font-size: 0.94em;
+}
+.phone .pip-followups {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 5px 1px 0;
+}
+.phone .pip-followups button {
+  background: var(--bg-surface);
+  flex: none;
+  font-size: 0.84em;
+  min-height: 36px;
+  padding: 4px 11px;
+  white-space: nowrap;
+  color: var(--ink);
+  border-radius: 20px;
+  font-weight: 550;
+}
+.phone dialog.pip-chats {
+  width: 100%;
+  max-width: 42rem;
+  max-height: 68dvh;
+  font-size: 1rem;
+  padding-inline: 17px;
+}
+.phone .pip-chats button.pip-chat-link {
+  width: 100%;
+  padding: 10px 8px;
+}
+.phone .pip-chats button[aria-current='page'] {
+  background: var(--tint);
+  border-radius: 10px;
+}
+.phone .pip-chats button.danger {
+  width: 100%;
+  margin-top: 12px;
+}
+.phone .pip-page button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .phone .pip-page .pip-ask button:hover,
+  .phone .pip-chat-link:hover,
+  .phone .pip-recent:hover,
+  .phone .pip-library button:hover,
+  .phone .pip-followups button:hover {
+    background: var(--bg-surface-subtle);
+  }
+}
+@media (min-width: 550px) {
+  .phone .pip-start .pip-cover {
+    min-height: 184px;
+    padding: 22px 26px;
+  }
+  .phone .pip-cover img {
+    object-fit: contain;
+    object-position: right center;
+    width: auto;
+    max-width: 100%;
+  }
+  .phone .pip-cover::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, #e7e3ff 0 45%, transparent 64%);
+    z-index: -1;
+  }
+  .phone .pip-cover h2 {
+    font-size: 1.86em;
+  }
+  .phone .pip-ask button {
+    min-height: 52px;
+  }
+}
+@media (max-width: 359px) {
+  .phone .pip-start .pip-library button {
+    padding: 8px;
+    gap: 6px;
+  }
+  .phone .pip-cover h2 {
+    font-size: 1.3em;
+  }
+  .phone .pip-start .pip-cover {
+    padding: 14px;
+    min-height: 140px;
+  }
+  .phone .pip-cover p {
+    font-size: 0.82em;
+  }
+  .phone
+    .top.phone-banner:is([data-surface='Pip'], [data-surface='Chat'])
+    .sf-icon {
+    min-width: 34px;
+    width: 34px;
+  }
+}
+.phone[data-large='true'] .pip-library {
+  grid-template-columns: 1fr;
+}
+.phone[data-large='true'] .pip-cover img {
+  object-position: left;
+  opacity: 0.36;
+}
+.phone[data-large='true'] .pip-cover > div {
+  max-width: 100%;
+}
+@media (max-height: 500px) {
+  .phone .pip-followups {
+    display: none;
+  }
+}
+.phone .pip-page [data-slot='card'] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.phone .pip-page .pip-cover {
+  align-items: flex-start;
+}
+.phone .pip-page .pip-cover > div {
+  width: 54%;
+  text-align: left;
+}
+.phone .pip-page .pip-ask button {
+  width: 100%;
+}

@@ -1,3 +1,4 @@
+import { Picker } from './Picker';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Monitor, Smartphone } from 'lucide-react';
 import reading from './pip-reading.svg';
@@ -128,10 +129,10 @@ export function Welcome({ complete, initial }: {
                   disabled={busy} onChange={(event) => setName(event.target.value)} />
               </label>
               <label>Focus session
-                <select value={minutes} disabled={busy} onChange={(event) => setMinutes(Number(event.target.value))}>
+                <Picker value={minutes} disabled={busy} onValueChange={picked=> setMinutes(Number(picked))}>
                   {[...new Set([15, 25, 45, 60, initialMinutes])].sort((a, b) => a - b).map((n) =>
                     <option key={n} value={n}>{n} minutes</option>)}
-                </select>
+                </Picker>
               </label>
               <b id="intro-appearance">Appearance</b>
               <div className="row" role="group" aria-labelledby="intro-appearance">

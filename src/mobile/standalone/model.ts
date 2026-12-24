@@ -31,6 +31,11 @@ export const duration = (ms: number) =>
   ms < 60000
     ? Math.floor(ms / 1000) + 's'
     : Math.floor(ms / 3600000) + 'h ' + (Math.floor(ms / 60000) % 60) + 'm';
+export const subjectDesigns = [
+  'Book', 'Flasks', 'Atom', 'Graph', 'DNA', 'Globe',
+  'Code', 'Palette', 'Words', 'Chart', 'History', 'Space',
+] as const;
+export type SubjectDesign = typeof subjectDesigns[number];
 export const themes = [
   'light',
   'dark',
@@ -138,7 +143,7 @@ export const schema = z
     scale: num.min(0.9).max(1.6),
     breakMinutes: minutes,
     notifications: z.boolean().default(false),
-    subjects: z.array(z.object({ sync, id: key, title: key, color, topics: z.array(check) })),
+    subjects: z.array(z.object({ sync, id: key, title: key, color, illustration: z.enum(subjectDesigns).optional(), topics: z.array(check) })),
     goals: z.array(z.object({ ...base, deadline: optionalDay, milestones: z.array(check) })),
     tasks: z.array(task),
     exams: z.array(z.object({ ...base, date: day, time, room: text, grade: text })),
@@ -329,3 +334,8 @@ export function finish(data: Data, run: string, now: number, complete: boolean, 
     tasks: data.tasks.map((task) => (complete && task.id === t.task ? { ...task, done: true } : task)),
   };
 }
+
+// Desktop sessions share the phone task store but have reserved event IDs.
+export const isPlannerBlock = (row: Task) => row.id.startsWith('event:');
+export const isStudyBlock = (row: Task) =>
+  isPlannerBlock(row) && !!row.time && !/^(sleep|free time|break)$/i.test(row.title.trim());

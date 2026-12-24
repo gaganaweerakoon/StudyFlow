@@ -1,3 +1,5 @@
+import { Button } from '../../components/ui/button';
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, type ComponentType } from 'react';
 import {
   Award,
@@ -30,7 +32,7 @@ const items: Array<[Route, string, Icon]> = [
   ['Focus', 'Focus', Timer],
 ];
 const destinations: Array<[Route, string, Icon]> = [
-  ['Find','Search workspace',Search],
+  ['Find', 'Search workspace', Search],
   ['Plan', 'Planner', CalendarDays],
   ['Notes', 'Notes', NotebookPen],
   ['Subjects', 'Subjects', BookOpen],
@@ -39,7 +41,7 @@ const destinations: Array<[Route, string, Icon]> = [
   ['Exams', 'Exams', GraduationCap],
   ['Goals', 'Goals', Target],
   ['Analytics', 'Analytics', BarChart3],
-  ['Lab','Study lab',Calculator],
+  ['Lab', 'Study lab', Calculator],
   ['History', 'Focus history', History],
   ['Achievements', 'Achievements', Award],
   ['Settings', 'Settings', Settings],
@@ -101,7 +103,9 @@ export function PhoneNavigation({
             key={route}
             type="button"
             aria-current={selected === route ? 'page' : undefined}
-            onClick={() => (page !== route ? go(route) : document.querySelector('main:not([hidden])')?.scrollTo(0, 0))}
+            onClick={() =>
+              page !== route ? go(route) : document.querySelector('main:not([hidden])')?.scrollTo(0, 0)
+            }
             data-route={route}
           >
             <span className="phone-nav-icon">
@@ -119,43 +123,80 @@ export function PhoneNavigation({
           aria-current={!items.some(([route]) => selected === route) ? 'page' : undefined}
           onClick={() => setMenuOpen(true)}
         >
-          <span className="phone-nav-icon"><Ellipsis /></span>
+          <span className="phone-nav-icon">
+            <Ellipsis />
+          </span>
           More
         </button>
       </nav>
       <dialog
         ref={sheet}
-        className="phone-sheet"
+        className="phone-sheet ws-menu"
         aria-label="More in StudyFlow"
-        onClose={(event) => { if (!event.currentTarget.open) setMenuOpen(false); }}
+        onClose={(event) => {
+          if (!event.currentTarget.open) setMenuOpen(false);
+        }}
         onCancel={(event) => {
           event.preventDefault();
           setMenuOpen(false);
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget &&
-              event.clientY < event.currentTarget.getBoundingClientRect().top) setMenuOpen(false);
+          if (
+            event.target === event.currentTarget &&
+            event.clientY < event.currentTarget.getBoundingClientRect().top
+          )
+            setMenuOpen(false);
         }}
       >
         <header>
-          <h2>More in StudyFlow</h2>
-          <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={19} /></button>
+          <h2>More</h2>
+          <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+            <X size={19} />
+          </button>
         </header>
-        <div className="phone-sheet-grid">
-          {destinations.map(([route, label, Icon]) => (
-            <button
-              type="button"
-              key={route}
-              aria-current={selected === route ? 'page' : undefined}
-              onClick={() => {
-                setMenuOpen(false);
-                go(route);
-              }}
-            >
-              <Icon />{label}
-            </button>
-          ))}
-        </div>
+        <Button
+          className="ws-find"
+          onClick={() => {
+            setMenuOpen(false);
+            go('Find');
+          }}
+        >
+          <Search />
+          Search workspace
+          <ChevronRight />
+        </Button>
+        {(
+          [
+            ['Plan', ['Plan', 'Subjects', 'Goals', 'Exams']],
+            ['Study', ['Notes', 'Flashcards', 'Practice', 'Lab']],
+            ['Progress & settings', ['Analytics', 'History', 'Achievements', 'Settings']],
+          ] as const
+        ).map(([group, routes]) => (
+          <div key={group}>
+            <h3>{group}</h3>
+            <div className="phone-sheet-grid">
+              {routes.map((route) => {
+                const [, label, Icon] = destinations.find((d) => d[0] === route)!;
+                return (
+                  <Button
+                    variant="ghost"
+                    key={route}
+                    aria-current={selected === route ? 'page' : undefined}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      go(route);
+                    }}
+                  >
+                    <span>
+                      <Icon />
+                    </span>
+                    {label}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </dialog>
     </>
   );
