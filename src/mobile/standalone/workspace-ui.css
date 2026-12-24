@@ -324,18 +324,6 @@
   letter-spacing: -0.04em;
   margin-top: 3px;
 }
-.phone .ws .medal-card {
-  padding: 13px 9px;
-  gap: 7px;
-}
-.phone .ws .medal-card h2 {
-  font-size: 0.96em;
-}
-.phone .ws .medal-card button {
-  color: var(--ink);
-  background: var(--tint);
-  border: 0;
-}
 .phone .ws .ws-preferences {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

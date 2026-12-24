@@ -1,0 +1,346 @@
+.ac-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.phone .ws .ac-page [data-slot='card'] {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.ac-summary .an-cover strong span {
+  font-size: 0.66em;
+  letter-spacing: -0.04em;
+  color: var(--an-ink);
+  font-weight: 640;
+}
+.ac-summary .an-cover strong {
+  margin: 5px 0;
+}
+.ac-total,
+.ac-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.81em;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.ac-total {
+  color: var(--an-ink);
+  max-width: 51%;
+}
+.phone .ws .ac-page [data-slot='progress'] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  height: 5px;
+  flex: 1;
+}
+.phone .ws .ac-total [data-slot='progress'] {
+  height: 7px;
+  --step: calc(100% / var(--steps));
+  border-radius: 3px;
+  mask-image: repeating-linear-gradient(
+    to right,
+    black 0 calc(var(--step) - 2px),
+    transparent calc(var(--step) - 2px) var(--step)
+  );
+}
+.phone .ws .ac-total [data-slot='progress-indicator'] {
+  background: color-mix(in srgb, var(--primary) 74%, var(--an-ink));
+  border-radius: 0;
+}
+.phone .ws .ac-page button.ac-next {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 16px;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  color: var(--text-primary);
+  font-size: 0.94em;
+}
+.ac-next > span:first-child {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  background: var(--tint);
+  color: var(--ink);
+  border-radius: 11px;
+}
+.phone .ac-page .ac-next span svg {
+  height: 19px;
+  width: 19px;
+}
+.ac-next b {
+  color: var(--ink);
+  font-size: 0.91em;
+  font-weight: 650;
+}
+.phone .ac-page :is(.ac-next, .ac-text) strong {
+  display: block;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  font-weight: 680;
+}
+.phone .ac-page :is(.ac-next, .ac-text) small {
+  display: block;
+  font-size: 0.87em;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  font-weight: 450;
+}
+.phone .ws .ac-page .ws-tabs button {
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.22;
+}
+.ac-caption,
+.ac-complete {
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.83em;
+  font-weight: 520;
+  padding: 0 4px;
+}
+.ac-complete {
+  padding: 14px;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 0.96em;
+}
+.ac-caption svg,
+.ac-complete svg {
+  color: var(--ink);
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.ac-group {
+  --medal: #6255e8;
+}
+.ac-group[data-category='Study tools'] {
+  --medal: #069b83;
+}
+.ac-group[data-category='Goals & practice'] {
+  --medal: #e67b13;
+}
+.phone .ws .ac-group h2 button {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  padding: 12px 14px;
+  gap: 7px;
+  text-align: left;
+  font-size: 1em;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  border: 0;
+  border-radius: 0;
+  flex-wrap: nowrap;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--medal) 9%, var(--bg-surface)),
+    var(--bg-surface)
+  );
+}
+.ac-group h2 button span {
+  margin-left: auto;
+  font-size: 0.81em;
+  font-weight: 580;
+  color: var(--text-secondary);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.phone .ac-page .ac-group h2 svg {
+  height: 18px;
+  width: 18px;
+  color: color-mix(in srgb, var(--medal) 76%, var(--text-primary));
+}
+.phone .ac-page .ac-next > svg,
+.phone .ac-page .ac-group h2 svg:last-child {
+  color: var(--text-secondary);
+  width: 16px;
+  height: 16px;
+}
+.ac-group h2 button[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.phone .ws .ac-page button.ac-go {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  text-align: left;
+  font-size: 1em;
+  color: var(--text-primary);
+  border: 0;
+  border-radius: 0;
+}
+.phone .ws .ac-page button.ac-go:active {
+  background: var(--tint);
+}
+.phone .ws .ac-page button.ac-go > svg {
+  width: 18px;
+  height: 18px;
+  justify-self: center;
+  color: var(--text-secondary);
+}
+.phone .ws .ac-page .ac-group .ac-row {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.phone .ws .ac-page .ac-group .ac-row + .ac-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.ac-row[data-pinned='true'] {
+  background: color-mix(in srgb, var(--tint) 60%, var(--bg-surface));
+}
+.ac-art {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  position: relative;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--medal) 9%, var(--bg-surface));
+}
+.ac-art img {
+  width: 100%;
+  height: auto;
+}
+.ac-art svg {
+  position: absolute;
+  bottom: -1px;
+  right: -2px;
+  width: 18px;
+  height: 18px;
+  background: #068460;
+  color: white;
+  stroke-width: 3px;
+  border-radius: 50%;
+  padding: 2px;
+  border: 2px solid var(--bg-surface);
+}
+.ac-row[data-earned='false'] .ac-art img {
+  filter: saturate(0.6);
+  opacity: 0.75;
+}
+.ac-row[data-earned='false'] .ac-art svg {
+  background: var(--text-secondary);
+  color: var(--bg-surface);
+  stroke-width: 2.4;
+}
+.ac-text {
+  font-size: 0.96em;
+}
+.ac-meter {
+  color: var(--text-secondary);
+  margin-top: 4px;
+  font-size: 0.79em;
+}
+.ac-track {
+  flex: 1;
+  height: 5px;
+  background: var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ac-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--medal);
+}
+.phone .ws .ac-group .ac-row button {
+  height: 40px;
+  width: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.phone .ws .ac-group .ac-row .ac-pin {
+  color: var(--ink);
+  background: var(--tint);
+}
+.phone .ws .ac-group .ac-row .ac-pin[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.phone .ac-page .ac-row button svg {
+  width: 18px;
+  height: 18px;
+}
+.phone .ws .ac-page .ac-empty {
+  padding: 24px 16px;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.ac-empty > svg {
+  width: 38px;
+  height: 38px;
+  color: var(--ink);
+}
+.phone .ws .ac-page .ac-empty button {
+  margin-top: 6px;
+  padding-inline: 18px;
+}
+@media (max-width: 359px) {
+  .phone .ws .ac-page .ac-group .ac-row {
+    padding: 9px 10px;
+    grid-template-columns: 44px minmax(0, 1fr) 40px;
+    gap: 8px;
+  }
+  .ac-art {
+    width: 44px;
+    height: 44px;
+  }
+  .phone .ws .ac-page button.ac-next {
+    padding: 10px;
+    gap: 6px;
+  }
+  .ac-summary .an-cover {
+    padding-inline: 12px;
+  }
+}
+.phone[data-large='true'] .ac-summary .an-art {
+  height: auto;
+  top: auto;
+  width: 52%;
+  mask-image: linear-gradient(transparent, black 22%);
+}
+.phone[data-large='true'] .ac-summary .sf-kicker {
+  max-width: 64%;
+  font-size: min(0.78em, 4.3vw);
+}
+.phone[data-large='true'] .ac-summary .an-cover strong {
+  font-size: 1.75em;
+}
+.phone .phone-banner[data-surface='Achievements'] h1 {
+  font-size: min(1.25em, 5.8vw);
+}
+.phone[data-large='true'] .ws .ac-page .ws-tabs [role='tablist'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.phone[data-large='true'] .ws .ac-page .ws-tabs button[role='tab'] {
+  height: 100%;
+  font-size: min(0.86em, 5vw);
+}
+.phone .ws .ac-caption button {
+  margin-left: auto;
+  color: var(--ink);
+  background: var(--tint);
+  flex: none;
+}

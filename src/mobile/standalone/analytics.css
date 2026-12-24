@@ -6,13 +6,15 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   font-variant-numeric: tabular-nums;
+}
+.analytics, .ac-summary {
   --an-sky: #a3afff;
   --an-horizon: #ffceb5;
   --an-base: #e6e8ff;
   --an-text: #222358;
   --an-ink: #46458b;
 }
-.phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) .analytics {
+.phone:not([data-theme='light'], [data-theme='warm'], [data-theme='mist']) :is(.analytics, .ac-summary) {
   --an-sky: #393985;
   --an-horizon: #b282af;
   --an-base: #24254a;

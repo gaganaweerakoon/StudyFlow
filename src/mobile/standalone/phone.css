@@ -1297,34 +1297,6 @@ body:has(.phone),
   gap: 6px;
 }
 
-.phone .medal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.phone .medal-card {
-  align-items: center;
-  justify-content: flex-start;
-  text-align: center;
-  background: linear-gradient(155deg, var(--bg-surface), var(--bg-surface-subtle));
-}
-.phone .medal-card h2 {
-  margin: 0;
-  font-size: 1em;
-}
-.phone .medal-card img {
-  display: block;
-  width: min(100%, 64px);
-  height: auto;
-}
-.phone .medal-card[data-earned=false] img {
-  opacity: .58;
-}
-.phone .medal-card button {
-  width: 100%;
-  margin-top: auto;
-}
-
 .phone .home-greeting {
   font-size: 1.35em;
   font-weight: 750;
