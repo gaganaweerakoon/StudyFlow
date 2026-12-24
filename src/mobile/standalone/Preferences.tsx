@@ -9,11 +9,9 @@ import {
   Accessibility,
   Sparkles,
   Bell,
-  BellRing,
   Type,
   LayoutGrid,
   MessageCircle,
-  Volume2,
   Palette,
   RotateCcw,
 } from 'lucide-react';
@@ -96,11 +94,10 @@ function AccentPalette({
 export function Preferences({
   group,
 }: {
-  group: 'General' | 'Appearance' | 'Pip' | 'Notifications';
+  group: 'General' | 'Appearance' | 'Pip';
 }) {
   const { data, save } = usePhone();
   const [ask, confirmation] = useSettingsConfirm();
-  const [message, notify] = useState('');
   const prefs = data.preferences ?? defaults;
   const profile = { ...prefs, ...profileNames(prefs) };
   function change(patch: Partial<typeof prefs>) {
@@ -220,45 +217,6 @@ export function Preferences({
           </button>
         </Card>
       </>
-    );
-  if (group === 'Notifications')
-    return (
-      <Card>
-        <Heading icon={BellRing}>Study reminders</Heading>
-
-        {toggle('sessions', 'Session start and timer reminders')}
-        {toggle('exams', 'Exam readiness alerts one week ahead')}
-        {toggle('sounds', 'Sound alerts and focus chimes')}
-        {toggle('weekly', 'Sunday evening analytics reminder')}
-        <small>
-          {window.StudyFlowAlarms
-            ? 'Android notification channels control sounds.'
-            : 'Scheduled alerts require the Android app. Your preferences are saved here.'}
-        </small>
-        <button
-          onClick={async () => {
-            try {
-              notify('');
-              const audio = new AudioContext();
-              await audio.resume();
-              const osc = audio.createOscillator(),
-                gain = audio.createGain();
-              gain.gain.value = 0.15;
-              gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.6);
-              osc.connect(gain).connect(audio.destination);
-              osc.onended = () => void audio.close();
-              osc.start();
-              osc.stop(audio.currentTime + 0.65);
-            } catch {
-              notify('Audio unavailable. Check your device settings.');
-            }
-          }}
-        >
-          <Volume2 />
-          Test chime
-        </button>
-        {message && <p role="status">{message}</p>}
-      </Card>
     );
   return (
     <>

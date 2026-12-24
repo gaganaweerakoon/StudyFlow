@@ -61,6 +61,11 @@ internal class CompanionAlarms(private val context: Context) {
         }
         val previous = stored()
         check(preferences.edit().putString("alerts", entries.toString()).commit()) { "Could not save schedule." }
+        for(i in 0 until previous.length()){
+            val old=previous.getJSONObject(i)
+            if(old.getLong("time")>System.currentTimeMillis() && old.getString("id") !in ids)
+                notifications.cancel(old.getString("id"),1)
+        }
         cancel(previous)
         return schedule(entries)
     }
@@ -91,6 +96,11 @@ internal class CompanionAlarms(private val context: Context) {
         return scheduled
     }
 
+    private fun destination(id:String) = PendingIntent.getActivity(
+        context, 0, Intent(context,MainActivity::class.java)
+            .setData(Uri.Builder().scheme("studyflow").authority("reminder").appendPath(id).build())
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     private fun openApp() = PendingIntent.getActivity(
         context, 0, Intent(context, MainActivity::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -102,6 +112,16 @@ internal class CompanionAlarms(private val context: Context) {
         val alert = (0 until entries.length()).asSequence().map(entries::getJSONObject)
             .find { it.getString("id") == id } ?: return
         if (alert.getLong("time") > System.currentTimeMillis()) return
+        post(alert)
+    }
+
+    fun post(alert: JSONObject) {
+        if(!canNotify())return
+        val id=alert.getString("id")
+        val now=System.currentTimeMillis()
+        if (alert.optLong("until",Long.MAX_VALUE)<=now) return
+        val receipt="posted:"+id
+        if(preferences.getLong(receipt,0)>now-86400000L)return
         val exact = alert.getBoolean("exact")
         val silent = !exact && alert.optBoolean("silent")
         val channelId = if (exact) ALARM_CHANNEL else if (silent) "studyflow.silent.v1" else QUIET_CHANNEL
@@ -123,10 +143,13 @@ internal class CompanionAlarms(private val context: Context) {
             .setContentText("StudyFlow")
             .setCategory(if (exact) Notification.CATEGORY_ALARM else Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(openApp())
+            .setContentIntent(destination(id))
             .setAutoCancel(true)
             .build()
         notifications.notify(id, 1, notification)
+        val saved=preferences.edit().putLong(receipt,now)
+        for((key,time) in preferences.all) if(key.startsWith("posted:") && time is Long && time<now-86400000L) saved.remove(key)
+        saved.apply()
     }
 }
 

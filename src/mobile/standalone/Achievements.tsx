@@ -1,7 +1,7 @@
 import { ProgressPanel } from '../../companion/ProgressPanel';
 import { phoneStats, streakCount } from '../../companion/progress';
 import { today } from './model';
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useEffect, useState, type CSSProperties } from 'react';
 import {
   Award,
   BookOpen,
@@ -180,7 +180,7 @@ function MedalGroup({ name, items, filtered }: { name: Group; items: Medal[]; fi
               </button>
             );
           return (
-            <div key={b.title} className="ac-row" data-earned="true" data-pinned={pinned}>
+            <div key={b.title} data-award={b.title} className="ac-row" data-earned="true" data-pinned={pinned}>
               {content}
               <Button
                 variant="ghost"
@@ -199,7 +199,12 @@ function MedalGroup({ name, items, filtered }: { name: Group; items: Medal[]; fi
 }
 
 export function Achievements() {
-  const { data, go, save } = usePhone();
+  const { data, go, save, entry } = usePhone();
+  useEffect(() => {
+    if (!entry.id) return;
+    const row = Array.from(document.querySelectorAll<HTMLElement>('[data-award]')).find(r=>r.dataset.award===entry.id);
+    row?.scrollIntoView({block:'center'});
+  }, [entry.id]);
   const { badges, earned, locked, next } = collection(data);
   const [filter, set] = useState(0);
   const values = ['All ' + badges.length, 'Earned ' + earned.length, 'Locked ' + locked.length];

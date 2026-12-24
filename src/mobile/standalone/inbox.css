@@ -1,0 +1,161 @@
+.phone .wake-days,
+.phone .wake-next {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+.phone .wake-days button,
+.phone .wake-next button {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  font-size: 12px;
+  padding: 10px 1px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--ink);
+}
+.phone .wake-days [aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.phone .wake-next button {
+  flex: 0 0 90px;
+}
+.phone .wake-next {
+  font-size: 13px;
+  font-weight: 600;
+}
+.phone .sf-alert[data-unread='true'] {
+  position: relative;
+}
+.phone .sf-alert[data-unread='true']::after {
+  content: '';
+  background: var(--primary);
+  width: 8px;
+  height: 8px;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  border-radius: 50%;
+}
+.sf-mail[open],
+.sf-recover {
+  background: #fff;
+  color: #161d32;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  box-shadow: 0 12px 40px #06061733;
+  border-radius: 20px;
+  border: none;
+}
+.sf-mail[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 85dvh;
+  width: min(420px, 94vw);
+  padding: 0;
+  margin: auto;
+}
+.sf-mail::backdrop {
+  background: #05082077;
+}
+.sf-mail button,
+.sf-recover button {
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  font: inherit;
+  border: 0;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.sf-mail header,
+.sf-mail nav,
+.sf-recover {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 4px;
+}
+.sf-mail header strong {
+  font-size: 19px;
+  flex: 1;
+  margin-left: 6px;
+}
+.sf-mail nav {
+  padding-top: 0;
+}
+.sf-mail nav button {
+  flex: 1;
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: 10px;
+  padding-inline: 4px;
+}
+.sf-mail nav [aria-pressed='true'],
+.sf-mail article[data-unread='true'] {
+  background: #7771ff15;
+}
+.sf-mail article[data-unread='true'] {
+  box-shadow: inset 3px 0 #635cff;
+}
+.sf-mail section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.sf-mail article {
+  border-top: 1px solid #80808030;
+}
+.sf-mail article button:first-child {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  width: 100%;
+  padding: 14px 20px;
+  overflow-wrap: anywhere;
+}
+.sf-mail article span,
+.sf-mail article time {
+  opacity: 0.75;
+  font-size: 13px;
+}
+.sf-mail button.later,
+.sf-mail button.read-all {
+  color: #5146d8;
+  font-weight: 600;
+  padding: 10px 20px;
+}
+.sf-mail p {
+  text-align: center;
+  padding: 36px 10px;
+}
+.sf-recover {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1040;
+  width: min(420px, 94vw);
+}
+.sf-recover span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  .sf-mail[open],
+  .sf-recover {
+    background: #171923;
+    color: white;
+  }
+  .sf-mail button.later,
+  .sf-mail button.read-all {
+    color: #b9b4ff;
+  }
+}

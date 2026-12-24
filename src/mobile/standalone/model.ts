@@ -127,6 +127,14 @@ export function profileNames(profile?: {name: string; firstName?: string; lastNa
   return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
 }
 const preferences=z.object({
+  wake:z.boolean().default(false),wakeTime:time.refine(v=>!!v).default('07:00'),wakeDays:z.int().min(1).max(127).default(127),
+  skipWake:num.default(0),snooze:z.int().min(5).max(15).default(5),vibrate:z.boolean().default(true),
+  lead:z.int().min(0).max(120).default(10),sleepLead:z.int().min(0).max(120).default(30),
+  quietStart:time.default('22:00'),quietEnd:time.default('07:00'),quiet:z.boolean().default(false),
+  bedtime:z.boolean().default(true),stretch:z.boolean().default(true),timerAlerts:z.boolean().default(true),live:z.boolean().default(true),
+  examTomorrow:z.boolean().default(false),brief:z.boolean().default(true),deadlines:z.boolean().default(true),priority:z.boolean().default(false),
+  missed:z.boolean().default(true),cardsDue:z.boolean().default(true),goalProgress:z.boolean().default(true),revision:z.boolean().default(true),
+  evening:z.boolean().default(true),backupAlerts:z.boolean().default(true),updateAlerts:z.boolean().default(true),awards:z.boolean().default(true),
   focusSaver:z.boolean().default(true),
   quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),

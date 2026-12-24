@@ -64,6 +64,7 @@ class MainActivity : Activity() {
             synchronized(workspaceRequests) { workspaceForeground = true }
             emit("studyflow-app-resume", JSONObject())
             if (!syncActive || resumeNeeded) emit("studyflow-lan-reset", JSONObject())
+            StudyFlowFocusWidget.refresh(this)
             emit("studyflow-reminders-refresh", JSONObject())
         }
     }
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (standalone && requestCode == AlarmBridge.NOTIFICATION_PERMISSION_REQUEST && ::webView.isInitialized) {
+            StudyFlowFocusWidget.refresh(this)
             emit("studyflow-reminders-refresh", JSONObject())
         }
     }
@@ -140,7 +142,38 @@ class MainActivity : Activity() {
         }
     }
 
+    @Volatile private var pendingReminder = ""
+    @Synchronized fun consumeReminder():String {
+        val result=pendingReminder
+        pendingReminder=""
+        return result
+    }
+
     private fun openFocusFromWidget() {
+        if (standalone && ::webView.isInitialized && !rendererLost) {
+            val uri=intent?.data
+            val key=when {
+                intent?.getStringExtra("focusAuth")==WakeAlarm.key(this) -> {
+                    intent.removeExtra("focusAuth")
+                    intent.getStringExtra("focusCommand").orEmpty()
+                }
+                WakeAlarm.accepts(this,intent) -> {
+                    intent.removeExtra("wakePlan")
+                    WakeAlarm.acknowledge(this)
+                    "wake"
+                }
+                uri?.scheme=="studyflow" && uri.authority=="reminder" -> {
+                    intent.data=null
+                    uri.lastPathSegment.orEmpty().take(256)
+                }
+                intent?.getBooleanExtra("studyflow_open_focus",false)==true -> "focus"
+                else -> ""
+            }
+            if(key.isNotEmpty()){
+                pendingReminder=key
+                emit("studyflow-open-reminder",JSONObject())
+            }
+        }
         if (intent?.getBooleanExtra("studyflow_open_focus", false) == true && ::webView.isInitialized && !rendererLost) {
             intent.removeExtra("studyflow_open_focus")
             webView.evaluateJavascript("window.dispatchEvent(new Event('studyflow-open-focus'))", null)
@@ -427,6 +460,7 @@ class MainActivity : Activity() {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
                 addJavascriptInterface(focusDisplay, "FocusDisplay")
+                addJavascriptInterface(WakeBridge(this@MainActivity), "StudyWake")
                 addJavascriptInterface(ModelBridge(), "PhonePip")
                 addJavascriptInterface(WorkspaceBridge(), "StudyFlowLan")
                 webChromeClient = documents

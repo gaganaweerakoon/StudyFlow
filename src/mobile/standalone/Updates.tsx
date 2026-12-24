@@ -188,6 +188,14 @@ export function Updates() {
       <Card>
         <Heading icon={Sparkles}>What’s new</Heading>
         <div className="st-news">
+          <strong>Focus screensaver</strong>
+          <p>See your session, elapsed time, remaining time and local clock in either orientation.</p>
+        </div>
+        <div className="st-news">
+          <strong>Alarms and notifications</strong>
+          <p>Open Notifications in Settings to schedule a wake-up alarm, choose reminders and manage the live timer. The bell on Today opens your inbox.</p>
+        </div>
+        <div className="st-news">
           <strong>Focus history</strong>
           <p>Edit session times in hours and minutes and set a focus rating.</p>
         </div>
