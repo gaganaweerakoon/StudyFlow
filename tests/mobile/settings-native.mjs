@@ -51,10 +51,13 @@ async function settings(){
 }
 const section=['General','Appearance','Notifications','Pip','Data & Backup','Updates & About','Sync & pairing'];
 async function select(_,index){
-  if(!await evaluate("!!document.querySelector('main:not([hidden]) .st-menu')")){
+  // Back closes one expanded disclosure before leaving the page.
+  for(let i=0;i<10;i++){
+    if(await evaluate("!!document.querySelector('main:not([hidden]) .st-menu')"))break;
     await evaluate("document.querySelector('.phone-back').click()");
-    await sleep(450);
+    await sleep(600);
   }
+  assert.ok(await evaluate("!!document.querySelector('main:not([hidden]) .st-menu')"),'Settings overview did not reopen');
   const title=JSON.stringify(section[Number(index)]);
   await evaluate(`[...document.querySelectorAll('main:not([hidden]) .st-menu button')].find(b=>b.ariaLabel===${title}).click()`);
   await sleep(650);
