@@ -200,6 +200,16 @@ export interface UserPreferences {
   ambientSound: 'None' | 'Soft Rain' | 'Library Hum' | 'Brown Noise';
   desktopNotifications: boolean;
   inAppBanners?: boolean;
+  taskAlerts?: boolean;
+  priorityAlerts?: boolean;
+  missedAlerts?: boolean;
+  cardAlerts?: boolean;
+  goalAlerts?: boolean;
+  revisionAlerts?: boolean;
+  eveningAlerts?: boolean;
+  awardAlerts?: boolean;
+  backupAlerts?: boolean;
+  updateAlerts?: boolean;
   sessionLeadMinutes?: number;
   sessionStartAlerts?: boolean;
   sleepLeadMinutes?: number;

@@ -89,7 +89,7 @@ const SECTIONS: {
 const groups:Record<SettingsSection,[string,string,string][]> = {
  general:[['profile','Workspace profile','name program major course email identity'],['region','Language and region','app language timezone clock schedule calendar'],['access','Startup and accessibility','startup launch windows motion contrast keyboard last view'],['keys','Keyboard shortcuts','command palette search control undo notes']],
  appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
- notifications:[['alerts','Delivery','windows notifications banners today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['sounds','Sounds','audio chime test timer']],
+ notifications:[['alerts','Delivery','windows notifications banners today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['inbox','Inbox reminders','tasks priority missed flashcards goals practice revision evening achievements'],['system','System alerts','automatic backup failure windows update'],['sounds','Sounds','audio chime test timer']],
  assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
  mobile:[['mobile','Mobile Companion','phone Android QR download pairing LAN sync']],
  backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
@@ -210,8 +210,20 @@ export const SettingsView: React.FC = () => {
       flashcards.length,
   };
 
+  function reminderSection(){
+    return (['notifications','updates','backup'] as const).find(id=>location.hash==='#settings/'+id);
+  }
+  useEffect(()=>{
+    const onHash=()=>{
+      const next=reminderSection();
+      if(next){setSection(next);jump({id:''})}
+    };
+    window.addEventListener('hashchange',onHash);
+    return ()=>window.removeEventListener('hashchange',onHash);
+  },[]);
   const [section, setSection] = useState<SettingsSection>(() => {
-    if (location.hash==='#settings/notifications') return 'notifications';
+    const requested = reminderSection();
+    if (requested) return requested;
     if (settingsRequested) return 'assistant';
     if (update.availableUpdate) return 'updates';
     return 'general';
@@ -233,7 +245,7 @@ export const SettingsView: React.FC = () => {
   const root=React.useRef<HTMLDivElement>(null);
   const [destination,jump]=useState<{id:string}>();
   const go=(id:SettingsSection,target?:string)=>{
-    if (location.hash==='#settings/notifications' && id!=='notifications') history.replaceState(null,'','#settings');
+    if (reminderSection() && id!==reminderSection()) history.replaceState(history.state,'','#settings');
     setSection(id);jump({id:target||''});
   };
   React.useLayoutEffect(()=>{

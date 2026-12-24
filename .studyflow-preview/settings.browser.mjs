@@ -51,7 +51,7 @@ const nav=(p,name)=>button(p.locator('.pref-grid>nav'),name).click()
 const tabs=['General','Appearance','Notifications','Pip','Data & Backup','Updates & About']
 test('Six settings views fit desktop and narrow screens',async t=>{
  const p=await open(t,'settings')
- for(const w of [1366,390,320,880]){
+ for(const w of [1366,1096,390,320,880]){
    await p.setViewportSize({width:w,height:820})
    for(const name of tabs){
      await nav(p,name)
@@ -249,16 +249,18 @@ test('Exam reminders honor the switch and show once in the selected zone',async 
  await p.getByLabel('Search timezones').fill('Tokyo')
  await p.getByRole('option',{name:/Tokyo/}).first().click()
  await nav(p,'Notifications')
- await p.getByRole('switch',{name:'Exam readiness alerts'}).uncheck()
+ assert.equal(await button(p,'Send test notification').count(),0)
+ const toggle=p.getByRole('switch',{name:'Exam in one week'})
+ if(await toggle.getAttribute('aria-checked')==='true')await toggle.click()
  await p.goto(origin+'/#exams')
  await button(p,'Edit exam').click()
  await p.locator('.exam-edit input[name=date]').fill('2026-12-30')
  await button(p,'Save exam').click()
  await p.goto(origin+'/#settings')
  await nav(p,'Notifications')
- const toast=p.getByText(/Exams in one week/)
+ const toast=p.locator('.sf-alert').getByText('Exam in one week')
  assert.equal(await toast.count(),0)
- await p.getByRole('switch',{name:'Exam readiness alerts'}).check()
+ await toggle.click()
  await toast.waitFor()
  await p.reload()
  await p.locator('#pref-name').waitFor()

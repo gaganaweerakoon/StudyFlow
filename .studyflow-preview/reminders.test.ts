@@ -1,3 +1,4 @@
+import { activity, backupFailure } from './src/reminders/activity';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { schedule, focusAlerts, quietAt, minute } from './src/reminders/schedule';
@@ -166,4 +167,156 @@ test('quiet intervals cover midnight and exclude the end minute', () => {
   assert.equal(quietAt('02:05', q), true);
   assert.equal(quietAt('07:00', q), false);
   assert.equal(quietAt('08:05', { ...q, start: '08:00', end: '08:30' }), true);
+});
+
+type ActivityFixture = Parameters<typeof activity>[0];
+function fixture(rows: StudySession[] = []): ActivityFixture {
+  return {
+    preferences: { ...prefs },
+    demo: false,
+    focusTimer: stopped,
+    focusHistory: [],
+    tasks: [],
+    decks: [],
+    flashcards: [],
+    goals: [],
+    quizzes: [],
+    readAgendaDateSessions: (date: string) => rows.filter((row) => row.date === date),
+  } as ActivityFixture;
+}
+test('daily tasks and per-deck counts group only due work, with an independent priority warning', () => {
+  const app = fixture();
+  app.tasks = [
+    { status: 'in_progress', dueDate: day },
+    { status: 'todo', dueDate: '2026-06-21' },
+    { status: 'done', dueDate: day },
+    { status: 'todo', priority: 'high', title: 'Report', dueDate: '2026-06-23' },
+    { status: 'todo', dueDate: '' },
+  ] as TaskItem[];
+  app.decks = [
+    { id: 'a', title: 'A' },
+    { id: 'b', title: 'B' },
+  ] as ActivityFixture['decks'];
+  app.flashcards = [
+    { deckId: 'a', dueToday: true },
+    { deckId: 'a', nextReviewDate: day },
+    { deckId: 'b', nextReviewDate: '2026-06-21' },
+    { deckId: 'b', nextReviewDate: '2026-06-23', dueToday: true },
+  ] as ActivityFixture['flashcards'];
+  const list = activity(app, noon, 'UTC');
+  assert.deepEqual(
+    list.map((n) => [n.route, n.detail]),
+    [
+      ['tasks', '1 due today · 1 overdue'],
+      ['flashcards', 'A (2) · B (1)'],
+    ],
+  );
+  assert.ok(list.every((n) => n.inboxOnly));
+  assert.deepEqual(
+    list.map((n) => n.id),
+    activity(app, noon + minute, 'UTC').map((n) => n.id),
+  );
+  Object.assign(app.preferences, { priorityAlerts: true, taskAlerts: false, cardAlerts: false });
+  assert.deepEqual(
+    activity(app, noon, 'UTC').map((n) => n.detail),
+    ['Report'],
+  );
+});
+test('missed study targets the ended occurrence and skips active, logged, excluded and completed study', () => {
+  const app = fixture([
+    session,
+    { ...session, id: 'sleep', blockType: 'sleep' },
+    { ...session, id: 'free', blockType: 'free' },
+    { ...session, id: 'nonstudy', countsTowardStudy: false },
+    { ...session, id: 'done', status: 'completed' },
+  ]);
+  const end = noon + 60 * minute;
+  assert.equal(activity(app, end - 1, 'UTC').length, 0);
+  const notices = activity(app, end, 'UTC');
+  assert.equal(notices.length, 1);
+  assert.deepEqual(notices[0].event, { id: session.id, date: day });
+  app.focusTimer = { ...focus, calendarSessionId: session.id };
+  assert.equal(activity(app, end, 'UTC').length, 0);
+  app.focusTimer = stopped;
+  app.focusHistory = [{ calendarSessionId: session.id, durationMinutes: 1 } as FocusHistoryItem];
+  assert.equal(activity(app, end, 'UTC').length, 0);
+  app.focusHistory = [];
+  assert.equal(activity(app, end + 12 * 60 * minute, 'UTC').length, 0);
+});
+test('goal reminders use linked tasks, milestones, deadlines and elapsed progress', () => {
+  const app = fixture();
+  app.tasks = [{ id: 'done', status: 'done', dueDate: day }] as TaskItem[];
+  const goal = { deadline: '2026-06-30', current: 1, target: 10, milestones: [] };
+  app.goals = [
+    { ...goal, title: 'Done', completedAt: day, deadline: day },
+    { ...goal, title: 'Linked', milestones: [{ taskId: 'done', date: day, done: false }] },
+    { ...goal, title: 'Milestone', milestones: [{ date: day, done: false }] },
+    { ...goal, title: 'Behind', createdAt: '2026-06-01' },
+    { ...goal, title: 'On track', createdAt: '2026-06-01', current: 9 },
+    { ...goal, title: 'Late', deadline: '2026-06-20' },
+  ] as ActivityFixture['goals'];
+  assert.deepEqual(
+    activity(app, noon, 'UTC').map((n) => n.detail),
+    ['Milestone · Behind · Late'],
+  );
+  app.preferences.goalAlerts = false;
+  assert.equal(activity(app, noon, 'UTC').length, 0);
+});
+test('revision uses the latest actual markings and the planner day', () => {
+  const app = fixture();
+  const attempt = {
+    id: 'a',
+    at: new Date(noon).toISOString(),
+    review: {
+      questions: [
+        { id: 'q', topic: 'Waves' },
+        { id: 'q2', topic: 'Optics' },
+      ],
+      marks: { q: { correct: false }, q2: { correct: true } },
+    },
+  };
+  app.quizzes = [{ id: 'p', title: 'Physics', attempts: [attempt] }] as ActivityFixture['quizzes'];
+  const [n] = activity(app, noon, 'UTC');
+  assert.equal(n.title, 'Review Waves');
+  assert.equal(n.route, 'practice');
+  assert.equal(
+    activity(app, noon + 7 * 60 * minute, 'Asia/Colombo').filter((x) => x.route === 'practice').length,
+    0,
+  );
+  attempt.review.marks.q.correct = true;
+  assert.equal(activity(app, noon, 'UTC').length, 0);
+});
+test('evening summary respects bedtime, midnight and the default 8 PM slot', () => {
+  const sleep = { ...session, blockType: 'sleep', startHour: 22 } as StudySession;
+  const app = fixture([{ ...session, status: 'completed' }, sleep]);
+  const at = (h: number) => noon + (h - 12) * 60 * minute;
+  assert.equal(activity(app, at(21.49), 'UTC').length, 0);
+  assert.match(activity(app, at(21.5), 'UTC')[0].detail, /1 of 1 sessions/);
+  assert.equal(activity(app, at(22), 'UTC').length, 0);
+  assert.equal(activity(fixture(), at(20), 'UTC')[0].route, 'dashboard');
+  const overnight = fixture([{ ...sleep, date: '2026-06-23', startHour: 0.25 }]);
+  assert.equal(activity(overnight, at(20), 'UTC').length, 0);
+  assert.equal(activity(overnight, at(23.75), 'UTC')[0].route, 'dashboard');
+});
+test('only committed, nonhistorical awards, per-version updates and per-day backup failures', () => {
+  const app = fixture();
+  app.cabinet = {
+    pending: [{ reward: 'a', name: 'Craft', tierName: 'Bronze' }, { reward: 'b' }, { reward: 'c' }],
+    earned: new Map([
+      ['a', { historical: false }],
+      ['b', { historical: true }],
+    ]),
+  } as unknown as ActivityFixture['cabinet'];
+  const rows = activity(app, noon, 'UTC', '2.3.0');
+  assert.deepEqual(
+    rows.map((n) => n.id),
+    ['pc:update:2.3.0', 'pc:award:a'],
+  );
+  assert.equal(rows[1].detail, 'Craft · Bronze');
+  assert.ok(rows.every((n) => n.inboxOnly));
+  Object.assign(app.preferences, { awardAlerts: false, updateAlerts: false });
+  assert.equal(activity(app, noon, 'UTC', '2.3.0').length, 0);
+  assert.equal(backupFailure(day).route, 'settings');
+  assert.equal(backupFailure(day).id, backupFailure(day).id);
+  assert.notEqual(backupFailure(day).id, backupFailure('2026-06-23').id);
 });

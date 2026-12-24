@@ -160,7 +160,7 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
         </div>
 
         <CommandPalette />
-        <ReminderHost />
+        <ReminderHost version={availableUpdate?.version} />
         <SessionStartBanner />
         <FloatingMiniTimer />
         <FloatingAssistant />

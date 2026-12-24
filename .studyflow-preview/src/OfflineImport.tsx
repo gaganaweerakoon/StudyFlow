@@ -26,6 +26,7 @@ let requested = false;
 const notify = () => window.dispatchEvent(new Event('backup-status'));
 
 function backup(force = false) {
+  const automatic = !force;
   requested = true;
   if (pending) return pending;
   pending = (async () => {
@@ -56,6 +57,7 @@ function backup(force = false) {
     .catch((e) => {
       message = '';
       failure = String(e);
+      if (automatic) window.dispatchEvent(new Event('studyflow-recovery-error'));
       throw e;
     })
     .finally(() => {

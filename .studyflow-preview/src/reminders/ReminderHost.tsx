@@ -6,11 +6,12 @@ import { useApp } from '../context/AppContext';
 import { useCalendarZone } from '../study/calendarZone';
 import type { NotificationItem } from '../types/studyflow';
 import { focusAlerts, quietAt, schedule } from './schedule';
+import { activity, backupFailure } from './activity';
 import { sendAlert } from './delivery';
 import './reminders.css';
 
 export function useOpenReminder() {
-  const { markNotificationRead, readAgendaDateSessions, openCalendarEvent, setRoute } = useApp();
+  const { cabinet, markNotificationRead, readAgendaDateSessions, openCalendarEvent, setRoute } = useApp();
   return (n: NotificationItem) => {
     markNotificationRead(n.id);
     if (n.route === 'planner' && n.event) {
@@ -20,11 +21,19 @@ export function useOpenReminder() {
         return;
       }
     }
+    if (n.route === 'settings') {
+      if (n.id.startsWith('pc:backup:')) location.hash = 'settings/backup';
+      if (n.id.startsWith('pc:update:')) location.hash = 'settings/updates';
+    }
+    if (n.route === 'achievements' && cabinet) {
+      const award = cabinet.recent.find((a) => 'pc:award:' + a.reward === n.id);
+      if (award && cabinet.earned.has(award.reward)) cabinet.select(award);
+    }
     setRoute(n.route);
   };
 }
 
-export function ReminderHost() {
+export function ReminderHost({ version }: { version?: string }) {
   const app = useApp();
   const { zone, clock } = useCalendarZone();
   const open = useOpenReminder();
@@ -57,7 +66,7 @@ export function ReminderHost() {
     return () => clearTimeout(timer);
   }, [banner]);
 
-  const deliver = (n: NotificationItem, now: number) => {
+  const deliver = (n: NotificationItem & { inboxOnly?: boolean }, now: number) => {
     const stamp = clock(now).slice(11, 16);
     const key = n.id + ':' + (n.snoozedUntil ?? 0);
     if (sent.current.has(key)) return;
@@ -76,7 +85,7 @@ export function ReminderHost() {
     const { app } = latest.current;
     const p = app.preferences;
     app.deliverReminder(item);
-    if (quietAt(stamp, p.quietHours) || n.id.startsWith('pc:weekly:')) return;
+    if (n.inboxOnly || quietAt(stamp, p.quietHours) || n.id.startsWith('pc:weekly:')) return;
     if (
       p.inAppBanners !== false &&
       (n.route !== 'focus' || !app.pendingSessionPrompt || !n.id.startsWith('pc:start:'))
@@ -99,10 +108,22 @@ export function ReminderHost() {
     dispatch.current = deliver;
   });
   useEffect(() => {
+    const onFailure = () => {
+      const { app } = latest.current;
+      if (app.preferences.backupAlerts === false) return;
+      const now = Date.now();
+      const notice = backupFailure(clock(now).slice(0, 10));
+      if (!app.notifications.some((n) => n.id === notice.id)) dispatch.current(notice, now);
+    };
+    window.addEventListener('studyflow-recovery-error', onFailure);
+    return () => window.removeEventListener('studyflow-recovery-error', onFailure);
+  }, [clock]);
+  useEffect(() => {
     const tick = () => {
       const { app } = latest.current;
       const now = Date.now();
       const existing = new Set(app.notifications.map((n) => n.id));
+      for (const n of activity(app, now, zone, version)) if (!existing.has(n.id)) dispatch.current(n, now);
       const due = schedule(app, now, zone);
       for (const n of due) if (n.due <= now && !existing.has(n.id)) dispatch.current(n, now);
       for (const n of app.notifications) {
@@ -134,7 +155,19 @@ export function ReminderHost() {
       document.removeEventListener('visibilitychange', tick);
       window.removeEventListener('focus', tick);
     };
-  }, [zone, app.preferences, app.sessions, app.exams, app.tasks]);
+  }, [
+    zone,
+    version,
+    app.preferences,
+    app.sessions,
+    app.exams,
+    app.tasks,
+    app.decks,
+    app.flashcards,
+    app.goals,
+    app.quizzes,
+    app.cabinet?.pending.map((a) => a.reward).join(),
+  ]);
   useEffect(() => {
     const now = Date.now();
     for (const n of focusAlerts(app.focusTimer, last.current, app.focusHistory, app.preferences, now)) {

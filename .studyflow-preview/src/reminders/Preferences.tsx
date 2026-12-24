@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { Monitor, Moon, Timer, CalendarDays } from 'lucide-react';
+import { Monitor, Moon, Timer, CalendarDays, Inbox, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SettingsSwitch } from '../components/ui/SettingsSwitch';
 import { Card } from '../components/ui/card';
@@ -64,8 +64,18 @@ function Lead({ label, value, change }: { label: string; value: number; change: 
     </label>
   );
 }
+const inboxOptions = [
+  ['taskAlerts', 'Task deadlines', 'Group overdue tasks and tasks due today.'],
+  ['priorityAlerts', 'High-priority tasks', 'Give an extra reminder the day before a deadline.'],
+  ['missedAlerts', 'Missed study sessions', 'Review blocks that ended without recorded study time.'],
+  ['cardAlerts', 'Flashcard review', 'See a daily count of due cards by deck.'],
+  ['goalAlerts', 'Goal progress', 'Flag milestones that are due and goals falling behind.'],
+  ['revisionAlerts', 'Practice test review', 'Suggest a topic from questions you missed.'],
+  ['eveningAlerts', 'Evening review', 'Recap your day before sleep, or at 8 PM if no bedtime is planned.'],
+  ['awardAlerts', 'Achievements', 'Open a newly earned badge or trophy.'],
+] as const;
 export function ReminderPreferences() {
-  const { preferences: p, updatePreferences: update } = useApp();
+  const { preferences: p, updatePreferences: update, cabinet } = useApp();
   const [access, setAccess] = useState(permission);
   const [nativeEnabled, setNativeEnabled] = useState<boolean>();
   const [dismissed, setDismissed] = useState(false);
@@ -260,6 +270,47 @@ export function ReminderPreferences() {
             checked={p.bedtimeAlerts !== false}
             onChange={(bedtimeAlerts) => update({ bedtimeAlerts })}
           />
+        </div>
+      </Card>
+      <Card className="pref-block" data-pref="inbox">
+        <h2>
+          <Inbox />
+          Inbox reminders
+        </h2>
+        <div className="pref-switches">
+          {inboxOptions
+            .filter(([key]) => key !== 'awardAlerts' || !!cabinet)
+            .map(([key, label, description]) => (
+              <SettingsSwitch
+                key={key}
+                label={label}
+                description={description}
+                checked={p[key] ?? key !== 'priorityAlerts'}
+                onChange={(value) => update({ [key]: value })}
+              />
+            ))}
+        </div>
+      </Card>
+      <Card className="pref-block" data-pref="system">
+        <h2>
+          <ShieldCheck />
+          System alerts
+        </h2>
+        <div className="pref-switches">
+          <SettingsSwitch
+            label="Backup failures"
+            description="Alert me if an automatic backup fails, at most once per day."
+            checked={p.backupAlerts !== false}
+            onChange={(backupAlerts) => update({ backupAlerts })}
+          />
+          {native && (
+            <SettingsSwitch
+              label="Windows app updates"
+              description="Add new StudyFlow releases to the inbox."
+              checked={p.updateAlerts !== false}
+              onChange={(updateAlerts) => update({ updateAlerts })}
+            />
+          )}
         </div>
       </Card>
     </>

@@ -34,6 +34,7 @@ export function InterruptedFocus() {
     </> : <div className="flex flex-wrap gap-2">
       <button className={primary} onClick={()=>{setRoute('focus');toggleFocusRunning();setShow(false);}}>Resume</button>
       <button className={button} disabled={!timer.elapsedSeconds} onClick={()=>{setRoute('focus');triggerCompleteFocusSession();setShow(false);}}>Save elapsed work</button>
+      <button className={button} onClick={()=>{setRoute('focus');setShow(false);}}>Review paused timer</button>
       <button className={button} onClick={()=>setDiscard(true)}>Discard</button>
     </div>}
   </Dialog>;

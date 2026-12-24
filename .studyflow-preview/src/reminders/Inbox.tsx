@@ -1,6 +1,14 @@
 import { useState, useEffect } from 'react';
 import {
   AlarmClock,
+  ListChecks,
+  Layers,
+  Target,
+  ClipboardCheck,
+  Trophy,
+  Database,
+  Download,
+  Sunset,
   BedDouble,
   Bell,
   CalendarDays,
@@ -20,6 +28,14 @@ import type { NotificationItem } from '../types/studyflow';
 
 const tabs = ['All', 'Unread', 'Upcoming'] as const;
 function icon(n: NotificationItem) {
+  if (n.route === 'tasks') return ListChecks;
+  if (n.route === 'flashcards') return Layers;
+  if (n.route === 'goals') return Target;
+  if (n.route === 'practice') return ClipboardCheck;
+  if (n.route === 'achievements') return Trophy;
+  if (n.id.startsWith('pc:backup:')) return Database;
+  if (n.id.startsWith('pc:update:')) return Download;
+  if (n.id.startsWith('pc:evening:')) return Sunset;
   if (n.id.startsWith('pc:bed:')) return BedDouble;
   if (n.id.startsWith('pc:rest:')) return Coffee;
   return n.route === 'focus'
