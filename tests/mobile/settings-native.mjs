@@ -46,22 +46,29 @@ async function shot(name){
   writeFileSync(out+name+'.png',adb('exec-out','screencap','-p'));
 }
 async function settings(){
-  await evaluate("[...document.querySelectorAll('nav button')].find(b=>b.innerText.includes('More')||b.ariaLabel==='More').click()");
-  await sleep(500);
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.offsetWidth&&b.innerText.trim()==='Settings').click()");
-  await sleep(500);
+  await evaluate("document.querySelector('.sf-icon[aria-label=Settings]').click()");
+  await sleep(700);
 }
-async function select(selector,value){
-  await evaluate('(()=>{const s=document.querySelector('+JSON.stringify(selector)+');s.value='+JSON.stringify(value)+';s.dispatchEvent(new Event("change",{bubbles:true}));})()');
-  await sleep(400);
+const section=['General','Appearance','Notifications','Pip','Data & Backup','Updates & About','Sync & pairing'];
+async function select(_,index){
+  if(!await evaluate("!!document.querySelector('main:not([hidden]) .st-menu')")){
+    await evaluate("document.querySelector('.phone-back').click()");
+    await sleep(450);
+  }
+  const title=JSON.stringify(section[Number(index)]);
+  await evaluate(`[...document.querySelectorAll('main:not([hidden]) .st-menu button')].find(b=>b.ariaLabel===${title}).click()`);
+  await sleep(650);
 }
-const section='select[aria-label="Settings section"]';
 await connect();
 assert.equal(await evaluate("document.querySelector('.phone').dataset.density"),'Compact');
 await shot('compact-home');
 await settings();
 for(const [i,name] of ['general','appearance','notifications','pip','backup','updates'].entries()){
   await select(section,String(i));
+  if(name==='notifications'){
+    assert.ok(await evaluate("['Focus screensaver','Wake-up alarm','Four hours without a break'].every(x=>document.body.innerText.includes(x))"));
+    assert.ok(await evaluate("window.StudyWake && window.FocusDisplay && typeof window.StudyWake.audible()==='boolean'"));
+  }
   await shot('settings-'+name);
 }
 async function expand(title,name){
@@ -69,23 +76,26 @@ async function expand(title,name){
   await evaluate(`(()=>{const s=[...document.querySelectorAll('main:not([hidden]) summary')].find(x=>x.textContent.startsWith(${label}));s.parentElement.open=true;s.scrollIntoView({block:'start'})})()`);
   await shot(name);
 }
-await expand('What’s New','updates-changelog');
+await evaluate("document.querySelector('main:not([hidden]) .st-news').scrollIntoView()");
+await shot('updates-changelog');
 await select(section,'4');
 await expand('Portable SQLite database','backup-sqlite');
-await expand('Reset Data','backup-reset');
+await expand('Reset data','backup-reset');
 assert.ok(await evaluate("document.body.innerText.includes('Calendar (0)')"));
 await select(section,'3');
-await expand('API Usage & Rate Limits','pip-limits');
+await expand('Usage & rate limits','pip-limits');
 await expand('View usage','pip-usage');
-const toneSelector="main:not([hidden]) select:not([aria-label])";
-await select(toneSelector,'Formal and precise');
+const toneSelector="main:not([hidden]) [role=combobox]";
+await evaluate("document.querySelector("+JSON.stringify(toneSelector)+").click()");
+await sleep(450);
+await evaluate("[...document.querySelectorAll('[role=option]')].find(n=>n.textContent==='Formal and precise').click()");
+await sleep(550);
 await select(section,'0');
 await expand('Keyboard shortcuts','general-shortcuts');
-await evaluate("document.querySelector('main:not([hidden]) [data-page],main:not([hidden]) section:last-child').scrollIntoView({block:'end'})");
+await select(section,'6');
 await shot('pairing-entry');
 await select(section,'1');
-const theme='main:not([hidden]) select:not([aria-label])';
-await select(theme,'midnight');
+await evaluate("[...document.querySelectorAll('main:not([hidden]) .st-themes button')].find(b=>b.textContent==='Midnight').click()");
 await sleep(1500);
 socket.close();
 adb('shell','am','force-stop',pkg);
@@ -93,10 +103,10 @@ adb('shell','am','start','-W','-n',pkg+'/io.github.gaganaweerakoon.studyflow.Mai
 await connect();
 assert.equal(await evaluate("document.querySelector('.phone').dataset.theme"),'midnight');
 await shot('theme-after-restart');
-console.log('Installed Android WebView verified Compact, six Settings sections and midnight theme after process restart');
+console.log('Installed Android WebView verified Compact, seven Settings sections and midnight theme after process restart');
 await settings();
 await select(section,'3');
-assert.equal(await evaluate("document.querySelector("+JSON.stringify(toneSelector)+").value"),"Formal and precise");
+assert.equal(await evaluate("document.querySelector("+JSON.stringify(toneSelector)+").textContent.trim()"),"Formal and precise");
 console.log('New Pip tone persisted and nested Settings opened on Android');
 await select(section,'4');
 await evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText==='Back up now').click()");

@@ -26,6 +26,7 @@ import { StudyTools } from './StudyTools';
 import { usePhone, Link } from './shared';
 import { defaults, empty, today, type Data } from './model';
 import { backup, restore } from './storage';
+import { WakeSettings } from './WakeSettings';
 import { ReminderSettings } from './ReminderSettings';
 
 export function Hub() {
@@ -187,7 +188,7 @@ export function Settings() {
             enabled={data.notifications}
             change={(notifications) => save({ notifications })}
           />
-          <Preferences group="Notifications" />
+          <WakeSettings />
         </>
       )}
       {tab === 'pip' && <Preferences group="Pip" />}

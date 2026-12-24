@@ -66,7 +66,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
 
         private fun time(context: Context, value: Long): String = DateFormat.getTimeFormat(context).format(Date(value))
 
-        private fun refresh(context: Context) {
+        fun refresh(context: Context) {
             val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
                 ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
             val now = System.currentTimeMillis()
@@ -97,7 +97,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
             val status = when {
                 active && phase == "break" -> "Break"
                 active && overtime -> if (running) "Overtime +" else "Overtime paused +"
-                active && !running -> "Paused · " + "%02d:%02d".format(seconds / 60, seconds % 60)
+                active && !running -> "Paused · " + "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
                 active -> "Focusing"
                 current != null -> "In progress"
                 else -> "StudyFlow"
@@ -131,20 +131,26 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 view.setOnClickPendingIntent(R.id.widget_root, open(context, id, active))
                 manager.updateAppWidget(id, view)
             }
-            updateNotification(context, active, running, stopwatch, seconds, title, status, current, upcoming.firstOrNull())
+            if (json.optBoolean("live",true)) updateNotification(context, active, running, stopwatch, seconds, title, status, current, upcoming.firstOrNull(),focus)
+            else context.getSystemService(NotificationManager::class.java)?.cancel(STATUS_ID)
             val boundaries = mutableListOf<Long>()
-            if (running && active && !stopwatch) boundaries.add(now + seconds * 1000 + 1000)
+            if (running && active && !stopwatch) boundaries.add(updatedAt + focus.optLong("seconds",total) * 1000)
             current?.let { boundaries.add(it.end) }
             upcoming.firstOrNull()?.let { boundaries.add(it.start) }
             val alarm = context.getSystemService(AlarmManager::class.java)
             val refresh = PendingIntent.getBroadcast(context, STATUS_ID, Intent(context, StudyFlowFocusWidget::class.java).setAction(REFRESH),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             alarm.cancel(refresh)
-            boundaries.filter { it > now }.minOrNull()?.let { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it, refresh) }
+            boundaries.filter { it > now }.minOrNull()?.let {
+                try {
+                    if(CompanionAlarms(context).canScheduleExact()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,it,refresh)
+                    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,it,refresh)
+                } catch (_:SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,it,refresh) }
+            }
         }
 
         private fun updateNotification(context: Context, active: Boolean, running: Boolean, stopwatch: Boolean,
-            seconds: Long, title: String, status: String, current: Event?, next: Event?) {
+            seconds: Long, title: String, status: String, current: Event?, next: Event?, focus:JSONObject) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (!active && current == null && next == null) { manager.cancel(STATUS_ID); return }
             if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -160,10 +166,36 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 .setContentTitle(heading).setContentText(detail)
                 .setContentIntent(open(context, STATUS_ID, active))
                 .setOnlyAlertOnce(true).setOngoing(active || current != null)
-                .setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false)
+                .setPublicVersion(Notification.Builder(context, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("StudyFlow")
+                    .setContentText(detail).setOnlyAlertOnce(true).setOngoing(active)
+                    .setShowWhen(active && running).setUsesChronometer(active && running)
+                    .setChronometerCountDown(!stopwatch)
+                    .setWhen(System.currentTimeMillis() + if(stopwatch) -seconds*1000 else seconds*1000)
+                    .setContentIntent(open(context, STATUS_ID, active)).build())
             if (active && running) {
                 builder.setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(!stopwatch)
                     .setWhen(System.currentTimeMillis() + if (stopwatch) -seconds * 1000 else seconds * 1000)
+            }
+            if(active) {
+                val phase=focus.optString("phase")
+                fun action(request:Int, label:String, mode:String) {
+                    val command="timer-action:$mode:" + focus.optString("stamp")
+                    val intent=Intent(context,MainActivity::class.java)
+                        .putExtra("focusAuth",WakeAlarm.key(context)).putExtra("focusCommand",command)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    val tap=PendingIntent.getActivity(context,request,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    builder.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,label,tap).build())
+                }
+                if(phase=="focus") {
+                    action(7361,"Pause","paused")
+                    action(7362,"Break","break")
+                } else action(7363,"Resume","focus")
+                if(!stopwatch) {
+                    val total=focus.optLong("total",1L).coerceAtLeast(1L)
+                    builder.setProgress(1000,((total-seconds)*1000/total).toInt().coerceIn(0,1000),false)
+                }
             }
             manager.notify(STATUS_ID, builder.build())
         }

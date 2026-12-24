@@ -23,9 +23,9 @@ export function ReminderSettings({
           checked={enabled}
           onChange={(event) => change(event.target.checked)}
         />
-        Study, focus and break reminders
+        Send study reminders to Android
       </label>
-      <p>Android may delay reminders. Lock-screen alerts do not display your task names.</p>
+      <p>Android may delay reminders. The inbox, wake-up alarm and live timer work independently.</p>
       {enabled && !allowed && (
         <button
           onClick={() => {

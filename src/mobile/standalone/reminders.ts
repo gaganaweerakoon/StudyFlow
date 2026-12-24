@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shift, type Data } from './model';
 
 type Alert = { id: string; title: string; time: number; exact: false };
@@ -84,24 +84,4 @@ export function extraAlerts(exams:Data['exams'],prefs:Data['preferences'],now:nu
     for(let i=0;i<4;i++,date.setDate(date.getDate()+7)) list.push({id:'standalone-week-'+i,title:'Review your week in Analytics',time:date.getTime(),exact:false});
   }
   return list.sort((a,b)=>a.time-b.time).slice(0,16);
-}
-export function usePhoneReminders({ notifications, timer, breakMinutes, tasks, exams, preferences }: Data) {
-  const prior = useRef<string | undefined>(undefined);
-  const allowed = useNotificationPermission();
-  useEffect(() => {
-    const bridge = window.StudyFlowAlarms;
-    if (!bridge) return;
-    const entries = notifications && allowed
-      ? [...(preferences?.sessions===false?[]:phoneAlerts({ timer, breakMinutes, tasks }, Date.now())),...extraAlerts(exams,preferences,Date.now())]
-      : [];
-    const json = JSON.stringify(preferences?.sounds===false?entries.map(item=>({...item,silent:true})):entries);
-    // Clear a pre-existing native schedule on launch if an opt-out was
-    // committed just before Android stopped the previous process.
-    if (prior.current === json) return;
-    try {
-      if (bridge.replace(json) >= 0) prior.current = json;
-    } catch {
-      // Platform bridge failure must not block offline data or focus actions.
-    }
-  }, [notifications, allowed, timer, breakMinutes, tasks, exams, preferences]);
 }

@@ -12,7 +12,7 @@ import {PipMark} from './PipMark';
 import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
-import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
+import { defaults, today, id, elapsed, change, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today } from "./Dashboard";
 import { Exams, ExamEditor } from './Exams';
@@ -26,7 +26,8 @@ import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { FocusSaver } from './FocusSaver';
-import { usePhoneReminders } from './reminders';
+import { MobileInbox } from './Inbox';
+import { liveTimer } from './mobileAlerts';
 import './phone.css';
 import './dashboard.css';
 import './tasks.css';
@@ -41,7 +42,7 @@ import './record.css';
 import './settings.css';
 import './study.css';
 import { sections } from './SettingsUI';
-import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
+import {Plus, Search, Settings as SettingsIcon} from 'lucide-react'
 
 const PhoneNavigation = memo(Navigation);
 const Notes = lazy(() => import('./Notes'));
@@ -152,7 +153,6 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const stale = useRef(false);
   const [replacementError, setReplacementError] = useState('');
   const [durable, setDurable] = useState(store.data);
-  usePhoneReminders(durable);
   const [backupError,backupFailed]=useState(false);
   useEffect(()=>{
     if(durable.preferences?.automatic) copies.add(durable,true).then(()=>backupFailed(false),()=>backupFailed(true));
@@ -206,6 +206,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     const request = draftOnly ? store.writeDraft(next.draft) : store.write(next, restore);
     request.then(
       (committed) => {
+        if(restore)window.dispatchEvent(new Event('studyflow-clear-inbox'));
         setDurable(committed);
         if (token === seq.current) {
           unconfirmed.current = false;
@@ -231,6 +232,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     report('Saving…');
     try {
       const committed = await store.write(next, restore);
+      if(restore)window.dispatchEvent(new Event('studyflow-clear-inbox'));
       latest.current = committed;
       set(committed);
       setDurable(committed);
@@ -267,6 +269,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       return i >= 0 ? prev.slice(0, i + 1) : [...prev, { page, id, parent }];
     });
   }, []);
+  const timerCommand = useCallback((command:string) => {
+    const t=latest.current.timer;
+    const mode=command.split(':')[1];
+    if(t && command==='timer-action:'+mode+':'+t.since+':'+t.id &&
+       (mode==='focus'||mode==='paused'||mode==='break') && (t.mode==='focus') !== (mode==='focus'))
+      save({timer:change(t,mode,Date.now())});
+    if(!document.querySelector('[data-dirty="true"]')) go('Focus');
+  },[save,go]);
   const back = useCallback(() => {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
@@ -383,16 +393,11 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         events,
         theme: durable.theme,
         updatedAt: now,
-        focus: savedTimer && {
-          title: savedTimer.title,
-          phase: savedTimer.mode,
-          running: savedTimer.mode !== 'paused',
-          stopwatch: true,
-          seconds: Math.floor(elapsed(savedTimer, now) / 1000),
-        },
+        live: durable.preferences?.live !== false,
+        focus: liveTimer(savedTimer, durable.breakMinutes, now),
       }),
     );
-  }, [durable.timer, durable.tasks, durable.theme]);
+  }, [durable.timer, durable.tasks, durable.theme, durable.breakMinutes, durable.preferences?.live]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
     const current = latest.current.timer;
@@ -475,8 +480,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
             save({chats:data.chats.filter(c=>c.id!==stack[surfaceIndex].id)});
             go('Pip');
           }} />}
+        <MobileInbox command={timerCommand} data={durable} go={go} backupFailed={backupError} update={upgrade} home={surface==='Today'} />
         {surface==='Today' && <>
-          <button className="sf-icon sf-alert" aria-label="Notifications" onClick={()=>go('Settings','notifications')}><Bell/></button>
           <button className="sf-icon" aria-label="Settings" onClick={()=>go('Settings')}><SettingsIcon/></button>
         </>}
         <div className="phone-banner-decoration" aria-hidden="true">
