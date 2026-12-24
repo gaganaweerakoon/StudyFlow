@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
 
   direct:
-    if: inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
+    if: inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/release/android-2.2.6-direct' && inputs.offline_signing == true))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -112,8 +112,22 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: bun install --frozen-lockfile
+      - name: Verify regular Android release unit tests
+        if: github.ref == 'refs/heads/release/android-2.2.6-direct'
+        run: node --import tsx --test src/mobile/standalone/*.test.ts
       - run: bun x vite build --config vite.android.config.ts
       - run: gradle -p android :app:assembleRelease
+      - name: Verify direct identity and exact release version
+        if: github.ref == 'refs/heads/release/android-2.2.6-direct'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/direct-badging.txt"
+          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct' versionCode='11' versionName='2.2.6'" "$RUNNER_TEMP/direct-badging.txt"
+          grep -Eq "^(minSdkVersion|sdkVersion):'26'" "$RUNNER_TEMP/direct-badging.txt"
+          if grep -qi application-debuggable "$RUNNER_TEMP/direct-badging.txt"; then exit 1; fi
+          sha256sum "$apk"
       - name: Export unsigned APK for offline signing
         if: inputs.offline_signing == true
         uses: actions/upload-artifact@v4
