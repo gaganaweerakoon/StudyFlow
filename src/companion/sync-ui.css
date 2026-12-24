@@ -97,3 +97,25 @@ dialog.sf-review[open] {display:flex;flex-direction:column;gap:16px}
   .sf-review .sf-sides {grid-template-columns:1fr}
 }
 .sf-review h2[tabindex="-1"]:focus {outline:none}
+
+.sf-progress {display:grid;gap:8px;padding:16px;margin-block:10px;border:1px solid var(--border-subtle,#dde2ee);border-radius:16px;background:var(--bg-surface,#fff);color:var(--text-primary,#1e2542);font-size:14px}
+.sf-progress>div {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-weight:600}
+.sf-progress strong {font-size:17px;margin-right:auto}
+.sf-progress progress {width:100%;height:9px;accent-color:var(--accent,#5144cb)}
+.sf-progress small {color:var(--text-secondary,#515c70);font-size:12px}
+.sf-progress summary {cursor:pointer;font-size:13px;font-weight:600;padding-block:6px}
+[data-decision] {display:flex;flex-wrap:wrap;gap:8px;padding-block:3px}
+:is(.sf-review,.phone .sf-mobile-review) [data-decision] button, .sf-progress details button {
+  --choice:var(--accent,#5040d0);
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid color-mix(in srgb,var(--choice) 50%,transparent);
+  background:color-mix(in srgb,var(--choice) 7%,var(--bg-surface,#fff));
+  color:color-mix(in srgb,var(--choice) 70%,var(--text-primary,#101837));
+  padding:9px 12px;border-radius:11px;cursor:pointer;font-size:13px;font-weight:650;line-height:1.3;
+  min-height:44px;flex:1 1 auto;box-shadow:0 2px 3px #2023530c;
+}
+.sf-progress details button {margin:4px 5px 0 0}
+:is(.sf-review,.phone .sf-mobile-review) [data-decision] button[data-delete=true] {--choice:#d02b46}
+:is(.sf-review,.phone .sf-mobile-review) [data-decision] button:hover,.sf-progress details button:hover {border-color:var(--choice)}
+:is(.sf-review,.phone .sf-mobile-review) [data-decision] button[aria-pressed=true],.sf-progress details button[aria-pressed=true] {background:color-mix(in srgb,var(--choice) 75%,#171a45);border-color:transparent;color:white}
+[data-decision] button:disabled,.sf-progress button:disabled {opacity:.58;cursor:default}

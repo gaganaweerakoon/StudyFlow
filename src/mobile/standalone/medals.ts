@@ -116,6 +116,8 @@ export function collection(d: Data) {
       target: 3,
     },
   ];
+  const retained=new Set([...(d.earnedMedals??[]),...(d.progress?.phoneAwards??[])]);
+  for(const badge of badges)if(retained.has(badge.title))badge.count=Math.max(badge.count,badge.target);
   const earned = badges.filter((b) => b.count >= b.target);
   const locked = badges.filter((b) => b.count < b.target);
   const next = locked.reduce<Medal | undefined>(

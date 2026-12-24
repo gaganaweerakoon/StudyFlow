@@ -163,7 +163,7 @@ export function Lan(){
   <section>
     <Heading icon={ShieldCheck}>{data.lan?'Automatic sync':'Your first sync'}</Heading>
     <p>{data.lan?'Changes sync on your local network, even in the background while Android allows it. Offline changes sync when you reconnect.':'This phone saves a recovery copy before replacing its study data with your Windows workspace. Your PC stays unchanged.'}</p>
-    <small>Settings, credentials and Pip conversations stay on each device.</small>
+    <small>Your profile, progress and Pip reply tone sync. Chats and sign-in details stay on each device.</small>
   </section>
   </>
 }

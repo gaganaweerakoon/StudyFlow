@@ -26,3 +26,5 @@ Regular installations have no feed by default. The Android workflows build previ
 ```
 
 Preview uses the .mobilepreview4 suffix in both package and listing. Check manually in Settings → Updates & About. The only handoff is to the installed Play Store for the app's own package. Play handles final device eligibility, signature checks and user consent. No sideload, alternate URL or desktop fallback is supported.
+
+For manual releases, keep the Android download QR in both Windows public directories and the Mobile Companion release link pinned to the immutable android-v{versionCode} release asset. Never delete or rename that APK during a future Windows release. Decode both SVGs at display size and compare the public download SHA-256 against the signed APK before publishing Windows. The pairing QR is separate and temporary.

@@ -3,6 +3,7 @@ import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OF
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
 import { GOAL_LINK_GUIDANCE, GOAL_LINK_UNVERIFIED, looksLikeGoalTaskLink, makeGoalTaskLinkEdit, resolveGoalTaskLink } from './goalTaskLinkProposal';
+import { registerTone } from '../companion/tone';
 import { protectsHistoryFromRewrite } from './historyEdit';
 import { projectPracticeQuizzes } from './practiceDiagnostics';
 import {
@@ -369,6 +370,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const cooldowns = useRef<Partial<Record<Provider, number>>>({});
   const [cooldownTick, setCooldownTick] = useState(() => Date.now());
   const [settings, setSettings] = useState(() => readSettings(browserScope));
+  useLayoutEffect(()=>{
+    if(!desktopHistory)return;
+    return registerTone({read:()=>settings.tone??'balanced',write:tone=>updateSettings({...settings,tone})});
+  },[desktopHistory,settings,browserScope]);
   const readUsage = () => readScopedUsage(browserScope);
   const [usage, setUsage] = useState(() => mergeUsage(desktopUsage?.records ?? readUsage()));
   const usageRef = useRef(usage);

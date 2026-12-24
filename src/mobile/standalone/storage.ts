@@ -1,3 +1,4 @@
+import {collection} from './medals';
 import { load, persist } from './records';
 import {freshJournal,recordChanges,type Journal} from './journal';
 import { initial, schema, type Data, type Note } from './model';
@@ -133,6 +134,12 @@ export async function workspace() {
           if (next || saved === undefined) {
             value = next ?? initial();
             newRevision = revision + 1;
+            // Keep newly earned phone medals across offline edits and restarts
+            // before a PC has acknowledged them.
+            if (!draftOnly && value !== committed && value.lan) {
+              const earnedMedals=collection({...value,earnedMedals:committed?.earnedMedals??value.earnedMedals}).earned.map(b=>b.title);
+              if(earnedMedals.length)value={...value,earnedMedals};
+            }
             if (value !== committed) persist(store, committed, value, draftOnly);
             if (finishSetup) {
               store.put(true, 'onboarded');

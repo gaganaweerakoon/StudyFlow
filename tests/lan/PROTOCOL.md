@@ -36,3 +36,11 @@ A completion closes that ID even if the other copy is running. Windows saves a n
 Android waits 500 ms after a successful exchange, or normally 100 ms after a local save. Windows checks the local native inbox every 100 ms and answers phone requests. Android reads a pending response again after 100 ms. The phone uses a separate ping on connection and before applying transactions. Repeated failures increase the wait to at most 15 seconds after each failed attempt. These intervals exclude connection time, file transfers and OS scheduling delay.
 
 The Android connected-device service uses the same WebView and a single outstanding exchange. It starts with an established pair while the app is visible and keeps a notification while enabled. Pausing sync, removing the pairing or closing the task stops it. Android can suspend processing or networking during sleep. On resume or a network change, the phone automatically reconnects if needed. Neither device needs the network to measure or finish an active run.
+
+## Shared progress
+
+After both peers negotiate personal-progress-v1 and agree on a saved baseline, Android includes a digest and any changed profile fields in its regular poll. Windows resolves unrelated edits independently and keeps the PC value for concurrent edits to the same field. Earned phone medals accumulate. Each device retains its own achievement rules. Badge pins are limited to one phone medal and three Windows badges. Only the Pip reply tone is shared.
+
+Windows confirms XP from saved records and its reward ledger. Android displays outstanding estimates separately. Neither device can add another copy of an already paid session by replaying the transaction. Both daily flashcard counters can increase offline. With a shared ancestor the additional counts are combined once, including equal increments. Progress never creates approval rows. Edits to study content such as conflicting flashcards can still require a decision.
+
+Level 1 begins at zero with another level every 500 XP. Streaks count consecutive distinct credited dates ending today or yesterday.

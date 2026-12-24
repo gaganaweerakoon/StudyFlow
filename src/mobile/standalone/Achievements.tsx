@@ -1,3 +1,6 @@
+import { ProgressPanel } from '../../companion/ProgressPanel';
+import { phoneStats, streakCount } from '../../companion/progress';
+import { today } from './model';
 import { useId, useState, type CSSProperties } from 'react';
 import {
   Award,
@@ -201,9 +204,13 @@ export function Achievements() {
   const [filter, set] = useState(0);
   const values = ['All ' + badges.length, 'Earned ' + earned.length, 'Locked ' + locked.length];
   const visible = [badges, earned, locked][filter];
+  const stats=phoneStats(data);
   const progress = (100 * earned.length) / badges.length;
   return (
     <div className="ac-page">
+      {data.progress&&<ProgressPanel xp={stats.xp} pending={stats.pending} source="Windows"
+        streak={streakCount(stats.days,today())} awards={data.progress.pcAwards}
+        pins={data.pcPins??[]} onPin={pcPins=>save({pcPins})}/>}
       <Card className="ac-summary">
         <div className="an-cover">
           <Summit earned={earned.length} />

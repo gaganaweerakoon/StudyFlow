@@ -1,3 +1,5 @@
+import {shareProgress,type ProgressHost} from './desktopProgress';
+import {progressCapability,requestProgress} from './progress';
 import { chooseFocus, desktopFocus, focusMessage, type Command, type FocusMessage } from './liveFocus';
 import { setPairedFocus } from './pairedFocus';
 import { assetIds, compactAssets, expandAssets } from './assets';
@@ -16,7 +18,7 @@ interface Incoming {
   packet: string | null;
   progress?: { ageMs: number; idleMs: number; download: boolean } | null;
 }
-interface Host {
+interface Host extends ProgressHost {
   snapshot: WorkspaceSnapshot;
   applySharedFocus?: (command:Command|null)=>void;
   revision?: number;
@@ -57,6 +59,7 @@ let running = false;
 let paused = typeof localStorage !== 'undefined' && localStorage.getItem('studyflow-lan-paused') === '1';
 let coordinator: Coordinator | undefined;
 let useAssets = false;
+let useProgress=false;
 let localFiles = '';
 let phoneFiles: string[] = [];
 let saved: WorkspaceSnapshot | undefined;
@@ -176,12 +179,13 @@ function boundary(
       // SQLite write. An ack retry or a second finish must not mint more XP.
       const timer=next.focusClock?.timer;
       if(timer){
-        const known=new Set([...source.snapshot.focusHistory.map(row=>row.id), ...timer.completedRunIds??[]]);
+        const known=new Set([...source.snapshot.focusHistory.map(row=>row.id), ...timer.completedRunIds??[],...timer.creditedFocusRuns??[]]);
         const credits=next.focusHistory.filter(row=>/^(shared-|run-)/.test(row.id) &&
           !known.has(row.id) && row.durationMinutes>0 && !row.handoff);
         if(credits.length){
           next.xpPoints=(next.xpPoints??0)+credits.length*60;
           next.focusClock={...next.focusClock!,timer:{...timer,
+            creditedFocusRuns:[...(timer.creditedFocusRuns??[]),...credits.map(row=>row.id)],
             completedRunIds:[...timer.completedRunIds??[],...credits.map(row=>row.id)].slice(-64)}};
         }
       }
@@ -204,7 +208,7 @@ async function exchangeFocus(host:()=>Host, phone:FocusMessage):Promise<FocusMes
   const pc=desktopFocus(timer);
   const closed=new Set(phone.closed);
   if(timer.discardedRun)closed.add(timer.discardedRun);
-  if(phone.active && (timer.completedRunIds?.includes(phone.active.id) ||
+  if(phone.active && (timer.completedRunIds?.includes(phone.active.id) || timer.creditedFocusRuns?.includes(phone.active.id) ||
      current.snapshot.focusHistory.some(row=>row.id===phone.active?.id)))closed.add(phone.active.id);
   const active=chooseFocus(pc,phone.active,closed);
   if(active!==pc){
@@ -262,6 +266,7 @@ export async function serveWorkspace(host: () => Host) {
         coordinator = new Coordinator(journal, true);
         replyGeneration = undefined;
         useAssets = q.capabilities.includes('assets-v1');
+        useProgress=!!host().updatePreferences&&q.capabilities.includes(progressCapability);
         localFiles = '';
         phoneFiles = [];
         notify({ state: 'connecting' });
@@ -290,6 +295,14 @@ export async function serveWorkspace(host: () => Host) {
             const response=await exchangeFocus(host,message);
             if(response)result={...result,focus:response};
           }else if(current.action==='hello')setPairedFocus(false);
+          // A new phone cannot send personal fields before its initial import,
+          // nor can it change a prepared transaction or submit a balance.
+          if(useProgress&&current.action==='poll'&&current.progress&&result.action!=='snapshot'){
+            io.assertActive();
+            const progress=await shareProgress(host,requestProgress.parse(current.progress),
+              ()=>afterSave(host,async()=>undefined));
+            if(progress)result={...result,progress};
+          }
         }
         if (result.action === 'snapshot') {
           const { raw } = await durableRecords(host);
@@ -308,7 +321,8 @@ export async function serveWorkspace(host: () => Host) {
       });
       if (stamp !== epoch) throw Error('Interrupted.');
       await respond(
-        useAssets ? { ...reply, capabilities: [...reply.capabilities, 'assets-v1'] } : reply,
+        {...reply,capabilities:[...reply.capabilities,...(useAssets?['assets-v1']:[]),
+          ...(useProgress?[progressCapability]:[])]},
         q.action === 'ack',
       );
       if (fresh && stamp === epoch) replyGeneration = generation;

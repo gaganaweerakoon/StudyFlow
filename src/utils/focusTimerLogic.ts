@@ -414,13 +414,13 @@ export function reconcileFocusTimer(
  */
 export function recordFocusCompletionOnce<T extends { id: string }>(
   history: T[],
-  timer: Pick<FocusTimerState, 'runId' | 'mobileRunId' | 'completedRunIds'>,
+  timer: Pick<FocusTimerState, 'runId' | 'mobileRunId' | 'completedRunIds' | 'creditedFocusRuns'>,
   item: T,
 ): { recorded: boolean; history: T[]; completedRunIds: string[] } {
   const existingIds = timer.completedRunIds ?? [];
   const runKey = timer.mobileRunId || timer.runId || item.id;
   if (
-    existingIds.includes(runKey) ||
+    existingIds.includes(runKey) || timer.creditedFocusRuns?.includes(runKey) ||
     history.some((entry) => entry.id === item.id || entry.id === runKey)
   ) {
     return { recorded: false, history, completedRunIds: existingIds };

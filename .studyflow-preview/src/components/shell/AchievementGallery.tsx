@@ -1,3 +1,6 @@
+import { ProgressPanel } from '../../../../src/companion/ProgressPanel';
+import { progressRecords, streakCount } from '../../../../src/companion/progress';
+import { localDay } from '../../domain/dateTime';
 import { Button } from '../ui/button';
 import { Finder, ChoiceSelect } from '../work/Controls';
 import { Filter, Timer, SearchX } from 'lucide-react';
@@ -171,7 +174,7 @@ export function AchievementGallery() {
   React.useLayoutEffect(() => {
     root.current?.closest('main')?.scrollTo(0, 0);
   }, []);
-  const { preferences } = useApp();
+  const { preferences,updatePreferences,xpPoints,companionWorkspace } = useApp();
   if (!c) return null;
   const collection = families.filter(([family,name,unit,,description])=>{
     const tiers=awards.filter(a=>a.family===family);
@@ -204,6 +207,11 @@ export function AchievementGallery() {
           {c.display.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} Sound {c.display.muted ? 'off' : 'on'}
         </Button>
       </header>
+      {companionWorkspace&&<ProgressPanel xp={xpPoints} source="Phone"
+        streak={streakCount(new Set(progressRecords(companionWorkspace).days),localDay())}
+        awards={(preferences.phoneMedals??[]).map(title=>({id:title,title}))}
+        pins={preferences.phoneBadge?[preferences.phoneBadge]:[]}
+        onPin={pins=>updatePreferences({phoneBadge:pins[0]??''})}/>}
       {c.failed && (
         <p role="alert">StudyFlow couldn’t save your progress. Awards will appear after the workspace saves.</p>
       )}

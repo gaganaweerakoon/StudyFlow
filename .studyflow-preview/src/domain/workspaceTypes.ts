@@ -76,6 +76,7 @@ export interface PausedFocusSnapshot {
 }
 
 export interface FocusTimerState {
+  creditedFocusRuns?:string[];
   liveVersion?: number;
   discardedRun?: string;
   taskId?: string;
@@ -169,6 +170,8 @@ export interface CompanionOutreachLedger {
 }
 
 export interface UserPreferences {
+  phoneBadge?:string;
+  phoneMedals?:string[];
   localDesktop?: boolean;
   pipProfile?: import('../assistant/portrait/profile').PipProfile;
   uiFont?: import('../utils/appearance').FontChoice;

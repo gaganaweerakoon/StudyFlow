@@ -1,3 +1,4 @@
+import { phoneStats, streakCount } from '../../companion/progress';
 import { useDateLocale } from './dateLocale';
 import { profileNames } from './model';
 import { isPlannerBlock, isStudyBlock } from './model';
@@ -83,14 +84,9 @@ export function Today() {
   const subject = (t: Task) => data.subjects.find((s) => s.id === t.subject);
   const late = open.filter((t) => !isPlannerBlock(t) && t.date && t.date < day);
   const [expanded, expand] = useState(false);
-  const days = new Set(data.logs.filter((l) => l.ms > 0).map((l) => l.date));
-  let streak = 0;
-  for (
-    let d = days.has(day) ? day : shift(day, -1);
-    days.has(d);
-    d = shift(d, -1)
-  )
-    streak++;
+  const stats=useMemo(()=>phoneStats(data),[data]);
+  const streak=streakCount(stats.days,day);
+  const pinned=[data.pinnedBadge,...(data.progress?.pcAwards??[]).filter(a=>data.pcPins?.includes(a.id)).map(a=>a.title)].filter(Boolean).join(' · ');
   return (
     <div className="sf">
       <div className="sf-heading">
@@ -179,11 +175,11 @@ export function Today() {
               <b>{due.length - done}</b>
             </button>
           </div>
-          {(data.preferences?.streak || data.pinnedBadge) && (
+          {(data.preferences?.streak || pinned) && (
             <button className="sf-streak" onClick={() => go('Achievements')}>
               <Flame />
               {data.preferences?.streak && streak + ' day streak'}{' '}
-              {data.pinnedBadge}
+              {pinned}
             </button>
           )}
         </Card>

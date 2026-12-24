@@ -1,3 +1,4 @@
+import {personal,acceptProgress} from './personal';
 import {phoneFocus,onPhone} from '../../companion/liveFocus';
 import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
@@ -139,7 +140,9 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt,...(hasSyncHistory(state)?{history:true as const}:{})}:decision?
           {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'},
-          !decision&&state.baseline&&!state.receipt&&!state.stage ? phoneFocus(source.data,state.pending) : undefined);
+          !decision&&state.baseline&&!state.receipt&&!state.stage ? phoneFocus(source.data,state.pending) : undefined,
+          client.supportsProgress&&!hello&&!decision&&state.baseline&&!state.receipt&&!state.stage
+            ? personal(source.data):undefined);
         // A local save can finish during a metadata-only heartbeat. Its reply
         // carries no records or decision. Keep the ordered session and poll the
         // new durable revision, without applying anything from the old one.
@@ -161,6 +164,13 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
             delay=100;
             return;
           }
+        }
+        if(client.supportsProgress&&reply.progress&&state.baseline&&reply.baseline===state.baseline&&
+           (reply.action==='live'||reply.action==='pending')){
+          save(acceptProgress(source.data,reply.progress));
+          last=Date.now();
+          delay=100;
+          return;
         }
         if(!state.pc){
           if(reply.action==='commit')throw Error('Unexpected commit before pairing.');

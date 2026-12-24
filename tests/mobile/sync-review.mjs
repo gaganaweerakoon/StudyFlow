@@ -37,11 +37,10 @@ try{
   await page.goto('http://127.0.0.1:4179/');
   const dialog=page.locator('dialog[data-sync-review]');
   await dialog.waitFor();
-  assert.equal(await dialog.getByRole('combobox').count(),25);
+  assert.equal(await dialog.locator('[data-decision]').count(),25);
   await dialog.getByText('Show more changes').click();
-  assert.equal(await dialog.getByRole('combobox').count(),50);
-  await dialog.getByRole('combobox').first().click();
-    await page.getByRole('option',{name:/^Keep Windows/}).click();
+  assert.equal(await dialog.locator('[data-decision]').count(),50);
+  await dialog.locator('[data-side=pc]').first().click();
   await page.setViewportSize({width:568,height:320});
   await page.evaluate(()=>window.studyFlowBack());
   await dialog.waitFor({state:'hidden'});

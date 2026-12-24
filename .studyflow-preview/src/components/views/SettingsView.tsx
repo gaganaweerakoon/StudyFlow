@@ -267,10 +267,10 @@ export const SettingsView: React.FC = () => {
             <PrefCard id="profile" icon={UserRound} title="Workspace profile">
               <div className="pref-profile">
                 <div className="pref-initials" aria-hidden>{initials}</div>
-                <label>Display name<input id="pref-name" value={preferences.name} placeholder="Your name" onChange={e=>updatePreferences({name:e.target.value})}/></label>
-                <label>Field or program<input id="pref-major" value={preferences.major} placeholder="e.g. A/L Physical Science" onChange={e=>updatePreferences({major:e.target.value})}/></label>
+                <label>Display name<input id="pref-name" maxLength={241} value={preferences.name} placeholder="Your name" onChange={e=>updatePreferences({name:e.target.value})}/></label>
+                <label>Field or program<input id="pref-major" maxLength={120} value={preferences.major} placeholder="e.g. A/L Physical Science" onChange={e=>updatePreferences({major:e.target.value})}/></label>
               </div>
-              <label>Email <span>· Local profile only</span><input type="email" id="pref-email" value={preferences.email} placeholder="student@example.edu" onChange={e=>updatePreferences({email:e.target.value})}/></label>
+              <label>Email <span>· Shared with your paired phone</span><input type="email" id="pref-email" maxLength={120} value={preferences.email} placeholder="student@example.edu" onChange={e=>updatePreferences({email:e.target.value})}/></label>
             </PrefCard>
             <PrefCard id="region" icon={Globe} title="Language and region">
               <div className="pref-fields">
@@ -369,13 +369,13 @@ export const SettingsView: React.FC = () => {
               <div><span className="sf-tag">ANDROID</span>
                 <h2>Get StudyFlow on your phone</h2>
                 <p>Scan with your phone’s camera to download the Android installer from GitHub. Open the APK to install, then return here to pair.</p>
-                <button type="button" onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL + '/tag/android-v6')}>View Android release ↗</button>
+                <button type="button" onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL + '/tag/android-v10')}>View Android release ↗</button>
                 <small>Version 2.2.1 · Android 8 or later</small></div>
               <img src="/android-download.svg" alt="Download StudyFlow 2.2.1 for Android" width="196" height="196"/>
             </section>
             {document.querySelector('meta[name="studyflow-preview"]') ? <>
               <section><h2>Pair with your PC</h2><p>Open Settings → Mobile Companion in the Windows app and choose Pair phone. Keep both devices on the same Wi-Fi network. Scan the pairing code in the Android app and compare the numbers before confirming.</p>
-              <small>Live pairing requires the installed apps. The download code above only opens the installer page.</small></section>
+              <small>Live pairing requires the installed apps. The download code above downloads the APK.</small></section>
             </> : isTauri() ? <DesktopPairing/> : <section><h2>Mobile Companion</h2><p>Open StudyFlow for Windows to pair an Android phone.</p></section>}
           </div>}
           {section === 'backup' && (

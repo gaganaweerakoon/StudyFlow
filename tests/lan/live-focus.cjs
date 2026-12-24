@@ -16,7 +16,7 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
     await pc.waitForFunction(n=>fixture.focusHistory.length===n&&!fixture.focusTimer.runId,n,{timeout:12000});
     await live();
     const snapshot=(await sql({action:'load_snapshot'})).data;
-    const data=await read();
+    const data=await mobile(d=>d.progress?.xp===initial+n*60,"confirmed XP "+n);
     assert.equal(snapshot.focusHistory.length,n);
     assert.equal(snapshot.xpPoints,initial+n*60);
     const entries=data.logs.filter(l=>l.id===id);
@@ -25,6 +25,20 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
     assert.equal(await phone.locator('dialog[data-sync-review][open]').count(),0);
     assert.equal(await pc.evaluate(()=>!!reviews.read().plan),false);
   }
+  await mobile(d=>d.progress?.xp===initial,'initial shared XP');
+  await pc.evaluate(()=>fixture.updatePreferences({name:'Study Tester'}));
+  await mobile(d=>d.preferences?.name==='Study Tester','Windows profile');
+  await click('Home');
+  await click('Settings');
+  await click('General');
+  await connection(false);
+  await phone.getByPlaceholder('What you study').fill('Chemistry');
+  await mobile(d=>d.preferences?.field==='Chemistry','offline Android profile');
+  await pc.evaluate(()=>fixture.updatePreferences({email:'study@example.org'}));
+  await connection(true);
+  await mobile(d=>d.preferences?.field==='Chemistry'&&d.preferences?.email==='study@example.org','merged profile');
+  await desktop(()=>fixture.preferences.major==='Chemistry');
+  console.log('Live name and two offline profile edits merged without a prompt');
   await click('Focus');
   await pc.evaluate(()=>fixture.toggleFocusRunning());
   const id=(await mobile(d=>d.timer?.mode==='focus','PC start')).timer.id;
@@ -100,5 +114,8 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
   await pc.waitForFunction(()=>window.fixture?.focusHistory.length===3);
   await connection(true);
   await verify(3,third);
+  await desktop(()=>fixture.preferences.phoneMedals?.includes('First session'));
+  await pc.evaluate(()=>fixture.updatePreferences({phoneBadge:'First session'}));
+  await mobile(d=>d.pinnedBadge==='First session'&&d.progress.phoneAwards.filter(t=>t==='First session').length===1,'phone badge');
   console.log('Dual offline finish, replay and durable XP across reload passed');
 };

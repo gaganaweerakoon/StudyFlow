@@ -94,6 +94,9 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
       const prior=before[key],value=after[key];
       if(canonical(prior)===canonical(value))continue;
+      if(reconnect && choices[key]==='merge' && key.startsWith('reviews/') &&
+         prior && value && prior.id===value.id && Number.isSafeInteger(value.count) &&
+         Number(value.count)>Number(prior.count))continue;
       if(reconnect && choices[key]==='pc' && key.startsWith('logs/') && sameFocusRun(prior,value))continue;
       if((!live || reply.reconnectSafe) && (!reconnect || choices[key]!=='pc' || localEdits?.has(key)))
         throw Error('Review required after reconnect.');
@@ -139,7 +142,7 @@ export async function applyCommit(store:Store,reply:Extract<Reply,{action:'commi
     j.hadBaseline=true;
     j.applied=stage.selected;
     delete j.stage;
-    return {...current,...records,lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
+    return {...current,...records,...(stage.pcImport?{progress:undefined,pcPins:undefined}:{}),lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
   });
 }
 export async function acknowledge(store:Store,tx:string,check=()=>{}){

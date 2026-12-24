@@ -150,7 +150,7 @@ export function Preferences({
               />
             </label>
           ))}
-          <small>Your profile stays on this device during sync.</small>
+          <small>Your name, program and email sync with your paired PC.</small>
         </Card>
         <Card>
           <Heading icon={Languages}>Language and region</Heading>
@@ -184,7 +184,7 @@ export function Preferences({
             'Formal and precise',
           ])}
           <p>
-            Local commands run on this phone. Chats and AI credentials stay device-only during LAN
+            Only the reply tone syncs with your PC. Chats and AI credentials stay device-only during LAN
             sync.
           </p>
         </Card>

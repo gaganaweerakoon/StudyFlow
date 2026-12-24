@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {progressSchema} from '../../companion/progress';
 import {
   phoneRecord,
   readOfflineQueue,
@@ -142,6 +143,9 @@ export const schema = z
   .object({
     version: z.literal(1),
     preferences:preferences.optional(),
+    progress:progressSchema.optional(),
+    earnedMedals:z.array(z.string().max(80)).max(64).optional(),
+    pcPins:z.array(z.string()).max(3).optional(),
     pinnedBadge:text.max(80).default(''),
     lan:z.object({peer:key,at:num,paused:z.boolean().optional(),pc:z.record(text,text),phone:z.record(text,text)}).optional(),
     theme: z.enum(themes),

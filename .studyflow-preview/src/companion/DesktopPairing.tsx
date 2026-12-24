@@ -8,9 +8,9 @@ import { useApp } from '../context/AppContext';
 
 export function LocalWorkspaceSync(){
   const {confirmCompanionSnapshot}=useApp();
-  const {applySharedFocus,companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
-  const host=useRef({snapshot:companionWorkspace,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
-  host.current={snapshot:companionWorkspace,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
+  const {updatePreferences,cabinet,applySharedFocus,companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
+  const host=useRef({snapshot:companionWorkspace,cabinet,updatePreferences,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
+  host.current={snapshot:companionWorkspace,cabinet,updatePreferences,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
   useEffect(()=>{
     if(!isTauri())return;
     return watchWorkspace(()=>host.current);

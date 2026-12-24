@@ -1,6 +1,7 @@
 // Workspace protocol inside the authenticated workspace_put/get channel.
 // No platform imports. IDs are opaque and never authorize a native request.
 export const capabilities = ['review', 'receipts', 'tombstones'];
+export const progressCapability='personal-progress-v1';
 export const safeReconnect = 'safe-reconnect-v1';
 export const pcInitial = 'pc-initial-import-v1';
 export const pcImportChoice = 'initial/windows';
@@ -14,12 +15,12 @@ export type Row = { id: string; key: string; kind: 'add'|'edit'|'move'|'delete'|
 export type Plan = { id:string; pcRev:number; phoneRev:number; initial?:boolean;
   pcImport?:{digest:string;counts:Record<string,number>;existingMissingLinks?:number}; rows:Row[] };
 type Header = { focus?: import('./liveFocus').FocusMessage; v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
-export type Request = Header & { pc:string|null; session:string|null } & (
+export type Request = Header & { progress?:import('./progress').ProgressRequest; pc:string|null; session:string|null } & (
   {action:'hello'; capabilities:string[]; receipt?:string; history?:true} |
   {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]} |
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
-export type Result = {focus?: import('./liveFocus').FocusMessage} & ({action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
+export type Result = {progress?:import('./progress').Progress;focus?: import('./liveFocus').FocusMessage} & ({action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
   {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices; reconnectSafe?:true; pcImport?:true} |
   {action:'commit'; tx:string; raw:string} | {action:'error'; error:string});
 export type Reply = Header & { pc:string; session:string; pcRev:number; capabilities:string[] } & Result;

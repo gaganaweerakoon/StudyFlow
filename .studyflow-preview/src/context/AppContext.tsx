@@ -919,7 +919,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     at: Date.now(), timer: focusTimer,
     ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
   }), [
-    dismissedOverlayRunId, focusTimer.completedRunIds, focusTimer.liveVersion, focusTimer.discardedRun, focusTimer.runId, focusTimer.taskId,
+    dismissedOverlayRunId, focusTimer.creditedFocusRuns, focusTimer.completedRunIds, focusTimer.liveVersion, focusTimer.discardedRun, focusTimer.runId, focusTimer.taskId,
     workspaceCaps.periodicTimerCheckpoints && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
@@ -2667,6 +2667,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           phaseBaseElapsedSeconds: undefined,
           lastReconciledAtMs: endedAt,
           activeSpans: undefined, completedRunIds: once.completedRunIds,
+          creditedFocusRuns:[...new Set([...(focusTimer.creditedFocusRuns??[]),entry.id])],
         };
         return {
           ...current,
@@ -4580,7 +4581,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
                 const credit=next.xpPoints-snapshot.xpPoints;
                 if(credit>0) setFocusLedger(previous=>({
                   ...previous,xpPoints:previous.xpPoints+credit,
-                  timer:{...previous.timer,completedRunIds:[...new Set([
+                  timer:{...previous.timer,creditedFocusRuns:[...new Set([
+                    ...(previous.timer.creditedFocusRuns??[]),...(next.focusClock?.timer.creditedFocusRuns??[])
+                  ])],completedRunIds:[...new Set([
                     ...previous.timer.completedRunIds??[],...next.focusClock?.timer.completedRunIds??[]
                   ])].slice(-64)}
                 }));

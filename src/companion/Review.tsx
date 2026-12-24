@@ -1,5 +1,5 @@
 import { ArrowLeftRight, X } from 'lucide-react';
-import { SyncRow, rowTitle } from './SyncRow';
+import { DecisionButtons, SyncRow, rowTitle } from './SyncRow';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
@@ -105,7 +105,7 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
   return (
     <dialog ref={sheet} className="sf-review" aria-label={first?'Import study data':'Review workspace changes'}
       onCancel={e=>{e.preventDefault();defer()}}>
-        {first ? <FirstSyncSummary plan={plan} busy={deciding} error={error} defer={defer}
+        {first ? <FirstSyncSummary plan={plan} busy={!!deciding} error={error} defer={defer}
           details={()=>setShowDetails(true)} apply={choices=>{
             try { reviews.approve(plan,choices); } catch(e) { setError(String(e)); }
           }}/> : <>
@@ -146,29 +146,13 @@ function Review({ plan, at, deciding }: { plan: Plan; at?: number; deciding?: bo
                 <strong>{((selected[r.id] === 'pc' && !r.pc) || (selected[r.id] === 'phone' && !r.phone))
                   ? 'Confirm deletion' : labels[selected[r.id]]}</strong>
               ) : (
-                <label>
-                  Decision{' '}
-                  <select
-                    aria-label={'Decision for ' + r.key}
-                    value={selected[r.id] ?? ''}
-                    disabled={deciding||r.kind==='unsupported'}
-                    onChange={(e) => {
-                      const choices = { ...selected };
-                      const option = r.options.find((v) => v === e.target.value);
-                      if (option) choices[r.id] = option;
-                      else delete choices[r.id];
-                      setSelected(choices);
-                      setError('');
-                    }}
-                  >
-                    <option value="">Defer</option>
-                    {r.options.map((v) => (
-                      <option key={v} value={v}>
-                        {(v === 'pc' || v === 'phone') && !r[v] ? 'Confirm deletion' : labels[v]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <DecisionButtons row={r} value={selected[r.id]} busy={!!deciding} choose={option=>{
+                  const choices={...selected};
+                  if(option)choices[r.id]=option;
+                  else delete choices[r.id];
+                  setSelected(choices);
+                  setError('');
+                }}/>
               )}
             </article>
           ))}

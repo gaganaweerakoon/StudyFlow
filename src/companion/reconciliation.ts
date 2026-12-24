@@ -223,6 +223,7 @@ export function differences(
   deleted: { pc: string[]; phone: string[] },
   versions: Pick<Plan, 'pcRev' | 'phoneRev'>,
   id: string,
+  mergeReviews = false,
 ) {
   const rows: Row[] = [];
   const auto: Choices = {};
@@ -246,6 +247,19 @@ export function differences(
     const a = pc[key],
       b = phone[key],
       base = ancestor?.[key];
+    // Both editors increment their daily counter from the acknowledged
+    // ancestor. Even equal counts may be two independent offline reviews.
+    // The merged count becomes the next ancestor in the existing receipt.
+    if (mergeReviews && ancestor && key.startsWith('reviews/') && a && b) {
+      const old = Number(base?.count ?? 0), left = Number(a.count), right = Number(b.count);
+      const count = left + right - old;
+      if (left > old && right > old && [old,left,right,count].every(Number.isSafeInteger)) {
+        merges[key] = { id:a.id, count };
+        auto[key] = 'merge';
+        rows.push({id:key,key,kind:'edit',pc:a,phone:b,options:['merge'],source:'merge'});
+        continue;
+      }
+    }
     if (equal(a, b)) {
       if (a) common[key] = a;
       else if (base && !(tombstones.pc.has(key) && tombstones.phone.has(key))) {

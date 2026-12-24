@@ -30,3 +30,23 @@ export function SyncRow({row}:{row:Row}){
     </div>}
   </>;
 }
+
+import { Check, Copy, GitMerge, Laptop, Smartphone, Trash2 } from 'lucide-react';
+const options={pc:['Keep Windows',Laptop],phone:['Keep phone',Smartphone],both:['Keep both',Copy],merge:['Merge fields',GitMerge]} as const;
+export function DecisionButtons({row,value,busy,choose}:{
+  row:Row;value?:Choice;busy:boolean;choose:(v?:Choice)=>void;
+}){
+  return <div data-decision="" role="group" aria-label={'Decision for '+row.key}>
+    {row.options.map(side=>{
+      const remove=(side==='pc'||side==='phone')&&!row[side];
+      const [label,Icon]=options[side];
+      const Symbol=value===side?Check:remove?Trash2:Icon;
+      return <button type="button" key={side} data-side={side} data-delete={remove}
+        aria-pressed={value===side} disabled={busy||row.kind==='unsupported'}
+        onClick={()=>choose(value===side?undefined:side)}>
+        <Symbol aria-hidden size={16}/>
+        {remove?(side==='pc'?'Delete on phone':'Delete on Windows'):label}
+      </button>;
+    })}
+  </div>;
+}

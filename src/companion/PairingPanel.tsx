@@ -68,7 +68,7 @@ export function PairingPanel({link,qr,last,busy,status,run,children}:Props){
         </div>}
       </div>}
       <div className="sf-pair-note"><ShieldCheck size={17}/>
-        <p>{connected?'Study data syncs over your local network. Chats and preferences stay on each device.':
+        <p>{connected?'Your profile, progress and Pip reply tone sync over your local network. Chats and credentials stay on each device.':
           'Your phone saves a recovery copy before importing study data. The first import leaves this PC unchanged.'}</p>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import {progressCapability,progressSchema,type ProgressRequest} from '../../companion/progress';
 import {focusMessage,type FocusMessage} from '../../companion/liveFocus';
 import {z} from 'zod';
 import {transfer} from './transfer';
@@ -19,7 +20,7 @@ const plan=z.object({
 }).refine(p=>p.pcImport ? p.initial===true&&p.rows.length===0 : p.rows.length>0);
 export type Plan=z.infer<typeof plan>;
 const header=z.object({
-  focus:focusMessage.optional(),
+  focus:focusMessage.optional(),progress:progressSchema.optional(),
   v:z.literal(2),requestId:id,phone:id,pc:id,session:id,seq:revision,
   phoneRev:revision,pcRev:revision,baseline:id.nullable(),capabilities:z.array(id),
 });
@@ -44,16 +45,18 @@ export class Client {
   private failed=false;
   private busy=false;
   private files=false;
+  private progress=false;
+  get supportsProgress(){return this.progress}
   get supportsFiles(){return this.files}
   constructor(readonly phone:string,private pc:string|null,private request:Parameters<typeof transfer>[1],
     readonly signal:AbortSignal){}
-  async send(phoneRev:number,baseline:string|null,action:Action,focus?:FocusMessage){
+  async send(phoneRev:number,baseline:string|null,action:Action,focus?:FocusMessage,progress?:ProgressRequest){
     if(this.failed||this.busy||(!this.session)!==(action.action==='hello')) throw Error('Reconnect to Windows.');
     this.busy=true;
     try{
-      const packet={...action,focus,v:2,phone:this.phone,pc:this.pc,session:this.session,
+      const packet={...action,focus,progress,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
-        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect,pcInitial]}:{})};
+        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect,pcInitial,progressCapability]}:{})};
       const parsed=response.safeParse(await transfer(packet,this.request,this.signal));
       if(!parsed.success)throw Error('Incompatible Windows client. Update both devices.');
       const r=parsed.data;
@@ -72,6 +75,7 @@ export class Client {
       const negotiated=r.capabilities.includes('assets-v1');
       if(this.session&&this.files!==negotiated)throw Error('Attachment capability changed.');
       this.files=negotiated;
+      this.progress=r.capabilities.includes(progressCapability);
       this.session=r.session;
       this.pc=r.pc;
       this.seq++;

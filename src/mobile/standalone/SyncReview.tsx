@@ -1,7 +1,7 @@
 import { ArrowLeftRight, Download, ShieldCheck, X } from 'lucide-react';
-import { SyncRow, rowTitle } from '../../companion/SyncRow';
+import { DecisionButtons, SyncRow, rowTitle } from '../../companion/SyncRow';
 import { useDateLocale } from './dateLocale';
-import { Picker } from './Picker';
+
 import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
 import { pcImportChoice } from '../../companion/protocol';
@@ -74,7 +74,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
       {initial?<div className="sf-import">
         <div className="sf-sheet-title"><span><Download size={21}/></span>
           <div><h2 tabIndex={-1}>Import from Windows</h2><small>{peer}</small></div></div>
-        <p>Replace the study data on this phone with your Windows workspace. Your PC stays unchanged.</p>
+        <p>Replace the study data on this phone with your Windows workspace. Your PC stays unchanged during import. Afterward, your profile, progress and Pip reply tone sync both ways.</p>
         <details className="sf-import-counts">
           <summary>{total?total+' study record'+(total===1?'':'s'):'Empty Windows workspace'}</summary>
           {records.map(([key,count])=><div key={key}><span>{key==='logs'?'Focus sessions':key.replace(/([A-Z])/g,' $1')}</span><b>{count}</b></div>)}
@@ -105,21 +105,12 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
         {plan.rows.slice(0,limit).map(row=><section className="sf-change" key={row.id}>
           <SyncRow row={row}/>
           <Difference row={row}/>
-          <label>Action
-            <Picker value={Object.hasOwn(choices,row.id)?choices[row.id]:''} disabled={busy||row.kind==='unsupported'}
-              onValueChange={picked=>{
-                const next={...choices},value=picked as Choice;
-                if(value)Object.defineProperty(next,row.id,{value,enumerable:true,configurable:true});
-                else delete next[row.id];
-                set(next);
-              }}>
-              <option value="">Defer</option>
-              {row.options.map(option=><option key={option} value={option}>{labels[option]}
-                {option==='phone'?(row.phone?' → Windows':' · delete on Windows'):
-                 option==='pc'?(row.pc?' → phone':' · delete on phone'):' · both devices'}
-              </option>)}
-            </Picker>
-          </label>
+          <DecisionButtons row={row} value={choices[row.id]} busy={busy} choose={value=>{
+            const next={...choices};
+            if(value)Object.defineProperty(next,row.id,{value,enumerable:true,configurable:true});
+            else delete next[row.id];
+            set(next);
+          }}/>
         </section>)}
         {limit<plan.rows.length&&<button onClick={()=>more(limit+25)}>Show more changes</button>}
       </>}

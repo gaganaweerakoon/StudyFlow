@@ -149,7 +149,7 @@ export async function confirmReview(phone,side,initial=false){
     const sheet="document.querySelector('dialog[data-sync-review][open]')";
     await phone.wait(`${sheet}?.getAttribute('aria-label')==='Import from Windows'`,'first Windows import summary');
     await phone.wait(`${sheet}?.querySelector('.first-sync-apply:not([disabled])')?.innerText==='Back up and import'`,'verified recovery copy and import button');
-    if(await phone.run(`!!${sheet}?.querySelector('[role=combobox]')`))throw Error('First import must not offer per-record merge choices');
+    if(await phone.run(`!!${sheet}?.querySelector('[data-decision]')`))throw Error('First import must not offer per-record merge choices');
     const label='Back up and import';
     const before=await receiptState(phone);
     await phone.click(label);
@@ -157,22 +157,15 @@ export async function confirmReview(phone,side,initial=false){
     await expectReceipt(phone,before);
     return;
   }
-  const rows="document.querySelectorAll('dialog[data-sync-review][open] [role=combobox]')";
+  const rows="document.querySelectorAll('dialog[data-sync-review][open] [data-decision]')";
   await phone.wait(rows+'.length>0','review choices');
   const count=await phone.run(rows+'.length');
-  const label={pc:'Keep Windows',phone:'Keep phone'}[side];
-  if(!label)throw Error('Expected an explicit review side');
+  if(!['pc','phone'].includes(side))throw Error('Expected an explicit review side');
   for(let i=0;i<count;i++){
-    const row=rows+'['+i+']';
-    await phone.wait(row+"?.innerText.trim()==='Defer'&&!"+row+".disabled",'deferred review row');
-    await phone.run(row+'.click()');
-    await phone.wait(`(()=>{
-      const options=[...document.querySelectorAll('dialog[data-sync-review] [role=option]')];
-      const match=options.filter(o=>o.innerText.startsWith(${JSON.stringify(label)}));
-      if(match.length!==1)return false;
-      match[0].click();return true;
-    })()`,'review option');
-    await phone.wait(row+'.innerText.startsWith('+JSON.stringify(label)+')','selected decision');
+    const button=rows+'['+i+'].querySelector("[data-side='+side+']")';
+    await phone.wait(button+"?.getAttribute('aria-pressed')==='false'&&!"+button+".disabled",'deferred review row');
+    await phone.run(button+'.click()');
+    await phone.wait(button+".getAttribute('aria-pressed')==='true'",'selected decision');
   }
   await phone.click('Review selection');
   const before=await receiptState(phone);

@@ -1,4 +1,4 @@
-import { pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
+import { progressCapability, pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
 import { sha256Utf8Sync } from '../domain/canonicalJson';
 import { canonical, differences, index, serialize, countExistingMissingLinks, type Index } from './reconciliation';
 
@@ -37,6 +37,7 @@ export class Coordinator {
   journal: Journal;
   private live = false;
   private canReconnectSafely = false;
+  private mergeReviews = false;
   private recoveryLineage = false;
   private seenRev = -1;
   private expectedSnapshot = false;
@@ -157,6 +158,7 @@ export class Coordinator {
     if (q.action === 'hello') {
       this.originalBaseline = q.baseline;
       this.recoveryLineage = q.history === true;
+      this.mergeReviews = q.capabilities?.includes(progressCapability) === true;
       this.canReconnectSafely = q.capabilities?.includes(safeReconnect) === true;
       if (state.committed) {
         const c = state.committed;
@@ -264,6 +266,7 @@ export class Coordinator {
       },
       { phoneRev: q.phoneRev, pcRev: this.journal.pcRev },
       crypto.randomUUID(),
+      this.mergeReviews,
     );
     if (!state.baseline && q.baseline === null && !this.recoveryLineage) diff.plan.initial = true;
     const review = { diff, pc, phone: q.raw, baseline: q.baseline };
@@ -283,12 +286,12 @@ export class Coordinator {
       const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
       const reconnect = !this.live;
       // An older phone cannot validate an automatic write after a reconnect.
-      // On reconnect, only take one-sided edits: merged fields wait until a
+      // On reconnect, only take one-sided edits and additive daily counts. Other merges wait for a
       // live session or explicit review. Never take a row already in Review.
       // A legacy phone can accept ordinary live edits, but keep mixed batches
       // on the review path unless both peers understand this policy.
       const candidates = Object.fromEntries(Object.entries(diff.auto)
-        .filter(([key, choice]) => !held.has(key) && (!reconnect || choice !== 'merge'))) as Choices;
+        .filter(([key, choice]) => !held.has(key) && (!reconnect || choice !== 'merge' || key.startsWith('reviews/')))) as Choices;
       const choices = diff.safeSubset(candidates);
       diff.explainDeferred(candidates, choices);
       const count = Object.keys(choices).length;
