@@ -15,26 +15,6 @@ const SCHEMA_V1: &str = "CREATE TABLE documents (
     data TEXT NOT NULL CHECK (json_valid(data))
 ) STRICT";
 
-// Baselines before LAN support have only documents. Later v1 files must
-// have the complete known set. Never treat an arbitrary lan_* object as safe.
-const LAN_SCHEMA: [(&str, &str); 3] = [
-    ("lan_changes", "CREATE TABLE lan_changes (
-        key TEXT PRIMARY KEY, revision INTEGER NOT NULL, deleted INTEGER NOT NULL,
-        origin TEXT ) STRICT"),
-    ("lan_identity", "CREATE TABLE lan_identity (
-        singleton INTEGER PRIMARY KEY CHECK(singleton=1), workspace TEXT NOT NULL,
-        revision INTEGER NOT NULL, epoch INTEGER NOT NULL ) STRICT"),
-    ("lan_peers", "CREATE TABLE lan_peers (
-        peer TEXT PRIMARY KEY, serial INTEGER NOT NULL, state TEXT NOT NULL CHECK(json_valid(state))
-        ) STRICT"),
-];
-
-#[derive(PartialEq, Eq)]
-struct V1Snapshot {
-    documents: Vec<RawDocument>,
-    lan_sha256: Option<[u8; 32]>,
-}
-
 #[derive(Debug)]
 pub enum UpgradeError {
     Io(std::io::Error),
@@ -110,7 +90,6 @@ pub struct PreparedV1Backup {
     directory: TempDir,
     target: PathBuf,
     manifest: Vec<ManifestEntry>,
-    lan_sha256: Option<[u8; 32]>,
     original_backup_permissions: Permissions,
     original_manifest_permissions: Permissions,
 }
@@ -120,7 +99,6 @@ pub struct PreparedV1Backup {
 struct ManifestOnDisk {
     format_version: u8,
     documents: Vec<ManifestEntry>,
-    lan_sha256: Option<[u8; 32]>,
 }
 
 impl Drop for PreparedV1Backup {
@@ -151,9 +129,7 @@ impl PreparedV1Backup {
         }
         let manifest: ManifestOnDisk =
             serde_json::from_slice(&fs::read(path)?).map_err(|_| UpgradeError::BackupMismatch)?;
-        if manifest.format_version != 1 || manifest.documents != self.manifest
-            || manifest.lan_sha256 != self.lan_sha256
-        {
+        if manifest.format_version != 1 || manifest.documents != self.manifest {
             return Err(UpgradeError::BackupMismatch);
         }
         Ok(())
@@ -208,9 +184,9 @@ impl SyntheticV1Clone {
         let original = inspect_v1(&read)?;
         if original != backup { return Err(UpgradeError::StaleBaseline); }
         read.commit()?;
-        let manifest = manifest(&backup.documents);
+        let manifest = manifest(&backup);
         let manifest_path = directory.path().join("verified-v1-manifest.json");
-        let manifest_bytes = serde_json::to_vec(&ManifestOnDisk { format_version: 1, documents: manifest.clone(), lan_sha256: backup.lan_sha256 })
+        let manifest_bytes = serde_json::to_vec(&ManifestOnDisk { format_version: 1, documents: manifest.clone() })
             .map_err(|_| UpgradeError::BackupMismatch)?;
         let mut sidecar = OpenOptions::new().write(true).create_new(true).open(&manifest_path)?;
         sidecar.write_all(&manifest_bytes)?;
@@ -219,7 +195,7 @@ impl SyntheticV1Clone {
         // VACUUM INTO alone is not the fixture's durability claim.
         OpenOptions::new().write(true).open(&path)?.sync_all()?;
         let frozen_backup = PreparedV1Backup {
-            target: self.clone.clone(), manifest, lan_sha256: backup.lan_sha256,
+            target: self.clone.clone(), manifest,
             original_backup_permissions: fs::metadata(&path)?.permissions(),
             original_manifest_permissions: fs::metadata(&manifest_path)?.permissions(),
             directory,
@@ -247,9 +223,7 @@ impl SyntheticV1Clone {
         let backup_guard = backup_db.transaction_with_behavior(TransactionBehavior::Deferred)?;
         require_backup_journal(&backup_guard)?;
         let backup = inspect_v1(&backup_guard)?;
-        if manifest(&backup.documents) != prepared.manifest || backup.lan_sha256 != prepared.lan_sha256 {
-            return Err(UpgradeError::BackupMismatch);
-        }
+        if manifest(&backup) != prepared.manifest { return Err(UpgradeError::BackupMismatch); }
 
         let mut connection = connect(&self.clone, false)?;
         connection.pragma_update(None, "synchronous", "FULL")?;
@@ -257,7 +231,7 @@ impl SyntheticV1Clone {
         let current = inspect_v1(&tx)?;
         // Complete byte-by-byte plus digest/revision checks while same-file
         // already-open v1 writers cannot acquire the write transaction.
-        if current != backup || manifest(&current.documents) != prepared.manifest {
+        if current != backup || manifest(&current) != prepared.manifest {
             return Err(UpgradeError::StaleBaseline);
         }
 
@@ -284,10 +258,7 @@ impl SyntheticV1Clone {
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='documents' COLLATE NOCASE)", [], |row| row.get(0),
         )?;
         let pending: u32 = tx.query_row("SELECT count(*) FROM candidate_note_receipts", [], |row| row.get(0))?;
-        if legacy_name || pending != 0 || upgraded != current.documents
-            || manifest(&upgraded) != prepared.manifest
-            || (current.lan_sha256.is_some() && Some(lan_digest(&tx)?) != current.lan_sha256)
-        {
+        if legacy_name || pending != 0 || upgraded != current || manifest(&upgraded) != prepared.manifest {
             return Err(UpgradeError::VerificationFailed);
         }
 
@@ -328,7 +299,7 @@ fn copy_database(db: &Connection, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn snapshot_backup(path: &Path) -> Result<V1Snapshot> {
+fn snapshot_backup(path: &Path) -> Result<Vec<RawDocument>> {
     let mut connection = connect(path, true)?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
     require_backup_journal(&tx)?;
@@ -357,33 +328,17 @@ fn raw_documents(tx: &Transaction<'_>, query: &str) -> Result<Vec<RawDocument>> 
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-// Stable key order and arrays retain row boundaries, nulls and raw peer JSON.
-fn lan_digest(tx: &Transaction<'_>) -> Result<[u8; 32]> {
-    let rows: String = tx.query_row(
-        "SELECT json_array(
-            (SELECT json_group_array(json_array(singleton,workspace,revision,epoch) ORDER BY singleton) FROM lan_identity),
-            (SELECT json_group_array(json_array(key,revision,deleted,origin) ORDER BY key) FROM lan_changes),
-            (SELECT json_group_array(json_array(peer,serial,state) ORDER BY peer) FROM lan_peers)
-        )", [], |row| row.get(0),
-    )?;
-    Ok(sha(rows.as_bytes()))
-}
-
-fn inspect_v1(tx: &Transaction<'_>) -> Result<V1Snapshot> {
+fn inspect_v1(tx: &Transaction<'_>) -> Result<Vec<RawDocument>> {
     let user: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let application: u32 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
     let encoding: String = tx.pragma_query_value(None, "encoding", |r| r.get(0))?;
-    let mut schema = tx.prepare("SELECT name,type,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY name")?;
+    let mut schema = tx.prepare("SELECT name,type,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")?;
     let records = schema.query_map([], |row| Ok((
         row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
     )))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let has_lan = records.len() == 1 + LAN_SCHEMA.len();
-    let expected = std::iter::once(("documents", SCHEMA_V1)).chain(LAN_SCHEMA);
-    if user != 1 || application != 0 || encoding != "UTF-8" || (records.len() != 1 && !has_lan)
-        || records.iter().zip(expected).any(|((name, kind, sql), (table, ddl))| {
-            name != table || kind != "table"
-                || sql.trim_end_matches(';').split_whitespace().ne(ddl.split_whitespace())
-        })
+    if user != 1 || application != 0 || encoding != "UTF-8" || records.len() != 1
+        || records[0].0 != "documents" || records[0].1 != "table"
+        || records[0].2.trim_end_matches(';').split_whitespace().ne(SCHEMA_V1.split_whitespace())
     {
         return Err(UpgradeError::InvalidV1Schema);
     }
@@ -391,10 +346,7 @@ fn inspect_v1(tx: &Transaction<'_>) -> Result<V1Snapshot> {
     if integrity != "ok" { return Err(UpgradeError::CorruptDatabase); }
     let docs = raw_documents(tx, "SELECT name,revision,CAST(data AS BLOB) FROM documents ORDER BY name")?;
     validate_documents(&docs)?;
-    Ok(V1Snapshot {
-        documents: docs,
-        lan_sha256: has_lan.then(|| lan_digest(tx)).transpose()?,
-    })
+    Ok(docs)
 }
 
 fn validate_documents(docs: &[RawDocument]) -> Result<()> {

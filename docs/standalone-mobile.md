@@ -57,9 +57,3 @@ node tests/standalone/layout.cjs
 The first run disconnects Chromium after the service worker takes control. The second serves the Android assets to Chromium. The host test simulates Android installation metadata and the Play handoff, checks input guards, restore and storage errors and verifies the request destinations. The persistence suite reopens the Android web entry, checks competing windows and uses a simulated notification bridge. The layout sweep measures 25 screens or states at five viewport sizes in two theme and text configurations.
 
 Separately install the debug APK on an Android test device, enable airplane mode, cold-launch and repeat the workflows. Exercise the real IME, system Back, document picker, screen lock, process restart and update UI. Check the Android package identity and version code. A browser pass cannot establish these native results.
-
-## Pair Windows and Android
-
-Open **Settings → Mobile Companion** on Windows and select **Pair phone**. With both devices on the same Wi-Fi or hotspot, open **Windows companion** in Android Settings and select **Scan Windows QR code**. Back on Windows, select **Allow phone** for the device you just scanned with. No second code needs to be entered or compared; the QR invitation is single-use and expires.
-
-The first sync offers **Import study data**, a single summary of new records grouped by category and destination. You can import those additions from either device; the other device does not separately approve the same import. This does not replace either workspace. Different versions, possible duplicates and other exceptional changes stay in review. Later non-conflicting edits can sync automatically when both devices are reachable. Preferences, credentials and Pip conversations stay on their original device.

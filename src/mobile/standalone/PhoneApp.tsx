@@ -1,11 +1,10 @@
-import { DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
 import { watchClock } from './clock';
 import { Welcome } from './Welcome';
 import {SyncReview} from './SyncReview';
 import {SearchWorkspace} from './SearchWorkspace';
 import {CheckIns} from './CheckIns';
 import { useLanExchange } from './Exchange';
-import { lazy, memo, type ContextType, type CSSProperties, useCallback, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, memo, type ContextType, useCallback, Suspense, useEffect, useRef, useState } from 'react';
 import { Timer, ArrowLeft, CalendarDays, House, MessagesSquare, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
@@ -106,7 +105,7 @@ function accentText(hex: string) {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
   });
-  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#101118' : '#fff';
+  return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
 }
 
 function Shell({ store,pair }: { store: Store; pair:boolean }) {
@@ -147,9 +146,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     } catch { /* offline storage disabled */ }
   },[prefs.reopen,page]);
   const active = data.timer;
-  const subjectAccent = prefs.smart && active ? data.subjects.find(s => s.id === active.subject)?.color : undefined;
-  const accent = normalizeAccentHex(subjectAccent ?? prefs.accent) ?? DEFAULT_ACCENT;
-  const darkTheme = !['light', 'warm', 'mist'].includes(data.theme);
+  const accent=(prefs.smart && active && data.subjects.find(s=>s.id===active.subject)?.color)||prefs.accent;
   const font=prefs.font==='StudyFlow default'?undefined:prefs.font+' Variable, sans-serif';
   const editor = editors.includes(page);
   // Never acknowledge a previously failed workspace edit via a draft-only save.
@@ -379,9 +376,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
       style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
-        '--primary': accent, '--on-primary': accentText(accent),
-        '--tint': `color-mix(in srgb, ${accent} ${darkTheme ? 18 : 10}%, var(--bg-surface))`,
-        '--ink': `color-mix(in srgb, ${accent} 38%, var(--text-primary))` } as CSSProperties}
+        ...(accent?{'--primary':accent,'--on-primary':accentText(accent),'--tint':'color-mix(in srgb, '+accent+' 12%, var(--bg-surface))'}:{}) }}
     >
       <div className="top phone-banner">
         {surfaceIndex > 0 && (

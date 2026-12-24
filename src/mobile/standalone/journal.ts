@@ -3,7 +3,7 @@ import {canonical} from '../../companion/reconciliation';
 import type {Data} from './model';
 
 export interface Stage {
-  tx:string; raw:string; rev:number; peer:string; pc:string; selected:string[]; choices:Record<string,string>; planId:string; pcImport?:true;
+  tx:string; raw:string; rev:number; peer:string; pc:string; selected:string[]; choices:Record<string,string>; planId:string;
 }
 export interface Journal {
   phone:string;
@@ -12,17 +12,11 @@ export interface Journal {
   pc?:string;
   baseline?:string;
   resetRev?:number;
-  hadBaseline?:true;
   stage?:Stage;
   receipt?:string;
   receiptRev?:number;
   applied?:string[];
   pending:{id:string;key:string;deleted:boolean;rev:number}[];
-}
-// Older versions persisted resetRev after receipt recovery but did not retain
-// its cause. Treat those ambiguous histories conservatively as recovery.
-export function hasSyncHistory(journal:Journal) {
-  return !!(journal.hadBaseline||journal.baseline||journal.receipt||journal.resetRev!==undefined);
 }
 export function freshJournal():Journal {
   return {phone:crypto.randomUUID(),rev:0,pending:[]};
@@ -46,7 +40,6 @@ export async function recordChanges(journal:Journal,before:Data,after:Data,resto
   const next=structuredClone(journal);
   if(restore){
     // Keep old operations for recovery, but never send old tombstones into a new history.
-    if(next.baseline||next.receipt)next.hadBaseline=true;
     next.baseline=undefined;
     delete next.stage;
     delete next.receipt;

@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.5';
+export const APP_VERSION = '2.2.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,39 +11,6 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
-  {
-    version: '2.2.5',
-    date: '23 December 2026',
-    title: 'First pairing and linked task recovery',
-    highlights: [
-      'On the first pairing, the phone imports the PC workspace while keeping task and goal links intact.',
-      'Later sync supports changes on both devices and lets you review differences before applying them.',
-    ],
-  },
-  {
-    version: '2.2.4',
-    date: '23 December 2026',
-    title: 'Automatic QR pairing and continuous LAN sync',
-    highlights: [
-      'Removed the manual workspace review modal and confirmation screens after scanning the QR code.',
-      'StudyFlow now imports data automatically into Android and keeps LAN sync running continuously, including in the background.',
-    ],
-  },
-  {
-    version: '2.2.3',
-    date: '23 December 2026',
-    title: 'Current Android download in Windows Settings',
-    highlights: ['Mobile Companion now fills the Android version, download QR, and release link from the latest verified Android listing. Offline, it keeps the last known download link.'],
-  },
-  {
-    version: '2.2.2',
-    date: '23 December 2026',
-    title: 'Workspace and companion updates',
-    highlights: [
-      'Update earlier 2.2.1 builds to the integrated workspace and performance improvements.',
-      'Find the Android download QR and pairing controls in Mobile Companion.',
-    ],
-  },
   {
     version: '2.2.1',
     date: '22 December 2026',

@@ -14,17 +14,17 @@ def workspace(path):
         return revision, json.loads(data)
 
 
-def first_import_snapshot(directory):
-    revision, data = workspace(directory / "studyflow.sqlite")
-    tasks = data["tasks"]
-    if sum(task["title"] == "Windows test task" for task in tasks) != 1:
-        raise ValueError("The synthetic Windows seed must be durably saved before pairing")
-    if any(task["title"] == "Unpaired Android record" for task in tasks):
-        raise ValueError("The unpaired Android task appeared in Windows")
-    return {"revision": revision, "data": data,
-            "copies": sorted(item.name for item in directory.glob("before-lan-*.sqlite"))}
-
-
-def check_first_import(directory, before):
-    if first_import_snapshot(directory) != before:
-        raise ValueError("The first Android import modified the Windows workspace or made a Windows safety copy")
+def check_first_merge(directory):
+    backups = list(directory.glob("before-lan-*.sqlite"))
+    if len(backups) != 1:
+        raise ValueError("Expected one safety copy after the first reviewed merge")
+    old_revision, before = workspace(backups[0])
+    new_revision, after = workspace(directory / "studyflow.sqlite")
+    title = "Native LAN record"
+    if new_revision <= old_revision or any(t["title"] == title for t in before["tasks"]):
+        raise ValueError("Missing pre-merge workspace")
+    if sum(t["title"] == title for t in after["tasks"]) != 1:
+        raise ValueError("Expected exactly one approved phone task")
+    ids = [task["id"] for task in after["tasks"]]
+    if len(set(ids)) != len(ids) or not {t["id"] for t in before["tasks"]}.issubset(ids):
+        raise ValueError("Duplicated or lost Windows task after first merge")

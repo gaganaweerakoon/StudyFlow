@@ -6,7 +6,7 @@ import {encodePhone} from './projection';
 import type {Data} from './model';
 import type {workspace} from './storage';
 import {Client,type Plan,type Choice} from './client';
-import {deletions,hasSyncHistory} from './journal';
+import {deletions} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Decision={plan:Plan;choices:Record<string,Choice>};
@@ -111,7 +111,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(decision&&(decision.plan.id!==currentPlan?.id||decision.plan.pcRev!==currentPlan.pcRev||decision.plan.phoneRev!==state.rev))throw Error('Review expired.');
         if(decision)wait(true);
         let reply=await client.send(state.rev,state.baseline??null,hello?
-          {action:'hello',receipt:state.receipt,...(hasSyncHistory(state)?{history:true as const}:{})}:decision?
+          {action:'hello',receipt:state.receipt}:decision?
           {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'});
         // A local save can finish during a metadata-only heartbeat. Its reply
         // carries no records or decision. Keep the ordered session and poll the
@@ -137,18 +137,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           await acknowledge(store,state.receipt,check);
           state=store.journal();
         }
-        if(hello&&reply.action==='review'&&reply.plan.pcImport&&state.stage){
-          // A fresh offer proves Windows has no old commit to recover.
-          await store.transition(state.rev,j=>{
-            check();
-            if(j.baseline||j.receipt)throw Error('Recover the current import first.');
-            delete j.stage;
-          });
-          state=store.journal();
-        }
         if(reply.action==='snapshot'){
-          if(!state.baseline&&!state.receipt&&!(hasSyncHistory(state)&&reply.recovery))
-            throw Error('Update StudyFlow on Windows before the first import. No phone records were sent.');
           if(state.stage)await store.transition(state.rev,j=>{check();delete j.stage});
           report('Checking pending changes…');
           const local=await encodePhone(source.data);
@@ -175,8 +164,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.action==='prepare'){
           writable();
           const tx=reply.tx;
-          if(client.supportsFiles)reply.raw=await receiveFiles(
-            reply.raw,reply.pcImport?'{"notes":[]}':await encodePhone(source.data));
+          if(client.supportsFiles)reply.raw=await receiveFiles(reply.raw,await encodePhone(source.data));
           await prepare(store,source.data,reply,live&&Date.now()-last<3000,writable,currentPlan);
           await verifyPair();
           writable();

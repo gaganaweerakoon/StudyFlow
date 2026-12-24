@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6, 2.1.7, 2.2.0, 2.2.1, 2.2.2, 2.2.3 and 2.2.4, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6, 2.1.7 and 2.2.0, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -187,7 +187,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — First pairing imports the PC workspace, preserves linked task and goal records, and supports later two-way review."
+              notes = "StudyFlow v$version — Pair Android on your local network, review both workspaces and resolve conflicting edits."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -258,7 +258,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
     permissions:
       contents: read
     steps:
@@ -311,17 +311,17 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.2.4') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.2.0') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - On first pairing, Android imports the PC workspace.
-          - Linked tasks and goals stay connected during the import.
-          - Subsequent two-way sync lets you review differences before applying them.
+          - Pair StudyFlow for Android from Settings → Mobile Companion on a trusted LAN.
+          - Confirm matching codes, review study records and create recovery copies.
+          - Resolve conflicting edits when both devices reconnect.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — First pairing and linked task recovery" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Android companion on your local network" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -334,7 +334,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
     steps:
       - uses: actions/checkout@v4
         with:

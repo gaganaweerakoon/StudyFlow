@@ -123,21 +123,13 @@ function links(key: string, row: Item) {
   if (!key.startsWith('logs/')) link('tasks', row.task);
   return refs;
 }
-function* missingLinks(before: Index, after: Index) {
+function checkLinks(before: Index, after: Index) {
   for (const [key, row] of Object.entries(after)) {
     for (const ref of links(key, row)) {
       if (!after[ref] && (before[ref] || !before[key] || !links(key, before[key]).includes(ref)))
-        yield { key, ref };
+        throw Error('Include linked record ' + ref + ' for ' + key);
     }
   }
-}
-function checkLinks(before: Index, after: Index) {
-  for (const { key, ref } of missingLinks(before, after))
-    throw Error('Include linked record ' + ref + ' for ' + key);
-}
-
-export function countExistingMissingLinks(records: Index) {
-  return new Set(Array.from(missingLinks({}, records), ({key, ref}) => JSON.stringify([key, ref]))).size;
 }
 
 export function summary(row: Item | undefined) {
@@ -311,48 +303,6 @@ export function differences(
     rows.push({ id: key, key, kind, pc: summary(a), phone: summary(b), options, source, reason });
   }
   const plan: Plan = { id, rows, ...versions };
-  const selectedRow = (key: string, choice: Choices[string]) =>
-    choice === 'merge' ? merges[key] : choice === 'phone' ? phone[key] : pc[key];
-
-  // A bulk action can include interdependent records, but cannot invent a
-  // missing source record, add a held/conflicting choice, or delete a target
-  // still in use. Start with exactly the candidates offered by policy.
-  function safeSubset(candidates: Choices) {
-    const safe: Choices = { ...candidates };
-    for (;;) {
-      const left = { ...pc }, right = { ...phone };
-      for (const [key, choice] of Object.entries(safe)) {
-        const row = selectedRow(key, choice);
-        if (row) left[key] = right[key] = row;
-        else { delete left[key]; delete right[key]; }
-      }
-      const blocked = new Set<string>();
-      for (const [before, after] of [[pc, left], [phone, right]]) {
-        for (const { key, ref } of missingLinks(before, after)) {
-          // If a chosen deletion causes the missing link, defer the deletion
-          // first. Otherwise it is the newly transferred record that must wait.
-          if (Object.hasOwn(safe, ref) && before[ref]) blocked.add(ref);
-          else if (Object.hasOwn(safe, key)) blocked.add(key);
-        }
-      }
-      if (!blocked.size) return safe;
-      for (const key of blocked) delete safe[key];
-    }
-  }
-
-  function explainDeferred(candidates: Choices, safe: Choices) {
-    for (const row of rows) {
-      if (Object.hasOwn(candidates, row.id) && !Object.hasOwn(safe, row.id) && !row.reason)
-        row.reason = 'Include the linked records in the same review, or fix the missing link on the source device.';
-    }
-  }
-
-  if (!ancestor) {
-    const additions = Object.fromEntries(rows.filter(r => r.kind === 'add' && !r.reason && r.source)
-      .map(r => [r.id, r.source!])) as Choices;
-    explainDeferred(additions, safeSubset(additions));
-  }
-
 
   function apply(choices: Choices) {
     const left = { ...pc },
@@ -367,7 +317,7 @@ export function differences(
         if (left[newKey] || right[newKey] || ancestor?.[newKey]) throw Error('ID collision');
         left[newKey] = right[newKey] = base[newKey] = { ...phone[key], id: copyId };
       }
-      const row = selectedRow(key, choice);
+      const row = choice === 'merge' ? merges[key] : choice === 'phone' ? phone[key] : pc[key];
       for (const out of [left, right, base]) {
         if (row) out[key] = row;
         else delete out[key];
@@ -382,5 +332,5 @@ export function differences(
       pending: rows.filter((r) => !Object.hasOwn(choices, r.id)).map((r) => r.key),
     };
   }
-  return { plan, auto, apply, safeSubset, explainDeferred };
+  return { plan, auto, apply };
 }

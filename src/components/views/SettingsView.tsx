@@ -43,7 +43,6 @@ import {
 import { OfflineImport } from '../../OfflineImport';
 import { isSitesBuild } from '../../siteMode';
 import { useUpdate } from '../../updater/UpdateContext';
-import { AndroidDownloadCard } from '../../updater/AndroidDownloadCard';
 import {
   formatBytes,
   formatDownloadSpeed,
@@ -614,7 +613,14 @@ export const SettingsView: React.FC = () => {
 
           {/* 5. DATA & BACKUP */}
           {section === 'mobile' && <div className="sf-device" data-pref="mobile">
-            <AndroidDownloadCard open={update.openExternalGitHubUrl}/>
+            <section className="sf-install">
+              <div><span className="sf-tag">ANDROID</span>
+                <h2>Get StudyFlow on your phone</h2>
+                <p>Scan with your phone’s camera to download the Android installer from GitHub. Open the APK to install, then return here to pair.</p>
+                <button type="button" onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL + '/tag/android-v6')}>View Android release ↗</button>
+                <small>Version 2.2.1 · Android 8 or later</small></div>
+              <img src="/android-download.svg" alt="Download StudyFlow 2.2.1 for Android" width="196" height="196"/>
+            </section>
             {document.querySelector('meta[name="studyflow-preview"]') ? <>
               <section><h2>Pair with your PC</h2><p>Open Settings → Mobile Companion in the Windows app and choose Pair phone. Keep both devices on the same Wi-Fi network. Scan the pairing code in the Android app and compare the numbers before confirming.</p>
               <small>Live pairing requires the installed apps. The download code above only opens the installer page.</small></section>

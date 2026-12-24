@@ -1,12 +1,9 @@
 import {validateFiles} from './files';
-import {pcImportChoice} from '../../companion/protocol';
-import {sha256Utf8Sync} from '../../domain/canonicalJson';
 import {canonical,index,summary,type Index} from '../../companion/reconciliation';
 import {decodePhone,encodePhone} from './projection';
 import {backup,copies,type workspace} from './storage';
 import type {Client,Plan} from './client';
 import {schema,type Data} from './model';
-import {hasSyncHistory} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Reply=Awaited<ReturnType<Client['send']>>;
@@ -73,29 +70,17 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     throw Error('Refresh the phone before preparing changes.');
   const next=decodePhone(raw);
   await validateFiles(next.notes);
-  const before=reply.pcImport?{}:index(await encodePhone(source));
+  const before=index(await encodePhone(source));
   const after=index(raw);
-  if(reply.pcImport){
-    if(!reviewed||!plan?.pcImport||plan.id!==planId||plan.phoneRev!==rev||plan.pcRev!==reply.pcRev||
-      hasSyncHistory(state)||reply.baseline!==null||state.stage||Object.keys(choices).length!==1||
-      choices[pcImportChoice]!=='pc'||sha256Utf8Sync(raw)!==plan.pcImport.digest)
-      throw Error('The Windows import no longer matches its confirmation. Review again.');
-    if(source.timer)throw Error('Finish the current timer before replacing the local workspace.');
-  }else if(plan?.pcImport){
-    throw Error('An initial Windows import must match its explicit confirmation.');
-  }else if(reviewed){
+  if(reviewed){
     if(!plan||plan.id!==planId||plan.phoneRev!==rev||plan.pcRev!==reply.pcRev)
       throw Error('Approval does not match the current review.');
     checkApprovedRows(before,after,plan,choices);
   }else{
-    const reconnect = reply.reconnectSafe === true && !!state.baseline
-      && reply.baseline === state.baseline;
-    const localEdits = reconnect ? new Set(state.pending.map(op=>op.key)) : undefined;
     for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
       const prior=before[key],value=after[key];
       if(canonical(prior)===canonical(value))continue;
-      if((!live || reply.reconnectSafe) && (!reconnect || choices[key]!=='pc' || localEdits?.has(key)))
-        throw Error('Review required after reconnect.');
+      if(!live)throw Error('Review required after reconnect.');
       if(!value||key.startsWith('exceptions/'))throw Error('Review required for removals.');
       if(canonical(prior?.handoff)!==canonical(value.handoff))throw Error('Review timer transfers first.');
       if(canonical(prior?.assets??[])!==canonical(value.assets??[]))throw Error('Review attachment changes first.');
@@ -115,7 +100,7 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
   await store.transition(rev,j=>{
     check();
     if(j.stage&&j.stage.tx!==tx)throw Error('Resolve the previous transfer first.');
-    j.stage={tx,pc,raw,rev,peer,selected,choices,planId,...(reply.pcImport?{pcImport:true as const}:{})};
+    j.stage={tx,pc,raw,rev,peer,selected,choices,planId};
   });
 }
 
@@ -126,16 +111,9 @@ export async function applyCommit(store:Store,reply:Extract<Reply,{action:'commi
     if(!stage||stage.tx!==reply.tx||stage.rev!==j.rev||stage.pc!==reply.pc||
        stage.peer!==j.peer||stage.raw!==reply.raw)throw Error('Unmatched Windows commit. Recovery required.');
     const records=decodePhone(stage.raw);
-    if(stage.pcImport){
-      if(hasSyncHistory(j))throw Error('An existing history cannot be replaced by first import.');
-      // Preserve any later operations. The exact older workspace is backed up,
-      // and its pending edits must never be recreated on the PC.
-      j.pending=j.pending.filter(op=>op.rev>stage.rev);
-    }
     j.rev++;
     j.receiptRev=j.rev;
     j.receipt=j.baseline=stage.tx;
-    j.hadBaseline=true;
     j.applied=stage.selected;
     delete j.stage;
     return {...current,...records,lan:{peer:stage.peer,at:Date.now(),phone:{},pc:{}}};
@@ -166,7 +144,6 @@ export async function recoverMissingReceipt(store:Store,rev:number,receipt:strin
     delete j.receiptRev;
     delete j.applied;
     delete j.baseline;
-    j.hadBaseline=true;
     j.resetRev=j.rev;
   });
 }

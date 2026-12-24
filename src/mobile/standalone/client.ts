@@ -1,6 +1,5 @@
 import {z} from 'zod';
 import {transfer} from './transfer';
-import {pcInitial,safeReconnect} from '../../companion/protocol';
 
 export const capabilities=['review','receipts','tombstones'];
 const id=z.string().min(1).max(256);
@@ -9,28 +8,27 @@ const choice=z.enum(['pc','phone','merge','both']);
 export type Choice=z.infer<typeof choice>;
 const record=z.record(z.string(),z.unknown()).nullable();
 const plan=z.object({
-  id,pcRev:revision,phoneRev:revision,initial:z.boolean().optional(),
-  pcImport:z.object({digest:z.string().regex(/^[a-f0-9]{64}$/),counts:z.record(id,revision),existingMissingLinks:revision.optional()}).optional(),
+  id,pcRev:revision,phoneRev:revision,
   rows:z.array(z.object({
     id,key:id,kind:z.enum(['add','edit','move','delete','conflict','unsupported']),
     pc:record,phone:record,source:choice.optional(),options:z.array(choice),reason:z.string().optional(),
-  })),
-}).refine(p=>p.pcImport ? p.initial===true&&p.rows.length===0 : p.rows.length>0);
+  })).min(1),
+});
 export type Plan=z.infer<typeof plan>;
 const header=z.object({
   v:z.literal(2),requestId:id,phone:id,pc:id,session:id,seq:revision,
   phoneRev:revision,pcRev:revision,baseline:id.nullable(),capabilities:z.array(id),
 });
 const response=z.discriminatedUnion('action',[
-  header.extend({action:z.literal('snapshot'),assets:z.array(id).optional(),recovery:z.literal(true).optional()}),
+  header.extend({action:z.literal('snapshot'),assets:z.array(id).optional()}),
   header.extend({action:z.enum(['live','pending'])}),
   header.extend({action:z.literal('review'),plan}),
-  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice),reconnectSafe:z.literal(true).optional(),pcImport:z.literal(true).optional()}),
+  header.extend({action:z.literal('prepare'),tx:id,raw:z.string(),reviewed:z.boolean(),planId:id,choices:z.record(id,choice)}),
   header.extend({action:z.literal('commit'),tx:id,raw:z.string()}),
   header.extend({action:z.literal('error'),error:z.string()}),
 ]);
 type Action=
-  | {action:'hello';receipt?:string;history?:true}
+  | {action:'hello';receipt?:string}
   | {action:'poll'}
   | {action:'snapshot';raw:string;deleted:string[]}
   | {action:'decide';planId:string;pcRev:number;choices:Record<string,Choice>}
@@ -51,7 +49,7 @@ export class Client {
     try{
       const packet={...action,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
-        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect,pcInitial]}:{})};
+        ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1']}:{})};
       const parsed=response.safeParse(await transfer(packet,this.request,this.signal));
       if(!parsed.success)throw Error('Incompatible Windows client. Update both devices.');
       const r=parsed.data;

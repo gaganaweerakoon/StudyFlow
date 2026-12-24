@@ -1,7 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
-import { pcImportChoice } from '../../companion/protocol';
-import { FirstSyncSummary, firstSyncAdditions } from '../../companion/FirstSyncSummary';
 
 const labels={phone:'Keep phone',pc:'Keep Windows',merge:'Merge fields',both:'Keep both'};
 function outcome(row:Plan['rows'][number],choice:Choice){
@@ -37,9 +35,6 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
 }){
   const dialog=useRef<HTMLDialogElement>(null);
   const [choices,set]=useState<Record<string,Choice>>({});
-  const [showDetails,setShowDetails]=useState(false);
-  const initial=plan.pcImport;
-  const first=!showDetails && Object.keys(firstSyncAdditions(plan).choices).length>0;
   const [confirming,confirm]=useState(false);
   const [limit,more]=useState(25);
   const selected=Object.keys(choices).length;
@@ -57,21 +52,9 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
     dialog.current?.close();
   }
   return <>
-    <button onClick={()=>dialog.current?.showModal()}>{initial?'Import from Windows':`Review sync · ${plan.rows.length}`}</button>
-    <dialog ref={dialog} className="phone-sheet" data-sync-review="" aria-label={initial?"Import from Windows":first?"Import study data":"Review sync"}
+    <button onClick={()=>dialog.current?.showModal()}>Review sync · {plan.rows.length}</button>
+    <dialog ref={dialog} className="phone-sheet" data-sync-review="" aria-label="Review sync"
       onCancel={event=>{event.preventDefault();defer()}} style={{overflowWrap:'anywhere'}}>
-      {initial?<div className="stack">
-        <h2>Import from Windows</h2>
-        <p>Windows stays unchanged. Study data on this phone will be replaced after a recovery copy is verified.</p>
-        <p>{Object.entries(initial.counts).map(([k,n])=>n+' '+k).join(' · ')||'The Windows workspace is empty.'}</p>
-        {!!initial.existingMissingLinks&&<p role="status">
-          {initial.existingMissingLinks} existing links on Windows point to records that are missing. The links will be preserved unchanged.
-        </p>}
-        <button type="button" className="primary first-sync-apply" disabled={busy}
-          onClick={()=>submit({plan,choices:{[pcImportChoice]:'pc'}})}>Back up and import</button>
-        <button type="button" disabled={busy} onClick={defer}>Not now</button>
-      </div>:first?<FirstSyncSummary plan={plan} busy={busy} defer={defer} details={()=>setShowDetails(true)}
-        apply={selected=>submit({plan,choices:selected})}/>:<>
       <h2>{confirming?'Confirm selected changes':'Review sync'}</h2>
       <p>This phone ↔ {peer}</p>
       <small>Last sync · {last?new Date(last).toLocaleString():'Never'}</small>
@@ -111,7 +94,6 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
       </>}
       <button onClick={defer}>Decide later</button>
       <button onClick={()=>{set({});defer()}}>Cancel selection</button>
-      </>}
     </dialog>
   </>;
 }
