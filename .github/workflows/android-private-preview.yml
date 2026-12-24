@@ -1,160 +1,54 @@
-name: Android sealed preview
-on:
-  workflow_dispatch:
-    inputs:
-      direct:
-        description: 'Build a separate direct Android release candidate'
-        type: boolean
-        default: false
-      offline_signing:
-        description: 'Export unsigned direct APK for signing on the owner’s machine'
-        type: boolean
-        default: false
+name: Publish verified StudyFlow 2.2.1 artifacts
+on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
-  android:
-    if: inputs.direct != true
+  publish:
+    if: github.ref == 'refs/heads/release/221-manual-c8da9b3'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: c8da9b3a6156c64201636bee15cb951b3a104745
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
-      - run: bun install --frozen-lockfile
-      - run: bun x vite build --config vite.android.config.ts
-      - run: gradle -p android :app:assembleDebug
-      - name: Verify APK and seal to this preview recipient
-        shell: bash
-        run: |
-          set -eu
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "^package: name='io.github.gaganaweerakoon.studyflow.mobilepreview4'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
-          if grep -Eq "BIND_ACCESSIBILITY_SERVICE|BIND_NOTIFICATION_LISTENER_SERVICE|DeepFocusService|FocusQuiet" "$RUNNER_TEMP/manifest.txt" ; then exit 1 ; fi
-          sha256sum "$apk"
-          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
-          -----BEGIN CERTIFICATE-----
-          MIIEKzCCApOgAwIBAgIURVdB5JzQrdf4pVaBWM0+vOKzuWgwDQYJKoZIhvcNAQEL
-          BQAwJTEjMCEGA1UEAwwaU3R1ZHlGbG93LUFuZHJvaWQtRGVsaXZlcnkwHhcNMjYx
-          MjEzMDM1MzMwWhcNMjYxMjE1MDM1MzMwWjAlMSMwIQYDVQQDDBpTdHVkeUZsb3ct
-          QW5kcm9pZC1EZWxpdmVyeTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGB
-          AMSvrm8VGgA5lL1aNgO7RneYaeC+An5ez6+9r3Cc0Mg3ENZWT5jjemZe1awMuZbt
-          PPlm2GJOzrDxy77wPjyMFAO1pl2D3j7uYT4gfwGIDRpc3W+H6YaUukTHdqIOMbGN
-          gpcbfRw+qB9kFCALnhqy4Bi6wlkXfBC/lt5aTRjN5mGsW/ksN+GP5g+nf1lNrPZB
-          bLrBpgv3993Ij2ziTDOHOq6N5TIak671ZQ1m7cW1GeBFz7MJFfvuahx3V6Hz+jeT
-          eJ7vAWuaRpTIDovWRyyHfgt1uqynpzUXE+1e6YwZEgo9FXVJ70dVuEPgPz35dUiG
-          HQSgOYbf4kGuNJGLtK+taxy4WnBbuR6pLdh8appCL/t1JR7EQY5acZPuhlBo0Xik
-          iqeP4tEvy3xfwkHYMGManhJunPflHgMBGBcQ9PGRWPAknbFs7wyFekSnZ4iF73bK
-          FaAa8DrFIiRUvxMwGry0r7Pke+PoYqni8B4oQa8xB519WrGvcFjX8jP3QeoUWnqD
-          LwIDAQABo1MwUTAdBgNVHQ4EFgQU95flVfQgtLVJvARmBPclSK2LHAswHwYDVR0j
-          BBgwFoAU95flVfQgtLVJvARmBPclSK2LHAswDwYDVR0TAQH/BAUwAwEB/zANBgkq
-          hkiG9w0BAQsFAAOCAYEAN0L3kA3NgluVxwJE1Py12ZtbVv74NkZp4CqVH75wVisU
-          JeekgkNzt4D/fKOXMhTSlWnxzdU6r0NHaIVHaUhbxHntypJpXgXmM1cvOkNtqipG
-          MNNhjGX+R3mqghcdS0PBqR1k/F1taV0w0pRItd9Ypenk8ZNGxqdleRGJfB79kc6Z
-          TBZWmxa8uTXva/0qR0qsjyHTlMVaU0Zbp0wcmR4S+dOf8raVCo8NCHEjUD4JWrDF
-          Scc8JNXNLJ/Lbyoaqq/V/7/x5jyf3Rx4ZyEbXuzka5LqkheRKNPEi07pBRSqF/3Q
-          6uyQon8F667dHRL/UgATvKpNhsswlemPhS14kDhQcaPYh9ODX3/w7qsAlSe4ChGW
-          cDZJzcxDmT6v9nIH8OS6ek/R+CuRzMF0evD8bvVsQXSbuCWm3XvUh35tYch1/w3V
-          DNtBeI/xs32lhyqm0kS+WPwRUXsxdjMk6JrmdVY3Z6tvebErTbn8PEKRG2yTPFzn
-          tTPEAbfeVVtg4Nvj9ARZ
-          -----END CERTIFICATE-----
-          CERT
-          openssl x509 -in "$RUNNER_TEMP/recipient.pem" -checkend 0 -noout
-          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$apk" -out StudyFlow.cms "$RUNNER_TEMP/recipient.pem"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sealed-android
-          path: StudyFlow.cms
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-  direct:
-    if: inputs.direct == true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
-      - run: bun install --frozen-lockfile
-      - run: bun x vite build --config vite.android.config.ts
-      - run: gradle -p android :app:assembleRelease
-      - name: Export unsigned APK for offline signing
-        if: inputs.offline_signing == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-unsigned-for-signing
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 1
-      - name: Sign and verify the direct candidate
-        if: inputs.offline_signing != true
-        shell: bash
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          name: StudyFlow-Offline-Windows-x64-Installer
+          run-id: 51560827564
+          github-token: ${{ github.token }}
+          path: win
+      - name: Verify both signatures and source revision
         run: |
           set -euo pipefail
-          umask 077
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          mkdir -p out/direct
-          key="$RUNNER_TEMP/signing.jks"
-          trap 'rm -f "$key"' EXIT
-          if [[ -z "$KEYSTORE" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" || -z "$KEY_ALIAS" ]]; then
-            echo "::error::Persistent Android signing secrets are not configured. No releasable APK was signed."
-            exit 1
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$SOURCE"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/51560827564 --jq '.head_sha+"-"+.conclusion')" = "$SOURCE-success"
+          node offline/verify-release.mjs win
+          echo 'd86e792caa0667ca094e53579d9771b576f42d6943fbca52f69965abe9a3e108  win/StudyFlow-Offline_2.2.1_x64-setup.exe' | sha256sum -c -
+          cd manual221
+          echo '8dccbe625d677295732734e02ea9831782ed3a3650f1043bd62608520049f4a2  StudyFlow-Android.apk' | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs StudyFlow-Android.apk | grep -F 'a22501404ef264588cd0fea7bc739502edee40f360579fc771eb4d7c0f9e18e6'
+      - name: Publish and download Android via the Windows QR destination
+        run: |
+          set -euo pipefail
+          if ! gh release view android-v10 >/dev/null 2>&1; then
+            gh release create android-v10 manual221/StudyFlow-Android.apk manual221/SHA256SUMS.txt --target "$SOURCE" --prerelease --latest=false --title 'StudyFlow Android v2.2.1 (build 10)' --notes-file manual221/androidnotes.md
           fi
-          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
-          "$tools/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          cd out/direct
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out StudyFlow-Android.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs StudyFlow-Android.apk > signing.txt
-          "$tools/aapt" dump badging StudyFlow-Android.apk > package.txt
-          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct'" package.txt
-          if grep -q application-debuggable package.txt; then exit 1; fi
-          sha256sum StudyFlow-Android.apk > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        if: inputs.offline_signing != true
-        with:
-          name: StudyFlow-Android-direct
-          path: |
-            out/direct/StudyFlow-Android.apk
-            out/direct/*.txt
-          retention-days: 7
+          url=$(sed -n 's|.*<title>\([^<]*\)</title>.*|\1|p' .studyflow-preview/public/android-download.svg)
+          curl -fsSL --retry 5 --retry-all-errors "$url" -o from-qr.apk
+          cmp manual221/StudyFlow-Android.apk from-qr.apk
+      - name: Stage verified Windows assets without overwriting the prior release
+        run: |
+          set -euo pipefail
+          mkdir staged
+          for file in win/*; do
+            name="c8da9b3-$(basename "$file")"
+            cp "$file" "staged/$name"
+            if ! gh release view v2.2.1 --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              gh release upload v2.2.1 "staged/$name"
+            fi
+            test "$(gh api repos/$GITHUB_REPOSITORY/releases/tags/v2.2.1 --jq ".assets[]|select(.name==\"$name\")|.digest")" = "sha256:$(sha256sum "$file"|cut -d' ' -f1)"
+          done
