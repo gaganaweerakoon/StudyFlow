@@ -34,6 +34,8 @@ import './learning.css';
 import './exams.css';
 import './analytics.css';
 import './record.css';
+import './settings.css';
+import { sections } from './SettingsUI';
 import {Annotations} from './Annotations'
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
@@ -133,7 +135,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const [now, tick] = useState(Date.now),
     [stack, nav] = useState<Entry[]>(()=>{
       const initial:Entry[]=[{page:'Today'}];
-      if(pair)return [...initial,{page:'Settings'}];
+      if(pair)return [...initial,{page:'Settings',id:'sync'}];
       try {
         const last=localStorage.getItem('phone.last') as Route;
         if(store.data.preferences?.reopen && resumable.includes(last) && last!=='Today') initial.push({page:last});
@@ -294,7 +296,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const surface = stack[surfaceIndex].page;
   const root = stack.length === 1;
   const pipPage = surface === 'Pip' || surface === 'Chat';
-  const BannerIcon = pipPage ? PipMark : pageIcon(surface);
+  const section = surface === 'Settings' ? sections.find(item => item.id === stack[surfaceIndex].id) : undefined;
+  const BannerIcon = section?.icon ?? (pipPage ? PipMark : pageIcon(surface));
   useEffect(() => {
     if ((root && !menuOpen) || window.AndroidUpdates) return;
     if (!history.state?.phone) history.pushState({ phone: true }, '');
@@ -426,7 +429,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         )}
         <div className="phone-banner-title grow">
           {surface === 'Today' ? <strong>StudyFlow</strong> :
-            <h1>{surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : surface === 'Exam' ? (stack[surfaceIndex].id ? 'Edit exam' : 'New exam') : pipPage ? 'Pip' : titles[surface]}</h1>}
+            <h1>{section ? section.title : surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : surface === 'Exam' ? (stack[surfaceIndex].id ? 'Edit exam' : 'New exam') : pipPage ? 'Pip' : titles[surface]}</h1>}
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>

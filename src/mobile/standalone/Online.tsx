@@ -1,3 +1,5 @@
+import { useSettingsConfirm } from './SettingsUI';
+import { Bot, ShieldCheck, Languages, ChartNoAxesColumn, Brain } from 'lucide-react';
 import { Picker } from './Picker';
 import {useEffect,useState} from 'react';
 import {dataUrl} from './storage';
@@ -15,6 +17,7 @@ type Usage={day:string;at:number;tokens:number;input?:number;model?:string;error
 function usage():Usage[]{try{return JSON.parse(localStorage.getItem('pip.mobile.usage')||'[]')}catch{return []}}
 const models=['gemini-3.5-flash-lite','gemini-4-hydrogen','gemini-3.8-flash']
 export function OnlineSettings(){
+ const [ask,confirmation]=useSettingsConfirm();
  const [p,set]=useState(read),[key,enter]=useState(''),[message,report]=useState('');
  const bridge=window.PhonePip;
 
@@ -34,7 +37,7 @@ export function OnlineSettings(){
    try{localStorage.setItem('pip.mobile.options',JSON.stringify(next));set(next)}catch{report('Could not save preferences.')}
  }
  return <>
-   <h2>AI Connection &amp; Model</h2>
+   {confirmation}<details><summary><Bot/>AI connection &amp; model</summary>
    <p>Optional. Only reviewed requests go to Google Gemini. Your API account may incur charges. The key stays in Android protected storage.</p>
    <label>Gemini model<Picker value={models.includes(p.model)?p.model:''} onValueChange={model=>update({model})}>
      {models.map(m=><option key={m}>{m}</option>)}<option value="">Custom model</option>
@@ -43,19 +46,19 @@ export function OnlineSettings(){
    <small>Use a model ID available in your Google AI Studio project.</small>
    {bridge?<><label>API key · {bridge.configured()?'Configured':'Not configured'}<input type="password" autoComplete="off" value={key} onChange={e=>enter(e.target.value)}/></label>
    <button disabled={!key.trim()} onClick={()=>{report(bridge.configure(key.trim())?'Saved on this device.':'Check the key and Android storage.');enter('')}}>Save settings</button>
-   <button disabled={!bridge.configured()} onClick={()=>report(bridge.configure('')?'Removed key.':'Could not remove key.')}>Remove key</button></>:<p>Gemini requires the installed Android app. Local commands stay available offline.</p>}
-   <p role="status">{message}</p>
-   <h2>Privacy and context</h2>
+   <button disabled={!bridge.configured()} className="danger" onClick={async()=>{if(await ask('Remove API key?', 'Gemini will be unavailable until you add a key.', 'Remove'))report(bridge.configure('')?'Removed key.':'Could not remove key.')}}>Remove key</button></>:<p>Gemini requires the installed Android app. Local commands stay available offline.</p>}
+
+   </details><details><summary><ShieldCheck/>Privacy and context</summary>
    {(['plan','notes','files','memory','history'] as const).map((k,i)=><label className="row" key={k}><input type="checkbox" checked={p[k]} onChange={e=>update({[k]:e.target.checked})}/>{['Schedule, tasks & subjects','Selected notes & syllabus','Attached files & PDFs','Saved study preferences','Recent chat history'][i]}</label>)}
    <small>Review before sending is always on. Use Ask Gemini in Pip.</small>
-   <h2>Language &amp; timezone</h2>
+   </details><details><summary><Languages/>Language &amp; timezone</summary>
    <label>Fallback response language<Picker value={p.language} onValueChange={picked=>update({language:picked})}>{['Match my message','English','Sinhala','Singlish'].map(x=><option key={x}>{x}</option>)}</Picker></label>
    <label>Companion casual mix<Picker value={p.mix} onValueChange={picked=>update({mix:picked})}><option>Single language only</option><option>Mix Sinhala and English</option></Picker></label>
    <label>Pip timezone<Picker value={p.zone} onValueChange={picked=>update({zone:picked})}>{[...new Set([initial.zone,'UTC','Asia/Colombo',...(Intl.supportedValuesOf?.('timeZone')??[])])].map(x=><option key={x}>{x}</option>)}</Picker></label>
    <small>{new Date(now).toLocaleString('en',{timeZone:p.zone})} · Used for Gemini context. Local reminders follow Android time.</small>
-   <label>What Pip remembers<textarea maxLength={2000} value={p.instructions} onChange={e=>update({instructions:e.target.value})}/></label>
-   <button onClick={()=>update({instructions:''})}>Forget preferences</button>
-   <details><summary>API Usage &amp; Rate Limits</summary>
+   </details><details><summary><Brain/>Memory</summary><label>What Pip remembers<textarea maxLength={2000} value={p.instructions} onChange={e=>update({instructions:e.target.value})}/></label>
+   <button disabled={!p.instructions} className="danger" onClick={async()=>{if(await ask('Forget preferences?', 'Remove the instructions you saved for Pip?', 'Forget'))update({instructions:''})}}>Forget preferences</button>
+   </details><details><summary><ChartNoAxesColumn/>Usage &amp; rate limits</summary>
    <p>Last 7 days · {used.length} requests · {sum(used)} tokens</p>
    <p>Today · {sum(used.filter(r=>r.day===today()))} tokens · {used.filter(r=>r.error?.includes('429')).length} rate limits this week</p>
    <details><summary>View usage</summary>
@@ -71,6 +74,7 @@ export function OnlineSettings(){
    <label>Max output tokens per reply<Picker value={p.max} onValueChange={picked=>update({max:+picked})}><option value={0}>Model default</option>{[300,650,1200,16384,32768,65536].map(n=><option key={n}>{n}</option>)}</Picker></label>
    <label>Local daily token target (0 = off)<input type="number" min={0} value={p.target} onChange={e=>update({target:Math.max(0,+e.target.value)})}/></label>
    </details>
+   {message&&<p role="status">{message}</p>}
  </>
 }
 export function AskOnline({text}:{text:string}){

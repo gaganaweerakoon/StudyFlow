@@ -1,19 +1,42 @@
 import { Card } from '../../components/ui/card';
 import { Picker } from './Picker';
-import { useEffect, useState, type CSSProperties } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
+import {
+  Check,
+  UserRound,
+  Languages,
+  Accessibility,
+  Sparkles,
+  Bell,
+  BellRing,
+  Type,
+  LayoutGrid,
+  MessageCircle,
+  Volume2,
+  Palette,
+  RotateCcw,
+} from 'lucide-react';
 import { ACCENT_PRESETS, DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
+import { Heading, useSettingsConfirm } from './SettingsUI';
 import { OnlineSettings } from './Online';
 import { usePhone } from './shared';
 import { fonts, defaults } from './model';
 
-function AccentPalette({ accent, onChange }: { accent: string; onChange: (hex: string) => void }) {
+function AccentPalette({
+  accent,
+  onChange,
+  children,
+}: {
+  children: ReactNode;
+  accent: string;
+  onChange: (hex: string) => void;
+}) {
   const active = normalizeAccentHex(accent) ?? DEFAULT_ACCENT;
   const [hex, setHex] = useState(active);
   useEffect(() => setHex(active), [active]);
   return (
-    <section className="phone-accent-palette" aria-labelledby="phone-accent-heading">
-      <h2 id="phone-accent-heading">Accent color</h2>
+    <section className="phone-accent-palette" aria-label="Accent color">
+      <Heading icon={Palette}>Accent color</Heading>
       <div className="phone-accent-presets" role="group" aria-label="Accent presets">
         {ACCENT_PRESETS.map(({ name, hex: color }) => (
           <button
@@ -29,14 +52,20 @@ function AccentPalette({ accent, onChange }: { accent: string; onChange: (hex: s
               aria-hidden="true"
             />
             <span>{name}</span>
-            {active === color && <Check size={14} className="phone-accent-check" aria-hidden="true" />}
+            {active === color && (
+              <Check size={14} className="phone-accent-check" aria-hidden="true" />
+            )}
           </button>
         ))}
       </div>
       <div className="phone-accent-custom">
         <label>
           Custom accent
-          <input type="color" value={active.toLowerCase()} onChange={(e) => onChange(e.target.value)} />
+          <input
+            type="color"
+            value={active.toLowerCase()}
+            onChange={(e) => onChange(e.target.value)}
+          />
         </label>
         <label>
           Accent hex value
@@ -58,12 +87,19 @@ function AccentPalette({ accent, onChange }: { accent: string; onChange: (hex: s
           />
         </label>
       </div>
+      {children}
     </section>
   );
 }
 
-export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip' | 'Notifications' }) {
+export function Preferences({
+  group,
+}: {
+  group: 'General' | 'Appearance' | 'Pip' | 'Notifications';
+}) {
   const { data, save } = usePhone();
+  const [ask, confirmation] = useSettingsConfirm();
+  const [message, notify] = useState('');
   const prefs = data.preferences ?? defaults;
   function change(patch: Partial<typeof prefs>) {
     save({ preferences: { ...prefs, ...patch } });
@@ -96,35 +132,37 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
     return (
       <>
         <Card>
-          <h2>Workspace profile</h2>
+          <Heading icon={UserRound}>Workspace profile</Heading>
           {(['name', 'field', 'email'] as const).map((k, i) => (
             <label key={k}>
-              {['Display name', 'Field or program', 'Email · Local profile only'][i]}
+              {['Display name', 'Field or program', 'Email'][i]}
               <input
                 type={i === 2 ? 'email' : 'text'}
+                placeholder={['Your name', 'What you study', 'Your email'][i]}
                 maxLength={120}
                 value={prefs[k]}
                 onChange={(e) => change({ [k]: e.target.value })}
               />
             </label>
           ))}
+          <small>Your profile stays on this device during sync.</small>
         </Card>
         <Card>
-          <h2>Language and region</h2>
+          <Heading icon={Languages}>Language and region</Heading>
           {choose('language', 'App language', ['English (US)', 'English (UK)'])}
           <small>
-            Menus use English. Home dates use your language preference. Schedules follow Android time (
+            Home dates follow this setting. Schedules use device time (
             {Intl.DateTimeFormat().resolvedOptions().timeZone}).
           </small>
         </Card>
         <Card>
-          <h2>Startup and accessibility</h2>
+          <Heading icon={Accessibility}>Startup and accessibility</Heading>
           {toggle('reopen', 'Reopen last active view')}
           {toggle('motion', 'Reduce motion')}
           {toggle('contrast', 'Stronger text contrast')}
           <details>
-            <summary>Keyboard shortcuts</summary>Use Tab and Shift + Tab to move between controls, Enter
-            to activate and Ctrl + Z to undo typing. Windows sign-in startup is desktop only.
+            <summary>Keyboard shortcuts</summary>Use Tab and Shift + Tab to move between controls,
+            Enter to activate and Ctrl + Z to undo typing. Windows sign-in startup is desktop only.
           </details>
         </Card>
       </>
@@ -133,7 +171,7 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
     return (
       <>
         <Card>
-          <h2>Customize Pip</h2>
+          <Heading icon={Sparkles}>Customize Pip</Heading>
           {choose('tone', 'Reply tone', [
             'Balanced',
             'Direct and concise',
@@ -141,21 +179,36 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
             'Formal and precise',
           ])}
           <p>
-            Local commands run on this phone. Chats and AI credentials stay device-only during LAN sync.
+            Local commands run on this phone. Chats and AI credentials stay device-only during LAN
+            sync.
           </p>
+        </Card>
+        <Card>
           <OnlineSettings />
         </Card>
         <Card>
-          <h2>Local Pip check-ins</h2>
+          <Heading icon={Bell}>Local Pip check-ins</Heading>
           <small>In-app only. Quiet during focus and from 21:30 to 05:00 device time.</small>
           {toggle('before', '10 minutes before class')}
           {toggle('after', 'After a study session')}
           {toggle('recap', 'Daily recap at 20:30')}
           {toggle('muted', 'Mute all local check-ins')}
+        </Card>
+        <Card>
+          <Heading icon={MessageCircle}>Chat history</Heading>
+          {confirmation}
           <button
+            className="danger"
             disabled={!data.chats.length}
-            onClick={() => {
-              if (confirm('Delete all saved Pip conversations?')) save({ chats: [] });
+            onClick={async () => {
+              if (
+                await ask(
+                  'Clear conversations?',
+                  'Delete all saved Pip conversations on this device?',
+                  'Delete',
+                )
+              )
+                save({ chats: [] });
             }}
           >
             Clear saved conversations ({data.chats.length})
@@ -166,18 +219,21 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
   if (group === 'Notifications')
     return (
       <Card>
-        <h2>Study reminders</h2>
-        {!window.StudyFlowAlarms && <p>Scheduled alerts require the Android app.</p>}
+        <Heading icon={BellRing}>Study reminders</Heading>
+
         {toggle('sessions', 'Session start and timer reminders')}
         {toggle('exams', 'Exam readiness alerts one week ahead')}
         {toggle('sounds', 'Sound alerts and focus chimes')}
         {toggle('weekly', 'Sunday evening analytics reminder')}
         <small>
-          Enable Android reminders to receive alerts. Android notification channels control sounds.
+          {window.StudyFlowAlarms
+            ? 'Android notification channels control sounds.'
+            : 'Scheduled alerts require the Android app. Your preferences are saved here.'}
         </small>
         <button
           onClick={async () => {
             try {
+              notify('');
               const audio = new AudioContext();
               await audio.resume();
               const osc = audio.createOscillator(),
@@ -189,27 +245,35 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
               osc.start();
               osc.stop(audio.currentTime + 0.65);
             } catch {
-              alert('Audio unavailable');
+              notify('Audio unavailable. Check your device settings.');
             }
           }}
         >
+          <Volume2 />
           Test chime
         </button>
+        {message && <p role="status">{message}</p>}
       </Card>
     );
   return (
     <>
-      <AccentPalette accent={prefs.accent} onChange={(accent) => change({ accent })} />
-      <Card>
+      <AccentPalette accent={prefs.accent} onChange={(accent) => change({ accent })}>
         {toggle('smart', 'Smart accent during subject focus')}
+      </AccentPalette>
+      <Card>
+        <Heading icon={Type}>Typography</Heading>
         {choose('font', 'Interface font', ['StudyFlow default', ...fonts])}
         {choose('mono', 'Numbers and code', fonts.slice(3))}
+        <div className="st-sample">
+          Study session <code>01:25:00</code>
+        </div>
+      </Card>
+      <Card>
+        <Heading icon={LayoutGrid}>Layout</Heading>
         {choose('corners', 'Panel corners', ['Straight', 'Standard', 'Rounded'])}
         {choose('density', 'Layout density', ['Compact', 'Comfortable'])}
         {toggle('streak', 'Show focus streak on Dashboard')}
-        <section>
-          Study session <code>01:25:00</code>
-        </section>
+
         <button
           onClick={() =>
             save({
@@ -223,6 +287,7 @@ export function Preferences({ group }: { group: 'General' | 'Appearance' | 'Pip'
             })
           }
         >
+          <RotateCcw />
           Reset text and corners
         </button>
       </Card>

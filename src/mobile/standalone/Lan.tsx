@@ -1,3 +1,5 @@
+import { Heading, useSettingsConfirm } from './SettingsUI';
+import { MonitorSmartphone, QrCode, Wifi, Smartphone, Monitor, ShieldCheck } from 'lucide-react';
 import { usePhone } from './shared';
 import {useEffect,useRef,useState} from 'react';
 
@@ -38,6 +40,7 @@ export function native(action:string,fields:object={},signal?:AbortSignal):Promi
 }
 
 export function Lan(){
+  const [ask,confirmation]=useSettingsConfirm();
   const [device,set]=useState<Reply>();
   const [message,report]=useState('');
   const [busy,wait]=useState(false);
@@ -102,7 +105,7 @@ export function Lan(){
     void refresh();
     return ()=>{control.abort();clearTimeout(timer);window.removeEventListener('studyflow-scan',scanned)};
   },[bridge,busy]);
-  if(!bridge)return <p>LAN pairing requires StudyFlow for Android.</p>;
+
   async function run(action:string){
     wait(true);
     const pairing=(active:boolean)=>window.dispatchEvent(new CustomEvent('studyflow-lan-pairing',{detail:active}));
@@ -115,11 +118,14 @@ export function Lan(){
     }catch(e){report(String(e))}
     finally{wait(false);pairing(false)}
   }
-  return <section>
+  return <>
+  {confirmation}
+  <section className="st-sync">
+    <div aria-hidden="true" className="st-connection"><Smartphone/><i/><Wifi/><i/><Monitor/></div>
     <h2>Windows companion</h2>
-    <p>Use the same Wi-Fi or hotspot. First import your workspace from Windows. After that, compatible updates sync both ways. Settings, credentials and Pip conversations stay on each device.</p>
-    {device?.pc ? <>
-      <strong>{device.pc}</strong>
+    {!bridge ? <p>Open StudyFlow on Android to pair this phone with a Windows PC.</p> :
+    device?.pc ? <>
+      <strong><MonitorSmartphone/>{device.pc}</strong>
       {device.confirm && <p>Waiting for Windows to allow this phone.</p>}
       {!device.confirm && <>
         <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
@@ -130,11 +136,25 @@ export function Lan(){
           save({lan:{...current,paused:!data.lan?.paused}});
         }}>{data.lan?.paused?'Resume live sync':'Pause live sync'}</button>}
       </>}
-      <button disabled={busy} onClick={()=>void run('revoke')}>Unpair both devices</button>
-      <button disabled={busy} onClick={()=>{if(confirm('Forget the saved key here? Also disconnect the phone in Windows to revoke access.'))void run('forget')}}>Forget on this phone</button>
-    </> : <button disabled={busy||connecting} onClick={()=>bridge.scan()}>
-      {connecting?'Connecting…':'Scan Windows QR code'}
+      <button disabled={busy} className="danger" onClick={async()=>{if(await ask('Unpair both devices?', 'This stops sync and removes the pairing on both devices.', 'Unpair'))void run('revoke')}}>Unpair both devices</button>
+      <button disabled={busy} onClick={async()=>{if(await ask('Forget this PC?', 'The saved key will be removed here. Disconnect the phone in Windows to revoke access.', 'Forget'))void run('forget')}}>Forget on this phone</button>
+    </> : <button className="primary" disabled={busy||connecting} onClick={()=>bridge.scan()}>
+      <QrCode/>{connecting?'Connecting…':'Scan Windows QR code'}
     </button>}
     <p role="status">{message}</p>
   </section>
+  {!device?.pc&&<section>
+    <Heading icon={QrCode}>Pair your devices</Heading>
+    <ol className="st-steps">
+      <li>Connect both devices to the same Wi-Fi network or hotspot.</li>
+      <li>Open pairing in StudyFlow on Windows and scan the QR code with the Android app.</li>
+      <li>Compare the digits on both devices, then allow the phone on Windows.</li>
+    </ol>
+  </section>}
+  <section>
+    <Heading icon={ShieldCheck}>What syncs</Heading>
+    <p>The first import replaces study data on this phone with your Windows workspace after a recovery copy is saved. Compatible changes then sync both ways.</p>
+    <small>Settings, credentials and Pip conversations stay on each device.</small>
+  </section>
+  </>
 }

@@ -25,11 +25,11 @@ try {
   const accentValue = () => page.locator('.phone').evaluate(node => getComputedStyle(node).getPropertyValue('--primary').trim());
   const swatches = page.getByRole('group', { name: 'Accent presets' }).getByRole('button');
   const hex = page.getByLabel('Accent hex value');
-  const theme = page.locator('main:not([hidden]) select').filter({ has: page.locator('option[value=midnight]') });
+  const theme = button('Dark');
   async function appearance() {
     await button('More').click();
     await page.getByRole('dialog', { name: 'More in StudyFlow' }).getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByLabel('Settings section').selectOption({ label: 'Appearance' });
+    await button('Appearance').click();
   }
 
   await page.goto(origin);
@@ -46,7 +46,7 @@ try {
   }
   const bounds = await swatches.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
   assert.ok(bounds.every(({ width, height, left, right }) => width >= 48 && height >= 48 && left >= 0 && right <= 320));
-  await theme.selectOption('dark');
+  await theme.click();
   assert.equal(await accentValue(), '#475569');
   await hex.fill('5044d7');
   await hex.press('Tab');
@@ -68,7 +68,7 @@ try {
   await appearance();
   assert.equal(await accentValue(), '#AB2170');
   assert.equal(await custom.inputValue(), '#ab2170');
-  assert.equal(await theme.inputValue(), 'dark');
+  assert.equal(await theme.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(errors, []);
   console.log('Android appearance: eight desktop presets, default, custom color/hex, invalid input recovery, dark theme, touch targets, and reload persistence passed.');
 } finally {

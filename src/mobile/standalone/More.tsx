@@ -1,7 +1,9 @@
 import { isPlannerBlock } from './model';
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
-import { UserRound, Palette, Bell, HardDrive } from 'lucide-react';
+import { Timer, Archive, Download, Upload, Trash2, Palette, Type, ShieldCheck } from 'lucide-react';
+import { Overview, Themes, Heading, useSettingsConfirm, sections } from './SettingsUI';
+import { Updates } from './Updates';
 import { Picker } from './Picker';
 import { Lan } from './Lan';
 import { Recovery } from './Recovery';
@@ -21,11 +23,10 @@ import {
   NotebookPen,
   Layers,
   FileCheck2,
-  Info,
   History,
 } from 'lucide-react';
 import { usePhone, Link } from './shared';
-import { defaults, themes, empty, today, type Data } from './model';
+import { empty, today, type Data } from './model';
 import { backup, restore } from './storage';
 import { ReminderSettings } from './ReminderSettings';
 
@@ -78,30 +79,35 @@ function workspaceCounts(data: Data) {
   const blocks = data.tasks.filter(isPlannerBlock).length;
   const tasks = data.tasks.length - blocks;
   return [
-    tasks + (tasks === 1 ? ' task' : ' tasks'),
-    blocks + (blocks === 1 ? ' planner block' : ' planner blocks'),
-    data.notes.length + (data.notes.length === 1 ? ' note' : ' notes'),
-    data.logs.length + (data.logs.length === 1 ? ' session' : ' sessions'),
-  ].join(' · ');
+    [tasks, tasks === 1 ? 'task' : 'tasks'],
+    [blocks, blocks === 1 ? 'planner block' : 'planner blocks'],
+    [data.notes.length, data.notes.length === 1 ? 'note' : 'notes'],
+    [data.logs.length, data.logs.length === 1 ? 'session' : 'sessions'],
+  ] as const;
 }
 export function Settings() {
   const { data, save, commit, go, entry } = usePhone();
-  const [tab, openTab] = useState(entry.id === 'appearance' ? 1 : entry.id === 'notifications' ? 2 : 0);
+  const tab = sections.find((s) => s.id === entry.id)?.id;
+  const [ask, confirmation] = useSettingsConfirm();
   const reviewPanel = useRef<HTMLElement>(null);
   const [status, report] = useState(''),
     [pending, review] = useState<Data>();
+  const [exporting, setExporting] = useState(false);
+  const [source, setSource] = useState('Phone backup');
   useEffect(() => {
-    if (pending && tab === 4) {
+    if (pending && tab === 'backup') {
       reviewPanel.current?.focus({ preventScroll: true });
       reviewPanel.current?.scrollIntoView({ block: 'center' });
     }
   }, [pending, tab]);
   useEffect(() => {
+    if (tab !== 'backup') return;
     const done = (e: Event) => report((e as CustomEvent).detail.message);
     window.addEventListener('backup-result', done);
     return () => window.removeEventListener('backup-result', done);
-  }, []);
+  }, [tab]);
   async function download() {
+    setExporting(true);
     try {
       const raw = await backup(data);
       if (window.PhoneFiles) {
@@ -112,55 +118,29 @@ export function Settings() {
       a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
       a.download = 'StudyFlow-' + today() + '.json';
       a.click();
+      report('Backup download started.');
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch {
       report('Could not prepare a backup. Check storage and try again.');
+    } finally {
+      setExporting(false);
     }
   }
+  if (!tab) return <Overview />;
   return (
-    <>
-      <Card className="ws-preferences" role="group" aria-label="Settings section">
-        {(
-          [
-            ['General', UserRound],
-            ['Appearance', Palette],
-            ['Notifications', Bell],
-            ['Pip', MessagesSquare],
-            ['Data & Backup', HardDrive],
-            ['Updates & About', Info],
-          ] as const
-        ).map(([label, Icon], i) => (
-          <Button key={label} variant="ghost" aria-pressed={tab === i} onClick={() => openTab(i)}>
-            <Icon />
-            {label}
-          </Button>
-        ))}
-      </Card>
-      {tab === 0 && (
-        <>
-          <Preferences group="General" />
-          <Lan />
-        </>
-      )}
-      {tab === 1 && (
+    <div className="st-page">
+      {confirmation}
+      {tab === 'general' && <Preferences group="General" />}
+      {tab === 'sync' && <Lan />}
+      {tab === 'appearance' && (
         <>
           <Card>
-            <h2>Appearance</h2>
-            <label>
-              Theme
-              <Picker
-                value={data.theme}
-                onValueChange={(picked) => save({ theme: picked as Data['theme'] })}
-              >
-                {themes.map((t) => (
-                  <option key={t} value={t}>
-                    {t[0].toUpperCase() + t.slice(1)}
-                  </option>
-                ))}
-              </Picker>
-            </label>
+            <Heading icon={Palette}>Theme</Heading>
+            <Themes />
+          </Card>
+          <Card>
+            <Heading icon={Type}>Interface size</Heading>
             <div role="group" aria-label="UI size">
-              <h3>UI size</h3>
               <div className="size-options">
                 {(
                   [
@@ -175,20 +155,22 @@ export function Settings() {
                     onClick={() => save({ scale })}
                   >
                     {label}
-                    {scale === 1 && <small>Default</small>}
                   </button>
                 ))}
               </div>
               <label>
                 Text size
-                <Picker value={data.scale} onValueChange={(picked) => save({ scale: Number(picked) })}>
-                  {[...new Set([0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.5, data.scale])].map(
-                    (s) => (
-                      <option key={s} value={s}>
-                        {Math.round(s * 100)}%
-                      </option>
-                    ),
-                  )}
+                <Picker
+                  value={data.scale}
+                  onValueChange={(picked) => save({ scale: Number(picked) })}
+                >
+                  {[
+                    ...new Set([0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.5, data.scale]),
+                  ].map((s) => (
+                    <option key={s} value={s}>
+                      {Math.round(s * 100)}%
+                    </option>
+                  ))}
                 </Picker>
               </label>
             </div>
@@ -196,10 +178,10 @@ export function Settings() {
           <Preferences group="Appearance" />
         </>
       )}
-      {tab === 2 && (
+      {tab === 'notifications' && (
         <>
           <Card>
-            <h2>Notifications</h2>
+            <Heading icon={Timer}>Focus breaks</Heading>
             <label>
               Break length
               <Picker
@@ -221,24 +203,108 @@ export function Settings() {
           <Preferences group="Notifications" />
         </>
       )}
-      {tab === 3 && (
+      {tab === 'pip' && <Preferences group="Pip" />}
+      {tab === 'backup' && (
         <>
-          <Preferences group="Pip" />
-        </>
-      )}
-      {tab === 4 && (
-        <>
-          <h2>Data &amp; Backup</h2>
-          <section>
-            <Recovery review={review} report={report} />
-            <h2>Local data</h2>
-            <p>{workspaceCounts(data)}</p>
+          <Card className="st-total">
+            <Heading icon={ShieldCheck}>On this device</Heading>
+            <div>
+              {workspaceCounts(data).map(([count, label]) => (
+                <span key={label}>
+                  <b>{count}</b>
+                  {label}
+                </span>
+              ))}
+            </div>
+          </Card>
+          {status && (
+            <p role="status" className="st-feedback">
+              {status}
+              <button aria-label="Dismiss message" onClick={() => report('')}>
+                ×
+              </button>
+            </p>
+          )}
+          <Recovery
+            review={(snapshot, label) => {
+              setSource(label);
+              review(snapshot);
+            }}
+            report={report}
+          />
+          {pending && (
+            <section
+              className="backup-review"
+              ref={reviewPanel}
+              tabIndex={-1}
+              aria-label="Review backup"
+            >
+              <h3>Review backup</h3>
+              <strong>{source}</strong>
+              <p>
+                {workspaceCounts(pending)
+                  .map(([count, label]) => count + ' ' + label)
+                  .join(' · ')}
+              </p>
+              <button onClick={() => review(undefined)}>Cancel</button>
+              <button
+                className="danger"
+                onClick={async () => {
+                  if (
+                    await ask(
+                      'Replace local data?',
+                      source === 'Phone database (SQLite)'
+                        ? 'This replaces study records and attachments. A recovery copy will be saved first.'
+                        : 'This backup will replace all phone data and any running timer. A recovery copy will be saved first.',
+                      'Replace',
+                    )
+                  ) {
+                    report('Saving…');
+                    try {
+                      await copies.add(data);
+                    } catch {
+                      report('Could not save a safety copy. Restore cancelled.');
+                      return;
+                    }
+                    report('');
+                    if (
+                      !(await commit(
+                        data,
+                        {
+                          ...pending,
+                          lan: undefined,
+                          preferences: pending.preferences,
+                          notifications: data.notifications,
+                        },
+                        true,
+                      ))
+                    ) {
+                      report(
+                        'Restore cancelled. Review the current workspace before trying again.',
+                      );
+                      return;
+                    }
+                    review(undefined);
+                    go('Today');
+                  }
+                }}
+              >
+                Replace local data
+              </button>
+            </section>
+          )}
+          <Card>
+            <Heading icon={Archive}>Phone backup (JSON)</Heading>
             <small>
-              Backups include private notes, files and conversations in plain text. Keep them somewhere
-              safe.
+              Backups include private notes, files and conversations in plain text. Keep them
+              somewhere safe.
             </small>
-            <button onClick={download}>Export backup</button>
-            <label>
+            <Button variant="outline" disabled={exporting} onClick={download}>
+              <Download />
+              {exporting ? 'Preparing backup…' : 'Export backup'}
+            </Button>
+            <label className="st-upload">
+              <Upload />
               Restore phone backup
               <input
                 type="file"
@@ -250,6 +316,7 @@ export function Settings() {
                   review(undefined);
                   if (file)
                     try {
+                      setSource('Phone backup (JSON)');
                       review(restore(await file.text()));
                     } catch {
                       report('Cannot read this phone backup. Your data was left intact.');
@@ -257,66 +324,27 @@ export function Settings() {
                 }}
               />
             </label>
-            {pending && (
-              <section
-                className="backup-review"
-                ref={reviewPanel}
-                tabIndex={-1}
-                aria-label="Review backup"
-              >
-                <h3>Review backup</h3>
-                <p>{workspaceCounts(pending)}</p>
-                <button onClick={() => review(undefined)}>Cancel</button>
-                <button
-                  className="danger"
-                  onClick={async () => {
-                    if (
-                      confirm('Replace all current phone data and any running timer with this backup?')
-                    ) {
-                      report('Saving…');
-                      try {
-                        await copies.add(data);
-                      } catch {
-                        report('Could not save a safety copy. Restore cancelled.');
-                        return;
-                      }
-                      report('');
-                      if (
-                        !(await commit(
-                          data,
-                          {
-                            ...pending,
-                            lan: undefined,
-                            preferences: pending.preferences,
-                            notifications: data.notifications,
-                          },
-                          true,
-                        ))
-                      ) {
-                        report('Restore cancelled. Review the current workspace before trying again.');
-                        return;
-                      }
-                      review(undefined);
-                      go('Today');
-                    }
-                  }}
-                >
-                  Replace local data
-                </button>
-              </section>
-            )}
-            {status && <p role="status">{status}</p>}
+          </Card>
+          <Card>
+            <Heading icon={Trash2}>Clear workspace</Heading>
+            <small>Remove your active data and settings. Local recovery copies are kept.</small>
             <button
               className="danger"
               onClick={async () => {
                 if (
-                  confirm(
-                    'Erase the active workspace, files, chats and timer? Local recovery copies are retained.',
-                  ) &&
-                  confirm('This cannot be undone. Erase this workspace?')
+                  (await ask(
+                    'Erase workspace?',
+                    'This removes your files, chats, settings and running timer. Local recovery copies are retained.',
+                    'Continue',
+                  )) &&
+                  (await ask('Erase all active data?', 'This cannot be undone.', 'Erase'))
                 ) {
                   if (
-                    !(await commit(data, { ...empty(), lan: undefined, preferences: undefined }, true))
+                    !(await commit(
+                      data,
+                      { ...empty(), lan: undefined, preferences: undefined },
+                      true,
+                    ))
                   )
                     return;
                   go('Today');
@@ -325,40 +353,10 @@ export function Settings() {
             >
               Erase workspace
             </button>
-          </section>
-        </>
-      )}
-      {tab === 5 && (
-        <>
-          <Card>
-            <h2>App information</h2>
-            <Link to="Updates" icon={Info} />
-            {window.DirectUpdates ||
-            (window.AndroidUpdates && JSON.parse(window.AndroidUpdates.installed()).origin) ? (
-              <label className="row">
-                <input
-                  type="checkbox"
-                  checked={!!data.preferences?.autoUpdate}
-                  onChange={(e) =>
-                    save({
-                      preferences: { ...(data.preferences ?? defaults), autoUpdate: e.target.checked },
-                    })
-                  }
-                />
-                Automatic update checks
-              </label>
-            ) : (
-              <small>
-                Automatic checks require a configured Android release feed. This preview has none.
-              </small>
-            )}
           </Card>
-          <details>
-            <summary>What’s New</summary>Compact layout, local profile, appearance and reminder
-            preferences.
-          </details>
         </>
       )}
-    </>
+      {tab === 'about' && <Updates />}
+    </div>
   );
 }
