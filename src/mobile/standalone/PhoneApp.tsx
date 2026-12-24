@@ -15,9 +15,10 @@ import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } fro
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today } from "./Dashboard";
 import { Exams, ExamEditor } from './Exams';
+import { Analytics } from './Analytics';
 import { Tasks } from './Tasks';
 import { Plan, TaskEditor, Collections, CollectionEditor } from './Planning';
-import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
+import { Focus, History, RecordEditor, Achievements } from './Focus';
 import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
@@ -31,6 +32,7 @@ import './pip.css';
 import './workspace-ui.css';
 import './learning.css';
 import './exams.css';
+import './analytics.css';
 import {Annotations} from './Annotations'
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
@@ -72,7 +74,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
-const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Focus','Pip','Chat'];
+const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Analytics','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;

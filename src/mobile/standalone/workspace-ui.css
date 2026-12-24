@@ -281,7 +281,7 @@
 .phone .ws > details[open] {
   padding: 10px;
 }
-.phone .ws .ws-tabs [role='tablist'] {
+.phone :is(.ws, .analytics) .ws-tabs [role='tablist'] {
   display: flex;
   gap: 3px;
   width: 100%;
@@ -290,7 +290,7 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--text-muted) 14%, var(--bg-canvas));
 }
-.phone .ws .ws-tabs button[role='tab'] {
+.phone :is(.ws, .analytics) .ws-tabs button[role='tab'] {
   flex: 1;
   min-height: 36px;
   padding: 5px 2px;
@@ -301,7 +301,7 @@
   box-shadow: none;
   letter-spacing: -0.02em;
 }
-.phone .ws .ws-tabs button[data-state='active'] {
+.phone :is(.ws, .analytics) .ws-tabs button[data-state='active'] {
   background: var(--bg-surface);
   color: var(--ink);
   box-shadow: 0 1px 4px #0b173c1a;
@@ -323,36 +323,6 @@
   font-size: 1.14em;
   letter-spacing: -0.04em;
   margin-top: 3px;
-}
-.ws-chart {
-  display: flex;
-  align-items: end;
-  height: 112px;
-  gap: 3px;
-}
-.ws-chart span {
-  display: flex;
-  align-items: end;
-  flex: 1;
-  height: 100%;
-  justify-content: center;
-}
-.phone .ws-chart i {
-  display: block;
-  width: 100%;
-  max-width: 30px;
-  background: var(--primary);
-  margin: 0;
-  border-radius: 5px 5px 0 0;
-}
-.ws-days {
-  max-height: 32dvh;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.phone .ws-days summary {
-  border: none;
-  border-bottom: 1px solid var(--border-subtle);
 }
 .phone .ws .medal-card {
   padding: 13px 9px;
@@ -535,7 +505,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .phone[data-large='true'] .ws .ws-preferences,
-.phone[data-large='true'] .ws .ws-tabs [role='tablist'] {
+.phone[data-large='true'] :is(.ws, .analytics) .ws-tabs [role='tablist'] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -629,19 +599,6 @@
   color: var(--success-text, #18806b);
 }
 
-.ws-chart > span {
-  display: grid;
-  grid-template-rows: 1fr 18px;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-.ws-chart > span > span {
-  border-bottom: 1px solid var(--border-subtle);
-}
-.phone .ws-chart small {
-  font-size: 0.75em;
-  text-align: center;
-}
 .phone .ws .ws-question button[aria-pressed='true'] {
   color: var(--ink);
   background: var(--tint);
