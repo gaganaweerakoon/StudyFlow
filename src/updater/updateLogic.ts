@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.1';
+export const APP_VERSION = '2.2.6';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,17 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.6',
+    date: '24 December 2026',
+    title: 'Study reminders and a compact focus timer',
+    highlights: [
+      'Plan session, sleep and break reminders in Settings → Notifications. Use the gear beside your profile.',
+      'Open a reminder to review the relevant page, snooze an alert or check what is coming up in the inbox.',
+      'Drag the smaller floating timer into place. It fades when idle.',
+      'Enable startup in General to see today’s plan when you sign in to Windows.',
+    ],
+  },
   {
     version: '2.2.1',
     date: '22 December 2026',

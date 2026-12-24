@@ -302,7 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
             type="button"
             onClick={() => handleNavigate('settings')}
             title={`${preferences.name || 'StudyFlow Profile'} — Settings${updateAvailableVersion ? ' · Update v'+updateAvailableVersion+' available' : ''}`}
-            aria-label="Open profile and settings"
+            aria-label="Settings"
             aria-current={route === 'settings' ? 'page' : undefined}
             data-update={updateAvailableVersion ? 'available' : undefined}
             className={`nav-profile w-full flex items-center rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors ${

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6, 2.1.7 and 2.2.0, skipping build and publication'
+        description: 'Only test the public upgrade from 2.0.2, 2.1.0, 2.1.1, 2.1.2, 2.1.3, 2.1.4, 2.1.5, 2.1.6, 2.1.7 and 2.2.0 through 2.2.5, skipping build and publication'
         type: boolean
         default: false
       publish_release:
@@ -50,7 +50,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency installation failed' }
           npm run check
           if ($LASTEXITCODE -ne 0) { throw 'Desktop type check failed' }
-          node --test dashboard.test.mjs
+          node --import tsx --test dashboard.test.mjs reminders.test.ts
 
       - name: Type-check source TypeScript
         run: node node_modules/typescript/bin/tsc --noEmit
@@ -187,7 +187,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Pair Android on your local network, review both workspaces and resolve conflicting edits."
+              notes = "StudyFlow v$version — Set study, sleep and break reminders, check the new inbox and drag the compact focus timer."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -258,7 +258,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5']
     permissions:
       contents: read
     steps:
@@ -311,17 +311,19 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.2.0') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.2.1') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Pair StudyFlow for Android from Settings → Mobile Companion on a trusted LAN.
-          - Confirm matching codes, review study records and create recovery copies.
-          - Resolve conflicting edits when both devices reconnect.
+          - Choose session, break, sleep and exam reminders using the gear beside your profile.
+          - Review tasks, flashcards, goals and upcoming reminders in the notification inbox.
+          - Move the smaller floating focus timer and enable optional Windows startup for a daily plan.
+          - Keep StudyFlow open or minimized for alerts. Windows notification settings apply.
+          - This release follows the restored 2.2.1 sync baseline. Back up both devices before updating or pairing, especially if you used Android Recovery.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Android companion on your local network" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Study reminders and a compact focus timer" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -334,7 +336,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5']
     steps:
       - uses: actions/checkout@v4
         with:
