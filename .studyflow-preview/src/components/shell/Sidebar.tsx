@@ -1,7 +1,7 @@
 import { revealScroll } from '../ui/quietScroll';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
-import { BookOpenCheck, ChevronsUpDown } from 'lucide-react';
+import { BookOpenCheck } from 'lucide-react';
 import './sidebar.css';
 import { useAchievementGallery } from '../shell/AchievementGallery';
 import { plannedProgress, plannedStudyHours, studyChart } from '../../utils/workspaceMetrics';
@@ -298,23 +298,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
             </div>
           )}
 
-          <button className="nav-settings" type="button" aria-label="Settings"
-            title={updateAvailableVersion ? 'Settings · Update v'+updateAvailableVersion+' available' : 'Settings'}
-            aria-current={route==='settings'?'page':undefined} onClick={()=>handleNavigate('settings')}>
-            <Settings size={17} strokeWidth={1.75}/>
-            {!compact&&'Settings'}
-            {updateAvailableVersion&&<span><Download size={13}/>{!compact&&'Update'}</span>}
-          </button>
           <button
             type="button"
             onClick={() => handleNavigate('settings')}
-            title={`${preferences.name || 'StudyFlow Profile'} — Settings`}
+            title={`${preferences.name || 'StudyFlow Profile'} — Settings${updateAvailableVersion ? ' · Update v'+updateAvailableVersion+' available' : ''}`}
             aria-label="Open profile and settings"
+            aria-current={route === 'settings' ? 'page' : undefined}
+            data-update={updateAvailableVersion ? 'available' : undefined}
             className={`nav-profile w-full flex items-center rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors ${
               compact ? 'justify-center p-1' : 'gap-2.5 px-1.5 py-1.5 text-left'
             }`}
           >
-            {avatarSrc ? (
+            {!compact && (avatarSrc ? (
               <img
                 src={avatarSrc}
                 alt={preferences.name}
@@ -329,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
               >
                 <UserRound className="h-3.5 w-3.5" />
               </span>
-            )}
+            ))}
             {!compact && (
               <div className="min-w-0 flex-1">
                 <div className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">
@@ -340,7 +335,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
                 </div>
               </div>
             )}
-            {!compact&&<ChevronsUpDown size={15} className="text-[var(--text-muted)]"/>}
+            <Settings size={18} strokeWidth={1.75} aria-hidden="true" className="profile-gear" />
           </button>
         </div>
       </div>
