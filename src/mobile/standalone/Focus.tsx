@@ -1,11 +1,13 @@
 import { LibraryRow, Metrics, Segments } from './WorkspaceUI';
-import { Star, Timer } from 'lucide-react';
+import { Picker } from './Picker';
+import { SubjectArt } from './SubjectArt';
+import { CalendarDays, Pencil, Star, Timer } from 'lucide-react';
 import { Card } from '../../components/ui/card';
 import { Progress } from '../../components/ui/progress';
 import { timeLabel } from './TaskItem';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { put, today } from './model';
-import { Search, usePhone, Editor, SubjectSelect, SubjectName, List, Empty } from './shared';
+import { Search, usePhone, Editor, SubjectName, List, Empty } from './shared';
 export { Focus } from './FocusTimer';
 function duration(ms: number) {
   return ms < 60000 ? Math.floor(ms / 1000) + 's' : timeLabel(Math.floor(ms / 60000));
@@ -81,6 +83,7 @@ export function RecordEditor() {
       </label>
     );
   }
+  const subject = data.subjects.find((s) => s.id === l.subject);
   return (
     <Editor
       label="Save session"
@@ -89,18 +92,45 @@ export function RecordEditor() {
       submit={() => save({ logs: put(data.logs, { ...l, ms }) })}
       remove={() => save({ logs: data.logs.filter((x) => x.id !== l.id) })}
     >
-      <Card className="edit-panel">
+      <Card
+        className="edit-panel rec-profile"
+        style={{ '--accent-line': subject?.color || 'var(--primary)' } as CSSProperties}
+      >
+        <div className="sub-cover">
+          <SubjectArt title={subject?.title || 'General'} illustration={subject?.illustration} />
+          <span className="exam-label">Subject</span>
+          <Picker
+            aria-label="Subject"
+            value={l.subject}
+            onValueChange={(subject) => set({ ...l, subject })}
+          >
+            <option value="">General</option>
+            {data.subjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </Picker>
+        </div>
         <label>
-          Session name
-          <input
-            required
-            pattern=".*\S.*"
-            value={l.title}
-            onChange={(e) => set({ ...l, title: e.target.value })}
-          />
+          <i>
+            <Pencil />
+          </i>
+          <span>
+            Session name
+            <input
+              required
+              pattern=".*\S.*"
+              value={l.title}
+              onChange={(e) => set({ ...l, title: e.target.value })}
+            />
+          </span>
         </label>
-        <div className="edit-grid">
-          <label>
+        <label>
+          <i>
+            <CalendarDays />
+          </i>
+          <span>
             Date
             <input
               type="date"
@@ -109,9 +139,8 @@ export function RecordEditor() {
               value={l.date}
               onChange={(e) => set({ ...l, date: e.target.value })}
             />
-          </label>
-          <SubjectSelect value={l.subject} onChange={(subject) => set({ ...l, subject })} />
-        </div>
+          </span>
+        </label>
       </Card>
       <Card className="edit-panel rec-time">
         <h2>
