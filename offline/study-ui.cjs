@@ -95,7 +95,8 @@ async function main(){
       assert.deepEqual(data.focusHistory.map(r=>[r.id,r.taskId,r.subjectId,r.durationMinutes*60]),[[id,'day1','chem',seconds]]);
     }
     await page.reload(); await history(); await check(9000);
-    await click('Settings'); await click('Data & Backup');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await click('Data & Backup');
     await click('Restore backup'); await click('Preview backup');
     await page.getByText(/I understand this replaces/).click();
     await page.getByRole('button',{name:/Replace Workspace/i}).click();
