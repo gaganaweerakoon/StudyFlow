@@ -74,8 +74,8 @@ async function test() {
     } else await nav('Plan').click();
     await tap('Plan a session');
     await field('Task name').fill('Read');
-    p.once('dialog', (d) => d.dismiss());
     await back();
+    await tap('Keep editing');
     assert.equal(await field('Task name').inputValue(), 'Read');
     await field(/^Repeat/).selectOption('7');
     await tap('Save task');
@@ -95,7 +95,10 @@ async function test() {
     await tap('Add exam');
     await field('Exam name').fill('Chemistry');
     await field('Exam time').fill('08:00');
-    await tap('Save');
+    await tap('Save exam');
+    await tap('Edit exam');
+    assert.equal(await field('Exam time').inputValue(), '08:00');
+    await back();
     await back();
     await p.getByText(/Exam · Chemistry/).waitFor();
     if (v8) await nav('Tasks').click(); else await tap('Tasks');

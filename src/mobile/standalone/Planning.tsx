@@ -1,15 +1,13 @@
 import { SubjectAppearance } from './SubjectArt';
-import { LibraryBar } from './WorkspaceUI';
 import { Button } from '../../components/ui/button';
 import { LearningCollections } from './LearningCollections';
-import { Pencil, CalendarDays } from 'lucide-react';
 import { isPlannerBlock } from './model';
 import { Picker } from './Picker';
 import { Card } from '../../components/ui/card';
 import { Clock3, Flag, BookMarked } from 'lucide-react';
 import { useState } from 'react';
-import { pretty, today, shift, freshTask, put, repeat, id, type Task } from './model';
-import { usePhone, Editor, Empty, SubjectSelect, SubjectName, Search, Checklist } from './shared';
+import { today, shift, freshTask, put, repeat, id, type Task } from './model';
+import { usePhone, Editor, SubjectSelect, Checklist } from './shared';
 
 export { Plan } from './Planner';
 export function TaskEditor() {
@@ -166,50 +164,13 @@ export function TaskEditor() {
   );
 }
 export function Collections() {
-  const {
-    entry: { page },
-    data,
-    go,
-  } = usePhone();
-  const [query, search] = useState('');
-  if (page !== 'Exams') return <LearningCollections key={page} goals={page === 'Goals'} />;
-  const items = [...data.exams].sort((a, b) => a.date.localeCompare(b.date));
-  const filtered = items.filter((v) => v.title.toLowerCase().includes(query.trim().toLowerCase()));
-  return (
-    <>
-      <LibraryBar label="Exams" count={items.length} add="Add exam" open={() => go('Exam')} />
-      {!items.length && <Empty>Add an exam date to your planner.</Empty>}
-      {items.length > 6 && <Search value={query} set={search} />}
-      {!!items.length && !filtered.length && <Empty>No matches.</Empty>}
-      {filtered.map((v) => (
-        <Card className="ws-collection" key={v.id}>
-          <div className="ws-bar">
-            <h2>{v.title}</h2>
-            <Button
-              variant="ghost"
-              className="ws-edit"
-              aria-label={'Edit exam ' + v.title}
-              onClick={() => go('Exam', v.id)}
-            >
-              <Pencil />
-            </Button>
-          </div>
-          <SubjectName value={v.subject} />
-          <p className="ws-when">
-            <CalendarDays size={16} />
-            {[pretty(v.date) + ', ' + v.date.slice(0, 4), v.time, v.room].filter(Boolean).join(' · ')}
-          </p>
-          <small>{v.grade ? 'Result · ' + v.grade : 'Result pending'}</small>
-        </Card>
-      ))}
-    </>
-  );
+  const { entry: { page } } = usePhone();
+  return <LearningCollections key={page} goals={page === 'Goals'} />;
 }
 export function CollectionEditor() {
   const { entry, data, save } = usePhone();
-  const subject = entry.page === 'Subject',
-    goal = entry.page === 'Goal';
-  const original = (subject ? data.subjects : goal ? data.goals : data.exams).find(
+  const subject = entry.page === 'Subject';
+  const original = (subject ? data.subjects : data.goals).find(
     (x) => x.id === entry.id,
   );
   const [illustration, chooseDesign] = useState(
@@ -219,10 +180,6 @@ export function CollectionEditor() {
     title: '',
     id: id(),
     color: '#4f46e5',
-    date: today(),
-    time: '',
-    room: '',
-    grade: '',
     deadline: today(),
     subject: '',
     ...original,
@@ -234,7 +191,7 @@ export function CollectionEditor() {
         ? original.milestones
         : [],
   );
-  const { title, subject: link, deadline, color, date, time, room, grade } = v;
+  const { title, subject: link, deadline, color } = v;
   function remove() {
     if (subject) {
       const unlink = <T extends { subject: string }>(x: T) =>
@@ -251,22 +208,20 @@ export function CollectionEditor() {
         draft: data.draft && unlink(data.draft),
         timer: data.timer && unlink(data.timer),
       });
-    } else if (goal)
+    } else
       save({
         goals: data.goals.filter((g) => g.id !== v.id),
         tasks: data.tasks.map((t) => (t.goal === v.id ? { ...t, goal: '' } : t)),
       });
-    else save({ exams: data.exams.filter((e) => e.id !== v.id) });
   }
   return (
     <Editor
-      label={subject ? 'Save subject' : goal ? (original ? 'Save goal' : 'Create goal') : undefined}
+      label={subject ? 'Save subject' : original ? 'Save goal' : 'Create goal'}
       remove={original ? remove : undefined}
       submit={() => {
         const base = { id: v.id, title, subject: link };
         if (subject) save({ subjects: put(data.subjects, { id: v.id, title, color, illustration, topics: rows }) });
-        else if (goal) save({ goals: put(data.goals, { ...base, deadline, milestones: rows }) });
-        else save({ exams: put(data.exams, { ...base, date, time, room, grade }) });
+        else save({ goals: put(data.goals, { ...base, deadline, milestones: rows }) });
       }}
     >
       <label>
@@ -289,7 +244,7 @@ export function CollectionEditor() {
       ) : (
         <SubjectSelect value={link} onChange={(subject) => set({ ...v, subject })} />
       )}
-      {goal && (
+      {!subject && (
         <>
           <label>
             Deadline
@@ -318,33 +273,7 @@ export function CollectionEditor() {
           </div>
         </>
       )}
-      {subject || goal ? (
-        <Checklist rows={rows} change={change} name={subject ? 'Syllabus' : 'Milestones'} />
-      ) : (
-        <>
-          <label>
-            Exam date
-            <input
-              required
-              type="date"
-              value={date}
-              onChange={(e) => set({ ...v, date: e.target.value })}
-            />
-          </label>
-          <label>
-            Exam time
-            <input type="time" value={time} onChange={(e) => set({ ...v, time: e.target.value })} />
-          </label>
-          <label>
-            Location
-            <input value={room} onChange={(e) => set({ ...v, room: e.target.value })} />
-          </label>
-          <label>
-            Result
-            <input value={grade} onChange={(e) => set({ ...v, grade: e.target.value })} />
-          </label>
-        </>
-      )}
+      <Checklist rows={rows} change={change} name={subject ? 'Syllabus' : 'Milestones'} />
     </Editor>
   );
 }

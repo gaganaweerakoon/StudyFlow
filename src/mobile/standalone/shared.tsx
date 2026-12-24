@@ -147,14 +147,17 @@ export function Editor({
   submit,
   remove,
   label = 'Save',
+  changed,
 }: {
   children: ReactNode;
   submit: () => void;
   remove?: () => void;
   label?: string;
+  changed?: boolean;
 }) {
   const { back, entry } = usePhone();
-  const [dirty, set] = useState(false);
+  const [interacted, set] = useState(false);
+  const dirty = changed ?? interacted;
   useEffect(() => {
     if (!dirty) return;
     const guard = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -189,7 +192,7 @@ export function Editor({
         back();
       }}
     >
-      {entry.page === 'Task' ? children : <Card className="ws-form">{children}</Card>}
+      {entry.page === 'Task' || entry.page === 'Exam' ? children : <Card className="ws-form">{children}</Card>}
       <div className="save">
         {deleteButton}
         {entry.page === 'Task' ? (
@@ -208,13 +211,13 @@ export function Editor({
           aria-label="Confirm deletion"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2>{entry.page === 'Subject' ? 'Delete subject?' : entry.page === 'Goal' ? 'Delete goal?' : 'Delete this item?'}</h2>
+          <h2>{entry.page === 'Subject' ? 'Delete subject?' : entry.page === 'Goal' ? 'Delete goal?' : entry.page === 'Exam' ? 'Delete exam?' : 'Delete this item?'}</h2>
           <p>
             {entry.page === 'Subject'
               ? 'The subject and its syllabus will be deleted. Linked items will be kept without a subject.'
               : entry.page === 'Goal'
                 ? 'The goal and its milestones will be deleted. Linked tasks will be kept.'
-                : 'This cannot be undone.'}
+                : entry.page === 'Exam' ? 'This removes the exam and its result from your planner. Subject tasks will be kept.' : 'This cannot be undone.'}
           </p>
           <div>
             <button type="button" onClick={() => confirmation.current?.close()}>Cancel</button>

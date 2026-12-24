@@ -1,5 +1,5 @@
 /* The compact list shares its typography, cards and row controls with Home. */
-.phone main[data-page='Tasks'] .content {
+.phone main:is([data-page='Tasks'],[data-page='Exams']) .content {
   max-width: 760px;
   padding: 1.45em 24px calc(2em + env(safe-area-inset-bottom));
 }
@@ -217,7 +217,7 @@
   color: var(--ink);
 }
 @media (max-width: 600px) {
-  .phone main[data-page='Tasks'] .content {
+  .phone main:is([data-page='Tasks'],[data-page='Exams']) .content {
     padding: 12px 12px calc(20px + env(safe-area-inset-bottom));
   }
   .task-page .sf-heading {

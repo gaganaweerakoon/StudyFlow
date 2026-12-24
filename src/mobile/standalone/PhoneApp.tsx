@@ -14,6 +14,7 @@ import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today } from "./Dashboard";
+import { Exams, ExamEditor } from './Exams';
 import { Tasks } from './Tasks';
 import { Plan, TaskEditor, Collections, CollectionEditor } from './Planning';
 import { Focus, History, RecordEditor, Analytics, Achievements } from './Focus';
@@ -29,6 +30,7 @@ import './mobile-polish.css';
 import './pip.css';
 import './workspace-ui.css';
 import './learning.css';
+import './exams.css';
 import {Annotations} from './Annotations'
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
@@ -40,11 +42,11 @@ const screens = {
   Tasks,
   Goals: Collections,
   Subjects: Collections,
-  Exams: Collections,
+  Exams,
   Task: TaskEditor,
   Goal: CollectionEditor,
   Subject: CollectionEditor,
-  Exam: CollectionEditor,
+  Exam: ExamEditor,
   Focus,
   History,
   Record: RecordEditor,
@@ -70,7 +72,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
-const customLayouts:Route[]=['Today','Plan','Tasks','Task','Focus','Pip','Chat'];
+const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
 type Store = Awaited<ReturnType<typeof workspace>>;
@@ -250,7 +252,10 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const back = useCallback(() => {
     nav((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
+  const discard = useRef<HTMLDialogElement>(null);
   function leave() {
+    const confirmation = document.querySelector<HTMLDialogElement>('dialog.editor-confirm[open]');
+    if (confirmation) { confirmation.close(); return true; }
     if (replacing.current) return true;
     const pipSheet = document.querySelector<HTMLDialogElement>('dialog.pip-chats[open]');
     if(pipSheet){pipSheet.close();return true}
@@ -274,11 +279,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       return true;
     }
     if (stack.length < 2) return false;
-    if (
-      !document.querySelector('main:not([hidden]) [data-dirty="true"]') ||
-      confirm('Discard unsaved edits?')
-    )
-      back();
+    if (document.querySelector('main:not([hidden]) [data-dirty="true"]')) discard.current?.showModal();
+    else back();
     return true;
   }
   const handle = useRef(leave);
@@ -405,6 +407,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         '--tint': `color-mix(in srgb, ${accent} ${darkTheme ? 18 : 10}%, var(--bg-surface))`,
         '--ink': `color-mix(in srgb, ${accent} 38%, var(--text-primary))` } as CSSProperties}
     >
+      <dialog ref={discard} className="editor-confirm" aria-label="Discard changes">
+        <h2>Discard changes?</h2>
+        <p>Your unsaved edits will be lost.</p>
+        <div>
+          <button onClick={()=>discard.current?.close()}>Keep editing</button>
+          <button className="danger" onClick={()=>{discard.current?.close(); back()}}>Discard</button>
+        </div>
+      </dialog>
       <header className="top phone-banner" data-surface={surface}>
         {surfaceIndex > 0 && (
           <button aria-label="Back" className="plain phone-back" onClick={leave}>
@@ -413,10 +423,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         )}
         <div className="phone-banner-title grow">
           {surface === 'Today' ? <strong>StudyFlow</strong> :
-            <h1>{surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : pipPage ? 'Pip' : titles[surface]}</h1>}
+            <h1>{surface === 'Task' ? (entry.id ? (entry.id.startsWith('event:') ? 'Edit block' : 'Edit task') : entry.parent ? 'New block' : 'New task') : surface === 'Exam' ? (stack[surfaceIndex].id ? 'Edit exam' : 'New exam') : pipPage ? 'Pip' : titles[surface]}</h1>}
           {pipPage && <small>On device</small>}
         </div>
         <small className="phone-save-status" role="status">{status === 'Saving…' ? status : ''}</small>
+        {surface === 'Exams' && (
+          <button className="task-create primary" aria-label="Add exam" onClick={() => go('Exam')}>
+            <Plus size={16} /><span>Add<span className="exam-add-label"> exam</span></span>
+          </button>
+        )}
         {surface==='Tasks' && <button className="task-create primary" onClick={()=>go('Task')}><Plus size={16}/>Add task</button>}
         {surface==='Today' && <button className="sf-icon" aria-label="Search" onClick={()=>go('Find')}><Search/></button>}
         {pipPage && <PipTools chats={data.chats} current={stack[surfaceIndex].id}
