@@ -59,7 +59,42 @@ async function select(_,index){
   await evaluate(`[...document.querySelectorAll('main:not([hidden]) .st-menu button')].find(b=>b.ariaLabel===${title}).click()`);
   await sleep(650);
 }
+// Exercise only the disposable guest and preview package. No paired profile or notification content is exported.
+async function checkFocusAndAlarm() {
+  const shell=(...args)=>adb('shell',...args).toString();
+  shell('pm','grant',pkg,'android.permission.POST_NOTIFICATIONS');
+  shell('appops','set',pkg,'SCHEDULE_EXACT_ALARM','allow');
+  if(!await evaluate("JSON.parse(StudyFlowAlarms.status()).exact"))throw Error('Missing exact alarm access on emulator');
+  const wake=await evaluate(`(()=>{const time=new Date(Date.now()+3600000);
+    return StudyWake.save(JSON.stringify({enabled:true,time:String(time.getHours()).padStart(2,'0')+':'+String(time.getMinutes()).padStart(2,'0'),days:127,skip:0,snooze:5,vibrate:false}))})()`);
+  assert.ok(wake>0);
+  assert.ok(shell('dumpsys','alarm').includes('studyflow.wake.RING'));
+  assert.equal(await evaluate("StudyWake.save(JSON.stringify({enabled:false,time:'07:00',days:127,skip:0,snooze:5,vibrate:true}))"),0);
+  console.log('Scheduled a future Android wake-up using AlarmManager and disabled it');
+  await evaluate("document.querySelector('nav [data-route=Focus]').click()");
+  await sleep(1200);
+  await evaluate("document.querySelector('main:not([hidden]) .ft-main .sf-solid').click()");
+  await sleep(1800);
+  assert.match(await evaluate("document.querySelector('.ft-dial strong').textContent"),/^\d\d:\d\d:\d\d$/);
+  const live=()=>shell('dumpsys','notification','--noredact').split('NotificationRecord(').some(x=>x.includes(pkg)&&x.includes('id=7301')&&x.includes('studyflow_current_status')&&/android\.chronometerCountDown=[^\n]*true/.test(x));
+  assert.ok(live(),'Android must receive a live countdown');
+  await evaluate("document.querySelector('.ft-dial').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0}))");
+  await sleep(3700);
+  const saver=()=>shell('dumpsys','activity','activities').split('\n').some(x=>/ResumedActivity|topResumedActivity/.test(x)&&x.includes('FocusSaverActivity'));
+  assert.ok(saver(),'Long hold did not show the native focus display');
+  const [w,h]=shell('wm','size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+  shell('input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
+  await sleep(1300);
+  assert.ok(!saver());
+  await evaluate("(()=>{const ok=window.confirm;window.confirm=()=>true;document.querySelector('.ft-discard').click();window.confirm=ok})()");
+  await sleep(1000);
+  assert.ok(!live(),'Ended focus must remove the clock');
+  await evaluate("document.querySelector('nav [data-route=Today]').click()");
+  await sleep(600);
+  console.log('Verified countdown, three-second hold, native display, swipe and cleanup');
+}
 await connect();
+await checkFocusAndAlarm();
 assert.equal(await evaluate("document.querySelector('.phone').dataset.density"),'Compact');
 await shot('compact-home');
 await settings();
