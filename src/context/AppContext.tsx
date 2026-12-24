@@ -1,3 +1,5 @@
+import { onDesktop, type Command } from '../companion/liveFocus';
+import { pairedFocus } from '../companion/pairedFocus';
 import {acceptHandoff, persistHandoff} from '../companion/handoff';
 import {publishRows} from '../companion/coordinator';
 import { freezeCheckpoint, recordedInterval } from '../utils/studyRecords';
@@ -214,6 +216,7 @@ interface AppContextValue {
   commitImportedWorkspace: (next: WorkspaceSnapshot, revision: number) => Promise<number>;
   companionWorkspace: WorkspaceSnapshot;
   companionRevision:()=>number|undefined;
+  applySharedFocus:(command:Command|null)=>void;
   commitCompanionRecords:(next:WorkspaceSnapshot,update:object,valid:()=>void)=>Promise<void>;
   confirmCompanionSnapshot: () => Promise<void>;
   getTaskWorkspaceEpoch: () => number | undefined;
@@ -784,7 +787,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
       desktop,
       pomodoroFocusMin: preferences.pomodoroFocusMin,
-      interruptedFocusRecovery: workspaceCaps.interruptedFocusRecovery,
+      interruptedFocusRecovery: workspaceCaps.interruptedFocusRecovery && !(desktop && pairedFocus()),
     }),
   }));
   const latestFocusTimerOrder = useRef(timerOrder);
@@ -823,7 +826,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     pipFocusTimerEpoch.current++;
     const apply = () => setUnfencedFocusTimer(current => {
       if (studyResetWriting.current || localReplacementWriting.current || phoneSwitchWrite.current) return current;
-      return typeof action === 'function' ? action(current) : action;
+      const next = typeof action === 'function' ? action(current) : action;
+      if (next===current || !desktop) return next;
+      if (current.runId && !next.runId && !next.startedAtMs)
+        return {...next,discardedRun:current.runId};
+      if (next.runId && next.runId===current.runId &&
+          (current.running!==next.running || current.phase!==next.phase))
+        return {...next,liveVersion:(current.liveVersion??0)+1};
+      return next;
     });
     // While a reset waits for earlier I/O, publish new Focus commands before
     // its asynchronous write admission can overtake React's default lane.
@@ -878,7 +888,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     at: Date.now(), timer: focusTimer,
     ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
   }), [
-    dismissedOverlayRunId, focusTimer.runId, focusTimer.taskId,
+    dismissedOverlayRunId, focusTimer.completedRunIds, focusTimer.liveVersion, focusTimer.discardedRun, focusTimer.runId, focusTimer.taskId,
     workspaceCaps.periodicTimerCheckpoints && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
@@ -2553,11 +2563,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         return;
       }
       if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || latestPlannerFocusTimer.current !== focusTimer ||
-          !Number.isInteger(rating) || rating < 1 || rating > 5) return;
+          !Number.isInteger(rating) || rating < (pairedFocus() ? 0 : 1) || rating > 5) return;
       const elapsed = pendingFocusElapsedSeconds(focusTimer);
       const through = timerOrder.through;
       if (elapsed === undefined || through !== issuedFocusTimerDispatch.current) return;
-      const breaksEnabled = preferences.breaksEnabled !== false;
+      const breaksEnabled = !pairedFocus() && preferences.breaksEnabled !== false;
       const breakDurationMin = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
       const breakSec = breakDurationMin * 60;
       const next: FocusTimerState = {
@@ -2637,6 +2647,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     },
     [focusTimer, focusHistory, saveHandoff, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
+
+  // In shared mode Complete is a single command. Reuse the guarded local
+  // completion path so duration, history and XP are committed together.
+  useEffect(()=>{
+    if(!desktop||!pairedFocus()||!focusTimer.completionModalOpen)return;
+    const scheduled=window.setTimeout(()=>submitFocusCompletion(0),0);
+    return ()=>window.clearTimeout(scheduled);
+  },[desktop,focusTimer,submitFocusCompletion]);
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
   const openFocusOverlay = useCallback(async (expanded?: boolean) => {
@@ -4332,6 +4350,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         companionWorkspace:snapshot,
+        applySharedFocus:command=>{
+          if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || studyResetWriting.current ||
+              localReplacementWriting.current || phoneSwitchWrite.current || inFlightA04CommitRef.current ||
+              latestFocusTimerOrder.current.through!==issuedFocusTimerDispatch.current)
+            throw Error('Focus change pending. Reconnect.');
+          pipFocusTimerEpoch.current++;
+          const now=Date.now();
+          flushSync(()=>setUnfencedFocusTimer(timer=>onDesktop(timer,command,now)));
+        },
         companionRevision:()=>exactWriter?.getRevision(),
         commitCompanionRecords:(next,update,valid)=>queueExclusiveWorkspaceWrite(async()=>{
           if (!exactWriter || exactWriterRef.current !== exactWriter || latestSnapshotRef.current !== snapshot ||
@@ -4356,6 +4383,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
                 setExams(publishRows(snapshot.exams,next.exams));
                 setQuizzes(publishRows(snapshot.quizzes,next.quizzes));
                 setFocusHistory(publishRows(snapshot.focusHistory,next.focusHistory));
+                const credit=next.xpPoints-snapshot.xpPoints;
+                if(credit>0) setFocusLedger(previous=>({
+                  ...previous,xpPoints:previous.xpPoints+credit,
+                  timer:{...previous.timer,completedRunIds:[...new Set([
+                    ...previous.timer.completedRunIds??[],...next.focusClock?.timer.completedRunIds??[]
+                  ])].slice(-64)}
+                }));
                 if (latestSnapshotRef.current.cardReviews===snapshot.cardReviews) setCardReviews(next.cardReviews??{});
                 setRemovedOccurrences(prev=>prev===snapshot.removedOccurrences?next.removedOccurrences??[]:prev);
               });

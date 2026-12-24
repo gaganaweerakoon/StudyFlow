@@ -5,7 +5,7 @@ import { usePhone } from './shared';
 import {useEffect,useRef,useState} from 'react';
 
 declare global {
-  interface Window {StudyFlowLan?:{scan():void;request(id:string,raw:string):void;cancel?(id:string):void}}
+  interface Window {StudyFlowLan?:{keepConnected?(enabled:boolean):void;pollAfter?(ms:number):void;scan():void;request(id:string,raw:string):void;cancel?(id:string):void}}
 }
 interface Reply {
   id:string; error?:string; confirm?:string; pc?:string; pin?:string; pairId?:string;
@@ -124,38 +124,45 @@ export function Lan(){
   {confirmation}
   <section className="st-sync">
     <div aria-hidden="true" className="st-connection"><Smartphone/><i/><Wifi/><i/><Monitor/></div>
-    <h2>Windows companion</h2>
+    <h2>{device?.confirm?'Check the pairing code':device?.pc?'Paired with Windows':'Connect to Windows'}</h2>
     {!bridge ? <p>Open StudyFlow on Android to pair this phone with a Windows PC.</p> :
     device?.pc ? <>
       <strong><MonitorSmartphone/>{device.pc}</strong>
-      {device.confirm && <p>Waiting for Windows to allow this phone. Check that Windows shows <strong data-pairing-code>{device.confirm}</strong> before approving.</p>}
+      {device.confirm && <>
+        <strong className="sf-digits" data-pairing-code>{device.confirm}</strong>
+        <p role="status">Waiting for Windows to allow this phone.</p>
+        <p>If the digits match, tap <b>Confirm matching phone</b> on your PC.</p>
+      </>}
       {!device.confirm && <>
+        <span className="sf-live-state" data-live={exchange.status==='Live'} role="status">{exchange.status}</span>
         <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString(locale):'Never'}</small>
-        <p role="status">{exchange.status}</p>
+
         <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
         {device.pin&&device.pairId&&<button onClick={()=>{
           const current=data.lan??{peer:device.pin+'|'+device.pairId,at:0,pc:{},phone:{}};
           save({lan:{...current,paused:!data.lan?.paused}});
         }}>{data.lan?.paused?'Resume live sync':'Pause live sync'}</button>}
       </>}
-      <button disabled={busy} className="danger" onClick={async()=>{if(await ask('Unpair both devices?', 'This stops sync and removes the pairing on both devices.', 'Unpair'))void run('revoke')}}>Unpair both devices</button>
-      <button disabled={busy} onClick={async()=>{if(await ask('Forget this PC?', 'The saved key will be removed here. Disconnect the phone in Windows to revoke access.', 'Forget'))void run('forget')}}>Forget on this phone</button>
-    </> : <button className="primary" disabled={busy||connecting} onClick={()=>bridge.scan()}>
+      {!device.confirm&&<button disabled={busy} className="danger" onClick={async()=>{if(await ask('Unpair both devices?', 'This stops sync and removes the pairing on both devices.', 'Unpair'))void run('revoke')}}>Unpair both devices</button>}
+      <button disabled={busy} onClick={async()=>{if(device.confirm||await ask('Forget this PC?', 'The saved key will be removed here. Disconnect the phone in Windows to revoke access.', 'Forget'))void run('forget')}}>{device.confirm?'Cancel pairing':'Forget on this phone'}</button>
+    </> : <>
+      <p>Share your study data and control a single focus timer from either device.</p>
+      <button className="primary" disabled={busy||connecting} onClick={()=>bridge.scan()}>
       <QrCode/>{connecting?'Connecting…':'Scan Windows QR code'}
-    </button>}
+    </button></>}
     <p role="status">{message}</p>
   </section>
   {!device?.pc&&<section>
     <Heading icon={QrCode}>Pair your devices</Heading>
     <ol className="st-steps">
       <li>Connect both devices to the same Wi-Fi network or hotspot.</li>
-      <li>Open pairing in StudyFlow on Windows and scan the QR code with the Android app.</li>
-      <li>Compare the digits on both devices, then allow the phone on Windows.</li>
+      <li><span>On your PC, open <b>Settings → Mobile Companion</b> and choose <b>Pair phone</b>.</span></li>
+      <li>Scan the code here. If the six digits match, confirm on Windows.</li>
     </ol>
   </section>}
   <section>
-    <Heading icon={ShieldCheck}>What syncs</Heading>
-    <p>The first import replaces study data on this phone with your Windows workspace after a recovery copy is saved. Compatible changes then sync both ways.</p>
+    <Heading icon={ShieldCheck}>{data.lan?'Automatic sync':'Your first sync'}</Heading>
+    <p>{data.lan?'Changes sync on your local network, even in the background while Android allows it. Offline changes sync when you reconnect.':'This phone saves a recovery copy before replacing its study data with your Windows workspace. Your PC stays unchanged.'}</p>
     <small>Settings, credentials and Pip conversations stay on each device.</small>
   </section>
   </>

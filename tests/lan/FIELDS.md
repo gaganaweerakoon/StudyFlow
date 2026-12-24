@@ -13,7 +13,7 @@ A stable key is the collection plus "/" plus the original ID. Arrays of top-leve
 | Decks and cards | deck ID, subject, title, front, back, hint, interval, ease, due flag, next/last review, count, lapses and mastery | sync carries deck description and syllabus links. reviews holds daily counts. |
 | Quizzes | subject, title, prompt, choices, answer, reason, answers | sync carries source links, duration, difficulty and question IDs, types, topics and rubrics. Empty Windows drafts stay local. |
 | Attempts | attempt ID, quiz ID, subject, date, score, questions, answers | Retain original grading and timestamp on unchanged Windows attempts. A missing quiz blocks a new attempt. |
-| Focus | logs, stable ID, subject, task, title, date, ms, rating, handoff | sync preserves instants, interval with breaks, mode and calendar association. Live clocks, notifications and alarms remain device-owned. |
+| Focus | logs, stable ID, subject, task, title, date, ms, rating, handoff | sync preserves instants, interval with breaks, mode and calendar association. Paired devices exchange the active clock separately. Notifications and alarms remain local. |
 
 Both workspaces exclude credentials, private assistant conversations, unsaved drafts, profiles, preferences, backup history and reward ledgers. Existing analytics read the committed domain records. Never combine aggregate study minutes from devices.
 

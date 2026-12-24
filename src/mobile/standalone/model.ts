@@ -72,6 +72,7 @@ const task = z.object({
   priority: z.enum(['Normal', 'High', 'Low']),
 });
 const timer = z.object({
+  version:z.int().nonnegative().optional(),
   ...base,
   task: text,
   start: num,
@@ -152,6 +153,7 @@ export const schema = z
     tasks: z.array(task),
     exams: z.array(z.object({ ...base, date: day, time, room: text, grade: text })),
     timer: timer.nullable(),
+    discardedRun:key.optional(),
     logs: z.array(log),
     notes: z.array(note),
     draft: note.nullable(),
@@ -304,7 +306,7 @@ export function elapsed(t: Timer, now: number) {
   return t.spent + (t.mode === 'focus' ? Math.max(0, now - t.since) : 0);
 }
 export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
-  return { ...t, mode, spent: elapsed(t, now), since: now };
+  return { ...t, version:(t.version??0)+1, mode, spent: elapsed(t, now), since: Math.max(now,t.start) };
 }
 export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
   const log=data.logs.find(l=>l.id===run);

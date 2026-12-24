@@ -190,6 +190,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   const save = useCallback((patch: Partial<Data>, restore=false) => {
     if (replacing.current) return;
     const next = { ...latest.current, ...patch };
+    if(patch.timer===null && latest.current.timer && !patch.logs)next.discardedRun=latest.current.timer.id;
     if(restore)next.lanClaims=latest.current.lanClaims;
     latest.current = next;
     set(next);
@@ -217,7 +218,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       },
     );
   }, [store, rejectStale]);
-  // Destructive changes and timer transfers must be durable before the UI
+  // Destructive changes and timer completions must be durable before the UI
   // offers the next action. Failed writes leave the current workspace usable.
   const commit = useCallback(async (source: Data, patch: Partial<Data>, restore = false) => {
     if (replacing.current || stale.current || latest.current !== source) return false;
@@ -251,7 +252,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     latest.current=committed;
     set(committed);
     setDurable(committed);
-  });
+  },save);
   const [conversation, resetConversation] = useState(0);
   const pages = useRef(stack);
   pages.current = stack;
@@ -399,7 +400,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     if (!current) {
       save({
         timer: {
-          id: id(),
+          id: latest.current.lan ? 'shared-'+id() : id(),
           title: t.title,
           task: custom ? '' : t.id,
           subject: t.subject,

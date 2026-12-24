@@ -1,3 +1,4 @@
+import {focusMessage,type FocusMessage} from '../../companion/liveFocus';
 import {z} from 'zod';
 import {transfer} from './transfer';
 import {pcInitial,safeReconnect} from '../../companion/protocol';
@@ -18,6 +19,7 @@ const plan=z.object({
 }).refine(p=>p.pcImport ? p.initial===true&&p.rows.length===0 : p.rows.length>0);
 export type Plan=z.infer<typeof plan>;
 const header=z.object({
+  focus:focusMessage.optional(),
   v:z.literal(2),requestId:id,phone:id,pc:id,session:id,seq:revision,
   phoneRev:revision,pcRev:revision,baseline:id.nullable(),capabilities:z.array(id),
 });
@@ -45,11 +47,11 @@ export class Client {
   get supportsFiles(){return this.files}
   constructor(readonly phone:string,private pc:string|null,private request:Parameters<typeof transfer>[1],
     readonly signal:AbortSignal){}
-  async send(phoneRev:number,baseline:string|null,action:Action){
+  async send(phoneRev:number,baseline:string|null,action:Action,focus?:FocusMessage){
     if(this.failed||this.busy||(!this.session)!==(action.action==='hello')) throw Error('Reconnect to Windows.');
     this.busy=true;
     try{
-      const packet={...action,v:2,phone:this.phone,pc:this.pc,session:this.session,
+      const packet={...action,focus,v:2,phone:this.phone,pc:this.pc,session:this.session,
         seq:this.seq,requestId:crypto.randomUUID(),phoneRev,baseline,
         ...(action.action==='hello'?{capabilities:[...capabilities,'assets-v1',safeReconnect,pcInitial]}:{})};
       const parsed=response.safeParse(await transfer(packet,this.request,this.signal));

@@ -55,7 +55,7 @@ function Dial({
   hint: string;
   fraction: number;
   showElapsed: boolean;
-  toggle: () => void;
+  toggle?: () => void;
 }) {
   return (
     <div className="ft-face">
@@ -95,12 +95,12 @@ function Dial({
           {value}
         </strong>
         <span className="ft-display">{hint}</span>
-        <button
+        {toggle && <button
           type="button"
           className="ft-switch"
           aria-label={showElapsed ? 'Show remaining time' : 'Show elapsed time'}
           onClick={toggle}
-        />
+        />}
       </div>
     </div>
   );
@@ -197,15 +197,16 @@ export function Focus() {
     ? data.breakMinutes * 60000
     : (t?.target ?? task.minutes * 60000);
   const phaseMs = rest ? Math.max(0, now - t.since) : ms;
+  const stopwatch = target === 0;
   const left = target - phaseMs;
   const elapsedSeconds = Math.floor(phaseMs / 1000);
-  const progress = Math.min(1, (elapsedSeconds * 1000) / Math.max(1, target));
+  const progress = stopwatch ? 0 : Math.min(1, (elapsedSeconds * 1000) / Math.max(1, target));
   const linked = data.tasks.find((row) => row.id === t?.task);
   const status = !t
     ? 'Ready'
     : paused
       ? 'Paused'
-      : left < 0
+      : !stopwatch && left < 0
         ? 'Overtime'
         : rest
           ? 'Break'
@@ -214,8 +215,8 @@ export function Focus() {
     hour: 'numeric',
     minute: '2-digit',
   });
-  const hint = showElapsed ? 'Elapsed' : left < 0 ? 'Past target' : 'Remaining';
-  const canTransfer = !!data.lan && !rest && left > 0;
+  const hint = stopwatch || showElapsed ? 'Elapsed' : left < 0 ? 'Past target' : 'Remaining';
+
   const blocks = data.tasks.filter(isStudyBlock);
   const planned = blocks
     .filter((b) => b.date === day)
@@ -250,9 +251,9 @@ export function Focus() {
         </h2>
         <Dial
           showElapsed={showElapsed}
-          toggle={() => setElapsed((v) => !v)}
+          toggle={stopwatch ? undefined : () => setElapsed((v) => !v)}
           state={status}
-          value={clock(showElapsed ? phaseMs : Math.ceil(left / 1000) * 1000)}
+          value={clock(stopwatch || showElapsed ? phaseMs : Math.ceil(left / 1000) * 1000)}
           hint={hint}
           fraction={progress}
         />
@@ -289,7 +290,7 @@ export function Focus() {
               <p>
                 {rest
                   ? clock(ms) + ' focused'
-                  : timeLabel(Math.round(target / 60000)) + ' target'}
+                  : stopwatch ? 'Stopwatch' : timeLabel(Math.round(target / 60000)) + ' target'}
                 {!paused && left > 0 && ' · Ends ' + end}
               </p>
             </div>
@@ -362,39 +363,16 @@ export function Focus() {
             </>
           ) : (
             <>
-              {(linked || canTransfer) && (
+              {linked && (
                 <div className="ft-options">
-                  {linked && (
-                    <label className="ft-check">
-                      <Checkbox
-                        checked={complete}
-                        onCheckedChange={(v) => mark(v === true)}
-                      />
-                      {canTransfer ? 'Complete' : 'Complete linked'}{' '}
-                      {isPlannerBlock(linked) ? 'block' : 'task'}
-                    </label>
-                  )}
-
-                  {canTransfer && (
-                    <Button
-                      type="button"
-                      aria-label="Hand off to Windows"
-                      disabled={ms < 1000}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            'Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?',
-                          )
-                        )
-                          void commit(
-                            data,
-                            finish(data, t.id, Date.now(), false, true),
-                          );
-                      }}
-                    >
-                      {linked ? 'Hand off' : 'Hand off to Windows'}
-                    </Button>
-                  )}
+                  <label className="ft-check">
+                    <Checkbox
+                      checked={complete}
+                      onCheckedChange={(v) => mark(v === true)}
+                    />
+                    Complete linked{' '}
+                    {isPlannerBlock(linked) ? 'block' : 'task'}
+                  </label>
                 </div>
               )}
               <div className="ft-end">
@@ -402,7 +380,7 @@ export function Focus() {
                   type="button"
                   className="ft-outline"
                   disabled={ms < 1000}
-                  onClick={() => save(finish(data, t.id, Date.now(), complete))}
+                  onClick={() => void commit(data, finish(data, t.id, Date.now(), complete))}
                 >
                   <CheckCircle2 />
                   Complete

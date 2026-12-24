@@ -1,5 +1,5 @@
 import {attach,confirmReview} from './webview.mjs';
-import {androidConfirm,focusFixtureState} from './android-confirm.mjs';
+import {focusFixtureState} from './android-confirm.mjs';
 import {durableOfflineFixture,watchTestNetwork} from './offline-fixture.mjs';
 import assert from 'node:assert/strict';
 
@@ -126,23 +126,18 @@ function windows(action,input=''){
     await phone.click('Tasks');
     await phone.click('Focus on Windows test task');
     await new Promise(resolve=>setTimeout(resolve,1200));
-    const handoff='Hand off to Windows';
-    const prompt='Save elapsed time here and offer the remaining interval in Windows Settings → Data & Backup?';
     const running=await focusFixtureState(phone);
-    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered,'Android durably owns the running timer');
-    await androidConfirm(phone,handoff,prompt,'cancel');
-    const cancelled=await focusFixtureState(phone,running.timerId);
-    assert.ok(cancelled.timerId===running.timerId&&cancelled.owned&&!cancelled.saved&&!cancelled.offered,
-      'Cancel retains Android timer ownership and offers no handoff');
-    console.log('Android native confirmation cancel preserved timer ownership');
-    await androidConfirm(phone,handoff,prompt,'accept');
-    await phone.wait(`document.querySelector('dialog[data-sync-review][open]')?.textContent.includes('Windows test task')`,
-      'review of the explicitly offered Windows handoff');
-    const offered=await focusFixtureState(phone,running.timerId);
-    assert.ok(!offered.timerId&&offered.saved&&offered.offered,'Android durably saved the elapsed interval and offered the remainder');
-    await confirmReview(phone,'phone');
-    windows('handoff');
-    console.log('Windows accepted remaining focus from Android');
+    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered);
+    windows('pause-focus');
+    await phone.wait("document.body.innerText.includes('Resume')",'paused from the PC');
+    await phone.click('Resume');
+    windows('finish-focus');
+    await phone.wait("document.body.innerText.includes('Start focus')",'completed from the PC');
+    await settings();
+    await phone.wait("document.body.innerText.includes('Live')",'completion synced');
+    const result=await focusFixtureState(phone,running.timerId);
+    assert.ok(!result.timerId&&result.saved&&!result.offered,'One completed run without transfer');
+    console.log('Shared Android start, Windows pause, Android resume and Windows finish passed');
 
   }
   await phone.click('Unpair both devices');await phone.click('Unpair');

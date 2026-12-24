@@ -45,19 +45,23 @@ class MainActivity : Activity() {
         if (standalone && ::webView.isInitialized) emit("studyflow-lan-network", JSONObject())
     }
     override fun onPause() {
-        interruptWorkspaceRequests(foreground = false)
+        resumed = false
+        if (!syncActive) interruptWorkspaceRequests(foreground = false)
         if (standalone && ::webView.isInitialized) {
             emit("studyflow-app-pause", JSONObject())
-            emit("studyflow-lan-pause", JSONObject())
+            if (!syncActive) emit("studyflow-lan-pause", JSONObject())
         }
         super.onPause()
     }
     override fun onResume() {
         super.onResume()
+        val resumeNeeded = !syncActive
+        resumed = true
+        if (syncRequested) pairedSync(true)
         if (standalone && ::webView.isInitialized) {
             synchronized(workspaceRequests) { workspaceForeground = true }
             emit("studyflow-app-resume", JSONObject())
-            emit("studyflow-lan-reset", JSONObject())
+            if (!syncActive || resumeNeeded) emit("studyflow-lan-reset", JSONObject())
             emit("studyflow-reminders-refresh", JSONObject())
         }
     }
@@ -235,7 +239,41 @@ class MainActivity : Activity() {
         }
     }
 
+    private var resumed = false
+    private var syncRequested = false
+    private var syncActive = false
+    private val syncHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val poll = Runnable {
+        if (syncActive) emit("studyflow-lan-poll", JSONObject())
+    }
+
+    private fun pairedSync(enabled: Boolean) {
+        syncRequested = enabled
+        val service = Intent(this, PairedSyncService::class.java)
+        if (!enabled) {
+            syncHandler.removeCallbacks(poll)
+            if (syncActive) stopService(service)
+            syncActive = false
+            if (!resumed) interruptWorkspaceRequests(foreground = false)
+        } else if (resumed && !syncActive && !rendererLost && !isDestroyed) {
+            // Android may restrict foreground services. Keep foreground
+            // polling and ordinary resume recovery available in that case.
+            syncActive = try { startForegroundService(service) != null }
+            catch (_: RuntimeException) { false }
+        }
+    }
+
     private inner class WorkspaceBridge {
+        @JavascriptInterface fun keepConnected(enabled: Boolean) = runOnUiThread {
+            if (!isDestroyed && !rendererLost) pairedSync(enabled)
+        }
+        // WebView throttles JS timeouts in hidden activities. One native
+        // wake-up per requested delay preserves the same retry/backoff policy.
+        @JavascriptInterface fun pollAfter(ms: Int) = runOnUiThread {
+            syncHandler.removeCallbacks(poll)
+            if (syncActive && ms in 0..15000) syncHandler.postDelayed(poll, ms.toLong())
+        }
+
         @JavascriptInterface fun scan() = PairingBridge().scan()
         @JavascriptInterface fun cancel(id: String) {
             synchronized(workspaceRequests) { workspaceRequests.remove(id) }?.cancel()
@@ -408,6 +446,7 @@ class MainActivity : Activity() {
                 ): Boolean {
                     if (!standalone) return false
                     rendererLost = true
+                    pairedSync(false)
                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                     view.destroy()
                     val recovery = android.widget.LinearLayout(this@MainActivity).apply {
@@ -489,6 +528,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         interruptWorkspaceRequests(foreground = false)
+        pairedSync(false)
         workspaceWorker.shutdownNow()
         if (standalone) getSystemService(android.net.ConnectivityManager::class.java)
             .unregisterNetworkCallback(networkListener)

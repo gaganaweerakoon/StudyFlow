@@ -49,7 +49,7 @@ try{
   assert.equal(await dialog.isVisible(),false);
   await page.getByText('Review sync · 120').click();
   await dialog.getByText('Review selection').click();
-  assert.equal(await dialog.getByText('tasks/0 · conflict · Delete on this phone',{exact:true}).count(),1);
+  assert.equal(await dialog.locator('.sf-change').getByText('Delete on this phone',{exact:true}).count(),1);
   const decisions=()=>page.evaluate(()=>window.actions.filter(p=>p.action==='decide'));
   assert.deepEqual(await decisions(),[]);
   await dialog.getByText('Confirm and apply').click();

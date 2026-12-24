@@ -9,6 +9,7 @@ import React, { useState } from 'react';
 import { X, Star, CheckCircle2, Link2, ListPlus } from 'lucide-react';
 import { localDay } from '../../domain/dateTime';
 import { useApp } from '../../context/AppContext';
+import { pairedFocus } from '../../../../src/companion/pairedFocus';
 import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
 import { isGoalDeadlineInput } from '../../utils/goalFilters';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
@@ -952,7 +953,7 @@ export const QuickModals: React.FC = () => {
       )}
 
       {/* Focus Session Completion Summary Modal */}
-      {completionSeconds !== undefined && (
+      {completionSeconds !== undefined && !pairedFocus() && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"

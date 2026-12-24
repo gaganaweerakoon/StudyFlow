@@ -1,7 +1,7 @@
 import {validateFiles} from './files';
 import {pcImportChoice} from '../../companion/protocol';
 import {sha256Utf8Sync} from '../../domain/canonicalJson';
-import {canonical,index,summary,type Index} from '../../companion/reconciliation';
+import {canonical,index,sameFocusRun,summary,type Index} from '../../companion/reconciliation';
 import {decodePhone,encodePhone} from './projection';
 import {backup,copies,type workspace} from './storage';
 import type {Client,Plan} from './client';
@@ -94,6 +94,7 @@ export async function prepare(store:Store,source:Data,reply:Extract<Reply,{actio
     for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
       const prior=before[key],value=after[key];
       if(canonical(prior)===canonical(value))continue;
+      if(reconnect && choices[key]==='pc' && key.startsWith('logs/') && sameFocusRun(prior,value))continue;
       if((!live || reply.reconnectSafe) && (!reconnect || choices[key]!=='pc' || localEdits?.has(key)))
         throw Error('Review required after reconnect.');
       if(!value||key.startsWith('exceptions/'))throw Error('Review required for removals.');

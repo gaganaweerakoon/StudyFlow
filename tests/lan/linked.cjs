@@ -109,6 +109,11 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   });
   await phone.addInitScript(() => {
     window.StudyFlowLan = {
+      keepConnected: enabled => {window.syncService=enabled},
+      pollAfter: ms => {
+        clearTimeout(window.nativePoll);
+        if(ms>=0)window.nativePoll=setTimeout(()=>window.dispatchEvent(new Event('studyflow-lan-poll')),ms);
+      },
       request: async (id, r) =>
         window.dispatchEvent(
           new CustomEvent('studyflow-workspace', {
@@ -153,7 +158,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     const dialog = phone.locator('dialog[data-sync-review]');
     await dialog.waitFor({ state: 'attached' });
     if (!(await dialog.isVisible())) await click('Review sync · ' + n);
-    for (const row of rows) await dialog.getByText(row.key, { exact: true }).waitFor();
+    for (const row of rows) await dialog.getByText(row.key, { exact: true }).waitFor({state:'attached'});
     return rows;
   };
   const approve = async (p) => {
@@ -233,6 +238,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
     console.log('Android-only first import, verified prior copy, no Windows review or workspace write passed');
 
+    await require('./live-focus.cjs')({pc,phone,live,read,connection,click,sql});
     // Divergence and selective approval only belong to an established pairing.
     await click('Tasks');
     await click('Add task');

@@ -1,3 +1,4 @@
+import {phoneFocus,onPhone} from '../../companion/liveFocus';
 import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
 import {useEffect,useRef,useState} from 'react';
@@ -10,7 +11,7 @@ import {deletions,hasSyncHistory} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Decision={plan:Plan;choices:Record<string,Choice>};
-export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>Data,editor:boolean,adopt:(data:Data)=>void){
+export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>Data,editor:boolean,adopt:(data:Data)=>void, save:(patch:Partial<Data>)=>void){
   const [status,report]=useState('Offline');
   const [busy,wait]=useState(false);
   const [plan,show]=useState<Plan>();
@@ -34,6 +35,27 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     let pin='',pair='',last=0,live=false;
     let timer:number;
     let delay=500;
+    let background=false;
+    function keepConnected(enabled:boolean){
+      enabled=enabled&&!!window.StudyFlowLan?.keepConnected;
+      if(background===enabled)return;
+      background=enabled;
+      window.StudyFlowLan?.keepConnected?.(enabled);
+    }
+    const hidden=()=>document.hidden&&!background;
+    let due=Infinity;
+    function cancelPoll(){
+      clearTimeout(timer);
+      due=Infinity;
+      if(background)window.StudyFlowLan?.pollAfter?.(-1);
+    }
+    function poll(){
+      if(due===Infinity)return;
+      const remaining=due-performance.now();
+      if(remaining>2){schedule(Math.ceil(remaining));return}
+      cancelPoll();
+      void run();
+    }
     function interrupt(){
       control.abort();
       control=new AbortController();
@@ -42,14 +64,17 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       queued=undefined;
       currentPlan=undefined;
       show(undefined);
-      clearTimeout(timer);
+      cancelPoll();
     }
     function schedule(ms:number){
-      clearTimeout(timer);
-      if(!stopped&&!suspended&&!pairing&&!document.hidden)timer=window.setTimeout(()=>void run(),ms);
+      cancelPoll();
+      if(stopped||suspended||pairing||hidden())return;
+      due=performance.now()+ms;
+      timer=window.setTimeout(poll,ms);
+      if(background)window.StudyFlowLan?.pollAfter?.(ms);
     }
     async function run(decision?:Decision){
-      if(stopped||running||suspended||pairing||document.hidden)return;
+      if(stopped||running||suspended||pairing||hidden())return;
       const source=latest.current;
       if(!source.saved||source.data!==source.current()){
         report('Waiting for the phone save.');
@@ -61,7 +86,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       const signal=control.signal;
       function check(){
         signal.throwIfAborted();
-        if(source.data!==source.current()||!latest.current.saved||document.hidden)
+        if(source.data!==source.current()||!latest.current.saved||hidden())
           throw Error('Phone changed. Rechecking both workspaces.');
       }
       try{
@@ -72,6 +97,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           return;
         }
         check();
+        keepConnected(!!device.pin&&!device.confirm&&!!source.data.lan&&!!store.journal().baseline);
         const confirmation=device.pin&&device.confirm?await native('ping',{},signal):undefined;
         if(!device.pin||device.confirm){
           interrupt();
@@ -112,7 +138,8 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(decision)wait(true);
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt,...(hasSyncHistory(state)?{history:true as const}:{})}:decision?
-          {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'});
+          {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'},
+          !decision&&state.baseline&&!state.receipt&&!state.stage ? phoneFocus(source.data,state.pending) : undefined);
         // A local save can finish during a metadata-only heartbeat. Its reply
         // carries no records or decision. Keep the ordered session and poll the
         // new durable revision, without applying anything from the old one.
@@ -123,6 +150,18 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           return;
         }
         check();
+        if(reply.focus && state.baseline && reply.baseline===state.baseline &&
+           (reply.action==='live'||reply.action==='pending'||reply.action==='snapshot')){
+          const timer=onPhone(source.data,reply.focus);
+          if(timer!==source.data.timer){
+            // Use the ordinary serial save queue. Never submit a snapshot from
+            // the render preceding a remote timer change.
+            save({timer});
+            if(reply.action==='snapshot')interrupt();
+            delay=100;
+            return;
+          }
+        }
         if(!state.pc){
           if(reply.action==='commit')throw Error('Unexpected commit before pairing.');
           const pc=reply.pc;
@@ -244,10 +283,13 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     function suspend(){suspended=true;interrupt();report('Interrupted')}
     function resume(){suspended=false;reset()}
     function edited(){if(running)wake=true;else schedule(100)}
+    function visibility(){if(!background)reset()}
     function changingPair(event:Event){
+      keepConnected(false);
       pairing=(event as CustomEvent<boolean>).detail;
       reset();
     }
+    window.addEventListener('studyflow-lan-poll',poll);
     window.addEventListener('studyflow-lan-pause',suspend);
     window.addEventListener('studyflow-lan-reset',resume);
     window.addEventListener('studyflow-lan-network',reset);
@@ -258,7 +300,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       else if(running)wake=true;
       else void run(decision);
     };
-    document.addEventListener('visibilitychange',reset);
+    document.addEventListener('visibilitychange',visibility);
     window.addEventListener('offline',reset);
     window.addEventListener('online',reset);
     window.addEventListener('pagehide',reset);
@@ -266,6 +308,8 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     schedule(0);
     return ()=>{
       stopped=true;
+      keepConnected(false);
+      window.removeEventListener('studyflow-lan-poll',poll);
       window.removeEventListener('studyflow-lan-pause',suspend);
       window.removeEventListener('studyflow-lan-reset',resume);
       window.removeEventListener('studyflow-lan-network',reset);
@@ -273,12 +317,12 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       window.removeEventListener('studyflow-lan-saved',edited);
       interrupt();
       trigger.current=()=>{};
-      document.removeEventListener('visibilitychange',reset);
+      document.removeEventListener('visibilitychange',visibility);
       window.removeEventListener('offline',reset);
       window.removeEventListener('online',reset);
       window.removeEventListener('pagehide',reset);
       window.removeEventListener('pageshow',reset);
     };
-  },[paused,store]);
+  },[paused,store,save]);
   return {status,busy:busy||!saved,plan,peer,sync:()=>trigger.current(),decide:(decision:Decision)=>trigger.current(decision)};
 }

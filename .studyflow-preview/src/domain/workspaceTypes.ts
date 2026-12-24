@@ -76,6 +76,8 @@ export interface PausedFocusSnapshot {
 }
 
 export interface FocusTimerState {
+  liveVersion?: number;
+  discardedRun?: string;
   taskId?: string;
   activeSpans?: Interval[];
   startedAtMs?: number;

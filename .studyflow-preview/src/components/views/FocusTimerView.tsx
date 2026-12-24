@@ -405,7 +405,7 @@ export const FocusTimerView: React.FC = () => {
         {isBreakPhase && <Button variant="outline" size="lg" onClick={endFocusBreak}>
           {hasPausedSession?'Return to session':'Skip break'}</Button>}
         {!showingCurrentSessionOneClick && <Button variant="outline" size="lg" disabled={isIdle || (isBreakPhase&&!hasPausedSession)}
-          onClick={triggerCompleteFocusSession} title="Finish and rate this session"><CheckCircle2/>Complete</Button>}
+          onClick={triggerCompleteFocusSession} title="Finish this session"><CheckCircle2/>Complete</Button>}
       </div>
       <div className="ft-shortcut"><kbd>Space</kbd> to start or pause</div>
     </div>

@@ -193,6 +193,13 @@ function destructive(old: Item, next: Item) {
   }
   return ['body', 'details', 'back', 'front'].some((k) => old[k] && !next[k]);
 }
+// Two devices can independently finish the same offline session. Only
+// coalesce the original completions, never edits to an acknowledged record.
+export function sameFocusRun(a:Item|undefined,b:Item|undefined){
+  const start=(row?:Item)=>(row?.sync as {startedAtMs?:number}|undefined)?.startedAtMs;
+  return !!a && !!b && a.id===b.id && /^(run-|shared-)/.test(a.id) &&
+    !a.handoff && !b.handoff && !!start(a) && start(a)===start(b);
+}
 function overlap(row: Item, other: Index) {
   const a = row.sync as { startedAtMs?: number; endedAtMs?: number } | undefined;
   if (a?.startedAtMs === undefined || a.endedAtMs === undefined) return false;
@@ -271,11 +278,15 @@ export function differences(
         source = a ? 'pc' : 'phone';
         options = [source];
         const title = typeof present.title === 'string' ? present.title.trim().normalize().toLowerCase() : '';
-        if ((titles.get(key.split('/')[0] + '/' + title)?.size ?? 0) > 1) {
+        if (!key.startsWith('logs/') && (titles.get(key.split('/')[0] + '/' + title)?.size ?? 0) > 1) {
           reason = 'Similar title with a different ID. Check for duplicates.';
           kind = 'conflict';
         }
       }
+    } else if (!base && key.startsWith('logs/') && sameFocusRun(a,b)) {
+      // Windows is the stable tie-breaker. Keep one duration and one ID.
+      kind='edit';
+      source='pc';
     } else if (base && (equal(a, base) || equal(b, base))) {
       source = equal(a, base) ? 'phone' : 'pc';
       kind = ['date', 'time', 'subject', 'folder', 'deckId'].some((k) => a[k] !== b[k]) ? 'move' : 'edit';

@@ -1,9 +1,9 @@
-import {ReviewSurface,SyncStatus} from '../companion/Review';
+import {ReviewSurface} from '../companion/Review';
 import { watchWorkspace } from './desktopExchange';
 import { lastSyncLabel } from '../components/shell/statusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { QrCode, Smartphone } from 'lucide-react';
+import { PairingPanel } from './PairingPanel';
 import { useApp } from '../context/AppContext';
 import type { StudySession } from '../types/studyflow';
 import { readCompanionStudyStatus, type CompanionEvent } from './client';
@@ -37,9 +37,9 @@ function calendarEvents(sessions: StudySession[]): CompanionEvent[] {
 export function PublishCompanionCalendar() {
   const { sessions, subjects, focusClock, preferences, applyPhoneFocusAction, confirmCompanionSnapshot,
     canCommitPhoneFocusSwitch, phoneFocusSwitchAuthority, commitPhoneFocusSwitch, companionSwitchReceipts } = useApp();
-  const {companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
-  const host=useRef({snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
-  host.current={snapshot:companionWorkspace,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
+  const {applySharedFocus,companionWorkspace,commitCompanionRecords,companionRevision}=useApp();
+  const host=useRef({snapshot:companionWorkspace,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot});
+  host.current={snapshot:companionWorkspace,applySharedFocus,commit:commitCompanionRecords,get revision(){return companionRevision()},save:confirmCompanionSnapshot};
   useEffect(()=>{
     if(!isTauri())return;
     return watchWorkspace(()=>host.current);
@@ -190,150 +190,9 @@ export function DesktopPairing() {
     }
   }
 
-  return (
-    <section className="space-y-5">
-      <div>
-        <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)]">
-          Mobile Companion
-        </h2>
-        <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
-          Pair on your local network. Android first imports the Windows workspace without changing it. After that, non-conflicting edits sync both ways; conflicts and removals wait for review. Preferences, credentials, chats and running timers stay on each device.
-        </p>
-      </div>
-
-      {link?.workspace && <SyncStatus/>}
-      {link?.phone && focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
-        <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
-      {link?.candidate && <div role="status">Allow this phone to connect. The first workspace import only changes Android. Check {link.candidate.name} shows {link.candidate.code}. <button disabled={busy} onClick={()=>void run('approve')}>Confirm matching phone</button> <button disabled={busy} onClick={()=>void run('reject')}>Reject</button></div>}
-      {link?.pc && (
-        <div
-          className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <span className="text-[var(--text-secondary)]">
-            This PC: <strong className="font-semibold text-[var(--text-primary)]">{link.pc}</strong>
-          </span>
-          {link.phone && (
-            <span className="font-mono-num tabular-nums text-[11.5px] text-[var(--text-muted)]">
-              {lastSyncLabel(link.lastSync)}
-            </span>
-          )}
-        </div>
-      )}
-
-      {link?.phone ? (
-        <div className="space-y-3 text-[13px]">
-          <p className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-            <Smartphone size={16} style={{ color: 'var(--accent)' }} />
-            <span>{link.phone} {link.workspace && (link.online?'· Connected via LAN':'· Offline')}</span>
-          </p>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!link.workspace && <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run('invite')}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors disabled:opacity-55"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              Reconnect phone
-            </button>}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run('disconnect')}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-55"
-              style={{ border: '1px solid rgba(225, 29, 72, 0.35)' }}
-            >
-              Unpair
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3 text-[13px]">
-          <p className="text-[var(--text-secondary)]">
-            Connect both devices to the same Wi-Fi network or hotspot, then scan the pairing code.
-          </p>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run('invite')}
-              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[12.5px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-55"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <QrCode size={15} />
-              {qr ? 'Show new code' : 'Pair phone'}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run('test')}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors disabled:opacity-55"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              Test connection
-            </button>
-          </div>
-        </div>
-      )}
-
-      {link?.phone && (
-        <div className="pt-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run('test')}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors disabled:opacity-55"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            Test connection
-          </button>
-        </div>
-      )}
-
-      {qr && (
-        <div
-          className="rounded-xl p-4 space-y-2.5 inline-block"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <img
-            src={qr.qr}
-            alt="StudyFlow phone pairing QR code"
-            className="size-56 max-w-full rounded-lg bg-white p-2 [image-rendering:pixelated]"
-          />
-          <p className="text-[12px] text-[var(--text-secondary)] max-w-xs">
-            On your phone, tap Scan QR code. This code expires in two minutes.
-          </p>
-        </div>
-      )}
-
-      {status && (
-        <p
-          role="status"
-          className="rounded-lg px-3 py-2 text-[12px] text-[var(--text-secondary)] font-mono-num"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          {status}
-        </p>
-      )}
-    </section>
-  );
+  return <PairingPanel link={link} qr={qr} last={lastSyncLabel(link?.lastSync??null)}
+    busy={busy} status={status} run={run}>
+    {focusHistory.filter(l=>l.handoff?.to==='windows').map(l=>
+      <button key={l.id} onClick={()=>takePhoneHandoff(l.id)}>Continue from Android · {l.taskTitle} · {Math.ceil(l.handoff!.remainingMs/1000)}s</button>)}
+  </PairingPanel>;
 }

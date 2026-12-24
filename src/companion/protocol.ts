@@ -13,15 +13,15 @@ export type Row = { id: string; key: string; kind: 'add'|'edit'|'move'|'delete'|
   pc: object|null; phone: object|null; options: Choice[]; source?: Choice; reason?: string };
 export type Plan = { id:string; pcRev:number; phoneRev:number; initial?:boolean;
   pcImport?:{digest:string;counts:Record<string,number>;existingMissingLinks?:number}; rows:Row[] };
-type Header = { v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
+type Header = { focus?: import('./liveFocus').FocusMessage; v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
 export type Request = Header & { pc:string|null; session:string|null } & (
   {action:'hello'; capabilities:string[]; receipt?:string; history?:true} |
   {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]} |
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
-export type Result = {action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
+export type Result = {focus?: import('./liveFocus').FocusMessage} & ({action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
   {action:'prepare'; tx:string; raw:string; reviewed:boolean; planId:string; choices:Choices; reconnectSafe?:true; pcImport?:true} |
-  {action:'commit'; tx:string; raw:string} | {action:'error'; error:string};
+  {action:'commit'; tx:string; raw:string} | {action:'error'; error:string});
 export type Reply = Header & { pc:string; session:string; pcRev:number; capabilities:string[] } & Result;
 
 function id(x:unknown): x is string {

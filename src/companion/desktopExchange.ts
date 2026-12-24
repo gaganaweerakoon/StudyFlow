@@ -1,3 +1,5 @@
+import { chooseFocus, desktopFocus, focusMessage, type Command, type FocusMessage } from './liveFocus';
+import { setPairedFocus } from './pairedFocus';
 import { assetIds, compactAssets, expandAssets } from './assets';
 import { Coordinator, type Journal, type Boundary } from './coordinator';
 import { canonical, index } from './reconciliation';
@@ -16,6 +18,7 @@ interface Incoming {
 }
 interface Host {
   snapshot: WorkspaceSnapshot;
+  applySharedFocus?: (command:Command|null)=>void;
   revision?: number;
   commit?: (w: WorkspaceSnapshot, update: object, valid: () => void) => Promise<void>;
   apply?: (w: WorkspaceSnapshot) => void;
@@ -23,15 +26,13 @@ interface Host {
 }
 // Reward and achievement effects can publish a new snapshot during the SQLite write.
 // Retry the durability check only. Never replay the merge or accept changed records.
-export async function durableRecords(host: () => Host, expected?: string) {
+async function afterSave<T>(host: () => Host, read: (current:Host)=>Promise<T>) {
   for (let attempt = 0; ; attempt++) {
     const current = host();
     try {
       await current.save();
-      const raw = await encodeRecords(toPhone(current.snapshot));
-      if (expected !== undefined && raw !== expected)
-        throw Error('Windows save changed. Checking both copies.');
-      if (host().snapshot === current.snapshot) return { source: current, raw };
+      const value = await read(current);
+      if (host().snapshot === current.snapshot) return value;
     } catch (error) {
       if (!(error instanceof Error) || !error.message.startsWith('Workspace changed or is still saving.'))
         throw error;
@@ -39,6 +40,15 @@ export async function durableRecords(host: () => Host, expected?: string) {
     if (attempt >= 8) throw Error('Workspace is still saving. Retry after it is saved.');
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
+}
+
+export function durableRecords(host: () => Host, expected?: string) {
+  return afterSave(host, async source => {
+    const raw = await encodeRecords(toPhone(source.snapshot));
+    if (expected !== undefined && raw !== expected)
+      throw Error('Windows save changed. Checking both copies.');
+    return { source, raw };
+  });
 }
 
 const native = <T>(action: string, events?: object) => invoke<T>('local_companion', { action, events });
@@ -162,6 +172,19 @@ function boundary(
       const source = host();
       if (!source.commit) throw Error('Durable Windows storage unavailable.');
       const next = await fromPhone(source.snapshot, decodeRecords(content));
+      // Publish the imported completion and its reward in the same exact
+      // SQLite write. An ack retry or a second finish must not mint more XP.
+      const timer=next.focusClock?.timer;
+      if(timer){
+        const known=new Set([...source.snapshot.focusHistory.map(row=>row.id), ...timer.completedRunIds??[]]);
+        const credits=next.focusHistory.filter(row=>/^(shared-|run-)/.test(row.id) &&
+          !known.has(row.id) && row.durationMinutes>0 && !row.handoff);
+        if(credits.length){
+          next.xpPoints=(next.xpPoints??0)+credits.length*60;
+          next.focusClock={...next.focusClock!,timer:{...timer,
+            completedRunIds:[...timer.completedRunIds??[],...credits.map(row=>row.id)].slice(-64)}};
+        }
+      }
       const actual = index(await encodeRecords(toPhone(next)));
       if (canonical(actual) !== canonical(index(content)))
         throw Error('Unsupported conversion. Both copies retained.');
@@ -170,6 +193,27 @@ function boundary(
       await source.commit(next, update, assertActive);
     },
   };
+}
+
+// Only an established authenticated peer may control the focus clock.
+// Completed runs are terminal even when the final acknowledgement was lost.
+async function exchangeFocus(host:()=>Host, phone:FocusMessage):Promise<FocusMessage|undefined>{
+  const current=host();
+  const timer=current.snapshot.focusClock?.timer;
+  if(!timer || !current.applySharedFocus || timer.completionModalOpen)return;
+  const pc=desktopFocus(timer);
+  const closed=new Set(phone.closed);
+  if(timer.discardedRun)closed.add(timer.discardedRun);
+  if(phone.active && (timer.completedRunIds?.includes(phone.active.id) ||
+     current.snapshot.focusHistory.some(row=>row.id===phone.active?.id)))closed.add(phone.active.id);
+  const active=chooseFocus(pc,phone.active,closed);
+  if(active!==pc){
+    current.applySharedFocus(active);
+    // Timer ticks may publish a newer snapshot while SQLite is saving.
+    // Retry only the durability check, without reapplying the phone command.
+    await afterSave(host, async () => undefined);
+  }
+  return {active,closed:phone.active&&closed.has(phone.active.id)?[phone.active.id]:[]};
 }
 
 export async function serveWorkspace(host: () => Host) {
@@ -181,6 +225,7 @@ export async function serveWorkspace(host: () => Host) {
     const link = await native<Incoming | null>('receive');
     if (epoch !== stamp) return;
     if (!link || (active && link.peer !== active.peer)) {
+      if(!link)setPairedFocus(false);
       if (active) interrupt('revoked');
       return;
     }
@@ -234,6 +279,18 @@ export async function serveWorkspace(host: () => Host) {
           localFiles = '';
         }
         let result = await owner.handle(current, io);
+        if((current.action==='hello'||current.action==='poll') &&
+           current.baseline && current.baseline===owner.journal.state.baseline &&
+           (result.action==='live'||result.action==='snapshot'||result.action==='pending')){
+          const {focus}=current;
+          if(focus){
+            io.assertActive();
+            const message=focusMessage.parse(focus);
+            setPairedFocus(true);
+            const response=await exchangeFocus(host,message);
+            if(response)result={...result,focus:response};
+          }else if(current.action==='hello')setPairedFocus(false);
+        }
         if (result.action === 'snapshot') {
           const { raw } = await durableRecords(host);
           const assets = await assetIds(raw);

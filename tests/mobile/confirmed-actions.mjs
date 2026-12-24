@@ -73,23 +73,19 @@ try {
   assert.equal(taken.timer.mode,'paused');
   assert.equal(taken.logs[0].handoff, undefined);
   await click('Resume');
-  const send = page.getByRole('button',{name:/Finish here and hand off/});
-  await page.waitForFunction(() => [...document.querySelectorAll('button')]
-    .some(b => b.textContent.includes('Finish here and hand off') && !b.disabled));
+  const send = page.getByRole('button',{name:'Complete', exact:true});
   await full(true);
-  page.once('dialog', d => d.accept());
   await send.click();
   await page.getByText(/Change not applied/).waitFor();
   assert.equal((await state()).timer.mode, 'focus');
   await full(false);
-  page.once('dialog', d => d.accept());
   await send.click();
   await page.getByRole('button',{name:'Start focus',exact:true}).waitFor();
   await page.reload();
   const sent = await state();
   assert.equal(sent.timer, null);
   assert.equal(sent.logs.length, 2);
-  assert.equal(sent.logs[0].handoff.to,'windows');
+  assert.equal(sent.logs[0].handoff, undefined);
   assert.deepEqual(sent.lanClaims,['incoming']);
   await click('More');
   await click('Settings');
@@ -102,5 +98,5 @@ try {
   await page.getByText(/Reset cancelled/).waitFor();
   assert.equal((await state()).tasks.length, 1);
   assert.equal(await page.getByText(/Removed the selected records/).count(), 0);
-  console.log('Confirmed setup, timer claims and handoff, failed reset, saved-event gating and restart.');
+  console.log('Confirmed setup, timer claims and completion, failed reset, saved-event gating and restart.');
 } finally { await browser.close(); }
