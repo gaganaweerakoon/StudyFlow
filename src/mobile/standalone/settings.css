@@ -115,6 +115,10 @@
   align-items: center;
   gap: 9px;
 }
+.phone .ws .st-page h2.st-heading {
+  font-size: .94em;
+  letter-spacing: -.015em;
+}
 .st-heading > svg,
 .phone main .st-page summary > svg {
   color: var(--ink);
@@ -140,12 +144,13 @@
   padding-top: 6px;
 }
 .phone .ws .st-page label:not(.row) {
-  font-size: 0.86em;
+  font-size: var(--field-label);
+  font-weight: 600;
   color: var(--text-secondary);
 }
 .phone .ws .st-page :is(input:not([type='checkbox']), textarea, button.sf-picker) {
   background: var(--bg-surface-subtle);
-  font-size: max(1em, 15px);
+  font-size: var(--field-value);
   color: var(--text-primary);
   border: 1px solid var(--edge);
   font-weight: 500;
@@ -157,6 +162,7 @@
   align-items: center;
   gap: 14px;
   min-height: 42px;
+  font-size: var(--field-value);
   color: var(--text-primary);
   font-weight: 550;
   cursor: pointer;
@@ -481,3 +487,81 @@
   width: 20px;
   height: 20px;
 }
+
+/* Field focus stays visible without a heavy inset stroke. */
+.phone:not([data-contrast=true]) .ws .st-page
+  :is(input:not([type=checkbox]), textarea, button.sf-picker):is(:focus-visible, [data-state=open]) {
+  border-color: var(--primary);
+  outline: 2px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  outline-offset: 0;
+  background: var(--bg-surface);
+}
+.phone .ws .st-page :is(input, textarea)::placeholder {
+  font: inherit;
+  color: var(--text-muted);
+  opacity: 1;
+}
+.phone .ws .st-page .st-usage {
+  margin-block: 12px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.phone .ws .st-page .st-usage h3 {
+  font-size: var(--field-label);
+  font-weight: 620;
+  color: var(--text-secondary);
+  letter-spacing: 0;
+}
+.st-usage-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 7px 0;
+  background: var(--tint);
+  border-radius: 11px;
+  padding-block: 12px;
+}
+.st-usage-totals div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  text-align: center;
+  padding-inline: 4px;
+  gap: 3px;
+}
+.st-usage-totals div + div {
+  border-inline-start: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.st-usage dt {
+  color: var(--text-secondary);
+  font-size: var(--field-label);
+  font-weight: 500;
+}
+.st-usage-totals dd {
+  font-size: 1.09em;
+  font-weight: 720;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.st-usage-rows div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 8px 1px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.st-usage-rows dd {
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: var(--field-label);
+  font-weight: 620;
+}
+.phone main .ws .st-page .st-usage details > summary {
+  font-size: var(--field-value);
+  font-weight: 620;
+  color: var(--ink);
+}
+.phone main .ws .st-page .st-usage details {
+  margin-top: 2px;
+}
+.st-usage small { display: block; }

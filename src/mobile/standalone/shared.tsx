@@ -355,7 +355,7 @@ export function Checklist({
 export function putCheck(rows: Check[], r: Check) {
   return rows.map((v) => (v.id === r.id ? { ...v, done: !v.done } : v));
 }
-export function Search({ value, set }: { value: string; set: (value: string) => void }) {
+export function Search({ value, set, label = 'Search' }: { label?: string; value: string; set: (value: string) => void }) {
   return (
     <label className="ws-search">
       <Lens size={17} />
@@ -363,8 +363,8 @@ export function Search({ value, set }: { value: string; set: (value: string) => 
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.preventDefault();
         }}
-        aria-label="Search"
-        placeholder="Search"
+        aria-label={label}
+        placeholder={label}
         type="search"
         value={value}
         onChange={(e) => set(e.target.value)}

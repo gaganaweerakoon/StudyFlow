@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { useId, useState, type CSSProperties } from 'react';
 import {
   Award,
@@ -31,14 +32,14 @@ function elapsed(ms: number) {
   return Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + (minutes % 60) + 'm' : '');
 }
 
-function periodLabel(start: string, end: string) {
+function periodLabel(start: string, end: string, locale: string) {
   const format = (day: string) =>
-    dateAt(day).toLocaleDateString('en', { month: 'short', day: 'numeric' });
+    dateAt(day).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
   if (start === end) return format(end) + ', ' + end.slice(0, 4);
   return (
     format(start) +
     ' – ' +
-    (start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(-2)) : format(end))
+    format(end)
   );
 }
 
@@ -101,6 +102,7 @@ function Outlook() {
 }
 
 function Summary({ stats: s }: { stats: Stats }) {
+  const locale = useDateLocale();
   const days = s.days;
   const delta = s.total - s.previous;
   const Trend = delta > 0 ? TrendingUp : TrendingDown;
@@ -119,7 +121,7 @@ function Summary({ stats: s }: { stats: Stats }) {
               <CalendarDays size={15} />
               {s.sessions
                 ? 'Since ' +
-                  dateAt(s.start).toLocaleDateString('en', {
+                  dateAt(s.start).toLocaleDateString(locale, {
                     month: 'short',
                     day: 'numeric',
                     year: 'numeric',
@@ -171,6 +173,7 @@ function Daily({
   latest?: string;
   jump: (day: string) => void;
 }) {
+  const locale = useDateLocale();
   const { data, go } = usePhone();
   const [picked, pick] = useState('');
   const days = s.bars.length;
@@ -200,7 +203,7 @@ function Daily({
           <p>No sessions in this period.</p>
           {latest ? (
             <Button variant="ghost" onClick={() => jump(latest)}>
-              View latest session · {pretty(latest)}
+              View latest session · {pretty(latest, locale)}
             </Button>
           ) : (
             <Button className="sf-solid" onClick={() => go('Focus')}>
@@ -222,7 +225,7 @@ function Daily({
                   <button
                     type="button"
                     key={bar.date}
-                    aria-label={pretty(bar.date) + ', ' + elapsed(bar.ms)}
+                    aria-label={pretty(bar.date, locale) + ', ' + elapsed(bar.ms)}
                     aria-pressed={bar === selected}
                     onClick={() => {
                       pick(bar.date);
@@ -246,12 +249,12 @@ function Daily({
                         style={{ left: ((i + 0.5) * 100) / visible.length + '%' }}
                       >
                         {s.allTime
-                          ? dateAt(bar.date).toLocaleDateString('en', {
+                          ? dateAt(bar.date).toLocaleDateString(locale, {
                               month: 'short',
                               day: 'numeric',
                             })
                           : days === 7
-                            ? dateAt(bar.date).toLocaleDateString('en', { weekday: 'short' })
+                            ? dateAt(bar.date).toLocaleDateString(locale, { weekday: 'short' })
                             : Number(bar.date.slice(-2))}
                       </small>
                     ),
@@ -279,12 +282,12 @@ function Daily({
               <span>
                 {selected === s.peak && days > 1 && s.total > 0 && <b>Peak</b>}
                 {s.allTime
-                  ? dateAt(selected.date).toLocaleDateString('en', {
+                  ? dateAt(selected.date).toLocaleDateString(locale, {
                       month: 'short',
                       day: 'numeric',
                       year: 'numeric',
                     })
-                  : pretty(selected.date)}
+                  : pretty(selected.date, locale)}
               </span>
               <strong>{elapsed(selected.ms)}</strong>
               <ChevronDown />
@@ -369,6 +372,7 @@ function Subjects({ stats: s, choose }: { stats: Stats; choose: (id: string) => 
 }
 
 function Results({ stats: s }: { stats: Stats }) {
+  const locale = useDateLocale();
   const [open, toggle] = useState(false);
   return (
     <Card className="an-section">
@@ -385,7 +389,7 @@ function Results({ stats: s }: { stats: Stats }) {
               <span>
                 {r.title}
                 <small>
-                  {r.kind} · {pretty(r.date)}
+                  {r.kind} · {pretty(r.date, locale)}
                 </small>
               </span>
               <strong>{r.score}</strong>
@@ -398,6 +402,7 @@ function Results({ stats: s }: { stats: Stats }) {
 }
 
 export function Analytics() {
+  const locale = useDateLocale();
   const { data, go } = usePhone();
   const [anchor, set] = useState('');
   const [days, span] = useState<number | 'all'>(7);
@@ -430,7 +435,7 @@ export function Analytics() {
             </button>
             <label>
               <CalendarDays />
-              {periodLabel(stats.start, end)}
+              {periodLabel(stats.start, end, locale)}
               <input
                 aria-label="Through"
                 type="date"

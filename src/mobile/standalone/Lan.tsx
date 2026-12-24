@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { Heading, useSettingsConfirm } from './SettingsUI';
 import { MonitorSmartphone, QrCode, Wifi, Smartphone, Monitor, ShieldCheck } from 'lucide-react';
 import { usePhone } from './shared';
@@ -40,6 +41,7 @@ export function native(action:string,fields:object={},signal?:AbortSignal):Promi
 }
 
 export function Lan(){
+  const locale = useDateLocale();
   const [ask,confirmation]=useSettingsConfirm();
   const [device,set]=useState<Reply>();
   const [message,report]=useState('');
@@ -128,7 +130,7 @@ export function Lan(){
       <strong><MonitorSmartphone/>{device.pc}</strong>
       {device.confirm && <p>Waiting for Windows to allow this phone.</p>}
       {!device.confirm && <>
-        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString():'Never'}</small>
+        <small>Last study sync · {data.lan?.at?new Date(data.lan.at).toLocaleString(locale):'Never'}</small>
         <p role="status">{exchange.status}</p>
         <button disabled={exchange.busy||data.lan?.paused} onClick={exchange.sync}>Check for changes</button>
         {device.pin&&device.pairId&&<button onClick={()=>{

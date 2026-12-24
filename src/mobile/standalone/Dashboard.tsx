@@ -1,3 +1,5 @@
+import { useDateLocale } from './dateLocale';
+import { profileNames } from './model';
 import { isPlannerBlock, isStudyBlock } from './model';
 import { useMemo, useState } from 'react';
 import {
@@ -40,6 +42,7 @@ const tools = [
   ['Goals', Target, 'Goals', '#c56330'],
 ] as const;
 export function Today() {
+  const locale = useDateLocale();
   const { data, go, start, now, selectDate } = usePhone();
   const day = today();
   const [chosen, pick] = useState('');
@@ -71,6 +74,7 @@ export function Today() {
     ) ||
     study.find((t) => t.date === day) ||
     study.find((t) => t.date > day);
+  const firstName = profileNames(data.preferences).firstName.trim();
   const timer = data.timer;
   const minutes = data.preferences?.quickMinutes ?? 25;
   const logs = data.logs.filter((l) => l.date === day);
@@ -91,10 +95,10 @@ export function Today() {
     <div className="sf">
       <div className="sf-heading">
         <div>
-          <h1>{data.preferences?.name?.trim() ? 'Welcome, ' + data.preferences.name.trim() : 'Welcome'}</h1>
+          <h1>{firstName ? 'Welcome, ' + firstName : 'Welcome'}</h1>
           <div className="sf-date">
             {dateAt(day).toLocaleDateString(
-              data.preferences?.language === 'English (UK)' ? 'en-GB' : 'en-US',
+              locale,
               { weekday: 'long', month: 'long', day: 'numeric' },
             )}
           </div>
@@ -121,7 +125,7 @@ export function Today() {
               ? timeLabel(Math.round(timer.target / 60000))
               : top
                 ? [
-                    top.date !== day ? pretty(top.date) : subject(top)?.title,
+                    top.date !== day ? pretty(top.date, locale) : subject(top)?.title,
                     top.time,
                     timeLabel(top.minutes),
                   ]
@@ -213,12 +217,12 @@ export function Today() {
               return (
                 <button
                   key={d}
-                  aria-label={pretty(d)}
+                  aria-label={pretty(d, locale)}
                   aria-pressed={d === date}
                   aria-current={d === day ? 'date' : undefined}
                   onClick={() => pick(d)}
                 >
-                  {v.toLocaleDateString('en', { weekday: 'short' })}
+                  {v.toLocaleDateString(locale, { weekday: 'short' })}
                   <b>{v.getDate()}</b>
                 </button>
               );
@@ -233,7 +237,7 @@ export function Today() {
           </div>
           {date !== day && (
             <div className="sf-line">
-              <b>{pretty(date)}</b>
+              <b>{pretty(date, locale)}</b>
               <Button
                 variant="ghost"
                 className="sf-link"
@@ -247,7 +251,7 @@ export function Today() {
           {list.map((t) => <TaskItem key={t.id} task={t} />)}
           {!list.length && (
             <div className="sf-empty">
-              No study blocks for {date === day ? 'today' : pretty(date)}.
+              No study blocks for {date === day ? 'today' : pretty(date, locale)}.
             </div>
           )}
           </div>

@@ -22,11 +22,13 @@ export function TaskEditor() {
         time: entry.parent ? '09:00' : '',
       },
   );
+  const [initial] = useState(t);
   const [days, interval] = useState(0),
     [count, times] = useState(4);
   const patch = (v: Partial<Task>) => set({ ...t, ...v });
   return (
     <Editor
+      changed={days !== 0 || JSON.stringify(initial) !== JSON.stringify(t)}
       label={isPlannerBlock(t) ? 'Save block' : 'Save task'}
       submit={() =>
         save({ tasks: old ? put(data.tasks, t) : [...repeat(t, days ? count : 1, days), ...data.tasks] })

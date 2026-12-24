@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { Flag, Play } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
@@ -15,12 +16,13 @@ export function TaskItem({
   task: Task;
   mode?: 'schedule' | 'overdue' | 'list' | 'today';
 }) {
+  const locale = useDateLocale();
   const { data, save, go, start } = usePhone();
   const s = data.subjects.find((subject) => subject.id === t.subject);
   const inList = mode === 'list' || mode === 'today';
   const date =
     mode === 'list' && t.date
-      ? dateAt(t.date).toLocaleDateString(undefined, {
+      ? dateAt(t.date).toLocaleDateString(locale, {
           month: 'short',
           day: 'numeric',
           ...(t.date.slice(0, 4) !== today().slice(0, 4)
@@ -30,7 +32,7 @@ export function TaskItem({
       : '';
   const when =
     mode === 'overdue'
-      ? pretty(t.date)
+      ? pretty(t.date, locale)
       : [date, t.time].filter(Boolean).join(' · ') || 'Any time';
   return (
     <div className="sf-task" data-done={t.done}>
@@ -66,7 +68,8 @@ export function TaskItem({
         <Button
           variant="ghost"
           className="sf-play"
-          aria-label={'Focus on ' + t.title}
+          title={data.timer ? 'Return to session · ' + data.timer.title : undefined}
+          aria-label={data.timer ? 'Return to session · ' + data.timer.title : 'Focus on ' + t.title}
           onClick={() => start(t)}
         >
           <Play />

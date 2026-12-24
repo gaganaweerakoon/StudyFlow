@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -106,6 +107,7 @@ function Dial({
 }
 
 function Choices({ rows, blocks }: { rows: Task[]; blocks: boolean }) {
+  const locale = useDateLocale();
   const { data, start, go } = usePhone();
   const [limit, more] = useState(5);
   return (
@@ -125,7 +127,7 @@ function Choices({ rows, blocks }: { rows: Task[]; blocks: boolean }) {
               {row.title}
               <small>
                 {[
-                  row.date === today() ? 'Today' : pretty(row.date),
+                  row.date === today() ? 'Today' : pretty(row.date, locale),
                   row.time,
                   timeLabel(row.minutes),
                 ]
@@ -167,6 +169,7 @@ function Choices({ rows, blocks }: { rows: Task[]; blocks: boolean }) {
 }
 
 export function Focus() {
+  const locale = useDateLocale();
   const { data, save, commit, start, go, now } = usePhone();
   const [task, set] = useState(() => ({
     ...freshTask('Focus'),
@@ -207,7 +210,7 @@ export function Focus() {
         : rest
           ? 'Break'
           : 'Focusing';
-  const end = new Date(now + left).toLocaleTimeString(undefined, {
+  const end = new Date(now + left).toLocaleTimeString(locale, {
     hour: 'numeric',
     minute: '2-digit',
   });

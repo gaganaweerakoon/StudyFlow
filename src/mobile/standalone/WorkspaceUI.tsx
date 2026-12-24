@@ -1,3 +1,4 @@
+import { StudyArt, type StudyTool } from './StudyTools';
 import { type ReactNode } from 'react';
 import { Plus, X, ChevronRight, type LucideIcon } from 'lucide-react';
 import { Button } from '../../components/ui/button';
@@ -5,12 +6,14 @@ import { Card } from '../../components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 
 export function LibraryBar({
+  tool,
   label,
   count,
   add,
   open,
   expanded,
 }: {
+  tool: StudyTool;
   label: string;
   count: number;
   add: string;
@@ -18,7 +21,8 @@ export function LibraryBar({
   expanded?: boolean;
 }) {
   return (
-    <div className="ws-bar">
+    <div className="ws-bar study-bar" data-tool={tool}>
+      <StudyArt tool={tool} />
       <h2>
         {label} <span className="ws-count">{count}</span>
       </h2>

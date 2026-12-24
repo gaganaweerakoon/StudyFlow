@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { Heading, useSettingsConfirm } from './SettingsUI';
 import {
   Database,
@@ -21,6 +22,7 @@ export function Recovery({
   review: (d: Data | undefined, label: string) => void;
   report: (s: string) => void;
 }) {
+  const locale = useDateLocale();
   const { data, save, commit } = usePhone();
   const [ask, confirmation] = useSettingsConfirm();
   const prefs = data.preferences ?? defaults;
@@ -121,12 +123,12 @@ export function Recovery({
                     copies
                       .read(time)
                       .then(
-                        (copy) => review(copy, 'Local copy · ' + new Date(time).toLocaleString()),
+                        (copy) => review(copy, 'Local copy · ' + new Date(time).toLocaleString(locale)),
                         failed,
                       )
                   }
                 >
-                  {new Date(time).toLocaleString()}
+                  {new Date(time).toLocaleString(locale)}
                 </button>
               ))}
             </div>

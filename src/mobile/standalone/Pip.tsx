@@ -1,3 +1,5 @@
+import { useDateLocale } from './dateLocale';
+import { profileNames } from './model';
 import { isPlannerBlock } from './model';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -46,6 +48,7 @@ const quickCommands = [
 ] as const;
 
 function Reply({ text }: { text: string }) {
+  const locale = useDateLocale();
   const lines = text.split('\n');
   return (
     <div className="pip-answer">
@@ -59,14 +62,14 @@ function Reply({ text }: { text: string }) {
           <div className="pip-result" key={i}>
             <time dateTime={date}>
               {time ||
-                dateAt(date).toLocaleDateString(undefined, {
+                dateAt(date).toLocaleDateString(locale, {
                   month: 'short',
                   day: 'numeric',
                 })}
             </time>
             <span>
               {title}
-              {time && date !== today() && <small>{pretty(date)}</small>}
+              {time && date !== today() && <small>{pretty(date, locale)}</small>}
             </span>
           </div>
         );
@@ -76,6 +79,7 @@ function Reply({ text }: { text: string }) {
 }
 
 export function Pip() {
+  const locale = useDateLocale();
   const { data, entry, save, go, now } = usePhone();
   const [text, set] = useState('');
   const last = useRef<HTMLDivElement>(null);
@@ -209,9 +213,7 @@ export function Pip() {
   const due = data.cards.filter(
     (c) => !c.nextReviewDate || c.nextReviewDate <= today(),
   ).length;
-  const name = (data.preferences?.name?.trim() || 'there').split(
-    /\s+/,
-  )[0];
+  const name = profileNames(data.preferences).firstName.trim() || 'there';
   const input = useRef<HTMLTextAreaElement>(null);
   const recent = data.chats.find((c) => c.messages.length);
   return (
@@ -328,7 +330,7 @@ export function Pip() {
                   <div className="pip-proposal">
                     <h3>{m.proposal.title}</h3>
                     <p>
-                      {pretty(m.proposal.date)} · {m.proposal.minutes} min
+                      {pretty(m.proposal.date, locale)} · {m.proposal.minutes} min
                     </p>
                     {m.decision ? (
                       <small>

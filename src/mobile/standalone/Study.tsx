@@ -2,7 +2,7 @@ import { Progress } from '../../components/ui/progress';
 import { LibraryBar, LibraryRow } from './WorkspaceUI';
 import { Card as Panel } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
-import { Layers, FileCheck2, BookOpen, Plus, Pencil } from 'lucide-react';
+import { Layers, FileCheck2, BookOpen, Plus, Pencil, Check, CircleCheck, Lightbulb, Play, History, Eye, RotateCcw, ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { applyExactFlashcardReview } from '../../utils/flashcardReviewHistory';
 import { id, put, today, type Quiz } from './model';
@@ -21,30 +21,41 @@ export function Flashcards() {
   const deck = data.decks.find((d) => d.id === entry.id);
   const cards = data.cards.filter((c) => c.deckId === entry.id);
   const due = cards.filter((c) => !c.nextReviewDate || c.nextReviewDate <= today());
-  const active = due.find((c) => !seen.includes(c.id));
+  const remaining = due.filter((c) => !seen.includes(c.id));
+  const active = remaining[0];
+  const total = seen.length + remaining.length;
   const [title, name] = useState(''),
     [subject, choose] = useState('');
   if (entry.page === 'Review')
     return active ? (
       <Panel className="ws-review">
-        <small>
-          {deck?.title} · {seen.length} reviewed
-        </small>
-        <h2>{active.front}</h2>
+        <div className="ws-bar">
+          <strong>{deck?.title}</strong>
+          <span className="ws-count">Card {seen.length + 1} of {total}</span>
+        </div>
+        <Progress aria-label="Cards reviewed" value={100 * seen.length / total} />
+        <div className="study-face" aria-live="polite">
+          <small>Question</small>
+          <h2>{active.front}</h2>
+        </div>
         {active.hint && !show && (
-          <button onClick={() => peek(true)}>{hint ? active.hint : 'Show hint'}</button>
+          <button className="study-hint" onClick={() => peek(true)}><Lightbulb />{hint ? active.hint : 'Show hint'}</button>
         )}
         {!show ? (
           <button className="primary" onClick={() => reveal(true)}>
-            Show answer
+            <Eye /> Show answer
           </button>
         ) : (
           <>
-            <p className="answer">{active.back}</p>
-            <div className="grid2">
+            <div className="study-answer" aria-live="polite">
+              <small>Answer</small>
+              <p className="answer">{active.back}</p>
+            </div>
+            <div className="grid2 study-ratings" role="group" aria-label="Rate your recall">
               {(['again', 'hard', 'good', 'easy'] as const).map((r) => (
                 <button
                   key={r}
+                  data-rating={r}
                   onClick={() => {
                     const next = applyExactFlashcardReview(
                       { cards: data.cards, history: data.reviews },
@@ -61,7 +72,7 @@ export function Flashcards() {
                     }
                   }}
                 >
-                  {r[0].toUpperCase() + r.slice(1)}
+                  {r === 'again' && <RotateCcw />}{r[0].toUpperCase() + r.slice(1)}
                 </button>
               ))}
             </div>
@@ -69,18 +80,19 @@ export function Flashcards() {
         )}
       </Panel>
     ) : (
-      <Panel className="ws-review">
+      <Panel className="ws-review study-complete">
+        <span className="ws-icon"><CircleCheck /></span>
         <h2>Review complete</h2>
         <p>
           {seen.length} {seen.length === 1 ? 'card' : 'cards'} reviewed. {due.length} still due.
         </p>
-        <button onClick={back}>Return to deck</button>
+        <button onClick={back}><ArrowLeft /> Return to deck</button>
       </Panel>
     );
   if (deck)
     return (
       <>
-        <Panel>
+        <Panel className="study-detail">
           <h2>{deck.title}</h2>
           <SubjectName value={deck.subject} />
           <div className="row">
@@ -93,13 +105,14 @@ export function Flashcards() {
             </Button>
             {!!due.length && (
               <Button className="primary grow" onClick={() => go('Review', deck.id)}>
-                Review {due.length} due
+                <Play /> Review {due.length} due
               </Button>
             )}
           </div>
         </Panel>
-        <Search value={q} set={set} />
+        <Search label="Search cards" value={q} set={set} />
         <List
+          empty={q ? 'No matching cards.' : 'Add a card to start reviewing this deck.'}
           items={cards.filter((c) => (c.front + c.back).toLowerCase().includes(q.toLowerCase()))}
           render={(c) => (
             <LibraryRow
@@ -109,7 +122,7 @@ export function Flashcards() {
               onClick={() => go('Card', c.id, deck.id)}
             >
               <small>
-                {c.mastery} · Due {c.nextReviewDate || 'today'}
+                <span className="study-mastery">{c.mastery}</span> · Due {c.nextReviewDate || 'today'}
               </small>
             </LibraryRow>
           )}
@@ -133,34 +146,42 @@ export function Flashcards() {
   return (
     <>
       <LibraryBar
+        tool="Flashcards"
         label="Decks"
         count={data.decks.length}
         expanded={creating}
         add={creating ? 'Close' : 'New deck'}
-        open={() => create(!creating)}
+        open={() => {
+          if (creating && (title || subject) && !confirm('Discard this new deck?')) return;
+          name('');
+          choose('');
+          create(!creating);
+        }}
       />
       {creating && (
         <Panel>
-          <form
+          <form data-new-deck data-dirty={!!(title || subject)}
             onSubmit={(e) => {
               e.preventDefault();
-              const deck = { id: id(), title, subject };
+              if (!title.trim()) return;
+              const deck = { id: id(), title: title.trim(), subject };
               save({ decks: [deck, ...data.decks] });
               name('');
+              choose('');
               create(false);
               go('Deck', deck.id);
             }}
           >
             <label>
               Deck name
-              <input required value={title} onChange={(e) => name(e.target.value)} />
+              <input required pattern=".*\S.*" value={title} onChange={(e) => name(e.target.value)} />
             </label>
             <SubjectSelect value={subject} onChange={choose} />
             <button className="primary">Create deck</button>
           </form>
         </Panel>
       )}
-      {data.decks.length > 0 && <Search value={q} set={set} />}
+      {data.decks.length > 0 && <Search label="Search decks" value={q} set={set} />}
       <List
         items={data.decks.filter((d) => d.title.toLowerCase().includes(q.toLowerCase()))}
         empty={q ? 'No matching decks.' : 'Create your first deck to add cards.'}
@@ -175,8 +196,10 @@ export function Flashcards() {
               onClick={() => go('Deck', d.id)}
               aside={due > 0 ? <span className="ws-count">{due} due</span> : undefined}
             >
-              <small>{cardCount(rows.length)}</small>
-              <SubjectName value={d.subject} />
+              <span className="study-meta">
+                <small>{cardCount(rows.length)}</small>
+                <SubjectName value={d.subject} />
+              </span>
             </LibraryRow>
           );
         }}
@@ -208,8 +231,9 @@ export function Card() {
     >
       {(['front', 'back', 'hint'] as const).map((k) => (
         <label key={k}>
-          {k[0].toUpperCase() + k.slice(1)}
+          {k === 'hint' ? 'Hint (optional)' : k === 'front' ? 'Front' : 'Back'}
           <textarea
+            placeholder={k === 'front' ? 'Question or term' : k === 'back' ? 'Answer or definition' : 'A clue to help you recall the answer'}
             value={card[k] || ''}
             required={k !== 'hint'}
             onChange={(e) => set({ ...card, [k]: e.target.value })}
@@ -242,6 +266,7 @@ export function TestEditor() {
         save({
           quizzes: put(data.quizzes, {
             ...v,
+            title: v.title.trim(),
             questions: v.questions.map((q) => ({
               ...q,
               choices: q.choices.map((c) => c.trim()).filter(Boolean),
@@ -254,17 +279,17 @@ export function TestEditor() {
     >
       <label>
         Test name
-        <input required value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} />
+        <input required pattern=".*\S.*" value={v.title} onChange={(e) => set({ ...v, title: e.target.value })} />
       </label>
       <SubjectSelect value={v.subject} onChange={(subject) => set({ ...v, subject })} />
-      {v.answers.length > 0 && <p>Saving edits clears the answers in progress.</p>}
+      {v.answers.some(a => a.trim()) && <p>Saving edits clears the answers in progress.</p>}
       {v.questions.map((q, i) => {
         const edit = (patch: Partial<typeof q>) =>
           set({ ...v, questions: v.questions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
         return (
           <Panel className="ws-question" key={i}>
             <label>
-              Question {i + 1}
+              <span className="study-number">Question {i + 1}</span>
               <textarea required value={q.prompt} onChange={(e) => edit({ prompt: e.target.value })} />
             </label>
             <label>
@@ -299,7 +324,7 @@ export function TestEditor() {
         );
       })}
       <button type="button" onClick={() => set({ ...v, questions: [...v.questions, blank()] })}>
-        Add question
+        <Plus /> Add question
       </button>
     </Editor>
   );
@@ -313,6 +338,7 @@ export function Practice() {
     return (
       <>
         <LibraryBar
+          tool="Practice"
           label="Tests"
           count={data.quizzes.length}
           add="Create test"
@@ -323,14 +349,19 @@ export function Practice() {
           empty="Create a test with short answers or multiple choices."
           render={(v) => (
             <Panel className="ws-test" key={v.id}>
-              <h2>{v.title}</h2>
-              <SubjectName value={v.subject} />
-              <small>
-                {v.questions.length} {v.questions.length === 1 ? 'question' : 'questions'}
-              </small>
+              <div className="study-test-title">
+                <span className="ws-icon"><FileCheck2 /></span>
+                <div>
+                  <h2>{v.title}</h2>
+                  <div className="study-meta">
+                    <small>{v.questions.length} {v.questions.length === 1 ? 'question' : 'questions'}</small>
+                    <SubjectName value={v.subject} />
+                  </div>
+                </div>
+              </div>
               <div className="row">
                 <button className="primary grow" onClick={() => go('Take', v.id)}>
-                  {v.answers.length ? 'Resume' : 'Start test'}
+                  <Play /> {v.answers.some(a => a.trim()) ? 'Resume' : 'Start test'}
                 </button>
                 <Button onClick={() => go('Test', v.id)}>
                   <Pencil />
@@ -340,7 +371,7 @@ export function Practice() {
             </Panel>
           )}
         />
-        <h2>Past results</h2>
+        <h2 className="study-results"><History /> Past results</h2>
         <List
           items={data.attempts}
           empty="Completed tests will appear here."
@@ -365,7 +396,7 @@ export function Practice() {
   const answered = result ? result.score : quiz.answers.filter((v) => v.trim()).length;
   return (
     <>
-      <Panel>
+      <Panel className="study-detail">
         <h2>{quiz.title}</h2>
         <div className="ws-bar">
           <small>{result ? 'Correct answers' : 'Answered'}</small>
@@ -389,20 +420,20 @@ export function Practice() {
           });
         return (
           <Panel className="ws-question" key={i}>
-            <h3>
-              {i + 1}. {q.prompt}
-            </h3>
+            <span className="study-number">Question {i + 1}</span>
+            <h3>{q.prompt}</h3>
             {result ? (
               <>
                 <strong className="ws-verdict" data-correct={correct(answer, q.answer)}>
                   {correct(answer, q.answer) ? 'Correct' : 'Incorrect'} · {answer || 'Skipped'}
                 </strong>
-                <p>Answer · {q.answer}</p>
-                <small>{q.reason}</small>
+                <p>Correct answer · {q.answer}</p>
+                {q.reason && <small>{q.reason}</small>}
               </>
             ) : q.choices.length ? (
               [...new Set([...q.choices, q.answer])].sort().map((c) => (
-                <button key={c} aria-pressed={answer === c} onClick={() => change(c)}>
+                <button className="study-choice" key={c} aria-pressed={answer === c} onClick={() => change(c)}>
+                  <span aria-hidden="true">{answer === c && <Check />}</span>
                   {c}
                 </button>
               ))
@@ -431,7 +462,7 @@ export function Practice() {
             back();
           }}
         >
-          Submit test
+          <Check /> Submit test
         </button>
       )}
     </>

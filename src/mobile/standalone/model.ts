@@ -16,8 +16,8 @@ export function shift(date: string, n: number) {
   d.setDate(d.getDate() + n);
   return localDate(d);
 }
-export const pretty = (day: string) =>
-  !day ? "Undated" : dateAt(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+export const pretty = (day: string, locale = 'en-US') =>
+  !day ? "Undated" : dateAt(day).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 export const clock = (ms: number) => {
   const seconds = Math.floor(Math.abs(ms) / 1000);
   return (
@@ -118,8 +118,12 @@ const message = z.object({
   decision: z.enum(['applied', 'dismissed']).optional(),
 });
 export const fonts = ['DM Sans','Plus Jakarta Sans','Lora','JetBrains Mono','Roboto Mono','Source Code Pro'] as const;
+export function profileNames(profile?: {name: string; firstName?: string; lastName?: string}) {
+  const [first, ...rest] = (profile?.name ?? '').trim().split(/\s+/);
+  return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
+}
 const preferences=z.object({
-  quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(120).default(''),field:text.max(120).default(''),email:text.max(120).default(''),
+  quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
   accent:z.union([color,z.literal('')]).default(''), smart:z.boolean().default(false),

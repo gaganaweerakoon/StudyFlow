@@ -1,3 +1,4 @@
+import { profileNames } from './model';
 import { Card } from '../../components/ui/card';
 import { Picker } from './Picker';
 import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
@@ -101,6 +102,7 @@ export function Preferences({
   const [ask, confirmation] = useSettingsConfirm();
   const [message, notify] = useState('');
   const prefs = data.preferences ?? defaults;
+  const profile = { ...prefs, ...profileNames(prefs) };
   function change(patch: Partial<typeof prefs>) {
     save({ preferences: { ...prefs, ...patch } });
   }
@@ -133,15 +135,18 @@ export function Preferences({
       <>
         <Card>
           <Heading icon={UserRound}>Workspace profile</Heading>
-          {(['name', 'field', 'email'] as const).map((k, i) => (
+          {(['firstName', 'lastName', 'field', 'email'] as const).map((k, i) => (
             <label key={k}>
-              {['Display name', 'Field or program', 'Email'][i]}
+              {['First name', 'Last name', 'Field or program', 'Email'][i]}
               <input
-                type={i === 2 ? 'email' : 'text'}
-                placeholder={['Your name', 'What you study', 'Your email'][i]}
+                type={k === 'email' ? 'email' : 'text'}
+                placeholder={['Your first name', 'Your last name', 'What you study', 'Your email'][i]}
                 maxLength={120}
-                value={prefs[k]}
-                onChange={(e) => change({ [k]: e.target.value })}
+                value={profile[k]}
+                onChange={(e) => {
+                  const next = { ...profile, [k]: e.target.value };
+                  change({ ...next, name: [next.firstName.trim(), next.lastName.trim()].filter(Boolean).join(' ') });
+                }}
               />
             </label>
           ))}

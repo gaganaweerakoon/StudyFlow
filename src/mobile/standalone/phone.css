@@ -503,13 +503,7 @@ body:has(.phone),
   background: var(--tint);
 }
 .phone-nav-icon svg {
-  width: 20px;
-  height: 20px;
   stroke-width: 1.9;
-}
-.phone-navigation [data-route='Pip'] svg {
-  width: 24px;
-  height: 24px;
 }
 .phone-nav-icon i {
   position: absolute;
@@ -1168,10 +1162,9 @@ body:has(.phone),
 .phone[data-density=Compact] :is(section,.link,.stats) { padding:.72em }
 .phone[data-density=Compact] :is(button,input,select,textarea) { padding:.36em .6em }
 .phone[data-density=Compact] :is(label,small) { font-size:.92em; line-height:1.5 }
-.phone[data-density=Compact] label :is(input,select,textarea) { font-size:1.08em }
+.phone[data-density=Compact] label :is(input,select,textarea) { font-size:var(--field-value) }
 .phone[data-density=Compact] nav.phone-navigation { padding:1px 4px max(env(safe-area-inset-bottom),2px) }
 .phone[data-density=Compact] .phone-navigation button { min-height:48px; padding:1px 0; gap:1px; font-size:.86em }
-.phone[data-density=Compact] button svg.lucide { width:18px; height:18px }
 .phone[data-density=Compact] .phone-nav-icon { height:22px; width:36px }
 .phone [data-page=Settings] input[type=checkbox] { flex:none; width:48px; appearance:auto; accent-color:var(--primary) }
 /* Keep the compact history icon independent of full-width disclosures. */
@@ -1283,7 +1276,7 @@ body:has(.phone),
   margin: 0;
   min-width: 0;
   border: 0;
-  font-size: max(16px, 1em);
+  font-size: var(--field-value);
 }
 .phone .phone-search header button {
   border-radius: 50%;
@@ -1453,4 +1446,27 @@ body:has(.phone),
 }
 .phone .phone-accent-custom label {
   font-size: .85em;
+}
+
+/* A standalone glyph keeps its size even when its caption sits below it.
+   Include the custom Pip mark without resizing illustrations. */
+:is(.phone, #intro) svg.lucide,
+.phone :is(.phone-nav-icon, .phone-banner-tile) > svg {
+  box-sizing: content-box;
+  font-size: inherit;
+  width: 18px !important;
+  height: 18px !important;
+  flex-shrink: 0;
+}
+
+/* Only glyphs in a line of text follow that line's type size. */
+:is(.phone, #intro) :is(
+  h1, h2, h3, h4, summary, p, small, strong, legend,
+  button:not([aria-label], [title], [role=checkbox], .sf-icon, .ws-find),
+  .task-create, .sf-picker, .sf-edit span, .sf-kicker, .sf-metrics span,
+  .exam-details label > span, .exam-info span, .st-hero > span,
+  .ws-when, .lc-date, .sub-meta, .an-diff
+) > svg.lucide {
+  width: 1em !important;
+  height: 1em !important;
 }

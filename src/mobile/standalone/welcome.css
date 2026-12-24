@@ -181,12 +181,13 @@
   text-align: start;
 }
 #intro label {
+  font-size: .75rem;
   display: grid;
   gap: 6px;
   font-weight: 600;
 }
 #intro :is(input, select) {
-  font-size: 16px;
+  font-size: .8125rem;
   font-weight: 400;
 }
 #intro .caption {

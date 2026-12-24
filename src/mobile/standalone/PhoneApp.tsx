@@ -1,3 +1,4 @@
+import { DateLocale } from './dateLocale';
 import { DEFAULT_ACCENT, normalizeAccentHex } from '../../data/appearancePalette';
 import { watchClock } from './clock';
 import { Welcome } from './Welcome';
@@ -37,8 +38,8 @@ import './analytics.css';
 import './achievements.css';
 import './record.css';
 import './settings.css';
+import './study.css';
 import { sections } from './SettingsUI';
-import {Annotations} from './Annotations'
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
 const PhoneNavigation = memo(Navigation);
@@ -79,6 +80,7 @@ const screens = {
   Pip,
   Chat: Pip,
 };
+const studyPages: Route[] = ['Study', 'Notes', 'Note', 'Read', 'Flashcards', 'Deck', 'Card', 'Review', 'Practice', 'Test', 'Take', 'Result', 'Lab'];
 const customLayouts:Route[]=['Today','Plan','Tasks','Task','Exams','Exam','Record','Analytics','Focus','Pip','Chat'];
 const resumable:Route[]=['Today','Tasks','Plan','Goals','Subjects','Exams','Focus','History','Analytics','Achievements','Study','Settings','Notes','Flashcards','Practice','Pip'];
 const editors = ['Task', 'Goal', 'Subject', 'Exam', 'Record', 'Note', 'Test', 'Card'];
@@ -250,7 +252,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     set(committed);
     setDurable(committed);
   });
+  const [conversation, resetConversation] = useState(0);
+  const pages = useRef(stack);
+  pages.current = stack;
   const go = useCallback((page: Route, id?: string, parent?: string) => {
+    const target = pages.current.findIndex(v => v.page === page && v.id === id);
+    const form = pages.current.findIndex(v => v.page === 'Flashcards');
+    if (target >= 0 && target < form && document.querySelector('[data-new-deck][data-dirty="true"]')
+      && !confirm('Discard this new deck?')) return;
     nav((prev) => {
       const i = prev.findIndex((v) => v.page === page && v.id === id);
       return i >= 0 ? prev.slice(0, i + 1) : [...prev, { page, id, parent }];
@@ -384,7 +393,10 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }, [durable.timer, durable.tasks, durable.theme]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
-    if (!latest.current.timer) {
+    const current = latest.current.timer;
+    if (current && (custom || current.task !== t.id) &&
+        !confirm('A session for “' + current.title + '” is active. Return to it? “' + t.title + '” will not start.')) return;
+    if (!current) {
       save({
         timer: {
           id: id(),
@@ -403,6 +415,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     go('Focus');
   }, [save, go]);
   return (
+    <DateLocale.Provider value={prefs.language === 'English (UK)' ? 'en-GB' : 'en-US'}>
     <div
       className="phone"
       inert={replacing.current}
@@ -411,6 +424,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       data-density={prefs.density} data-motion={prefs.motion} data-contrast={prefs.contrast} data-corners={prefs.corners}
       style={{ fontSize: data.scale * (prefs.density==='Compact' ? .9375 : 1) + 'rem',fontFamily:font,
         ...{'--font-body':font,'--font-display':font,'--font-mono':prefs.mono+' Variable, monospace'},
+        '--field-label': 0.75 * data.scale + 'rem',
+        '--field-value': 0.8125 * data.scale + 'rem',
         '--primary': accent, '--on-primary': accentText(accent),
         '--tint': `color-mix(in srgb, ${accent} ${darkTheme ? 18 : 10}%, var(--bg-surface))`,
         '--ink': `color-mix(in srgb, ${accent} 38%, var(--text-primary))` } as CSSProperties}
@@ -446,6 +461,10 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
           open={chatId=>{
             if(chatId) go('Chat',chatId);
             else {
+              const drafts = document.querySelectorAll<HTMLTextAreaElement>('.pip-composer textarea');
+              if (Array.from(drafts).some(field => field.value) &&
+                  !confirm('Discard unsent text and start a new conversation?')) return;
+              resetConversation(n => n + 1);
               go('Pip');
               requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('main[data-page=Pip] .pip-composer textarea')?.focus());
             }
@@ -454,7 +473,6 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
             save({chats:data.chats.filter(c=>c.id!==stack[surfaceIndex].id)});
             go('Pip');
           }} />}
-        <Annotations key={surface} page={surface==='Today'?'Home':titles[surface]}/>
         {surface==='Today' && <>
           <button className="sf-icon sf-alert" aria-label="Notifications" onClick={()=>go('Settings','notifications')}><Bell/></button>
           <button className="sf-icon" aria-label="Settings" onClick={()=>go('Settings')}><SettingsIcon/></button>
@@ -488,7 +506,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (
         <Destination
-          key={item.page + ':' + item.id}
+          key={item.page + ':' + item.id + (item.page === 'Pip' ? ':' + conversation : '')}
           visible={i === surfaceIndex || i === stack.length - 1}
           value={{ exchange, entry: item, data, save, commit, go, back, date, selectDate, start, now }}
         />
@@ -510,6 +528,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         />
       )}
     </div>
+    </DateLocale.Provider>
   );
 }
 
@@ -523,7 +542,7 @@ const Destination = memo(function Destination({ visible, value }: {
   return (
     <Phone.Provider value={value}>
       {value.entry.page === 'Find' ? <SearchWorkspace visible={visible} /> :
-      <main hidden={!visible} data-page={value.entry.page}>
+      <main hidden={!visible} data-page={value.entry.page} data-study={studyPages.includes(value.entry.page) || undefined}>
         <div className={customLayouts.includes(value.entry.page) ? "content" : "content ws"}>
           <Suspense fallback={<p role="status">Loading…</p>}>
             <Screen visible={visible} />

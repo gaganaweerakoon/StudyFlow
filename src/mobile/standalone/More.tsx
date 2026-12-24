@@ -20,40 +20,18 @@ import {
   ClipboardList,
   GraduationCap,
   Target,
-  NotebookPen,
-  Layers,
-  FileCheck2,
   History,
 } from 'lucide-react';
+import { StudyTools } from './StudyTools';
 import { usePhone, Link } from './shared';
 import { empty, today, type Data } from './model';
 import { backup, restore } from './storage';
 import { ReminderSettings } from './ReminderSettings';
 
 export function Hub() {
-  const { data, entry } = usePhone();
-  const due = data.cards.filter((c) => !c.nextReviewDate || c.nextReviewDate <= today()).length;
-  return entry.page === 'Study' ? (
-    <>
-      <Link
-        to="Notes"
-        icon={NotebookPen}
-        hint={data.draft ? 'Resume your draft' : 'Read, write and annotate'}
-      />
-      <Link to="Flashcards" icon={Layers} hint={due + (due === 1 ? ' card due' : ' cards due')} />
-      <Link
-        to="Practice"
-        icon={FileCheck2}
-        hint={
-          data.quizzes.some((t) => t.answers.length)
-            ? 'Resume a test'
-            : 'Create a test or review results'
-        }
-      />
-      <Link to="Subjects" icon={BookOpen} hint="Syllabus and progress" />
-      <Link to="Pip" icon={MessagesSquare} />
-    </>
-  ) : (
+  const { entry } = usePhone();
+  if (entry.page === 'Study') return <StudyTools />;
+  return (
     <>
       <h2>Progress</h2>
       <Link to="Analytics" icon={BarChart3} />
@@ -327,7 +305,7 @@ export function Settings() {
           </Card>
           <Card>
             <Heading icon={Trash2}>Clear workspace</Heading>
-            <small>Remove your active data and settings. Local recovery copies are kept.</small>
+            <small>Clear this browser’s data, Pip memory, usage and settings. Recovery copies, previous Site versions and other devices are unchanged.</small>
             <button
               className="danger"
               onClick={async () => {
@@ -347,6 +325,13 @@ export function Settings() {
                     ))
                   )
                     return;
+                  try {
+                    localStorage.removeItem('pip.mobile.options');
+                    localStorage.removeItem('pip.mobile.usage');
+                  } catch {
+                    report('Workspace cleared. Could not clear Pip storage. Clear site data in your browser.');
+                    return;
+                  }
                   go('Today');
                 }
               }}

@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { useEffect, useRef, useState } from 'react';
 import {
   UserRound,
@@ -56,6 +57,7 @@ function Desk() {
   );
 }
 export function Overview() {
+  const locale = useDateLocale();
   const { data, go } = usePhone();
   const p = data.preferences ?? defaults;
   const hints = {
@@ -72,7 +74,7 @@ export function Overview() {
     sync: data.lan?.paused
       ? 'Sync paused'
       : data.lan?.at
-        ? 'Last sync · ' + new Date(data.lan.at).toLocaleDateString()
+        ? 'Last sync · ' + new Date(data.lan.at).toLocaleDateString(locale)
         : 'Connect to a Windows PC',
     backup: 'Back up, restore & reset',
     about: 'App information & release notes',

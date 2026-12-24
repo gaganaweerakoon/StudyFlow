@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Award,
@@ -79,6 +80,7 @@ function ExamArt({ subject }: { subject?: Subject }) {
 }
 
 function NextExam({ exam, day }: { exam: Exam; day: string }) {
+  const locale = useDateLocale();
   const { go, selectDate, data } = usePhone();
   const { selected, label } = examSubjects(exam, data.subjects);
   const subject = selected.length === 1 ? selected[0] : undefined;
@@ -100,7 +102,7 @@ function NextExam({ exam, day }: { exam: Exam; day: string }) {
         <div className="exam-when">
           <time dateTime={exam.date}>
             <CalendarDays />
-            {pretty(exam.date)}, {exam.date.slice(0, 4)}
+            {pretty(exam.date, locale)}, {exam.date.slice(0, 4)}
           </time>
           <strong>{countdown(exam.date, day)}</strong>
         </div>
@@ -192,11 +194,12 @@ function Group({
 }
 
 function ExamRow({ exam, past }: { exam: Exam; past: boolean }) {
+  const locale = useDateLocale();
   const { go, data } = usePhone();
   return (
     <button className="exam-row" onClick={() => go('Exam', exam.id)}>
       <time dateTime={exam.date}>
-        {dateAt(exam.date).toLocaleDateString(undefined, { month: 'short' })}
+        {dateAt(exam.date).toLocaleDateString(locale, { month: 'short' })}
         <b>{Number(exam.date.slice(-2))}</b>
       </time>
       <span>

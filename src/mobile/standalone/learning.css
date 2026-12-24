@@ -62,7 +62,7 @@
   margin: 0;
   flex: 1;
   min-height: 40px;
-  font-size: 0.91em;
+  font-size: var(--field-value);
   gap: 6px;
   font-weight: 550;
 }

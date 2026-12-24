@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { useSettingsConfirm } from './SettingsUI';
 import { Bot, ShieldCheck, Languages, ChartNoAxesColumn, Brain } from 'lucide-react';
 import { Picker } from './Picker';
@@ -16,7 +17,11 @@ function read(){
 type Usage={day:string;at:number;tokens:number;input?:number;model?:string;error?:string};
 function usage():Usage[]{try{return JSON.parse(localStorage.getItem('pip.mobile.usage')||'[]')}catch{return []}}
 const models=['gemini-3.5-flash-lite','gemini-4-hydrogen','gemini-3.8-flash']
+function quantity(count:number, unit:string) {
+  return count.toLocaleString() + ' ' + unit + (count === 1 ? '' : 's');
+}
 export function OnlineSettings(){
+  const locale = useDateLocale();
  const [ask,confirmation]=useSettingsConfirm();
  const [p,set]=useState(read),[key,enter]=useState(''),[message,report]=useState('');
  const bridge=window.PhonePip;
@@ -29,6 +34,8 @@ export function OnlineSettings(){
  const used=usage().filter(r=>now-r.at<604800000);
  const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles'});
  const modelRows=used.filter(r=>r.model===p.model);
+ const lastMinute=used.filter(r=>now-r.at<60000);
+ const limits=used.filter(r=>r.error?.includes('429'));
  const minute=modelRows.filter(r=>now-r.at<60000);
  const day=modelRows.filter(r=>pacific.format(r.at)===pacific.format(now));
  const sum=(rows:Usage[])=>rows.reduce((n,row)=>n+row.tokens,0);
@@ -55,22 +62,34 @@ export function OnlineSettings(){
    <label>Fallback response language<Picker value={p.language} onValueChange={picked=>update({language:picked})}>{['Match my message','English','Sinhala','Singlish'].map(x=><option key={x}>{x}</option>)}</Picker></label>
    <label>Companion casual mix<Picker value={p.mix} onValueChange={picked=>update({mix:picked})}><option>Single language only</option><option>Mix Sinhala and English</option></Picker></label>
    <label>Pip timezone<Picker value={p.zone} onValueChange={picked=>update({zone:picked})}>{[...new Set([initial.zone,'UTC','Asia/Colombo',...(Intl.supportedValuesOf?.('timeZone')??[])])].map(x=><option key={x}>{x}</option>)}</Picker></label>
-   <small>{new Date(now).toLocaleString('en',{timeZone:p.zone})} · Used for Gemini context. Local reminders follow Android time.</small>
+   <small>{new Date(now).toLocaleString(locale,{timeZone:p.zone})} · Used for Gemini context. Local reminders follow Android time.</small>
    </details><details><summary><Brain/>Memory</summary><label>What Pip remembers<textarea maxLength={2000} value={p.instructions} onChange={e=>update({instructions:e.target.value})}/></label>
    <button disabled={!p.instructions} className="danger" onClick={async()=>{if(await ask('Forget preferences?', 'Remove the instructions you saved for Pip?', 'Forget'))update({instructions:''})}}>Forget preferences</button>
    </details><details><summary><ChartNoAxesColumn/>Usage &amp; rate limits</summary>
-   <p>Last 7 days · {used.length} requests · {sum(used)} tokens</p>
-   <p>Today · {sum(used.filter(r=>r.day===today()))} tokens · {used.filter(r=>r.error?.includes('429')).length} rate limits this week</p>
-   <details><summary>View usage</summary>
-     <p>Pip on this device · {p.model}</p>
-     <p>Requests / min (RPM) · {minute.length}</p>
-     <p>Input tokens / min (TPM) · {minute.reduce((n,r)=>n+(r.input??0),0)}</p>
-     <p>Requests / day (RPD) · {day.length}</p>
-     <small>Completed attempts on this phone. The model day starts at midnight Pacific time. Missing token reports count as zero.</small>
-     {bridge&&<><button onClick={()=>bridge.openUsage(false)}>Project usage</button><button onClick={()=>bridge.openUsage(true)}>Project limits</button></>}
-   </details>
-   <p>Last minute · {used.filter(r=>now-r.at<60000).length} requests · {sum(used.filter(r=>now-r.at<60000))} tokens</p>
-   <p>Last 24 hours · {used.filter(r=>now-r.at<86400000&&r.error?.includes('429')).length} rate limits</p>
+   <div className="st-usage">
+     <h3>Last 7 days</h3>
+     <dl className="st-usage-totals">
+       <div><dt>Requests</dt><dd>{used.length.toLocaleString()}</dd></div>
+       <div><dt>Tokens</dt><dd>{sum(used).toLocaleString()}</dd></div>
+       <div><dt>Rate limits</dt><dd>{limits.length.toLocaleString()}</dd></div>
+     </dl>
+     <dl className="st-usage-rows">
+       <div><dt>Last minute</dt><dd>{quantity(lastMinute.length, 'request')} · {quantity(sum(lastMinute), 'token')}</dd></div>
+       <div><dt>Today</dt><dd>{quantity(sum(used.filter(r=>r.day===today())), 'token')}</dd></div>
+       <div><dt>Last 24 hours</dt><dd>{quantity(limits.filter(r=>now-r.at<86400000).length, 'rate limit')}</dd></div>
+     </dl>
+     <details>
+       <summary>View usage</summary>
+       <p>Pip on this device · {p.model}</p>
+       <dl className="st-usage-rows">
+         <div><dt>Requests / min (RPM)</dt><dd>{minute.length.toLocaleString()}</dd></div>
+         <div><dt>Input tokens / min (TPM)</dt><dd>{minute.reduce((n,r)=>n+(r.input??0),0).toLocaleString()}</dd></div>
+         <div><dt>Requests / day (RPD)</dt><dd>{day.length.toLocaleString()}</dd></div>
+       </dl>
+       <small>Completed attempts on this phone. The model day starts at midnight Pacific time. Missing token reports count as zero.</small>
+       {bridge&&<><button onClick={()=>bridge.openUsage(false)}>Project usage</button><button onClick={()=>bridge.openUsage(true)}>Project limits</button></>}
+     </details>
+   </div>
    <label>Max output tokens per reply<Picker value={p.max} onValueChange={picked=>update({max:+picked})}><option value={0}>Model default</option>{[300,650,1200,16384,32768,65536].map(n=><option key={n}>{n}</option>)}</Picker></label>
    <label>Local daily token target (0 = off)<input type="number" min={0} value={p.target} onChange={e=>update({target:Math.max(0,+e.target.value)})}/></label>
    </details>
@@ -78,12 +97,13 @@ export function OnlineSettings(){
  </>
 }
 export function AskOnline({text}:{text:string}){
+  const locale = useDateLocale();
  const {data,entry}=usePhone();
  const [note,select]=useState(''),[file,attach]=useState<File>(),[reply,show]=useState(''),[busy,wait]=useState(false);
  const p=read(),bridge=window.PhonePip;
  if(!bridge?.configured())return null;
  const selected=data.notes.find(n=>n.id===note);
- const context={message:text,language:p.language,mix:p.mix,localTime:new Date().toLocaleString('en',{timeZone:p.zone}),tone:data.preferences?.tone,
+ const context={message:text,language:p.language,mix:p.mix,localTime:new Date().toLocaleString(locale,{timeZone:p.zone}),tone:data.preferences?.tone,
   preferences:p.memory?p.instructions:undefined,
   plan:p.plan?{tasks:data.tasks,exams:data.exams,subjects:data.subjects.map(s=>s.title)}:undefined,
   note:p.notes&&selected?{body:selected.body,syllabus:data.subjects.find(s=>s.id===selected.subject)?.topics}:undefined,

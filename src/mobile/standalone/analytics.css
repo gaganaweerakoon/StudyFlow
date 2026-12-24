@@ -65,6 +65,7 @@
   font-weight: 550;
 }
 .phone .analytics button.sf-picker {
+  font-size: var(--field-value);
   padding: 6px 10px;
   gap: 6px;
 }

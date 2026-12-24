@@ -12,7 +12,7 @@
   background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 500;
-  font-size: 1rem;
+  font-size: var(--field-value, .8125rem);
   border: 1px solid var(--border-strong);
   border-radius: 11px;
 }
@@ -51,7 +51,7 @@
     0 2px 6px #1719340a;
   overflow: hidden;
   z-index: 2000;
-  font-size: 1em;
+  font-size: var(--field-value, .8125rem);
   text-align: left;
   font-weight: 500;
   line-height: 1.3;
@@ -100,7 +100,7 @@
   padding: 0;
   margin: 0;
   min-height: 40px;
-  font-size: 1em;
+  font-size: var(--field-value, .8125rem);
   gap: 6px;
 }
 .phone .sf .task-filter button.sf-picker:focus-visible,

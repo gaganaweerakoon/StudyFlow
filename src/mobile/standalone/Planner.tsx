@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { examSubjects } from './examSubjects';
 import { useMemo, useState } from 'react';
 import {
@@ -155,7 +156,8 @@ function AgendaEntry({ item }: { item: Entry }) {
             <Button
               variant="ghost"
               className="sf-play"
-              aria-label={'Focus on ' + row.title}
+              title={data.timer ? 'Return to session · ' + data.timer.title : undefined}
+          aria-label={data.timer ? 'Return to session · ' + data.timer.title : 'Focus on ' + row.title}
               onClick={() => start(block)}
             >
               <Play />
@@ -169,6 +171,7 @@ function AgendaEntry({ item }: { item: Entry }) {
   );
 }
 function Agenda({ day }: { day: ReturnType<typeof emptyDay> }) {
+  const locale = useDateLocale();
   const { date, go } = usePhone();
   const [expanded, toggle] = useState(false);
   return (
@@ -176,10 +179,10 @@ function Agenda({ day }: { day: ReturnType<typeof emptyDay> }) {
       <Card className="pl-agenda">
         <div className="sf-line">
           <div>
-            <h2>{date === today() ? 'Today' : pretty(date)}</h2>
+            <h2>{date === today() ? 'Today' : pretty(date, locale)}</h2>
             <small>
               {[
-                date === today() ? pretty(date) : '',
+                date === today() ? pretty(date, locale) : '',
                 day.minutes ? timeLabel(day.minutes) + ' study' : '',
               ]
                 .filter(Boolean)
@@ -229,6 +232,7 @@ function Agenda({ day }: { day: ReturnType<typeof emptyDay> }) {
   );
 }
 export function Plan() {
+  const locale = useDateLocale();
   const { data, date, selectDate, go } = usePhone();
   const [view, set] = useState('Day');
   const days = useMemo(
@@ -264,14 +268,14 @@ export function Plan() {
   const label = week
     ? range
         .map((d) =>
-          dateAt(d).toLocaleDateString(undefined, {
+          dateAt(d).toLocaleDateString(locale, {
             day: 'numeric',
             month: 'short',
           }),
         )
         .filter((_, i) => i === 0 || i === 6)
         .join(' – ')
-    : current.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    : current.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   return (
     <div className="sf task-page pl">
       <Tabs value={view} onValueChange={set}>
@@ -345,7 +349,7 @@ export function Plan() {
                     aria-pressed={d === date}
                     aria-current={d === today() ? 'date' : undefined}
                     aria-label={[
-                      pretty(d),
+                      pretty(d, locale),
                       info?.minutes ? timeLabel(info.minutes) + ' study' : '',
                       info?.exams ? info.exams + ' exams' : '',
                     ]
@@ -360,7 +364,7 @@ export function Plan() {
                   >
                     {!month && (
                       <small>
-                        {dateAt(d).toLocaleDateString('en', {
+                        {dateAt(d).toLocaleDateString(locale, {
                           weekday: 'short',
                         })}
                       </small>

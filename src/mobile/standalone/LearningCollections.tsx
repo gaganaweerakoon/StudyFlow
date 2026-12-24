@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { GoalArt } from './GoalArt';
 import { SubjectArt } from './SubjectArt';
 import { Segments } from './WorkspaceUI';
@@ -370,6 +371,7 @@ function SubjectCard({ row, term }: { row: Summary; term: string }) {
   );
 }
 function Deadline({ row }: { row: Summary }) {
+  const locale = useDateLocale();
   if (row.complete)
     return (
       <span className="lc-date" data-status="done">
@@ -378,7 +380,7 @@ function Deadline({ row }: { row: Summary }) {
       </span>
     );
   if (!row.deadline) return <span className="lc-date">No deadline</span>;
-  const label = dateAt(row.deadline).toLocaleDateString(undefined, {
+  const label = dateAt(row.deadline).toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     ...(row.deadline.slice(0, 4) !== today().slice(0, 4) ? { year: 'numeric' } : {}),

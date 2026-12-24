@@ -1,6 +1,6 @@
 import { LibraryBar, LibraryRow } from './WorkspaceUI';
 import { Card } from '../../components/ui/card';
-import { NotebookPen, Paperclip } from 'lucide-react';
+import { NotebookPen, Paperclip, Folder, Pencil, PenLine, Eye, Sigma, FilePenLine, Save } from 'lucide-react';
 import { Picker } from './Picker';
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
@@ -275,7 +275,20 @@ export function Body({ n }: { n: Note }) {
       <Markdown
         remarkPlugins={[math]}
         rehypePlugins={[katex]}
+        components={{
+          a: ({ href, children }) => {
+            if (!href || !/^https?:\/\//i.test(href)) return <>{children}</>;
+            try {
+              const url = new URL(href);
+              return <a href={url.href} target="_blank" rel="noopener noreferrer"
+                style={{ textDecoration: 'underline', overflowWrap: 'anywhere' }}>{children}</a>;
+            } catch {
+              return <>{children}</>;
+            }
+          },
+        }}
         allowedElements={[
+          'a',
           'p',
           'h1',
           'h2',
@@ -342,11 +355,13 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
   if (entry.page === 'Read' && old)
     return (
       <>
-        <Card>
+        <Card className="study-detail">
           <h2>{old.title}</h2>
+          {old.folder && <small className="study-folder"><Folder /> {old.folder}</small>}
           <SubjectName value={old.subject} />
           <div className="row">
-            <button className="grow" onClick={() => open(old)}>
+            <button className="primary grow" onClick={() => open(old)}>
+              <Pencil />
               {resume ? 'Resume draft' : 'Edit note'}
             </button>
             {!resume && (
@@ -356,7 +371,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
                 aria-expanded={drawing}
                 onClick={() => pad(!drawing)}
               >
-                {drawing ? 'Done annotating' : 'Annotate'}
+                <PenLine /> {drawing ? 'Done annotating' : 'Annotate'}
               </button>
             )}
           </div>
@@ -410,8 +425,8 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
             Note title
             <input value={n.title} onChange={(e) => patch({ title: e.target.value })} />
           </label>
-          <div className="row">
-            <button onClick={() => toggle(!preview)}>{preview ? 'Edit' : 'Preview'}</button>
+          <div className="row study-note-tools">
+            <button onClick={() => toggle(!preview)}>{preview ? <Pencil /> : <Eye />}{preview ? 'Edit' : 'Preview'}</button>
             {!preview && (
               <button
                 onClick={() => {
@@ -431,7 +446,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
                   });
                 }}
               >
-                Equation
+                <Sigma /> Equation
               </button>
             )}
           </div>
@@ -442,6 +457,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
               Markdown · use $x²$ for math
               <textarea
                 className="writing"
+                placeholder="Start writing…"
                 ref={body}
                 value={n.body}
                 onChange={(e) => patch({ body: e.target.value })}
@@ -508,7 +524,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
                 back();
             }}
           >
-            Save note
+            <Save /> Save note
           </button>
         </div>
       </>
@@ -516,10 +532,10 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
   }
   return (
     <>
-      {n && <button onClick={() => go('Note')}>Resume draft · {n.title || 'Untitled'}</button>}
-      <LibraryBar label="Library" count={data.notes.length} add="New note" open={() => open()} />
+      <LibraryBar tool="Notes" label="Library" count={data.notes.length} add="New note" open={() => open()} />
+      {n && <button className="study-draft" onClick={() => go('Note')}><FilePenLine /> Resume draft · {n.title || 'Untitled'}</button>}
       <div className="ws-pair">
-        <Search value={q} set={set} />
+        <Search label="Search notes" value={q} set={set} />
         <Picker aria-label="Folder" value={folder} onValueChange={(picked) => filter(picked)}>
           <option value="">All folders</option>
           {[...new Set(data.notes.map((r) => r.folder).filter(Boolean))].map((f) => (
@@ -541,8 +557,11 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
             title={r.title || 'Untitled'}
             onClick={() => go('Read', r.id)}
           >
-            <small>{[r.folder, r.body.slice(0, 80)].filter(Boolean).join(' · ')}</small>
-            <SubjectName value={r.subject} />
+            {r.body.trim() && <small className="study-excerpt">{r.body.replace(/\[([^\]]*)\]\(https?:\/\/[^)]+\)/gi, '$1').slice(0, 220).replace(/^#+\s+/gm, '').replace(/\*\*/g, '')}</small>}
+            <span className="study-meta">
+              {r.folder && <small className="study-folder"><Folder />{r.folder}</small>}
+              <SubjectName value={r.subject} />
+            </span>
           </LibraryRow>
         )}
       />

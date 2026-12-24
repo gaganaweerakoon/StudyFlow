@@ -47,7 +47,7 @@
   line-height: 1.4;
 }
 .phone .ws label {
-  font-size: 0.9em;
+  font-size: var(--field-label);
   line-height: 1.4;
   font-weight: 600;
 }
@@ -56,7 +56,7 @@
   min-width: 0;
   border-radius: 10px;
   padding: 8px 10px;
-  font-size: max(16px, 1em);
+  font-size: var(--field-value);
   line-height: 1.35;
   max-width: 100%;
   margin-top: 5px;
@@ -498,6 +498,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .phone .ws textarea.writing {
+  font-size: max(16px, 1em);
   min-height: 30dvh;
   line-height: 1.52;
 }

@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { isPlannerBlock } from './model';
 import { Picker } from './Picker';
 import { useId, useMemo, useState } from 'react';
@@ -49,6 +50,7 @@ function TaskGroup({
   filtered: boolean;
   only: boolean;
 }) {
+  const locale = useDateLocale();
   const [kind, title, Icon] = group;
   const overdue = kind === 'late';
   const [expanded, toggle] = useState(!overdue || filtered || only);
@@ -68,7 +70,7 @@ function TaskGroup({
           <Icon />
           {title}
           <span className="task-count">{rows.length}</span>
-          <span className="task-day">{kind === 'today' && pretty(day)}</span>
+          <span className="task-day">{kind === 'today' && pretty(day, locale)}</span>
           <ChevronDown className="task-chevron" />
         </Button>
       </h2>

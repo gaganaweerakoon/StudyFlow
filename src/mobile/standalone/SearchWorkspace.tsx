@@ -24,6 +24,7 @@ const icons: Partial<Record<Route, typeof BookOpen>> = {
   Record: Timer,
   Exam: GraduationCap,
   Deck: Layers,
+  Card: Layers,
   Test: FileCheck2,
 };
 
@@ -93,7 +94,8 @@ export function SearchWorkspace({ visible = true }: { visible?: boolean }) {
       const { label, names } = examSubjects(e, data.subjects);
       include('Exam', 'Exam', e.id, e.title, [e.room, label, names].join(' '));
     });
-    data.cards.forEach((c) => include('Flashcard', 'Deck', c.deckId, c.front, c.back));
+    data.decks.forEach((d) => include('Deck', 'Deck', d.id, d.title));
+    data.cards.forEach((c) => include('Flashcard', 'Card', c.id, c.front, c.back));
     data.quizzes.forEach((q) =>
       include('Practice', 'Test', q.id, q.title, q.questions.map((v) => v.prompt).join(' ')),
     );

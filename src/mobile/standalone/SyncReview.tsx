@@ -1,3 +1,4 @@
+import { useDateLocale } from './dateLocale';
 import { Picker } from './Picker';
 import {useEffect,useRef,useState} from 'react';
 import type {Choice,Plan} from './client';
@@ -36,6 +37,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
   plan:Plan;peer:string;last?:number;busy:boolean;auto:boolean;
   submit:(decision:{plan:Plan;choices:Record<string,Choice>})=>void;
 }){
+  const locale = useDateLocale();
   const dialog=useRef<HTMLDialogElement>(null);
   const [choices,set]=useState<Record<string,Choice>>({});
   const [showDetails,setShowDetails]=useState(false);
@@ -75,7 +77,7 @@ export function SyncReview({plan,peer,last,busy,submit,auto}:{
         apply={selected=>submit({plan,choices:selected})}/>:<>
       <h2>{confirming?'Confirm selected changes':'Review sync'}</h2>
       <p>This phone ↔ {peer}</p>
-      <small>Last sync · {last?new Date(last).toLocaleString():'Never'}</small>
+      <small>Last sync · {last?new Date(last).toLocaleString(locale):'Never'}</small>
       <p>{[...counts].map(([kind,n])=>kind+' '+n).join(' · ')}</p>
       <p>{selected} selected · {plan.rows.length-selected} deferred</p>
       {confirming?<><p>Apply only these choices on both devices? Selected deletions will remove records.</p>
