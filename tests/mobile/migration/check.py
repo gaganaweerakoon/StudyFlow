@@ -80,7 +80,12 @@ def loadfile(name):
     click('Restore phone backup',scroll=True,attempts=9)
     click(re.escape(name),doc=True,attempts=6)
     click('Replace local data',scroll=True)
-    click('Replace')
+    if version=='6':
+        prompt=dump()
+        assert any(txt.startswith('Replace all current phone data') and pkg==P for txt,x,y,pkg in prompt)
+        click('OK')
+    else:
+        click('Replace')
     time.sleep(5)
 def export(tag):
     click('Export backup',scroll=True,attempts=9)
