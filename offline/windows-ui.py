@@ -111,6 +111,16 @@ try:
                                     if x.window_text().startswith(('Sent to Windows.', 'Windows is blocking alerts.',
                                                                    'Could not send the test.'))), None))
     print('Native notification test:', outcome)
+    if outcome.startswith('Sent to Windows.'):
+        # Inspect only our fixed test title in this disposable user's history.
+        subprocess.run(['powershell.exe', '-NoProfile', '-Command', '''
+          $ErrorActionPreference = 'Stop'
+          $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+          $id = 'io.github.gaganaweerakoon.studyflowoffline'
+          $items = $manager::History.GetHistory($id)
+          $found = @($items | Where-Object { $_.Content.GetXml().Contains('StudyFlow test notification') }).Count
+          Write-Host "StudyFlow test notifications in Windows history: $found"
+        '''],timeout=20)
     if outcome.startswith('Could not send'):
         # Distinguish app errors from machines without a working Windows
         # notification service. Use the installed identity and no message content.
