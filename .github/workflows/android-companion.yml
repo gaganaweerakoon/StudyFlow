@@ -1,21 +1,15 @@
-name: Android companion preview
-
+name: Android verification
 on:
   workflow_dispatch:
     inputs:
-      verification_only:
-        description: Test both locally built apps on one Windows runner without uploading artifacts
-        type: boolean
-        default: false
-      android_only:
-        description: Build and verify Android without rebuilding Windows
-        type: boolean
-        default: false
-      offline_pair:
-        description: 'Verify the signed 2.2.1 candidate against the previously checked preview APK'
-        type: boolean
-        default: false
-
+      mode:
+        description: Choose the local emulator checks
+        type: choice
+        options:
+          - android
+          - windows-offline
+          - windows
+        default: android
 
 # Cancel superseded builds when source files are committed in quick succession.
 concurrency:
@@ -26,8 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  package-preview:
-    if: inputs.verification_only != true && inputs.offline_pair != true
+  android-emulator:
+    if: inputs.mode == 'android'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -55,7 +49,7 @@ jobs:
       - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/records.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
       - run: node node_modules/vite/bin/vite.js build --config vite.android.config.ts
       - run: gradle -p android :app:assembleDebug
-      - name: Verify and stage the signed Android debug APK
+      - name: Verify the isolated emulator fixture on this runner
         shell: bash
         run: |
           set -euo pipefail
@@ -75,12 +69,6 @@ jobs:
           grep -Fq "targetSdkVersion:'35'" apk-badging.txt
           printf 'Source commit: %s\nSize: %s bytes\n' "$GITHUB_SHA" "$(wc -c < "$apk")" > apk-build.txt
           sha256sum "$apk" | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: studyflow-android-preview
-          path: out/android/
-          if-no-files-found: error
-          retention-days: 7
       - name: Compile disposable native companion for Android transport QA
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion --example lan_fixture
@@ -94,7 +82,7 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Install and smoke-test the exported APK offline
+      - name: Install and smoke-test the local fixture offline
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_SERIAL: emulator-5554
@@ -122,138 +110,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  windows-preview:
-    if: inputs.verification_only != true && inputs.offline_pair != true && inputs.android_only != true && (github.ref == 'refs/heads/mobile' || github.ref == 'refs/heads/main')
-    runs-on: windows-2025
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.5'
-      - run: bun install --frozen-lockfile
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion -p studyflow-storage
-      - run: bun run tauri build --no-bundle -- --locked
-      - name: Start packaged desktop with disposable runner profile
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Resolve-Path src-tauri/target/release/studyflow.exe
-          New-Item -ItemType Directory -Path out/windows -Force
-          Copy-Item $exe out/windows/
-          (Get-FileHash -Algorithm SHA256 $exe).Hash | Set-Content out/windows/SHA256.txt
-          Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Windows.Forms
-          foreach ($cycle in 1,2) {
-            $app = Start-Process -FilePath $exe -PassThru
-            Start-Sleep -Seconds 18
-            $app.Refresh()
-            if ($app.HasExited -or !$app.Responding -or !$app.MainWindowHandle) { throw "Desktop launch failed" }
-            $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bitmap = New-Object Drawing.Bitmap $bounds.Width,$bounds.Height
-            $graphics = [Drawing.Graphics]::FromImage($bitmap)
-            $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
-            $bitmap.Save("$PWD/out/windows/launch-$cycle.png",[Drawing.Imaging.ImageFormat]::Png)
-            $graphics.Dispose()
-            $bitmap.Dispose()
-            $app.Kill()
-            $app.WaitForExit()
-          }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: studyflow-windows-preview
-          path: out/windows/
-          retention-days: 7
-
-  native-pair:
-    needs: [package-preview, windows-preview]
-    runs-on: windows-2025
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          name: studyflow-windows-preview
-          path: pc
-      - uses: actions/download-artifact@v4
-        with:
-          name: studyflow-android-preview
-          path: phone
-      - name: Test packaged peers on the disposable Windows host
-        shell: pwsh
-        run: |
-          if ((Get-FileHash pc/studyflow.exe).Hash -ne (Get-Content pc/SHA256.txt)) { throw 'Windows hash mismatch' }
-          if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
-          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
-          ./tests/mobile/windows-lan.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-pair-evidence
-          path: out/paired/
-          retention-days: 7
-
-  offline-pair:
-    permissions:
-      actions: read
-      contents: read
-    env:
-      OFFLINE_INSTALLER: '1'
-    if: inputs.verification_only != true && inputs.offline_pair == true && github.ref == 'refs/heads/main'
-    runs-on: windows-2025
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51100158221
-          name: StudyFlow-Offline-Windows-x64-Installer
-          path: candidate
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51100548156
-          name: studyflow-android-preview
-          path: phone
-      - name: Test packaged peers on the disposable Windows host
-        shell: pwsh
-        run: |
-          node offline/verify-release.mjs candidate
-          if ($LASTEXITCODE -ne 0) { throw 'Candidate signature mismatch' }
-          $setup = Get-ChildItem candidate/*-setup.exe
-          $proc = Start-Process $setup.FullName -ArgumentList "/S /D=$PWD\pc" -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
-          if ((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash -ne ((Get-Content phone/SHA256SUMS) -split ' ')[0]) { throw 'APK hash mismatch' }
-          python -m pip install pywinauto==0.6.9 pillow zxing-cpp
-          ./tests/mobile/windows-lan.ps1
-      - uses: actions/upload-artifact@v4
-        if: inputs.offline_pair == true
-        with:
-          name: native-pair-evidence
-          path: out/paired/
-          retention-days: 7
-
   verification-pair:
     name: Exact-revision Windows and Android emulator verification
-    if: inputs.verification_only == true
+    if: inputs.mode == 'windows-offline' || inputs.mode == 'windows'
     runs-on: windows-2025
+    env:
+      OFFLINE_INSTALLER: ${{ inputs.mode == 'windows-offline' && '1' || '' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -285,14 +147,19 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'A disposable GitHub-hosted runner is required' }
           & "$env:ANDROID_HOME/emulator/emulator.exe" -accel-check
           if ($LASTEXITCODE -ne 0) { throw 'Android hardware acceleration is unavailable on this runner' }
-      - name: Build the Windows Offline executable and Android debug APK
+      - name: Build both peers locally without exporting an APK
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           bun install --frozen-lockfile
-          npm ci --prefix .studyflow-preview --no-audit --no-fund
-          bun run tauri build --config src-tauri/tauri.offline.conf.json --no-bundle -- --locked --no-default-features --features offline
+          if ($env:OFFLINE_INSTALLER) {
+            npm ci --prefix .studyflow-preview --no-audit --no-fund
+            bun run tauri build --config src-tauri/tauri.offline.conf.json --no-bundle -- --locked --no-default-features --features offline
+          } else {
+            cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-local-companion -p studyflow-storage
+            bun run tauri build --no-bundle -- --locked
+          }
           node node_modules/vite/bin/vite.js build --config vite.android.config.ts
           gradle -p android :app:assembleDebug
           New-Item -ItemType Directory -Path pc,phone -Force | Out-Null
@@ -301,7 +168,7 @@ jobs:
           & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify phone/StudyFlow-Mobile-debug.apk
           @(
             "Source commit: $env:GITHUB_SHA"
-            "Windows Offline executable SHA-256: $((Get-FileHash pc/studyflow.exe).Hash)"
+            "Windows executable SHA-256: $((Get-FileHash pc/studyflow.exe).Hash)"
             "Android debug APK SHA-256: $((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash)"
             'Android 35 Google APIs x86_64 emulator on the same Windows runner.'
           ) | Add-Content $env:GITHUB_STEP_SUMMARY
@@ -309,10 +176,15 @@ jobs:
         shell: pwsh
         env:
           REQUIRE_ACCELERATION: '1'
-          # Enables the Offline edition scenarios in paired.mjs, including SQLite checks.
-          OFFLINE_INSTALLER: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           python -m pip install pywinauto==0.6.9 pillow zxing-cpp
           if ($LASTEXITCODE -ne 0) { throw 'Cannot install the native harness dependencies' }
           ./tests/mobile/windows-lan.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-pair-evidence
+          path: out/paired/
+          if-no-files-found: warn
+          retention-days: 7

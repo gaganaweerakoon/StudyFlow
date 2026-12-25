@@ -1,30 +1,89 @@
-# Android update distribution
+# StudyFlow for Android
 
-## Direct channel
+`main` is the source for the standard Android app. The installed package is
+`io.github.gaganaweerakoon.studyflow.direct`. The Android version code is
+independent of the Windows version and of builds with other package names.
 
-The release variant uses the separate application ID `io.github.gaganaweerakoon.studyflow.direct`. Install once, export a JSON backup from the preview and review the import in the new app. Keep the old app installed until the data has been verified. The two applications have independent private storage.
+## Updating the standard app
 
-Use the Android sealed preview workflow with the direct input enabled. A repository owner provisions ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_STORE_PASSWORD and ANDROID_KEY_PASSWORD in Actions secrets. Retain an independent private backup. Never substitute an ephemeral key. Increment versionCode for each subsequent release. Publish the verified StudyFlow-Android.apk as a GitHub prerelease tagged android-v followed by its numeric versionCode, keeping the Windows release latest. The feed checks the 40 most recent releases. Downloads use the fixed repository and validate the GitHub asset digest, package, version and installed signer. Android requires user consent to install. Optional checks occur on launch or reconnect.
+Use **Settings → Updates & About**. The updater checks the app ID, version,
+download digest and installed signing certificate. Approve the Android update
+prompt to keep the existing private workspace. If Android refuses the update,
+keep the installed app and export a backup before troubleshooting. Uninstalling
+or clearing app storage can erase local work.
 
-## Legacy Play channel
+### Build 6 requires a backup transfer
 
+The published `android-v6` and `android-v10` APKs both display **2.2.1** and
+use the same package ID. Their signing certificates differ and build 10 has
+no signing lineage connecting them. Android cannot upgrade build 6 in place.
+The two builds cannot coexist in the same installation either.
 
-Regular installations have no feed by default. The Android workflows build preview artifacts only. A branch or a CI artifact is insufficient. No background polling is enabled.
+**Keep build 6 installed.** Follow the JSON steps below and verify the backup
+in the standard app on a second device before considering any change to the
+original installation. Keep an independent copy of the exported file.
+A phone backup does not include all device settings or pending transfers.
 
-1. Register each supported package with Google Play, including a distinct preview listing if preview updates are needed. Use compatible signing keys for successive installs. Ephemeral CI debug signatures cannot upgrade via Play. Leave those builds unconfigured. Publish a compatible bundle to the intended track and wait for availability before updating its metadata.
-2. Set the Gradle property `studyflowPreviewOrigin` or `studyflowProductionOrigin` at build time to a trusted lowercase HTTPS origin dedicated to Android, with no trailing slash, path or port. Host the corresponding static file at `/android/preview.json` or `/android/production.json`. Permit credential-free GET from https://appassets.androidplatform.net via CORS, without redirects. Keep metadata small (under 32 KiB).
-3. Supply the exact installed application ID, channel and Play listing. Use the release's actual increasing integer version code, minimum supported API, version name and plain-text changes. Example format for production (illustrative, no live listing implied)
+## Moving from a separate installation
 
-```json
-{
-  "platform": "android", "channel": "production",
-  "packageName": "io.github.gaganaweerakoon.studyflow",
-  "versionCode": 6, "versionName": "2.0.0", "minSdk": 26,
-  "notes": "Release notes here",
-  "store": "https://play.google.com/store/apps/details?id=io.github.gaganaweerakoon.studyflow"
-}
+Android keeps each package's files private. A separate installation cannot
+upgrade the standard app in place. Skip these steps if you already have the
+standard app and want to keep its workspace.
+
+1. Finish running timers and resolve pending sync changes. In the old app,
+   open **Settings → Data & Backup → Phone backup (JSON) → Export backup**.
+   Save the file somewhere private outside the app. It contains unencrypted
+   notes, attachments and conversations.
+2. If the standard app has data too, export a separate JSON backup there first.
+   **Restore replaces the destination workspace. It does not combine two
+   workspaces.** If both contain work you need, keep both until you have
+   reconciled the records. The SQLite export omits some local data.
+3. In the standard app, choose **Restore phone backup**, select the JSON file
+   and review the counts. Cancel if anything looks wrong. Confirm replacement
+   only when ready. The app saves a local safety copy first and cancels the
+   restore if the copy fails.
+4. Reopen offline. Check tasks, notes and attachments, drafts, flashcards,
+   history and profile. To undo, use **Local backups → Restore backup**.
+   Keep the source app and both exported files until you have verified the result.
+5. Recheck notification permissions and pairing separately. The JSON file
+   does not transfer Android permissions, device credentials or the sync journal.
+   Review any first PC import carefully because it can replace the phone workspace.
+
+## Building and checking an update
+
+- Use the manual **Android release** workflow on `main`. It assembles the
+  release variant, checks the app ID and rejects debuggable packages. The
+  default exports an unsigned APK for offline signing. The workflow never
+  publishes a release. Debug fixtures stay on disposable test runners.
+- Keep the original signing key and an independent secure backup. For Actions
+  signing, configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`. Never substitute a
+  new key. Actions verifies the signed build against the public build 10
+  certificate. After offline signing, run `bash android/verify-release-signer.sh StudyFlow-Android.apk`
+  with Android Build Tools on PATH before distributing the APK. Increase the standard app's versionCode for each new release.
+- Before publishing, compare the signer against the previous standard APK.
+  On a disposable Android device, populate the old version offline, install the
+  signed update in place without clearing data, force-stop and reopen twice.
+  Check the workspace and pairing using [the native checklist](../tests/lan/VERIFY.md).
+- Keep the asset named `StudyFlow-Android.apk` under `android-v{versionCode}`.
+  Mark the GitHub release as a prerelease so Windows remains the latest desktop
+  download. The direct updater checks the 40 most recent releases. Keep old
+  assets intact. Update both Windows download links, both QR codes and the
+  README together. Decode the QR codes and compare the published digest with
+  the signed APK. The temporary pairing QR is separate.
+
+## Storage regression test
+
+Build `vite.android.config.ts` in the candidate checkout, the standard
+`android-v10` and `android-v6` checkouts and the historical mobile checkout at
+`222b40f`. Alternatively, use the extracted `assets` directories of the signed
+APKs for the two standard releases. With Playwright Core and
+Chromium available, run the following from the candidate checkout.
+
+```sh
+node tests/mobile/main-upgrade.mjs ../android-v10/android/build/web ../android-v6/android/build/web ../mobile/android/build/web
 ```
 
-Preview uses the .mobilepreview4 suffix in both package and listing. Check manually in Settings → Updates & About. The only handoff is to the installed Play Store for the app's own package. Play handles final device eligibility, signature checks and user consent. No sideload, alternate URL or desktop fallback is supported.
-
-For manual releases, keep the Android download QR in both Windows public directories and the Mobile Companion release link pinned to the immutable android-v{versionCode} release asset. Never delete or rename that APK during a future Windows release. Decode both SVGs at display size and compare the public download SHA-256 against the signed APK before publishing Windows. The pairing QR is separate and temporary.
+The test uses isolated Chromium profiles and synthetic records. It checks
+in-place storage continuity, portable import, cancellation and rollback.
+Android package installation and physical-device sync require separate checks.
