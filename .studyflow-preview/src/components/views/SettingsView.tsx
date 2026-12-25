@@ -1,4 +1,4 @@
-import {ReminderPreferences,WindowsStartup} from '../../reminders/Preferences';
+import {ReminderPreferences,WindowsStartup,WindowsNotificationTest} from '../../reminders/Preferences';
 import { Smartphone } from 'lucide-react';
 import { DesktopPairing } from '../../companion/DesktopPairing';
 import { UserRound, Globe, Accessibility, Keyboard, LayoutGrid, Pipette, Search } from 'lucide-react';
@@ -86,10 +86,13 @@ const SECTIONS: {
   { id: 'updates', label: 'Updates & About', description: 'Version, auto-updates & GitHub', icon: Info },
 ];
 
+const nativeTest: [string,string,string][] = isTauri()
+  ? [['notification-test','Test Windows notifications','send test notification alert banner desktop']]
+  : [];
 const groups:Record<SettingsSection,[string,string,string][]> = {
  general:[['profile','Workspace profile','name program major course email identity'],['region','Language and region','app language timezone clock schedule calendar'],['access','Startup and accessibility','startup launch windows motion contrast keyboard last view'],['keys','Keyboard shortcuts','command palette search control undo notes']],
  appearance:[['themes','Theme','dark light midnight ocean forest warm plum mist espresso'],['accent','Accent color','smart accent custom colors'],['type','Text and layout','fonts zoom corners type numbers'],['density','Layout density','spacing compact comfortable dashboard streak']],
- notifications:[['alerts','Delivery','windows notifications banners today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['inbox','Inbox reminders','tasks priority missed flashcards goals practice revision evening achievements'],['system','System alerts','automatic backup failure windows update'],['sounds','Sounds','audio chime test timer']],
+ notifications:[['alerts','Delivery','windows notifications banners today plan quiet hours'],['sessions','Study reminders','session exam deadlines weekly digest analytics alerts'],['breaks','Focus and breaks','timer four hours'],['sleep','Sleep','bedtime wind down'],['inbox','Inbox reminders','tasks priority missed flashcards goals practice revision evening achievements'],['system','System alerts','automatic backup failure windows update'],['sounds','Sounds','audio chime test timer'],...nativeTest],
  assistant:[['provider','Connection and model','Gemini API key model provider'],['privacy','Privacy and context','sharing files data confirmation review send history'],['personality','Customize Pip','avatar pet profile name'],['languages','Language and timezone','reply fallback casual mix'],['checkins','Companion check-ins','reminders recap mute'],['tone','Reply tone','balanced formal concise'],['memory','Saved memory','preferences remember'],['usage','Usage and rate limits','token target quotas']],
  mobile:[['mobile','Mobile Companion','phone Android QR download pairing LAN sync']],
  backup:[['backup','Backups and transfer','database import restore backup file sqlite export json recovery'],['reset','Reset workspace data','delete wipe clear']],
@@ -359,6 +362,8 @@ export const SettingsView: React.FC = () => {
               <SettingsSwitch label="Sound alerts & focus chimes" description="Play a chime for scheduled sessions and focus alerts." checked={preferences.soundAlerts!==false} onChange={soundAlerts=>updatePreferences({soundAlerts})}/>
               <Button variant="outline" className="self-start" onClick={()=>{playSessionStartChime();pushToast('Chime preview started')}}><Volume2/>Test chime</Button>
             </PrefCard>
+            {isTauri() && <WindowsNotificationTest key={String(preferences.desktopNotifications)}
+              enabled={preferences.desktopNotifications} sound={preferences.soundAlerts !== false} />}
           </div>}
           {section==='assistant'&&<>
             <AssistantSettings privacyPanel={<PrefCard id="privacy" icon={ShieldCheck} title="Privacy and context">
