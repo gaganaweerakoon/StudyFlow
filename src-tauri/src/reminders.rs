@@ -20,14 +20,15 @@ pub fn reminder_startup(window: WebviewWindow, change: Option<bool>) -> Result<b
 }
 
 #[tauri::command]
-pub fn reminder_enabled(window: WebviewWindow) -> Result<bool, String> {
+pub async fn reminder_enabled(window: WebviewWindow) -> Result<bool, String> {
     if window.label() != "main" {
         return Err("Main window required".into());
     }
     #[cfg(windows)]
     {
         use tauri::Manager;
-        platform::enabled(&window.app_handle().config().identifier).map_err(|e| e.to_string())
+        let identifier = window.app_handle().config().identifier.clone();
+        platform::run(move || platform::enabled(&identifier)).await
     }
     #[cfg(not(windows))]
     {
@@ -36,7 +37,7 @@ pub fn reminder_enabled(window: WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn show_study_reminder(
+pub async fn show_study_reminder(
     window: WebviewWindow,
     id: String,
     title: String,
@@ -56,11 +57,13 @@ pub fn show_study_reminder(
         use tauri::{Emitter, Manager};
         let app = window.app_handle().clone();
         let identifier = app.config().identifier.clone();
-        platform::notify(&identifier, &title, &detail, silent, move || {
-            let _ = crate::focus_window::focus_main_window(app.clone());
-            let _ = app.emit_to("main", "study-reminder-open", id.clone());
+        platform::run(move || {
+            platform::notify(&identifier, &title, &detail, silent, move || {
+                let _ = crate::focus_window::focus_main_window(app.clone());
+                let _ = app.emit_to("main", "study-reminder-open", id.clone());
+            })
         })
-        .map_err(|e| e.to_string())
+        .await
     }
     #[cfg(not(windows))]
     {

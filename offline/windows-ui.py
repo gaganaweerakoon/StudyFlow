@@ -112,6 +112,13 @@ try:
                                                                    'Could not send the test.'))), None))
     print('Native notification test:', outcome)
     if outcome.startswith('Could not send'):
+        # Distinguish app errors from machines without a working Windows
+        # notification service. Use the installed identity and no message content.
+        subprocess.run(['powershell.exe', '-NoProfile', '-Command', '''
+          Get-Service Wpn* | Format-Table Name,Status
+          $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+          $manager::CreateToastNotifier('io.github.gaganaweerakoon.studyflowoffline').Setting
+        '''],timeout=20)
         raise RuntimeError('Native Windows delivery failed')
     backup = wait_for(lambda: next((x for x in win.descendants(control_type='Button')
                                      if x.window_text().startswith('Data & Backup')), None))

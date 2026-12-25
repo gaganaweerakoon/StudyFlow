@@ -22,7 +22,8 @@ export async function sendAlert(item: Pick<NotificationItem, 'id' | 'title' | 'd
 
 // Intentionally bypass the inbox and schedule. Testing must never mark a
 // real reminder delivered, enable alerts or expose workspace content.
-export async function testWindowsAlert(enabled: boolean, sound: boolean) {
+export async function testWindowsAlert(enabled: boolean, sound: boolean):
+  Promise<'off' | 'blocked' | 'sent' | 'failed' | {code: string}> {
   if (!enabled || !isTauri()) return 'off';
   try {
     if (!(await invoke<boolean>('reminder_enabled'))) return 'blocked';
@@ -32,7 +33,9 @@ export async function testWindowsAlert(enabled: boolean, sound: boolean) {
       detail: 'Windows notifications are working on this PC.',
     }, !sound, () => {});
     return 'sent';
-  } catch {
-    return 'failed';
+  } catch (error) {
+    // IPC errors may contain system details. Only expose the Windows result code.
+    const code = String(error).match(/0x[0-9a-f]{8}/i)?.[0];
+    return code ? {code} : 'failed';
   }
 }
