@@ -56,6 +56,8 @@ export function reconcileProfile(pc:Profile,r:ProgressRequest,earned:Set<string>
   for(const key of keys){
     const value=r.edit?.[key];
     if(value===undefined||same(value,pc[key]))continue;
+    // A skipped onboarding name isn't a request to clear the Windows profile.
+    if(key==='name'&&r.base?.name===undefined&&!r.edit?.name?.trim())continue;
     if(r.base?.[key]!==undefined){
       if(!same(r.base[key],pc[key]))continue;
     }else if(!(key==='name'&&pc.name==='Student')&&

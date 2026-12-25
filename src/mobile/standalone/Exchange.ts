@@ -1,5 +1,5 @@
 import {personal,acceptProgress} from './personal';
-import {phoneFocus,onPhone} from '../../companion/liveFocus';
+import {FocusClock,phoneFocus,onPhone} from '../../companion/liveFocus';
 import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
 import {useEffect,useRef,useState} from 'react';
@@ -33,6 +33,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
     let currentPlan:Plan|undefined;
     let control=new AbortController();
     let connection:Client|undefined;
+    let clock = new FocusClock();
     let pin='',pair='',last=0,live=false;
     let timer:number;
     let delay=500;
@@ -113,7 +114,15 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(!connection){
           if(decision)throw Error('Review expired.');
           report('Connecting…');
-          const ping=await native('ping',{},signal);
+          const sample = new FocusClock();
+          const timed = async (action:string, fields:object, control?:AbortSignal) => {
+            const sent = Date.now(), started = performance.now();
+            const reply = await native(action, fields, control);
+            if (reply.connected || reply.accepted)
+              sample.observe(sent, Date.now(), performance.now()-started, reply.clockMs);
+            return reply;
+          };
+          const ping=await timed('ping',{},signal);
           check();
           if(!ping.connected||!ping.pairId||(device.pairId&&device.pairId!==ping.pairId))
             throw Error('Confirm a compatible Windows peer.');
@@ -131,16 +140,18 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
             state=store.journal();
           }
           const identity={pin,pairId:pair};
+          clock = sample;
           connection=new Client(state.phone,state.pc??null,(action,fields,control)=>
-            native(action,{...fields,...identity},control),signal);
+            timed(action,{...fields,...identity},control),signal);
         }
         const client=connection;
         if(decision&&(decision.plan.id!==currentPlan?.id||decision.plan.pcRev!==currentPlan.pcRev||decision.plan.phoneRev!==state.rev))throw Error('Review expired.');
         if(decision)wait(true);
+        const offset = clock.offset;
         let reply=await client.send(state.rev,state.baseline??null,hello?
           {action:'hello',receipt:state.receipt,...(hasSyncHistory(state)?{history:true as const}:{})}:decision?
           {action:'decide',choices:decision.choices,planId:decision.plan.id,pcRev:decision.plan.pcRev}:{action:'poll'},
-          !decision&&state.baseline&&!state.receipt&&!state.stage ? phoneFocus(source.data,state.pending) : undefined,
+          !decision&&state.baseline&&!state.receipt&&!state.stage ? phoneFocus(source.data,state.pending,offset) : undefined,
           client.supportsProgress&&!hello&&!decision&&state.baseline&&!state.receipt&&!state.stage
             ? personal(source.data):undefined);
         // A local save can finish during a metadata-only heartbeat. Its reply
@@ -155,7 +166,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         check();
         if(reply.focus && state.baseline && reply.baseline===state.baseline &&
            (reply.action==='live'||reply.action==='pending'||reply.action==='snapshot')){
-          const timer=onPhone(source.data,reply.focus);
+          const timer=onPhone(source.data,reply.focus,offset);
           if(timer!==source.data.timer){
             // Use the ordinary serial save queue. Never submit a snapshot from
             // the render preceding a remote timer change.

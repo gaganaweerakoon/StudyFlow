@@ -73,6 +73,9 @@ const task = z.object({
   priority: z.enum(['Normal', 'High', 'Low']),
 });
 const timer = z.object({
+  // Local anchors drive the offline clock. Keep the exact shared start for
+  // reconciling two offline completions of the same run.
+  pcStart:z.int().nonnegative().optional(),
   version:z.int().nonnegative().optional(),
   ...base,
   task: text,
@@ -81,7 +84,7 @@ const timer = z.object({
   spent: num,
   mode: z.enum(['focus', 'paused', 'break']),
   target: num,
-});
+}).refine(t => t.pcStart === undefined || Math.abs(t.start - t.pcStart) <= 60000);
 const handoff=z.object({to:z.enum(['android','windows']),remainingMs:z.number().int().min(1).max(36000000)});
 const log = z.object({ ...base,handoff:handoff.optional(), date: day, ms: num, task: text, rating: num });
 const color = text.regex(/^#[a-f0-9]{6}$/i);
@@ -329,7 +332,7 @@ export function finish(data: Data, run: string, now: number, complete: boolean, 
   if (ms < 1000) return {};
   const log = {
     id: run,
-    sync:{startedAtMs:t.start,endedAtMs:now,mode:t.target?'Countdown':'Stopwatch'},
+    sync:{startedAtMs:t.pcStart??t.start,endedAtMs:now+((t.pcStart??t.start)-t.start),mode:t.target?'Countdown':'Stopwatch'},
     ...(transfer&&t.target>ms?{handoff:{to:'windows' as const,remainingMs:t.target-ms}}:{}),
     title: t.title,
     task: t.task,

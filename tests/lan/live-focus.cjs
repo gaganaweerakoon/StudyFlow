@@ -1,6 +1,6 @@
 // Exercise the real desktop provider and phone UI over the paired test transport.
 const assert = require('node:assert/strict');
-module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql}){
+module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql,skew}){
   const initial=await pc.evaluate(()=>fixture.xpPoints);
   const desktop=async predicate=>pc.waitForFunction(predicate,undefined,{timeout:12000});
   const mobile=async (check,label)=>{
@@ -11,6 +11,17 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
     }
     throw Error('Android timeout: '+label);
   };
+  // Compare the effective zero points at the same instant. Sequential UI
+  // reads can cross a second boundary even when both clocks agree.
+  async function checkClocks(label, started) {
+    const timer=(await read()).timer;
+    const desktop=await pc.evaluate(()=>fixture.focusTimer);
+    assert.equal(desktop.runId,timer.id);
+    const delta = (timer.since - timer.spent - skew) -
+      (desktop.phaseStartedAtMs - desktop.phaseBaseElapsedSeconds * 1000);
+    console.log(label, {skew, anchorGapMs:delta, observedAfterMs:Date.now()-started});
+    assert.ok(Math.abs(delta) < 250, 'Shared timer clocks diverged');
+  }
   async function verify(n,id){
     await mobile(d=>!d.timer&&d.logs.length===n,'completed log '+n);
     await pc.waitForFunction(n=>fixture.focusHistory.length===n&&!fixture.focusTimer.runId,n,{timeout:12000});
@@ -40,8 +51,10 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
   await desktop(()=>fixture.preferences.major==='Chemistry');
   console.log('Live name and two offline profile edits merged without a prompt');
   await click('Focus');
+  const fromPC=Date.now();
   await pc.evaluate(()=>fixture.toggleFocusRunning());
   const id=(await mobile(d=>d.timer?.mode==='focus','PC start')).timer.id;
+  await checkClocks('Windows start',fromPC);
   await phone.waitForFunction(()=>window.syncService);
   await phone.evaluate(()=>{
     Object.defineProperty(document,'hidden',{configurable:true,value:true});
@@ -79,8 +92,10 @@ module.exports=async function liveFocus({pc,phone,live,read,connection,click,sql
   await click('Complete');
   await verify(1,id);
   console.log('PC start, Android pause, PC resume, Android finish, one XP grant passed');
+  const fromPhone=Date.now();
   await click('Start focus');
   await desktop(()=>fixture.focusTimer.running);
+  await checkClocks('Android start',fromPhone);
   const second=(await read()).timer.id;
   await pc.evaluate(()=>fixture.toggleFocusRunning());
   await mobile(d=>d.timer?.mode==='paused','PC pause');

@@ -26,5 +26,13 @@ def first_import_snapshot(directory):
 
 
 def check_first_import(directory, before):
-    if first_import_snapshot(directory) != before:
-        raise ValueError("The first Android import modified the Windows workspace or made a Windows safety copy")
+    after = first_import_snapshot(directory)
+    if after != before:
+        fields = sorted(key for key in before["data"].keys() | after["data"].keys()
+                        if key not in before["data"] or key not in after["data"]
+                        or before["data"][key] != after["data"][key])
+        raise ValueError(
+            f"First import changed Windows: fields={fields}, "
+            f"revision changed={after['revision'] != before['revision']}, "
+            f"copies changed={after['copies'] != before['copies']}"
+        )

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseFocus, desktopFocus, focusMessage, onDesktop, onPhone, phoneFocus, type Command } from '../../src/companion/liveFocus';
+import { FocusClock, chooseFocus, desktopFocus, focusMessage, onDesktop, onPhone, phoneFocus, type Command } from '../../src/companion/liveFocus';
 import { change, elapsed, empty, finish, schema } from '../../src/mobile/standalone/model';
 import type { FocusTimerState } from '../../src/domain/workspaceTypes';
 
@@ -65,4 +65,54 @@ test('Reject impossible timestamps and malformed remote commands before timer mu
   for(const invalid of [{since:0},{version:-1},{target:-1},{id:''},{mode:'finish'},{spent:Infinity}]){
     assert.equal(focusMessage.safeParse({active:{...start,...invalid},closed:[]}).success,false);
   }
+});
+
+test('Use the quickest authenticated clock sample and ignore stalls and invalid samples', () => {
+  const clock = new FocusClock();
+  clock.observe(10000, 10020, 20, undefined);
+  clock.observe(10000, 10020, 20, NaN);
+  clock.observe(10000, 12020, 20, 12510);
+  clock.observe(10000, 11500, 1500, 13250);
+  clock.observe(10000, 10010, 10, 9999999);
+  assert.equal(clock.offset, 0);
+  clock.observe(10000, 10200, 200, 12590);
+  clock.observe(20000, 20020, 20, 22510);
+  clock.observe(30000, 30700, 700, 32200);
+  assert.equal(clock.offset, 2500);
+});
+
+for (const skew of [-3000, 2500]) {
+  test('Two-way timer controls and offline completion with phone clock skew ' + skew, () => {
+    const pcStart = 100000;
+    const cmd = { ...start, start: pcStart, since: pcStart };
+    const local = { ...cmd, start: pcStart + skew, since: pcStart + skew };
+    const incoming = phoneFocus({ ...empty(), timer: local }, [], -skew);
+    assert.deepEqual(incoming.active, cmd);
+    assert.equal(onDesktop(idle, incoming.active, pcStart + 10000).elapsedSeconds, 10);
+    const mobile = onPhone(empty(), {active: cmd, closed: []}, -skew)!;
+    assert.equal(elapsed(mobile, pcStart + 10000 + skew), 10000);
+    const reopened = schema.parse({ ...empty(), timer: mobile });
+    assert.deepEqual(phoneFocus(reopened, [], -skew + 20).active, cmd);
+    assert.equal(onPhone(reopened, incoming, -skew + 20), reopened.timer);
+    const paused = change(mobile, 'paused', pcStart + skew + 4200);
+    const pause = phoneFocus({...empty(),timer:paused}, [], -skew).active!;
+    assert.equal(pause.since, pcStart + 4200);
+    assert.equal(pause.spent, 4200);
+    const resumed = {...pause, mode:'focus' as const, since:pcStart+6500, version:2};
+    const timer = onPhone({...empty(),timer:paused}, {active:resumed,closed:[]}, -skew)!;
+    const log = finish({...empty(),timer}, cmd.id, pcStart+skew+10000, false).logs![0];
+    assert.equal(log.ms,7700);
+    assert.equal(log.sync?.startedAtMs,pcStart);
+    assert.equal(log.sync?.endedAtMs,pcStart+10000);
+  });
+}
+
+test('An Android resume keeps fractional progress through Windows whole-second storage', () => {
+  const timer = {...start, since:11000, spent:2750, version:2};
+  const wire = phoneFocus({...empty(),timer}).active!;
+  const desktop = onDesktop(idle,wire,11300);
+  assert.equal(desktop.elapsedSeconds,3);
+  assert.equal(elapsed(timer,11300),3050);
+  assert.deepEqual(desktopFocus(desktop),wire);
+  assert.equal(elapsed(wire,11300),3050);
 });

@@ -128,6 +128,20 @@ function windows(action,input=''){
     await new Promise(resolve=>setTimeout(resolve,1200));
     const running=await focusFixtureState(phone);
     assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered);
+    // The runner and emulator can disagree on wall time. Estimate that
+    // difference independently over ADB, then compare the two saved clocks.
+    const pcAnchor=Number(windows('focus-anchor',running.timerId+'\n').trim());
+    const samples=[];
+    for(let i=0;i<7;i++){
+      const sent=Date.now();
+      const device=await phone.run('Date.now()');
+      const received=Date.now();
+      samples.push({rtt:received-sent,skew:device-(sent+received)/2});
+    }
+    const best=samples.sort((a,b)=>a.rtt-b.rtt)[0];
+    const gap=Math.abs(running.anchor-best.skew-pcAnchor);
+    console.log('Shared countdown timing (ms)',{anchorGap:gap,probeRtt:best.rtt,deviceSkew:best.skew});
+    assert.ok(best.rtt<250 && gap<500,'Shared countdown missed the half-second tolerance');
     windows('pause-focus');
     await phone.wait("document.body.innerText.includes('Resume')",'paused from the PC');
     await phone.click('Resume');

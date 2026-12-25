@@ -18,6 +18,11 @@ const LIMIT:usize=48*1024*1024;
 const CHUNK:usize=256*1024;
 const SILENCE:Duration=Duration::from_secs(3);
 
+// Only sent on authenticated replies. Session expiry still uses Instant.
+fn clock_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
 struct Progress {
     started: Instant,
     last: Instant,
@@ -154,7 +159,7 @@ impl Server {
         }
         x.seen=Some(now);
         match req["action"].as_str() {
-            Some("workspace_ping")=>json!({"connected":true,"pairId":STANDARD.encode(hash(hash(key)))}),
+            Some("workspace_ping")=>json!({"connected":true,"pairId":STANDARD.encode(hash(hash(key))),"clockMs":clock_ms()}),
             // Transport-level ack cannot mark a workspace synchronized.
             Some("workspace_ack")=>json!({"connected":true}),
             Some("workspace_revoke")=>{
@@ -192,7 +197,7 @@ impl Server {
                 }
                 x.upload.push_str(chunk);
                 if final_chunk { x.received=Some(now);x.inbound=Some(std::mem::take(&mut x.upload)); }
-                json!({"accepted":true})
+                json!({"accepted":true,"clockMs":clock_ms()})
             }
             Some("workspace_get") if req["generation"]==x.response_id && !x.response_id.is_empty()=>{
                 let Some(offset)=req.get("offset").map_or(Some(0), |offset| offset.as_u64().and_then(|n| usize::try_from(n).ok())) else{return json!({"error":"Invalid offset"})};
@@ -236,7 +241,9 @@ mod tests {
         assert!(pc.receive_workspace_on(0).unwrap()["peer"].is_string());
         let port = pc.address.expect("startup restores the saved listener");
         TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        assert_eq!(call(&pc,ping.clone())["connected"],true);
+        let authenticated = call(&pc,ping.clone());
+        assert_eq!(authenticated["connected"],true);
+        assert!(authenticated["clockMs"].as_u64().unwrap() > 0);
         let generation=Uuid::new_v4().to_string();
         let upload=json!({"key":key,"action":"workspace_put","chunk":"YQ==","offset":0,"generation":generation,"final":true});
         assert_eq!(call(&pc,upload)["accepted"],true);

@@ -103,6 +103,6 @@ export function focusFixtureState(phone,run){
     'let timer,log;q.onsuccess=()=>{timer=q.result?.timer;const id=run??timer?.id;'+
     'if(id){const entry=store.get("part:"+JSON.stringify(["logs",id]));entry.onsuccess=()=>{log=entry.result}}};'+
     'tx.onabort=()=>{db.close();reject(Error("Cannot inspect durable focus"))};'+
-    'tx.oncomplete=()=>{db.close();resolve({timerId:timer?.id??null,owned:timer?.title==="Windows test task"&&timer?.mode==="focus",saved:!!log,offered:log?.handoff?.to==="windows"&&log.handoff.remainingMs>0})}}})',
+    'tx.oncomplete=()=>{db.close();resolve({timerId:timer?.id??null,anchor:timer?timer.since-timer.spent:null,owned:timer?.title==="Windows test task"&&timer?.mode==="focus",saved:!!log,offered:log?.handoff?.to==="windows"&&log.handoff.remainingMs>0})}}})',
     'durable synthetic timer and handoff');
 }

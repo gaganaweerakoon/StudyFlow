@@ -15,7 +15,23 @@ export type Command = z.infer<typeof focusCommand>;
 export const focusMessage = z.object({active:focusCommand.nullable(), closed:z.array(id).max(66)});
 export type FocusMessage = z.infer<typeof focusMessage>;
 
-export function phoneFocus(data:Data, pending:{key:string}[]=[]):FocusMessage {
+// Estimate Windows minus phone time from the fastest short round trip in
+// this connection. Ignore slow samples, clock jumps and older peers.
+export class FocusClock {
+  private best = Infinity;
+  offset = 0;
+  observe(sent:number, received:number, duration:number, remote?:number) {
+    if (remote === undefined || !Number.isSafeInteger(remote) || !Number.isFinite(duration) ||
+        duration < 0 || duration > 1000 || duration >= this.best ||
+        Math.abs(received - sent - duration) > 50) return;
+    const estimate = Math.round(remote - (sent + received) / 2);
+    if (Math.abs(estimate) > 60000) return;
+    this.best = duration;
+    this.offset = Math.abs(estimate) <= 50 ? 0 : estimate;
+  }
+}
+
+export function phoneFocus(data:Data, pending:{key:string}[]=[], offset=0):FocusMessage {
   const t=data.timer;
   const closed=new Set<string>();
   if(data.discardedRun)closed.add(data.discardedRun);
@@ -26,7 +42,18 @@ export function phoneFocus(data:Data, pending:{key:string}[]=[]):FocusMessage {
     if(closed.size>=64)break;
   }
   if(data.logs.length)closed.add(data.logs[0].id);
-  return {active:t ? { ...t,version:t.version??0 } : null, closed:[...closed]};
+  if (!t) return {active:null, closed:[...closed]};
+  const {pcStart, ...timer} = t;
+  // Freeze the mapping for a run so jitter cannot turn an echo into a
+  // new command. Never send the local-only mapping over the wire.
+  const start = pcStart ?? t.start + offset;
+  const since = t.since + (start - t.start);
+  // Windows persists whole elapsed seconds. Carry a fractional second into
+  // the running anchor so resuming on Android cannot lose it on Windows.
+  const fraction = t.mode === 'focus' ? t.spent % 1000 : 0;
+  const carry = since - fraction >= start ? fraction : 0;
+  return {active:{...timer, start, since:since-carry, spent:t.spent-carry, version:t.version??0},
+    closed:[...closed]};
 }
 
 export function desktopFocus(t:FocusTimerState):Command|null {
@@ -75,11 +102,13 @@ export function onDesktop(t:FocusTimerState, c:Command|null, now:number):FocusTi
     activeSpans:same&&t.elapsedSeconds===elapsed?t.activeSpans:undefined,liveVersion:c.version};
 }
 
-export function onPhone(data:Data, reply:FocusMessage):Timer|null {
+export function onPhone(data:Data, reply:FocusMessage, offset=0):Timer|null {
   const c=reply.active,t=data.timer;
   if(!c)return t&&reply.closed.includes(t.id)?null:t;
   if(data.logs.some(l=>l.id===c.id)||data.discardedRun===c.id)return t;
-  if(t?.id===c.id && t.since===c.since && (t.version??0)===c.version &&
+  const shift = t?.id===c.id && t.pcStart===c.start ? c.start-t.start : offset;
+  const local:Timer = shift ? {...c, pcStart:c.start, start:c.start-shift, since:c.since-shift} : c;
+  if(t?.id===c.id && t.pcStart===local.pcStart && t.since===local.since && (t.version??0)===c.version &&
       (t.mode===c.mode || (t.mode==='break'&&c.mode==='paused')) && Math.floor(t.spent/1000)===Math.floor(c.spent/1000))return t;
-  return c;
+  return local;
 }

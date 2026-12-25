@@ -33,7 +33,7 @@ python3 -B tests/mobile/paired_store_test.py
 bash tests/lan/combined.sh
 ```
 
-The serial script needs ports 4174 (Vite), 4179 (Android web) and 8475 (Rust peer) free in an isolated test environment. It starts and stops the two web servers, exercises fresh onboarding, partial approval across a reload, the small-screen review, offline saves, pause and reconnect. The Android review fixture depends on the sync team's updated test in `fc8c476`. Set LAN_STORE and LAN_FIXTURE only to examples built from the checkout being tested. For the separate Windows emulator job use only the `verification_only` input in the Android companion workflow. It requires an accelerated disposable Windows host. Its QR scan event is injected. The release and offline installer workflows are outside this test.
+The serial script needs ports 4174 (Vite), 4179 (Android web) and 8475 (Rust peer) free in an isolated test environment. It starts and stops the two web servers, exercises fresh onboarding, partial approval across a reload, the small-screen review, offline saves, pause and reconnect. The Android review fixture depends on the sync team's updated test in `fc8c476`. Set LAN_STORE and LAN_FIXTURE only to examples built from the checkout being tested. For the separate Windows emulator job select `windows-offline` in the Android verification workflow. It requires an accelerated disposable Windows host. Its QR scan event is injected. The release and offline installer workflows are outside this test.
 
 The linked test uses isolated Chromium contexts, the desktop provider and journal, temporary SQLite files, IndexedDB and the two React screens. It substitutes the IPC and network bridges. The latency script exercises pinned Rust loopback transport with synthetic stores, alternating edits in the same session. It reports nearest-rank p95 over 20 rounds. Neither test measures a device LAN.
 
@@ -48,5 +48,13 @@ Use the same pair on a Windows desktop and Android device on the same LAN. Recor
 5. Restart both, compare sorted approved records and exact file bytes, and count IDs and focus durations. Compare deferred records and device preferences against each side separately. Revoke and verify each local workspace remains usable. Report limitations and failures with redacted steps.
 
 ## Shared timer checks on Windows and Android
+
+The linked browser test offsets the Android clock by +2500 ms by default.
+Repeat with `PHONE_CLOCK_SKEW_MS=-3000` and `PHONE_CLOCK_SKEW_MS=0`.
+The reported gap compares elapsed time at a common instant. The separate
+observation delay includes polling and UI automation. In the Windows Offline
+job, an independent WebView time sample compares the running timer with the
+Windows SQLite anchor before testing pause, resume and completion.
+
 
 Start on Windows, background the phone, pause on Windows and check the Android notification and updated clock after returning. Resume on Android, then finish on Windows. Repeat with devices reversed. Confirm no rating, transfer or sync review appears for the shared timer. With Wi-Fi disabled, finish the same run on both devices. Restore Wi-Fi, reopen both apps and check one matching duration and one 60 XP increase across restarts. Verify Pause live sync and unpair stop Android background polling.
