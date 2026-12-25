@@ -1,0 +1,53 @@
+name: Standard APK migration QA
+on:
+  push:
+    branches: [qa/android-v11-migration]
+permissions:
+  contents: read
+jobs:
+  export:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        code: ['6', '10']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify historical standard input
+        env:
+          VERSION: ${{ matrix.code }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          case "$VERSION" in
+            6) digest=386fc291ef1d9776fbfc5388a53b8293e498abef41654144a5f24b8140bb302c ;;
+            10) digest=8dccbe625d677295732734e02ea9831782ed3a3650f1043bd62608520049f4a2 ;;
+            *) exit 1 ;;
+          esac
+          curl --fail --location --retry 2 "https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v$VERSION/StudyFlow-Android.apk" -o old.apk
+          echo "$digest  old.apk" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs old.apk
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Exercise the installed standard app on a disposable Android 15 device
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-port: 5554
+          disable-animations: true
+          script: |
+            adb shell wm size 480x960
+            adb shell wm density 200
+            python3 -u tests/mobile/migration/check.py ${{ matrix.code }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-export-${{ matrix.code }}
+          path: evidence/
+          retention-days: 3
