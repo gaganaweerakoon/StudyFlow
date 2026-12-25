@@ -21,42 +21,6 @@ const server = createServer((req, res) => {
   );
   fs.createReadStream(file).pipe(res);
 });
-// Tiny, text-layer-only PDF fixture. All content is ASCII so string offsets are byte offsets.
-function pagesPdf(lines) {
-  const children = lines.map((_, i) => 4 + 2 * i + ' 0 R');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [' + children.join(' ') + '] /Count ' + lines.length + ' >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  for (const line of lines) {
-    const content = 'BT /F1 12 Tf 30 250 Td (' + line + ') Tj ET';
-    objects.push(
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
-        (objects.length + 2) +
-        ' 0 R >>',
-      '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream',
-    );
-  }
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((obj, i) => {
-    const start = pdf.length;
-    pdf += i + 1 + ' 0 obj\n' + obj + '\nendobj\n';
-    return String(start).padStart(10, '0') + ' 00000 n \n';
-  });
-  const xref = pdf.length;
-  pdf +=
-    'xref\n0 ' +
-    (objects.length + 1) +
-    '\n0000000000 65535 f \n' +
-    offsets.join('') +
-    'trailer\n<< /Size ' +
-    (objects.length + 1) +
-    ' /Root 1 0 R >>\nstartxref\n' +
-    xref +
-    '\n%%EOF\n';
-  return Buffer.from(pdf);
-}
 async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -198,115 +162,9 @@ async function main() {
     }, task);
     await page.goto(origin);
     const click = async (text) => page.getByText(text, { exact: true }).first().click();
-    const read = () => page.evaluate(() => JSON.parse(localStorage.workspace).data);
-    page.on('dialog', (d) => d.accept());
+    page.on('dialog', (dialog) => { errors.push('Unexpected browser prompt: ' + dialog.type()); void dialog.dismiss(); });
     await click('AI Assistant');
-    await click('Study Tools');
-    const dlg = page.locator('dialog.pip-study');
-    const mat = dlg.getByRole('textbox', { name: 'Study material', exact: true });
-    const field = dlg.getByLabel('Topic', { exact: true });
-    const save = async (name, file) => {
-      const [d] = await Promise.all([page.waitForEvent('download'), click(name)]);
-      assert.equal(d.suggestedFilename(), file);
-      assert.ok(fs.statSync(await d.path()).size > 20);
-    };
-    await mat.fill('Ion: A charged particle\nAtom: Smallest unit of an element\nProton: A positive particle');
-    await field.fill('Chemistry');
-    await click('Build offline lesson');
-    await save('Diagram SVG', 'lesson.svg');
-    await save('Notes Markdown', 'lesson.md');
-    await save('Cards TSV', 'cards.tsv');
-    await save('Exam CSV', 'exam.csv');
-    await click('Start exam');
-    await dlg.locator('fieldset').first().getByText('Ion', { exact: true }).click();
-    await click('Grade exam');
-    await dlg.getByText(/Score 33%/).waitFor();
-    await click('Save study pack');
-    await click('Review & plan');
-    await click('Flip card');
-    await click('good');
-    await click('Preview schedule');
-    await click('Add selected blocks');
-    await click('Graph & code');
-    await save('Export SVG', 'graph.svg');
-    await click('Animate trace');
-    await click('Pause');
-    await click('Fit & plot');
-    await save('Data CSV', 'data.csv');
-    await click('Run locally');
-    const python = dlg.getByLabel('Python code');
-    const stdout = dlg.getByLabel('Python output');
-    await python.fill('print(sum(x*x for x in range(5)))');
-    await click('Run Python');
-    await stdout.filter({ hasText: '30' }).waitFor();
-    await python.fill('while True: pass');
-    await click('Run Python');
-    await stdout.filter({ hasText: 'Execution timed out' }).waitFor();
-    await python.fill('print(len(points))');
-    await click('Insert plotted points');
-    await click('Run Python');
-    await stdout.filter({ hasText: /^4\s*$/ }).waitFor();
-    await page.waitForFunction(() => JSON.parse(localStorage.workspace).data.sessions.length >= 4);
-    const data = await read();
-    console.log(
-      'stored',
-      data.notes.length,
-      data.decks?.length,
-      data.flashcards?.length,
-      data.quizzes?.[0]?.lastScore,
-      data.sessions.length,
-    );
-    assert.equal(data.notes.length, 1);
-    assert.equal(data.decks.filter((d) => d.title === 'Chemistry').length, 1);
-    assert.equal(data.flashcards.length, 3);
-    assert.ok(data.flashcards.some((c) => c.intervalDays === 3));
-    assert.equal(data.quizzes[0].lastScore, 33);
-    assert.ok(data.sessions.length >= 4);
-    assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
-    await page.reload();
-    await click('AI Assistant');
-    await click('Study Tools');
-    await click('Review & plan');
-    await dlg.getByText(/2 due for review/).waitFor();
-    await click('Learn');
-    await field.fill('Atoms');
-    await click('Research and sources');
-    await mat.fill('Positive ions lose electrons.');
-    await dlg.getByLabel('Source title or URL').fill('Lab notebook');
-    await click('Keep excerpt and add another');
-    await mat.fill('Email demo@example.org');
-    await dlg.locator('input[type=file]').setInputFiles({
-      name: 'Particles.pdf',
-      mimeType: 'application/pdf',
-      buffer: pagesPdf(['Private unrelated material', 'Atoms and ions. A charged particle.']),
-    });
-    const pages = dlg.locator('.st-excerpts label');
-    await pages.first().waitFor();
-    assert.match(await pages.first().innerText(), /page 2/);
-    await pages.nth(1).locator('input').uncheck();
-
-    await dlg.getByLabel(/Keep completed Gemini steps/).check();
-    await click('Preview Gemini request');
-    assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
-    await click('Send to Gemini');
-    await dlg.getByText(/Quote matched/).waitFor();
-    const calls = await page.evaluate(() => window.calls);
-    assert.equal(calls.length, 1);
-    assert.match(calls[0].context, /Positive ions lose electrons/);
-    assert.match(calls[0].context, /Particles.pdf · page 2/);
-    assert.doesNotMatch(calls[0].context, /Private unrelated|page 1|pdfBase64/);
-    assert.equal(calls[0].documents, undefined);
-    assert.equal(calls[0].thinkingLevel, 'MEDIUM');
-    assert.equal(calls[0].studyGeneration, 'lesson');
-    assert.deepEqual(calls[0].history, []);
-    assert.doesNotMatch(JSON.stringify(calls), /demo@example|Kinetics|Smallest unit/);
-    await page.reload();
-    await click('AI Assistant');
-    await click('Study Tools');
-    await click('Restore steps');
-    await dlg.getByText('Description of Ion', { exact: true }).waitFor();
-    await click('Discard checkpoint');
-    await dlg.getByRole('button', { name: 'Close Study Tools' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Study Tools' }).count(), 0);
     const input = page.locator('.pip-input textarea').first();
     await input.fill('Explain quadratics');
     await input.press('Enter');
@@ -319,17 +177,18 @@ async function main() {
     await line.click();
     await page.getByRole('button', { name: 'Line', exact: true, pressed: false }).first().waitFor();
     await click('Reset plot');
-    await click('Study this reply');
-    assert.match(await mat.inputValue(), /Parabolas/);
-    await click('Explore this equation in Graph & code');
-    assert.equal(await dlg.getByLabel('f(x)', { exact: true }).inputValue(), 'x^2 - 2');
-    await dlg.getByLabel('Tangent').check();
-    await click('Learn');
-    await click('Build offline lesson');
-    await dlg
-      .getByText(/Fill the gap/)
-      .first()
-      .waitFor();
+    assert.equal(await page.getByText('Study this reply').count(), 0);
+    assert.ok(await page.evaluate(() => window.calls.some(r => r.studyGeneration !== 'turn_intent')));
+    const calls = await page.evaluate(() => window.calls.length);
+    await page.getByRole('button', { name: 'Context and privacy controls' }).click();
+    await page.getByText('Review dialog before sending').click();
+    await page.keyboard.press('Escape');
+    await input.fill('Review this question first');
+    await input.press('Enter');
+    await page.locator('dialog.pip-review').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.pip-review').waitFor({state: 'hidden'});
+    assert.equal(await page.evaluate(() => window.calls.length), calls);
     assert.deepEqual(errors, []);
     console.log('PASS browser');
   } catch (e) {

@@ -865,7 +865,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ...(intelligence ? [intelligence.signal] : [])]);
     const body = JSON.stringify(input);
     const payload: T = JSON.parse(body);
-    let confirmed = false;
     function check() {
       signal.throwIfAborted();
       requireRemote();
@@ -874,12 +873,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     function guard() {
       check();
-      if (intelligence) intelligence.beforeDispatch(body);
-      else if (!confirmed) {
-        // A legacy online action needs explicit permission even for classification.
-        confirmed = window.confirm('Send this request online?\n' + body);
-        if (!confirmed) throw new Error('Online request declined.');
-      }
+      // The composer owns consent. Never expose transport JSON (including
+      // encoded attachments) in a second browser dialog per network call.
+      intelligence?.beforeDispatch(body);
       check();
     }
     return { payload, signal, guard, check };
@@ -2417,7 +2413,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       scopeEpochRef.current === taskDateScopeEpoch && includeContextRef.current &&
       !dismissedChannelsRef.current.includes('tasks') && !dismissedChannelsRef.current.includes('syllabus');
     const meaningInput =
-      !taskDate && !seriesSubject && !resolvedBoundTask &&
+      // No online classification before a user-requested disclosure review.
+      !activePrivacy.confirmBeforeSend && !taskDate && !seriesSubject && !resolvedBoundTask &&
       shouldRunTurnIntent({ hasCommand: Boolean(command), toolsAllowed, readOnly: options?.readOnly })
         ? (stripRecognizedChannels(typed) || typed)
         : '';
