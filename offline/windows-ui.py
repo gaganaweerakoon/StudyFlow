@@ -96,6 +96,23 @@ try:
 
     # Navigate to Settings -> Data & Backup -> Branded SQLite Import modal
     click('Settings')
+    import winreg
+    config = json.loads(Path('src-tauri/tauri.offline.conf.json').read_text())
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Software\\Classes\\AppUserModelId\\' + config['identifier']) as key:
+        assert winreg.QueryValueEx(key, 'DisplayName')[0] == config['productName']
+    def notification_tab():
+        for item in win.descendants(control_type='Button'):
+            if item.window_text().strip() == 'Notifications' and any(
+                    sibling.window_text().startswith('Data & Backup') for sibling in item.parent().children()):
+                return item
+    wait_for(notification_tab).invoke()
+    click('Send test notification')
+    outcome = wait_for(lambda: next((x.window_text() for x in win.descendants()
+                                    if x.window_text().startswith(('Sent to Windows.', 'Windows is blocking alerts.',
+                                                                   'Could not send the test.'))), None))
+    print('Native notification test:', outcome)
+    if outcome.startswith('Could not send'):
+        raise RuntimeError('Native Windows delivery failed')
     backup = wait_for(lambda: next((x for x in win.descendants(control_type='Button')
                                      if x.window_text().startswith('Data & Backup')), None))
     backup.invoke()
