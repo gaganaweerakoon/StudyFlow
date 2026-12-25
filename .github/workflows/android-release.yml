@@ -1,16 +1,12 @@
 name: Android release
 on:
   workflow_dispatch:
-    inputs:
-      offline_signing:
-        description: Export the unsigned APK for offline signing
-        type: boolean
-        default: true
 permissions:
   contents: read
 jobs:
   direct:
     if: github.ref == 'refs/heads/main'
+    environment: android-production-signing
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -27,6 +23,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test signing failure guards
+        run: bash tests/mobile/release-signing.test.sh
+      - name: Verify the permanent signing identity before building
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: bash android/verify-release-keystore.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -34,9 +39,11 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: node --import tsx --test src/mobile/companionLogic.test.ts src/mobile/standalone/*.test.ts src/companion/records.test.ts src/companion/offlineFocus.test.ts server/companion/relay.test.mjs
       - run: bun x vite build --config vite.android.config.ts
       - run: gradle -p android :app:assembleRelease
-      - name: Check the release identity before exporting or signing
+      - name: Check the release identity before signing
         shell: bash
         run: |
           set -euo pipefail
@@ -44,16 +51,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
           grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct'" "$RUNNER_TEMP/package.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/package.txt"; then exit 1; fi
-      - name: Export unsigned APK for offline signing
-        if: inputs.offline_signing == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-unsigned-for-signing
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 1
       - name: Sign and verify the direct candidate
-        if: inputs.offline_signing != true
         shell: bash
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -76,12 +74,27 @@ jobs:
           cd out/direct
           "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out StudyFlow-Android.apk "$RUNNER_TEMP/aligned.apk"
           APKSIGNER="$tools/apksigner" bash "$GITHUB_WORKSPACE/android/verify-release-signer.sh" StudyFlow-Android.apk > signing.txt
+          "$tools/zipalign" -c -p 4 StudyFlow-Android.apk
           "$tools/aapt" dump badging StudyFlow-Android.apk > package.txt
           grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct'" package.txt
           if grep -q application-debuggable package.txt; then exit 1; fi
+          grep -Fxq "sdkVersion:'26'" package.txt
+          version_code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" package.txt)
+          [[ "$version_code" =~ ^[0-9]+$ ]] || { echo "::error::Missing Android release versionCode"; exit 1; }
+          # Reject reuse of any standard release tag, including currently unpublished tags.
+          tags=$(git ls-remote --tags --refs origin 'refs/tags/android-v*')
+          latest=10
+          while read -r _ ref; do
+            if [[ "$ref" =~ ^refs/tags/android-v([1-9][0-9]{0,8})$ ]]; then
+              code=${BASH_REMATCH[1]}
+              if (( code > latest )); then latest=$code; fi
+            fi
+          done <<<"$tags"
+          (( version_code > latest )) || { echo "::error::Standard versionCode must exceed $latest"; exit 1; }
+          expected_version=$(node -p "require('$GITHUB_WORKSPACE/package.json').version")
+          grep -Fq "versionName='$expected_version'" package.txt
           sha256sum StudyFlow-Android.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: inputs.offline_signing != true
         with:
           name: StudyFlow-Android-direct
           path: |
