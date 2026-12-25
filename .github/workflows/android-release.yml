@@ -1,0 +1,90 @@
+name: Android release
+on:
+  workflow_dispatch:
+    inputs:
+      offline_signing:
+        description: Export the unsigned APK for offline signing
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  direct:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - run: bun install --frozen-lockfile
+      - run: bun x vite build --config vite.android.config.ts
+      - run: gradle -p android :app:assembleRelease
+      - name: Check the release identity before exporting or signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct'" "$RUNNER_TEMP/package.txt"
+          if grep -q application-debuggable "$RUNNER_TEMP/package.txt"; then exit 1; fi
+      - name: Export unsigned APK for offline signing
+        if: inputs.offline_signing == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-unsigned-for-signing
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign and verify the direct candidate
+        if: inputs.offline_signing != true
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p out/direct
+          key="$RUNNER_TEMP/signing.jks"
+          trap 'rm -f "$key"' EXIT
+          if [[ -z "$KEYSTORE" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" || -z "$KEY_ALIAS" ]]; then
+            echo "::error::Persistent Android signing secrets are not configured. No releasable APK was signed."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          "$tools/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          cd out/direct
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out StudyFlow-Android.apk "$RUNNER_TEMP/aligned.apk"
+          APKSIGNER="$tools/apksigner" bash "$GITHUB_WORKSPACE/android/verify-release-signer.sh" StudyFlow-Android.apk > signing.txt
+          "$tools/aapt" dump badging StudyFlow-Android.apk > package.txt
+          grep -Fq "package: name='io.github.gaganaweerakoon.studyflow.direct'" package.txt
+          if grep -q application-debuggable package.txt; then exit 1; fi
+          sha256sum StudyFlow-Android.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: inputs.offline_signing != true
+        with:
+          name: StudyFlow-Android-direct
+          path: |
+            out/direct/StudyFlow-Android.apk
+            out/direct/*.txt
+          retention-days: 7

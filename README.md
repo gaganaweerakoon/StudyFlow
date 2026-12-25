@@ -2,7 +2,7 @@
 
 Plan your week, start a timer from a scheduled task, and see how much time you actually studied. **StudyFlow Offline** keeps your workspace in SQLite on your Windows PC. You can use the planner, notes, timer and review tools without an account or an internet connection.
 
-[Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android preview](#android-companion) · [Development](#development)
+[Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android app](#android-companion) · [Development](#development)
 
 ![StudyFlow 2.2 dashboard with planned versus actual study time, today’s sessions, and the quick-start focus timer](docs/screenshots/dashboard.jpg)
 
@@ -116,7 +116,9 @@ Run `npm run build:mobile` to extract and verify the static site in an empty `pr
 
 ## Android companion
 
-The [Android project](android/) and [Android test harness](http://localhost:3000/mobile) cover Today, Calendar, Focus and Settings. Start the local server below to try the phone interface with sample data. Cross-device sync is a [separate development project](dev/connected/README.md) and is outside the Windows Offline release.
+[Download StudyFlow for Android](https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v10/StudyFlow-Android.apk) (Android 8 or later). You can study offline or pair with Windows for local network sync. Use **Settings → Updates & About** to check for updates.
+
+**If you have build 6 or a separate older edition, keep it installed.** Read the [backup and transfer instructions](docs/android-updates.md#build-6-requires-a-backup-transfer) before switching. The [browser test harness](http://localhost:3000/mobile) runs on the local server below.
 
 ## Run locally
 
