@@ -13,6 +13,19 @@ function workspace(){
   return {preferences:{name:'Student',major:'',email:'',pipMemory:{secret:'private'}},xpPoints:470,
     focusHistory:[],rewardLedger:{},focusClock:{timer:{creditedFocusRuns:['shared-older']}}} as unknown as WorkspaceSnapshot;
 }
+test('skipping the Android name leaves Windows untouched until an explicit edit',async()=>{
+  const w=workspace();
+  let writes=0;
+  const host:ProgressHost={snapshot:w,updatePreferences(p){writes++;Object.assign(w.preferences,p)}};
+  const phone={...empty(),preferences:{...defaults}};
+  const initial=await shareProgress(()=>host,personal(phone),async()=>{});
+  assert.equal(writes,0);
+  assert.equal(initial?.profile.name,'Student');
+  const cleared=await shareProgress(()=>host,{base:{name:'Student'},edit:{name:''}},async()=>{});
+  assert.equal(writes,1);
+  assert.equal(cleared?.profile.name,'');
+});
+
 test('a retry sends no total, preserves unrelated edits, and never exports private data',async()=>{
   const w=workspace();
   let writes=0;
