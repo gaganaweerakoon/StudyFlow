@@ -31,15 +31,25 @@ def dump():
 def click(pattern,scroll=False,doc=False,attempts=4):
     for i in range(attempts):
         items=dump()
+        if any(p=='android' and 'Launcher' in txt and 'responding' in txt for txt,x,y,p in items):
+            for txt,x,y,p in items:
+                if p=='android' and txt=='Wait':
+                    sh('input','tap',x,y)
+                    time.sleep(4)
+            continue
         for txt,x,y,p in items:
             if p in (['com.android.documentsui','com.google.android.documentsui'] if doc else [P]) and re.fullmatch(pattern,txt.strip(),re.I):
+                if scroll and not 116<y<810:
+                    start_y,end_y=(703,405) if y>=810 else (350,580)
+                    sh('input','swipe',268,start_y,268,end_y,500)
+                    break
                 print('Tap',txt[:48],x,y,flush=True)
                 sh('input','tap',x,y)
-                time.sleep(2)
+                time.sleep(1)
                 return
-        if items and scroll and i>0 and any(v[3]==P for v in items):
+        if items and scroll and i>0 and not any(re.fullmatch(pattern,v[0].strip(),re.I) for v in items) and any(v[3]==P for v in items):
             sh('input','swipe',268,725,268,360,450)
-        time.sleep(3)
+        time.sleep(1)
     print([(x[0][:42],x[1],x[2]) for x in items][-32:])
     capture('stopped')
     raise RuntimeError('Missing '+pattern)
@@ -49,8 +59,8 @@ def onboard():
 def settings():
     click('More')
     click('Settings')
-    if version=='6': click('General|Settings section.*')
-    click('Data & Backup',scroll=True)
+    if version=='6': click('General|Settings section.*General.*')
+    click('Data & Backup',scroll=True,attempts=7)
 def loadfile(name):
     click('Restore phone backup',scroll=True,attempts=9)
     click(re.escape(name),doc=True,attempts=6)
