@@ -7,7 +7,8 @@ import zxingcpp
 
 assert os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
 out=Path('out/paired')
-window=Desktop(backend='uia').window(process=int(os.environ['DESKTOP_PID']),title_re='.*StudyFlow.*').wrapper_object()
+# A shared session opens a separate "StudyFlow Focus Timer" overlay in this process.
+window=Desktop(backend='uia').window(process=int(os.environ['DESKTOP_PID']),title_re=r'^StudyFlow(?: Offline)?$').wrapper_object()
 window.set_focus()
 def snap(name):
     ImageGrab.grab().save(out/(name+'.png'))
