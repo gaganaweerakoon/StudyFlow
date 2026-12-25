@@ -25,6 +25,8 @@ def dump():
         a=n.attrib
         l,t,r,b=map(int,re.findall(r'\d+',a['bounds']))
         if l>=r or t>=b:continue
+        if a['class']=='android.widget.Spinner' and a['package']==P and (t+b)//2 < 480:
+            out.append(('Section chooser',(l+r)//2,(t+b)//2,P))
         for txt in set([a['text'],a['content-desc']]):
             if txt:out.append((txt,(l+r)//2,(t+b)//2,a['package']))
     return out
@@ -59,7 +61,20 @@ def onboard():
 def settings():
     click('More')
     click('Settings')
-    if version=='6': click('General|Settings section.*General.*')
+    if version=='6':
+        time.sleep(2)
+        items=dump()
+        print('Legacy settings',[(n[:32],x,y) for n,x,y,_ in items][:16])
+        capture('chooser')
+        options=[(x,y) for n,x,y,p in items if p==P and n=='Section chooser']
+        if options:
+            sh('input','tap',*min(options,key=lambda a:a[1]))
+        else:
+            label=next((y for n,x,y,p in items if n=='Settings section' and p==P),None)
+            if not label: raise RuntimeError('No settings section control')
+            sh('input','tap',230,label+44)
+        time.sleep(1)
+        print('Options',dump()[:12])
     click('Data & Backup',scroll=True,attempts=7)
 def loadfile(name):
     click('Restore phone backup',scroll=True,attempts=9)
