@@ -328,7 +328,7 @@ const feedback = {
 };
 
 export function WindowsNotificationTest({ enabled, sound }: { enabled: boolean; sound: boolean }) {
-  const [status, setStatus] = useState<keyof typeof feedback>();
+  const [status, setStatus] = useState<keyof typeof feedback | {code: string}>();
   const pending = status === 'pending';
   async function test() {
     if (pending || !enabled) return;
@@ -348,7 +348,7 @@ export function WindowsNotificationTest({ enabled, sound }: { enabled: boolean; 
         <Bell />Send test notification
       </Button>
       <div className="pref-note" role="status" aria-live="polite">
-        {enabled && status && <p className="mt-2">{feedback[status]}</p>}
+        {enabled && status && <p className="mt-2">{typeof status === 'string' ? feedback[status] : feedback.failed + ' (' + status.code + ')'}</p>}
       </div>
     </Card>
   );
