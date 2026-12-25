@@ -126,6 +126,9 @@ elif action=='desktop-task':
     send_keys('{ENTER}')
     locate(title)
     snap('windows-seed-task' if title=='Windows test task' else 'windows-both-tasks')
+elif action=='return-tasks':
+    click('Tasks')
+    locate('Native LAN record')
 elif action=='delete':
     click('Native LAN record')
     click('Delete task')
