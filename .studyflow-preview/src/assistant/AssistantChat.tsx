@@ -1,3 +1,5 @@
+import { desktopPip, openPip, requestCapture } from './pipDesktop';
+import { AppWindow, ScanLine } from 'lucide-react';
 import { ChatBubble, BubbleHeader, ScheduleReply } from './ChatBubble';
 import { SquareSlash } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/popover';
@@ -1078,6 +1080,12 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             </>
           )}
 
+          {desktopPip() && <button type="button" className="pip-icon"
+            aria-label="Open Pip in a separate window" title="Open Pip in a separate window"
+            onClick={() => void openPip().then(() => assistant.setPetOpen(false))
+              .catch(() => assistant.setNotice('Could not open the Pip window.'))}>
+            <AppWindow size={16} />
+          </button>}
           <button
             type="button"
             className="pip-icon"
@@ -2291,6 +2299,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 )}
                 <div className="pip-input-bar">
                   <div className="pip-actions">
+                    {desktopPip() && <button type="button" className="pip-attach-btn"
+                      aria-label="Capture screen area" title="Capture screen area (Alt + P)"
+                      disabled={assistant.busy || processing} onClick={requestCapture}>
+                      <ScanLine size={16} />
+                    </button>}
                     <input
                       ref={picker}
                       type="file"

@@ -1,3 +1,4 @@
+import { usePipDesktop } from './pipDesktop';
 import { readProfile } from './portrait/profile';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
@@ -15,7 +16,9 @@ const VIEWPORT_MARGIN = 12;
 export function FloatingAssistant() {
   const { route, focusTimer, activeModal, commandPaletteOpen, preferences } = useApp();
   const petName = readProfile(preferences.pipProfile).name;
-  const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = useAssistant();
+  const assistant = useAssistant();
+  usePipDesktop(assistant, petName);
+  const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = assistant;
   const panel = useRef<HTMLDivElement>(null);
 
   const {
