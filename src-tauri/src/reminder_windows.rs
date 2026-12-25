@@ -7,7 +7,7 @@ use windows::{
         Foundation::ERROR_FILE_NOT_FOUND,
         System::{Registry::*, WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED}},
     },
-    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier},
 };
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -101,9 +101,20 @@ pub async fn run<T: Send + 'static>(
 // Keep the event sources alive while Windows holds the visible notifications.
 static RECENT: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
 
+fn can_submit(notifier: &ToastNotifier) -> windows::core::Result<bool> {
+    match notifier.Setting() {
+        Ok(setting) => Ok(setting == NotificationSetting::Enabled),
+        // A newly registered sender may have no per-app preference yet.
+        // Let Windows evaluate the first Show. Never change an OS preference
+        // or ignore an explicit block, access error or failed submission.
+        Err(e) if e.code().0 as u32 == 0x80070490 => Ok(true), // HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
+        Err(e) => Err(e),
+    }
+}
+
 pub fn enabled(app_id: &str) -> windows::core::Result<bool> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
-    Ok(notifier.Setting()? == NotificationSetting::Enabled)
+    can_submit(&notifier)
 }
 
 pub fn notify(
@@ -114,7 +125,7 @@ pub fn notify(
     open: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
-    if notifier.Setting()? != NotificationSetting::Enabled {
+    if !can_submit(&notifier)? {
         return Err(windows::core::Error::new(
             windows::Win32::Foundation::E_ACCESSDENIED,
             "Windows notifications are disabled.",
