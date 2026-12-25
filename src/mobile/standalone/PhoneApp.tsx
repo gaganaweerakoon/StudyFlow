@@ -365,8 +365,9 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       window.removeEventListener('studyflow-open-focus', widget);
     };
   }, [editor, menuOpen, go]);
-  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick),
-    [active?.mode, active?.since]);
+  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick,
+    active ? active.since - (active.mode === 'focus' ? active.spent : 0) : 0),
+    [active?.mode, active?.since, active?.spent]);
   useEffect(() => {
     if (!window.StudyFlowWidget) return;
     const now = Date.now();

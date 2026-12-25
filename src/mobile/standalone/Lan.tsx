@@ -10,7 +10,7 @@ declare global {
 interface Reply {
   id:string; error?:string; confirm?:string; pc?:string; pin?:string; pairId?:string;
   empty?:boolean; waiting?:boolean; connected?:boolean; removed?:boolean; revoked?:boolean;
-  chunk?:string; final?:boolean; accepted?:boolean;
+  chunk?:string; final?:boolean; accepted?:boolean; clockMs?:number;
 }
 export function native(action:string,fields:object={},signal?:AbortSignal):Promise<Reply>{
   return new Promise((resolve,reject)=>{

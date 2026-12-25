@@ -32,3 +32,16 @@ test('UI clock stops on hide, catches up once, and aligns paused ticks with minu
   t.mock.timers.tick(60000);
   assert.equal(values.length, count + 1);
 });
+
+test('late timer delivery still paints on the next elapsed-second boundary', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 102750 });
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const values = [];
+  const stop = watchClock(true, now => values.push(now), 100000);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(values,[102750,103000,104000]);
+  stop();
+});

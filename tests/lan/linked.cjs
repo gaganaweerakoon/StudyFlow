@@ -101,12 +101,17 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
         packet = buffer;
         inspect(packet);
       }
-      return { accepted: true };
+      return { accepted: true, clockMs: Date.now() };
     }
     if (r.action === 'get' && reply)
       return { chunk: reply.slice(r.offset, r.offset + 262144), final: r.offset + 262144 >= reply.length };
-    return { connected: true, pairId: 'pair' };
+    return { connected: true, pairId: 'pair', clockMs: Date.now() };
   });
+  const skew = Number(process.env.PHONE_CLOCK_SKEW_MS ?? 2500);
+  await phone.addInitScript(ms => {
+    const now = Date.now;
+    Date.now = () => now() + ms;
+  }, skew);
   await phone.addInitScript(() => {
     window.StudyFlowLan = {
       keepConnected: enabled => {window.syncService=enabled},
@@ -238,7 +243,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(await pc.evaluate(() => fixture.theme), 'midnight');
     console.log('Android-only first import, verified prior copy, no Windows review or workspace write passed');
 
-    await require('./live-focus.cjs')({pc,phone,live,read,connection,click,sql});
+    await require('./live-focus.cjs')({pc,phone,live,read,connection,click,sql,skew});
     // Divergence and selective approval only belong to an established pairing.
     await click('Tasks');
     await click('Add task');

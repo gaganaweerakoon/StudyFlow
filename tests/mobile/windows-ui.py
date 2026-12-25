@@ -165,6 +165,19 @@ elif action=='file':
         data=json.loads(con.execute("SELECT data FROM documents WHERE name='workspace'").fetchone()[0])
     note=next(x for x in data['notes'] if x['title']=='Transfer check')
     assert base64.b64decode(note['phoneAssets'][0]['file'].split(',')[1])==b'a'*280000
+elif action=='focus-anchor':
+    from paired_store import workspace
+    db=Path(os.environ['LOCALAPPDATA'])/'io.github.gaganaweerakoon.studyflowoffline'/'studyflow.sqlite'
+    run=sys.stdin.readline().strip()
+    for _ in range(40):
+        _, data=workspace(db)
+        timer=data.get('focusClock',{}).get('timer',{})
+        if timer.get('runId')==run and timer.get('running'):
+            print(timer['phaseStartedAtMs'] - timer['phaseBaseElapsedSeconds']*1000)
+            break
+        time.sleep(.2)
+    else:
+        raise RuntimeError('Shared timer missing from Windows storage')
 elif action=='pause-focus':
     click('Focus Timer')
     click('Pause')
