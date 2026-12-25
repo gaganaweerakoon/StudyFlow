@@ -6,11 +6,19 @@ import type { Data, Timer } from '../mobile/standalone/model';
 // on user actions. A completion or discard wins over every older active copy.
 const id = z.string().min(1).max(256);
 const time = z.int().nonnegative();
+// Break seconds are independent of the frozen study target and elapsed time.
+// remaining is measured at since, never at the time of packet delivery.
+export const breakState = z.object({
+  total: z.int().min(60).max(36000).multipleOf(60),
+  remaining: z.int().min(0).max(36000),
+  paused: z.boolean(),
+}).refine(b => b.remaining <= b.total);
 export const focusCommand = z.object({
+  rest:breakState.optional(),
   id, start:time, since:time, spent:time, target:time,
   mode:z.enum(['focus','paused','break']), title:z.string().min(1).max(2048),
   task:z.string().max(256), subject:z.string().max(256), version:time,
-}).refine(c=>c.since>=c.start && c.target<=86400000 && c.spent<=365*86400000);
+}).refine(c=>(!c.rest || c.mode==='break') && c.since>=c.start && c.target<=86400000 && c.spent<=365*86400000);
 export type Command = z.infer<typeof focusCommand>;
 export const focusMessage = z.object({active:focusCommand.nullable(), closed:z.array(id).max(66)});
 export type FocusMessage = z.infer<typeof focusMessage>;
@@ -52,7 +60,9 @@ export function phoneFocus(data:Data, pending:{key:string}[]=[], offset=0):Focus
   // the running anchor so resuming on Android cannot lose it on Windows.
   const fraction = t.mode === 'focus' ? t.spent % 1000 : 0;
   const carry = since - fraction >= start ? fraction : 0;
-  return {active:{...timer, start, since:since-carry, spent:t.spent-carry, version:t.version??0},
+  const seconds=data.breakMinutes*60;
+  const rest=t.mode==='break' ? t.rest??{total:seconds,remaining:seconds,paused:false} : undefined;
+  return {active:{...timer, ...(rest?{rest}:{}), start, since:since-carry, spent:t.spent-carry, version:t.version??0},
     closed:[...closed]};
 }
 
@@ -61,7 +71,10 @@ export function desktopFocus(t:FocusTimerState):Command|null {
   if(!id || !t.startedAtMs || t.completionModalOpen || (t.phase==='break'&&!t.pausedFocus)) return null;
   const base=t.pausedFocus??t;
   const running=t.running&&t.phase==='focus';
-  return {id, start:t.startedAtMs, task:t.taskId??'',subject:t.subjectId??'',title:t.taskTitle||'Focus',
+  const rest=t.phase==='break' ? {
+    total:t.totalSeconds, remaining:t.running?t.phaseBaseSecondsLeft??t.secondsLeft:t.secondsLeft, paused:!t.running
+  } : undefined;
+  return {...(rest?{rest}:{}), id, start:t.startedAtMs, task:t.taskId??'',subject:t.subjectId??'',title:t.taskTitle||'Focus',
     mode:running?'focus':t.phase==='break'?'break':'paused',
     target:base.mode==='Stopwatch'?0:base.totalSeconds*1000,
     spent:(running?t.phaseBaseElapsedSeconds??base.elapsedSeconds:base.elapsedSeconds)*1000,
@@ -82,17 +95,17 @@ export function chooseFocus(pc:Command|null,phone:Command|null,closed:Set<string
 }
 
 export function onDesktop(t:FocusTimerState, c:Command|null, now:number):FocusTimerState {
-  if(!c)return {...t,runId:undefined,mobileRunId:undefined,startedAtMs:undefined,
+  if(!c)return {...t,totalSeconds:t.pausedFocus?.totalSeconds??t.totalSeconds,runId:undefined,mobileRunId:undefined,startedAtMs:undefined,
     running:false,phase:'focus',pausedFocus:undefined,completionModalOpen:false,
     phaseStartedAtMs:undefined,phaseBaseSecondsLeft:undefined,phaseBaseElapsedSeconds:undefined,
-    elapsedSeconds:0,secondsLeft:t.mode==='Stopwatch'?0:t.totalSeconds,
+    elapsedSeconds:0,secondsLeft:t.mode==='Stopwatch'?0:t.pausedFocus?.totalSeconds??t.totalSeconds,
     lastReconciledAtMs:now,activeSpans:undefined,liveVersion:0};
   const same=t.runId===c.id;
   const running=c.mode==='focus';
   const spent=Math.floor(c.spent/1000);
   const total=Math.ceil(c.target/1000);
   const elapsed=spent+(running?Math.max(0,Math.floor((now-c.since)/1000)):0);
-  return {...t,runId:c.id,mobileRunId:undefined,startedAtMs:c.start,taskId:c.task||undefined,
+  const focus:FocusTimerState={...t,runId:c.id,mobileRunId:undefined,startedAtMs:c.start,taskId:c.task||undefined,
     taskTitle:c.title,subjectId:c.subject,calendarSessionId:same?t.calendarSessionId:null,
     mode:!total?'Stopwatch':same&&t.mode!=='Stopwatch'?t.mode:'Countdown',
     phase:'focus',running,totalSeconds:total,elapsedSeconds:elapsed,secondsLeft:Math.max(0,total-elapsed),
@@ -100,6 +113,18 @@ export function onDesktop(t:FocusTimerState, c:Command|null, now:number):FocusTi
     phaseBaseSecondsLeft:running?Math.max(0,total-spent):undefined,lastReconciledAtMs:c.since,
     pausedFocus:undefined,completionModalOpen:false,
     activeSpans:same&&t.elapsedSeconds===elapsed?t.activeSpans:undefined,liveVersion:c.version};
+  if(c.mode!=='break')return focus;
+  // Older peers sent only the break phase. Use the local default in that case.
+  const seconds=(t.breakDurationMin??5)*60;
+  const rest=c.rest??{total:seconds,remaining:seconds,paused:false};
+  const left=rest.remaining-(rest.paused?0:Math.max(0,Math.floor((now-c.since)/1000)));
+  if(left<=0)return {...focus,liveVersion:c.version+1,lastReconciledAtMs:now};
+  return {...focus,phase:'break',running:!rest.paused,
+    pausedFocus:{mode:focus.mode,totalSeconds:total,secondsLeft:focus.secondsLeft,elapsedSeconds:spent},
+    totalSeconds:rest.total,secondsLeft:left,breakDurationMin:rest.total/60,
+    phaseStartedAtMs:rest.paused?undefined:c.since,
+    phaseBaseSecondsLeft:rest.paused?undefined:rest.remaining,
+    phaseBaseElapsedSeconds:rest.paused?undefined:spent};
 }
 
 export function onPhone(data:Data, reply:FocusMessage, offset=0):Timer|null {
@@ -109,6 +134,7 @@ export function onPhone(data:Data, reply:FocusMessage, offset=0):Timer|null {
   const shift = t?.id===c.id && t.pcStart===c.start ? c.start-t.start : offset;
   const local:Timer = shift ? {...c, pcStart:c.start, start:c.start-shift, since:c.since-shift} : c;
   if(t?.id===c.id && t.pcStart===local.pcStart && t.since===local.since && (t.version??0)===c.version &&
-      (t.mode===c.mode || (t.mode==='break'&&c.mode==='paused')) && Math.floor(t.spent/1000)===Math.floor(c.spent/1000))return t;
+      t.mode===c.mode && t.rest?.total===c.rest?.total && t.rest?.remaining===c.rest?.remaining &&
+      t.rest?.paused===c.rest?.paused && Math.floor(t.spent/1000)===Math.floor(c.spent/1000))return t;
   return local;
 }

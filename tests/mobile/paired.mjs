@@ -145,6 +145,13 @@ function windows(action,input=''){
     windows('pause-focus');
     await phone.wait("document.body.innerText.includes('Resume')",'paused from the PC');
     await phone.click('Resume');
+    await phone.click('5 min break');
+    windows('pause-break');
+    await phone.click('Resume break');
+    windows('end-break');
+    await phone.click('Resume');
+    assert.equal((await focusFixtureState(phone)).timerId,running.timerId,'Break kept the shared focus session');
+    console.log('Android break, Windows pause, Android resume and Windows return to focus passed');
     windows('finish-focus');
     await phone.wait("document.body.innerText.includes('Start focus')",'completed from the PC');
     await settings();

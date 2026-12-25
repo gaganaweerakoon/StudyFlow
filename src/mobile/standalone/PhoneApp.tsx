@@ -12,7 +12,7 @@ import {PipMark} from './PipMark';
 import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
-import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
+import { defaults, today, id, elapsed, clock, breakLeft, change, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today } from "./Dashboard";
 import { Exams, ExamEditor } from './Exams';
@@ -365,9 +365,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       window.removeEventListener('studyflow-open-focus', widget);
     };
   }, [editor, menuOpen, go]);
-  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick,
+  useEffect(() => watchClock(active?.mode === 'focus' || (active?.mode === 'break' && !active.rest?.paused), tick,
     active ? active.since - (active.mode === 'focus' ? active.spent : 0) : 0),
-    [active?.mode, active?.since, active?.spent]);
+    [active?.mode, active?.since, active?.spent, active?.rest?.paused]);
+  useEffect(() => {
+    if (active?.mode !== 'break' || active.rest?.paused || latest.current.timer !== active) return;
+    const end = active.since + (active.rest?.remaining ?? data.breakMinutes * 60) * 1000;
+    if (Date.now() >= end) save({timer:change(active,'paused',end)});
+  }, [active, data.breakMinutes, now, save]);
   useEffect(() => {
     if (!window.StudyFlowWidget) return;
     const now = Date.now();
@@ -386,13 +391,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         focus: savedTimer && {
           title: savedTimer.title,
           phase: savedTimer.mode,
-          running: savedTimer.mode !== 'paused',
-          stopwatch: true,
-          seconds: Math.floor(elapsed(savedTimer, now) / 1000),
+          running: savedTimer.mode !== 'paused' && !savedTimer.rest?.paused,
+          stopwatch: savedTimer.mode !== 'break',
+          seconds: savedTimer.mode === 'break'
+            ? Math.ceil(breakLeft(savedTimer,durable.breakMinutes,now)/1000)
+            : Math.floor(elapsed(savedTimer, now) / 1000),
         },
       }),
     );
-  }, [durable.timer, durable.tasks, durable.theme]);
+  }, [durable.timer, durable.tasks, durable.theme, durable.breakMinutes]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
     const current = latest.current.timer;
@@ -517,7 +524,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         <button className="mini" onClick={() => go('Focus')}>
           <Timer size={18} />
           {active.mode === 'break' ? 'Break' : active.mode === 'paused' ? 'Paused' : 'Focus'} ·{' '}
-          {clock(elapsed(active, now))}
+          {clock(active.mode === 'break' ? Math.ceil(breakLeft(active,data.breakMinutes,now)/1000)*1000 : elapsed(active, now))}
         </button>
       )}
       {!editor && (

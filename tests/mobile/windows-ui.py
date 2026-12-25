@@ -184,6 +184,13 @@ elif action=='pause-focus':
     click('Pause')
     locate('Resume')
     snap('windows-shared-pause')
+elif action=='pause-break':
+    click('Pause break')
+    locate('Resume break')
+elif action=='end-break':
+    locate('Pause break')
+    click('Return to session')
+    locate('Resume')
 elif action=='finish-focus':
     locate('Pause')
     click('Complete')
