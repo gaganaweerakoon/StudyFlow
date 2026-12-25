@@ -28,7 +28,7 @@ export async function review(data: Snapshot, signal: AbortSignal, initial = defa
         ? 'Gemini may first interpret your question. Only the reply request uses the selected material. Your choices apply to this turn and its retries.'
         : 'Only the selected material goes to Gemini for this turn and its retries.'));
   const body = element('section');
-  body.append(element('b','Prompt'), element('pre',data.prompt));
+  body.append(element('b','Prompt'), element('pre',data.prompt || (data.image ? 'Image only' : '')));
   const choice = { ...initial };
   const values = {
     study: data.study, notes: data.notes, memory: data.memory, files: data.files.join('\n'),
@@ -55,7 +55,7 @@ export async function review(data: Snapshot, signal: AbortSignal, initial = defa
         !effective.history ? 'Pip will answer without workspace tools.' : '',
       data.files.length && choice.files ? 'Check files for sensitive content before sending.' : '',
     ].filter(Boolean).join(' ');
-    approve.disabled = !data.prompt.trim() || (mode === 'progress' && !choice.study) ||
+    approve.disabled = (!data.prompt.trim() && !(data.image && effective.files)) || (mode === 'progress' && !choice.study) ||
       needsConsent;
   }
   for (const key of groups) {

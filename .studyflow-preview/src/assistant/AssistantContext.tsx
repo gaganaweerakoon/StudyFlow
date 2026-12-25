@@ -336,7 +336,6 @@ function browserHistory(key: string): Conversation[] {
   return readBrowserConversationHistory<ChatMessage, Conversation>(key);
 }
 
-const imagePrompt = 'Explain what is shown in this image.';
 const documentPrompt = 'Summarize the key concepts, important formulas/tables, and main takeaways from the attached document(s).';
 const initial: Conversation = { id: 'first', title: 'New chat', titleSource: 'default', messages: [] };
 const createId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -939,9 +938,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const currentPage = app.route === 'assistant' || app.route === 'settings' ? lastPage : app.route;
   const fallbackAttachmentPrompt = attachments.some((item) => item.kind !== 'image')
     ? documentPrompt
-    : attachments.length > 0
-      ? imagePrompt
-      : '';
+    : '';
 
   useEffect(() => {
     if (!draft.trim()) {
@@ -2124,7 +2121,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     let hasDocs = currentAttachments.some((item) => item.kind !== 'image');
     let prompt = command
       ? [command.instructions.trim(), selection?.chapterPath ?? selection?.subject?.name].filter(Boolean).join('\n') || tutorInstructions[command.name] || typed
-      : typed || (hasDocs ? documentPrompt : imagePrompt);
+      : typed || (hasDocs ? documentPrompt : '');
     const recordFailedAttempt = (message: string, retryClarification = false) => {
       setFailedAttempts((items) => [
         ...items,
@@ -2187,7 +2184,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
     if (!stillMounted() || (!editionCaps.pipContextReview && !confirmOnline(activePrivacy))) return;
-    const toolsAllowed = includeWorkspace && activePrivacy.study && !generateImage;
+    const imageOnly = !typed && !hasDocs && currentAttachments.some(item => !!item.image);
+    const toolsAllowed = !imageOnly && includeWorkspace && activePrivacy.study && !generateImage;
     const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
     const control = new AbortController();
@@ -2237,7 +2235,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               title:
                 regeneratePre || baseMsgs.length > 0 || chat.titleSource === 'manual' || chat.titleSource === 'ai'
                   ? chat.title
-                  : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
+                  : (currentAttachments[0] ? [currentAttachments[0].name, prompt].filter(Boolean).join(' · ') : prompt).slice(0, 48),
               messages: regeneratePre
                 ? chat.messages.map((message) =>
                     message.id === optimisticAssistantId ? streamingRegenerateMessage(message) : message,
@@ -3573,7 +3571,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const isolated = Boolean(
         seriesSubject || taskDate || resolvedBoundTask || durablePdfContinuation || regenerateProvenance,
       );
-      const reviewedSnap = continuation ?? snapshot({
+      const reviewedSnap = imageOnly ? snapshot({ prompt: '', files: currentAttachments }) : continuation ?? snapshot({
         prompt: split.prompt,
         study: [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n'),
         notes: [split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n'),
@@ -3606,6 +3604,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
+        if (!requested && currentTurn() && !control.signal.aborted && overridePrompt === undefined) {
+          setDraft(value => value || draft);
+          setAttachments(value => value.length ? value : currentAttachments);
+        }
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
         return;
@@ -3616,9 +3618,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         model,
         maxOutput: settings.maxOutput,
         generateImage,
-        allowedTools,
-        workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
-        clientContext: continuation ? 'Continue the quoted explanation. Do not perform workspace actions.' : clientContextParts.join(' '),
+        allowedTools: imageOnly ? [] : allowedTools,
+        workspaceActions: !imageOnly && allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
+        clientContext: imageOnly ? undefined : continuation ? 'Continue the quoted explanation. Do not perform workspace actions.' : clientContextParts.join(' '),
       });
     }
     const regenerate = options?.regenerating;
@@ -3704,7 +3706,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
                 subjectName: isolatedA04Destination.subject.name,
                 fallbackPrompt: a04PdfNoteTurn?.originalPrompt ?? prompt,
               })
-            : (currentAttachments[0] ? `${currentAttachments[0].name} · ${prompt}` : prompt).slice(0, 48),
+            : (currentAttachments[0] ? [currentAttachments[0].name, prompt].filter(Boolean).join(' · ') : prompt).slice(0, 48),
       messages: regenerate
         ? chat.messages.map(message => message.id === assistantId ? streamingRegenerateMessage(message) : message)
         : [
