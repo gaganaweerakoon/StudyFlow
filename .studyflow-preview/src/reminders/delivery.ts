@@ -6,7 +6,7 @@ export function permission() {
   return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 }
 
-export async function sendAlert(item: NotificationItem, silent: boolean, open: () => void) {
+export async function sendAlert(item: Pick<NotificationItem, 'id' | 'title' | 'detail'>, silent: boolean, open: () => void) {
   if (isTauri()) {
     await invoke('show_study_reminder', { id: item.id, title: item.title, detail: item.detail, silent });
     return;
@@ -18,4 +18,24 @@ export async function sendAlert(item: NotificationItem, silent: boolean, open: (
     window.focus();
     open();
   };
+}
+
+// Intentionally bypass the inbox and schedule. Testing must never mark a
+// real reminder delivered, enable alerts or expose workspace content.
+export async function testWindowsAlert(enabled: boolean, sound: boolean):
+  Promise<'off' | 'blocked' | 'sent' | 'failed' | {code: string}> {
+  if (!enabled || !isTauri()) return 'off';
+  try {
+    if (!(await invoke<boolean>('reminder_enabled'))) return 'blocked';
+    await sendAlert({
+      id: 'pc:test',
+      title: 'StudyFlow test notification',
+      detail: 'Windows notifications are working on this PC.',
+    }, !sound, () => {});
+    return 'sent';
+  } catch (error) {
+    // IPC errors may contain system details. Only expose the Windows result code.
+    const code = String(error).match(/0x[0-9a-f]{8}/i)?.[0];
+    return code ? {code} : 'failed';
+  }
 }

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { Monitor, Moon, Timer, CalendarDays, Inbox, ShieldCheck } from 'lucide-react';
+import { Bell, Monitor, Moon, Timer, CalendarDays, Inbox, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SettingsSwitch } from '../components/ui/SettingsSwitch';
 import { Card } from '../components/ui/card';
-import { permission } from './delivery';
+import { Button } from '../components/ui/button';
+import { permission, testWindowsAlert } from './delivery';
 import { defaults, quietDefaults } from './schedule';
 
 export function WindowsStartup() {
@@ -77,7 +78,7 @@ const inboxOptions = [
 export function ReminderPreferences() {
   const { preferences: p, updatePreferences: update, cabinet } = useApp();
   const [access, setAccess] = useState(permission);
-  const [nativeEnabled, setNativeEnabled] = useState<boolean>();
+  const [nativeEnabled, setNativeEnabled] = useState<boolean | 'error'>();
   const [dismissed, setDismissed] = useState(false);
   const quiet = p.quietHours ?? quietDefaults;
   useEffect(() => {
@@ -90,7 +91,7 @@ export function ReminderPreferences() {
             if (!disposed) setNativeEnabled(enabled);
           })
           .catch(() => {
-            if (!disposed) setNativeEnabled(false);
+            if (!disposed) setNativeEnabled('error');
           });
     };
     refresh();
@@ -103,16 +104,13 @@ export function ReminderPreferences() {
   const native = access === 'native';
   const framed =
     !native && typeof window !== 'undefined' && window.top !== window.self && access !== 'granted';
-  const guidance =
-    native && nativeEnabled === false
-      ? 'Allow StudyFlow under System → Notifications in Windows Settings.'
-      : framed
-        ? 'Open StudyFlow in its own tab to allow browser notifications.'
-        : access === 'denied'
-          ? 'Allow notifications in your browser’s site settings, then return here.'
-          : access === 'unsupported'
-            ? 'This browser supports in-app reminders only.'
-            : '';
+  const guidance = framed
+    ? 'Open StudyFlow in its own tab to allow browser notifications.'
+    : access === 'denied'
+      ? 'Allow notifications in your browser’s site settings, then return here.'
+      : access === 'unsupported'
+        ? 'This browser supports in-app reminders only.'
+        : '';
   async function changeDelivery(enabled: boolean) {
     if (enabled && permission() === 'default') {
       try {
@@ -156,10 +154,14 @@ export function ReminderPreferences() {
           ) : (
             <SettingsSwitch
               label="Desktop notifications"
-              checked={p.desktopNotifications && (native ? nativeEnabled === true : access === 'granted')}
+              checked={p.desktopNotifications && (native || access === 'granted')}
               description={
                 native
-                  ? 'Show Windows alerts while StudyFlow is open or minimized.'
+                  ? nativeEnabled === false
+                    ? 'Windows is blocking alerts. Allow StudyFlow Offline in Settings → System → Notifications.'
+                    : nativeEnabled === 'error'
+                      ? 'Could not read Windows permissions. Try the test at the bottom of this page.'
+                      : 'Show Windows alerts while StudyFlow is open or minimized.'
                   : dismissed && access === 'default'
                     ? 'Turn on and choose Allow in the browser prompt.'
                     : 'Show browser alerts while this tab is open.'
@@ -314,5 +316,40 @@ export function ReminderPreferences() {
         </div>
       </Card>
     </>
+  );
+}
+
+const feedback = {
+  off: 'Turn on Desktop notifications under Delivery to run this test.',
+  blocked: 'Windows is blocking alerts. Allow StudyFlow Offline in Settings → System → Notifications.',
+  failed: 'Could not send the test. Check Windows notification settings and reopen StudyFlow.',
+  sent: 'Sent to Windows. If no banner appears, check Notification Center and Do not disturb.',
+  pending: 'Sending a test notification…',
+};
+
+export function WindowsNotificationTest({ enabled, sound }: { enabled: boolean; sound: boolean }) {
+  const [status, setStatus] = useState<keyof typeof feedback | {code: string}>();
+  const pending = status === 'pending';
+  async function test() {
+    if (pending || !enabled) return;
+    setStatus('pending');
+    setStatus(await testWindowsAlert(enabled, sound));
+  }
+  return (
+    <Card className="pref-block" data-pref="notification-test">
+      <h2><Bell />Test Windows notifications</h2>
+      <p className="pref-note" id="notification-test-info">
+        {enabled
+          ? 'Send one Windows alert now, even during StudyFlow quiet hours. This won’t add an inbox item.'
+          : feedback.off}
+      </p>
+      <Button type="button" variant="outline" className="self-start mt-3"
+        disabled={!enabled || pending} onClick={test} aria-describedby="notification-test-info">
+        <Bell />Send test notification
+      </Button>
+      <div className="pref-note" role="status" aria-live="polite">
+        {enabled && status && <p className="mt-2">{typeof status === 'string' ? feedback[status] : feedback.failed + ' (' + status.code + ')'}</p>}
+      </div>
+    </Card>
   );
 }

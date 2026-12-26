@@ -1,3 +1,4 @@
+import {breakState} from '../../companion/liveFocus';
 import { z } from 'zod';
 import {progressSchema} from '../../companion/progress';
 import {
@@ -75,6 +76,7 @@ const task = z.object({
 const timer = z.object({
   // Local anchors drive the offline clock. Keep the exact shared start for
   // reconciling two offline completions of the same run.
+  rest:breakState.optional(),
   pcStart:z.int().nonnegative().optional(),
   version:z.int().nonnegative().optional(),
   ...base,
@@ -312,8 +314,19 @@ export function repeat(t: Task, count: number, days: number) {
 export function elapsed(t: Timer, now: number) {
   return t.spent + (t.mode === 'focus' ? Math.max(0, now - t.since) : 0);
 }
-export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
-  return { ...t, version:(t.version??0)+1, mode, spent: elapsed(t, now), since: Math.max(now,t.start) };
+export function breakLeft(t: Timer, minutes: number, now: number) {
+  const base = t.rest?.remaining ?? minutes * 60;
+  return Math.max(0, base * 1000 - (t.rest?.paused ? 0 : Math.max(0,now-t.since)));
+}
+export function change(t: Timer, mode: Timer['mode'], now: number, minutes = 5): Timer {
+  const seconds = minutes * 60;
+  const rest = mode === 'break' ? {
+    total: t.rest?.total ?? seconds,
+    remaining: t.mode === 'break' ? Math.ceil(breakLeft(t,minutes,now)/1000) : seconds,
+    paused: t.mode === 'break' && !t.rest?.paused,
+  } : undefined;
+  const {rest: _previous, ...base} = t;
+  return { ...base, ...(rest?{rest}:{}), version:(t.version??0)+1, mode, spent: elapsed(t, now), since: Math.max(now,t.start) };
 }
 export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
   const log=data.logs.find(l=>l.id===run);

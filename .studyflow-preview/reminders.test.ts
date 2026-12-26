@@ -320,3 +320,36 @@ test('only committed, nonhistorical awards, per-version updates and per-day back
   assert.equal(backupFailure(day).id, backupFailure(day).id);
   assert.notEqual(backupFailure(day).id, backupFailure('2026-06-23').id);
 });
+
+test('Windows test uses native delivery only on request and respects desktop and sound settings', async t => {
+  const {testWindowsAlert} = await import('./src/reminders/delivery');
+  const calls: [string, Record<string, unknown>][] = [];
+  let enabled = false;
+  let fail = '';
+  const globals = globalThis as any;
+  const old = {window:globals.window, isTauri:globals.isTauri};
+  t.after(() => Object.assign(globals, old));
+  globals.isTauri = true;
+  globals.window = {__TAURI_INTERNALS__: {invoke: async (cmd:string, args:Record<string, unknown>) => {
+    calls.push([cmd,args]);
+    if (cmd === 'reminder_enabled') return enabled;
+    if (fail) throw Error(fail);
+  }}};
+  assert.equal(await testWindowsAlert(false,true),'off');
+  assert.equal(calls.length,0);
+  assert.equal(await testWindowsAlert(true,true),'blocked');
+  assert.deepEqual(calls.map(c=>c[0]),['reminder_enabled']);
+  enabled = true;
+  assert.equal(await testWindowsAlert(true,false),'sent');
+  assert.equal(calls.at(-1)?.[0],'show_study_reminder');
+  assert.equal(calls.at(-1)?.[1].id,'pc:test');
+  assert.equal(calls.at(-1)?.[1].silent,true);
+  fail = 'Windows rejected the toast';
+  assert.equal(await testWindowsAlert(true,true),'failed');
+  assert.equal(calls.at(-1)?.[1].silent,false);
+  fail = 'System details 0x800401F0';
+  assert.deepEqual(await testWindowsAlert(true,true),{code:'0x800401F0'});
+  globals.isTauri = false;
+  assert.equal(await testWindowsAlert(true,true),'off');
+  assert.equal(calls.length,7);
+});

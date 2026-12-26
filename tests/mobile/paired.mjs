@@ -89,6 +89,44 @@ function windows(action,input=''){
     }
     windows('file');
     console.log('Verified attachment bytes in Windows SQLite');
+    await phone.click('Tasks');
+    await phone.click('Focus on Windows test task');
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    const running=await focusFixtureState(phone);
+    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered);
+    // The runner and emulator can disagree on wall time. Estimate that
+    // difference independently over ADB, then compare the two saved clocks.
+    const pcAnchor=Number(windows('focus-anchor',running.timerId+'\n').trim());
+    const samples=[];
+    for(let i=0;i<7;i++){
+      const sent=Date.now();
+      const device=await phone.run('Date.now()');
+      const received=Date.now();
+      samples.push({rtt:received-sent,skew:device-(sent+received)/2});
+    }
+    const best=samples.sort((a,b)=>a.rtt-b.rtt)[0];
+    const gap=Math.abs(running.anchor-best.skew-pcAnchor);
+    console.log('Shared countdown timing (ms)',{anchorGap:gap,probeRtt:best.rtt,deviceSkew:best.skew});
+    assert.ok(best.rtt<250 && gap<500,'Shared countdown missed the half-second tolerance');
+    windows('pause-focus');
+    await phone.wait("document.body.innerText.includes('Resume')",'paused from the PC');
+    await phone.click('Resume');
+    await phone.click('5 min break');
+    windows('pause-break');
+    await phone.click('Resume break');
+    windows('end-break');
+    await phone.click('Resume');
+    assert.equal((await focusFixtureState(phone)).timerId,running.timerId,'Break kept the shared focus session');
+    console.log('Android break, Windows pause, Android resume and Windows return to focus passed');
+    windows('finish-focus');
+    await phone.wait("document.body.innerText.includes('Start focus')",'completed from the PC');
+    await settings();
+    await phone.wait("document.body.innerText.includes('Live')",'completion synced');
+    const result=await focusFixtureState(phone,running.timerId);
+    assert.ok(!result.timerId&&result.saved&&!result.offered,'One completed run without transfer');
+    console.log('Shared Android start, Windows pause, Android resume and Windows finish passed');
+    windows('return-tasks');
+
     const adb=(...args)=>execFileSync('adb',['shell',...args],{timeout:12000});
     const id=windows('offline-original').trim();
     assert.ok(id,'Durable shared task on Windows before isolating Android');
@@ -98,7 +136,9 @@ function windows(action,input=''){
       await phone.wait('!navigator.onLine && window.__sfTestNetwork?.offline','Android WebView acknowledged disconnection');
       await phone.click('Tasks');await phone.click('Edit Native LAN record');
       await fill('Offline rename');await phone.click('Save task');
+      await phone.wait("document.body.innerText.includes('Offline rename')",'renamed task after saving offline');
       await phone.click('Add task');await fill('Independent offline change');await phone.click('Save task');
+      await phone.wait("document.body.innerText.includes('Independent offline change')",'added task after saving offline');
       await durableOfflineFixture(phone,id);
       assert.equal(windows('offline-original').trim(),id,'No Android offline edits reached Windows');
       windows('delete');
@@ -123,36 +163,6 @@ function windows(action,input=''){
     await phone.shot('resolved');
     await settings();
     console.log('Concurrent deletion and offline rename resolved after reconnect');
-    await phone.click('Tasks');
-    await phone.click('Focus on Windows test task');
-    await new Promise(resolve=>setTimeout(resolve,1200));
-    const running=await focusFixtureState(phone);
-    assert.ok(running.timerId&&running.owned&&!running.saved&&!running.offered);
-    // The runner and emulator can disagree on wall time. Estimate that
-    // difference independently over ADB, then compare the two saved clocks.
-    const pcAnchor=Number(windows('focus-anchor',running.timerId+'\n').trim());
-    const samples=[];
-    for(let i=0;i<7;i++){
-      const sent=Date.now();
-      const device=await phone.run('Date.now()');
-      const received=Date.now();
-      samples.push({rtt:received-sent,skew:device-(sent+received)/2});
-    }
-    const best=samples.sort((a,b)=>a.rtt-b.rtt)[0];
-    const gap=Math.abs(running.anchor-best.skew-pcAnchor);
-    console.log('Shared countdown timing (ms)',{anchorGap:gap,probeRtt:best.rtt,deviceSkew:best.skew});
-    assert.ok(best.rtt<250 && gap<500,'Shared countdown missed the half-second tolerance');
-    windows('pause-focus');
-    await phone.wait("document.body.innerText.includes('Resume')",'paused from the PC');
-    await phone.click('Resume');
-    windows('finish-focus');
-    await phone.wait("document.body.innerText.includes('Start focus')",'completed from the PC');
-    await settings();
-    await phone.wait("document.body.innerText.includes('Live')",'completion synced');
-    const result=await focusFixtureState(phone,running.timerId);
-    assert.ok(!result.timerId&&result.saved&&!result.offered,'One completed run without transfer');
-    console.log('Shared Android start, Windows pause, Android resume and Windows finish passed');
-
   }
   await phone.click('Unpair both devices');await phone.click('Unpair');
   await phone.wait("document.body.innerText.includes('Scan Windows QR code')",'revocation');

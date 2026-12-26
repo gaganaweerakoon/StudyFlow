@@ -116,3 +116,34 @@ test('An Android resume keeps fractional progress through Windows whole-second s
   assert.deepEqual(desktopFocus(desktop),wire);
   assert.equal(elapsed(wire,11300),3050);
 });
+
+test('Break durations, alarm deadlines and frozen focus survive pause, resume, reload and expiry',async()=>{
+  const {phoneAlerts}=await import('../../src/mobile/standalone/reminders');
+  const {breakLeft}=await import('../../src/mobile/standalone/model');
+  const data={...empty(),breakMinutes:5};
+  const rest=change(start,'break',11000,7);
+  const pc=onDesktop(idle,phoneFocus({...data,timer:rest}).active,13600);
+  assert.equal(pc.phase,'break');
+  assert.equal(pc.secondsLeft,418);
+  assert.deepEqual(pc.pausedFocus,{mode:'Countdown',totalSeconds:1500,secondsLeft:1490,elapsedSeconds:10});
+  const phone=onPhone(data,{active:desktopFocus(pc),closed:[]},-2500)!;
+  assert.equal(breakLeft(phone,5,16100),417400);
+  assert.equal(phoneAlerts({...data,timer:phone},16100)[0].time,433500);
+  const paused=change(phone,'break',18500);
+  const saved=schema.parse({...data,timer:paused});
+  assert.equal(breakLeft(saved.timer!,5,70000),415000);
+  assert.deepEqual(phoneAlerts(saved,70000),[]);
+  const frozen=onDesktop(pc,phoneFocus(saved).active,70000);
+  assert.equal(frozen.running,false);
+  assert.equal(frozen.secondsLeft,415);
+  const resumed=change(paused,'break',72500);
+  const command=phoneFocus({...data,timer:resumed}).active!;
+  assert.equal(onDesktop(frozen,command,75000).secondsLeft,410);
+  const expired=onDesktop(frozen,command,490000);
+  assert.equal(expired.phase,'focus');
+  assert.equal(expired.running,false);
+  assert.equal(expired.elapsedSeconds,10);
+  assert.equal(expired.totalSeconds,1500);
+  assert.equal(chooseFocus(desktopFocus(expired),command,new Set())?.mode,'paused');
+  assert.equal(focusMessage.safeParse({active:{...rest,rest:{total:60,remaining:61,paused:false}},closed:[]}).success,false);
+});
