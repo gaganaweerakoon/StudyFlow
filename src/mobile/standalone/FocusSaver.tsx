@@ -6,8 +6,13 @@ import './saver.css';
 
 declare global {
   interface Window {
+    StudyFlowDisplay?: { keepAwake(active: boolean): void };
     FocusDisplay?: { sync(json: string): void; show(): void };
   }
+}
+
+export function openSaver() {
+  window.dispatchEvent(new Event('studyflow-saver'));
 }
 
 // Track a continuous press, cancelling on scroll, pointer loss or a new session.
@@ -23,7 +28,7 @@ export function useDialHold() {
       if (!e.isPrimary || e.button !== 0) return;
       timeout.current = window.setTimeout(() => {
         suppress.current = true;
-        window.dispatchEvent(new Event('studyflow-saver'));
+        openSaver();
       }, 3000);
     },
     onPointerLeave: cancel,
@@ -49,55 +54,94 @@ export function FocusSaver({ timer, auto, now, breakMinutes }: {
   const start = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const running = timer?.mode === 'focus' || (timer?.mode === 'break' && !timer.rest?.paused);
+  const pausedByAndroid = useRef(false);
+  const snapshot = useRef('');
   useEffect(() => {
-    window.FocusDisplay?.sync(JSON.stringify(
+    snapshot.current = JSON.stringify(
       timer ? { ...displayRun(timer, breakMinutes), auto: auto && running } : {},
-    ));
+    );
+    try {
+      window.FocusDisplay?.sync(snapshot.current);
+    } catch {
+      // Retry at launch. A missing bridge must leave the in-app saver usable.
+    }
   }, [timer, breakMinutes, running, auto]);
   // Keep an open display mounted across mode changes within the same run.
   useEffect(() => setVisible(false), [timer?.id]);
   useEffect(() => {
-    if (!timer) return;
-    let timeout: number | undefined;
-    let foreground = !document.hidden;
-    const show = () => {
-      if (!foreground || document.hidden || document.querySelector('dialog[open]')) return;
-      if (window.FocusDisplay) window.FocusDisplay.show();
-      else setVisible(true);
-    };
+    let idle: number | undefined;
+    let fallback: number | undefined;
+    let awake = false;
+    const foreground = () => !pausedByAndroid.current && !document.hidden;
+    const blocked = () => document.querySelector('input:focus,textarea:focus,[contenteditable=true]:focus,dialog[open]');
+    function keepAwake(on: boolean) {
+      if (awake === on) return;
+      awake = on;
+      window.StudyFlowDisplay?.keepAwake(on);
+    }
+    function cancelLaunch() {
+      clearTimeout(fallback);
+      fallback = undefined;
+    }
+    function show() {
+      if (!timer || visible || !foreground() || fallback !== undefined || document.querySelector('dialog[open]')) return;
+      clearTimeout(idle);
+      if (window.FocusDisplay) {
+        try {
+          // Android may have lost the snapshot, or silently declined startActivity.
+          window.FocusDisplay.sync(snapshot.current);
+          window.FocusDisplay.show();
+          // A successful native launch pauses the host and cancels this timeout.
+          fallback = window.setTimeout(() => {
+            fallback = undefined;
+            if (foreground() && !blocked()) setVisible(true);
+            else reset();
+          }, 1500);
+          return;
+        } catch {
+          // The WebView can still display the current timer.
+        }
+      }
+      setVisible(true);
+    }
     function reset() {
-      clearTimeout(timeout);
-      if (auto && running && foreground && !document.hidden)
-        timeout = window.setTimeout(() => {
-          if (document.querySelector('input:focus,textarea:focus,[contenteditable=true]:focus,dialog[open]'))
-            reset();
+      clearTimeout(idle);
+      if (!foreground()) cancelLaunch();
+      const waiting = foreground() && !visible && auto && running;
+      // Some devices turn the display off at or before our 15-second deadline.
+      keepAwake(foreground() && (visible || (waiting && !blocked())));
+      if (waiting && fallback === undefined)
+        idle = window.setTimeout(() => {
+          if (blocked()) reset();
           else show();
         }, 15000);
     }
     function resume() {
-      foreground = !document.hidden;
+      pausedByAndroid.current = false;
       reset();
     }
     function pause() {
-      foreground = false;
+      pausedByAndroid.current = true;
       reset();
     }
     const events = ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'scroll'];
     for (const key of events) window.addEventListener(key, reset, true);
-    document.addEventListener('visibilitychange', resume);
+    document.addEventListener('visibilitychange', reset);
     window.addEventListener('studyflow-app-resume', resume);
     window.addEventListener('studyflow-app-pause', pause);
     window.addEventListener('studyflow-saver', show);
     reset();
     return () => {
-      clearTimeout(timeout);
+      clearTimeout(idle);
+      cancelLaunch();
+      keepAwake(false);
       for (const key of events) window.removeEventListener(key, reset, true);
-      document.removeEventListener('visibilitychange', resume);
+      document.removeEventListener('visibilitychange', reset);
       window.removeEventListener('studyflow-app-resume', resume);
       window.removeEventListener('studyflow-app-pause', pause);
       window.removeEventListener('studyflow-saver', show);
     };
-  }, [auto, running, timer?.id, timer?.since]);
+  }, [auto, running, timer?.id, timer?.mode, visible]);
   useEffect(() => {
     if (visible) dialog.current?.showModal();
   }, [visible]);

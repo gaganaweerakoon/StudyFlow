@@ -78,6 +78,12 @@ async function waitActivity(name) {
   }
   throw Error('Android input focus never reached '+name);
 }
+async function exitSaver() {
+  const [w,h]=adb('shell','wm','size').toString().match(/(\d+)x(\d+)/).slice(1).map(Number);
+  adb('shell','input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
+  await waitActivity('MainActivity');
+  await wait('!document.hidden','visible WebView');
+}
 async function verifyBreakSaver() {
   await click('nav [data-route=Focus]');
   await click('main:not([hidden]) .ft-main .sf-solid');
@@ -85,7 +91,13 @@ async function verifyBreakSaver() {
   const dial="document.querySelector('main:not([hidden]) .ft-dial strong')";
   const focused="document.querySelector('main:not([hidden]) .ft-running p').textContent.split(' ')[0]";
   assert.equal(await evaluate('document.querySelector('+JSON.stringify(secondary)+').textContent.trim()'),'5 min break');
-  await sleep(1500);
+  // Leave the running timer untouched for the real inactivity interval.
+  await sleep(15000);
+  await waitActivity('FocusSaverActivity');
+  await exitSaver();
+  await sleep(1800);
+  assert.equal(await evaluate("!!document.querySelector('dialog.sf-night[open]')"),false,
+    'Returning from the native saver must cancel the in-app fallback');
   await click(secondary);
   await wait(dial+".textContent.startsWith('04:')",'break ticking below five minutes');
   await click(secondary);
@@ -106,10 +118,10 @@ async function verifyBreakSaver() {
   const pid=adb('shell','pidof',pkg).toString().trim();
   const face=adb('logcat','-d','--pid='+pid,'-v','raw','StudyFlowSaver:D','*:S').toString().trim().split('\n').at(-1);
   assert.equal(face,expected,'Native display must match both frozen clocks');
-  const [w,h]=adb('shell','wm','size').toString().match(/(\d+)x(\d+)/).slice(1).map(Number);
-  adb('shell','input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
-  await waitActivity('MainActivity');
-  await wait('!document.hidden','visible WebView');
+  await exitSaver();
+  await click('main:not([hidden]) .ft-end button.ft-outline');
+  await waitActivity('FocusSaverActivity');
+  await exitSaver();
   assert.equal(await evaluate(dial+'.textContent'),frozen);
   assert.equal(await evaluate(focused),study);
   await click(secondary);

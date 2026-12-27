@@ -165,7 +165,7 @@ export function Settings() {
                 onChange={e=>save({preferences:{...(data.preferences ?? defaults),focusSaver:e.target.checked}})}/>
               Show after 15 seconds of inactivity during focus or breaks
             </label>
-            <small>The lock screen hides your session name. Hold the Focus timer for 3 seconds to open it manually. Swipe up to exit. Android still requires your usual unlock.</small>
+            <small>The lock screen hides your session name. Tap Screensaver or hold the Focus timer for 3 seconds to open it manually. Swipe up to exit. Android still requires your usual unlock.</small>
           </Card>
           <Card>
             <Heading icon={Timer}>Focus breaks</Heading>

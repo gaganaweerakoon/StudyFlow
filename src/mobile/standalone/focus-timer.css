@@ -273,9 +273,14 @@
 }
 .ft-end {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 42px;
   gap: 8px;
   height: 40px;
+}
+@container focus-page (width < 385px) or (height < 445px) {
+  .phone .ft .ft-end button.ft-outline svg {
+    display: none;
+  }
 }
 .phone .ft .ft-end button.ft-discard {
   color: var(--text-secondary);

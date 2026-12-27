@@ -2,6 +2,7 @@ package io.github.gaganaweerakoon.studyflow
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
@@ -38,8 +39,15 @@ internal class FocusDisplay(private val host: MainActivity, private val foregrou
     }
     @JavascriptInterface fun show() {
         host.runOnUiThread {
-            if (foreground() && run != null && !host.isFinishing && !host.isDestroyed)
+            if (!foreground() || run == null || host.isFinishing || host.isDestroyed) return@runOnUiThread
+            // Leave the host visible for the in-app fallback if Android refuses the launch.
+            try {
                 host.startActivity(Intent(host, FocusSaverActivity::class.java))
+            } catch (_: ActivityNotFoundException) {
+                android.util.Log.w("StudyFlowSaver", "Screensaver activity unavailable")
+            } catch (_: SecurityException) {
+                android.util.Log.w("StudyFlowSaver", "Screensaver launch denied")
+            }
         }
     }
 }
