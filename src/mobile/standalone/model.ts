@@ -132,7 +132,20 @@ export function profileNames(profile?: {name: string; firstName?: string; lastNa
   return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
 }
 const preferences=z.object({
-  focusSaver:z.boolean().default(true),
+  // Recovery 2.2.6 exports additional alert preferences. Keep these known
+  // settings through backup, import and re-export without scheduling alarms.
+  wake:z.boolean().optional(), wakeTime:time.refine(v=>!!v).optional(),
+  wakeDays:z.int().min(1).max(127).optional(), skipWake:num.optional(),
+  snooze:z.int().min(5).max(15).optional(), vibrate:z.boolean().optional(),
+  lead:z.int().min(0).max(120).optional(), sleepLead:z.int().min(0).max(120).optional(),
+  quietStart:time.optional(), quietEnd:time.optional(), quiet:z.boolean().optional(),
+  bedtime:z.boolean().optional(), stretch:z.boolean().optional(), timerAlerts:z.boolean().optional(),
+  live:z.boolean().optional(), examTomorrow:z.boolean().optional(), brief:z.boolean().optional(),
+  deadlines:z.boolean().optional(), priority:z.boolean().optional(), missed:z.boolean().optional(),
+  cardsDue:z.boolean().optional(), goalProgress:z.boolean().optional(), revision:z.boolean().optional(),
+  evening:z.boolean().optional(), backupAlerts:z.boolean().optional(), updateAlerts:z.boolean().optional(),
+  awards:z.boolean().optional(),
+  focusSaver:z.boolean().optional(),
   quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
@@ -146,7 +159,7 @@ const preferences=z.object({
   sessions:z.boolean().default(true), exams:z.boolean().default(false), weekly:z.boolean().default(false),
   tone:z.enum(['Balanced','Direct and concise','Warm and encouraging','Formal and precise']).default('Balanced'),
 });
-export const defaults=preferences.parse({});
+export const defaults=preferences.parse({focusSaver:true});
 export const schema = z
   .object({
     version: z.literal(1),

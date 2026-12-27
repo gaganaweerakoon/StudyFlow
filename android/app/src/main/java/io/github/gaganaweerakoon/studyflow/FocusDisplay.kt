@@ -64,7 +64,7 @@ class FocusSaverActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
         window.attributes = window.attributes.apply { screenBrightness = .18f }
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        face = Face()
+        face = Face().apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
         setContentView(face)
     }
     override fun onResume() {
@@ -132,7 +132,13 @@ class FocusSaverActivity : Activity() {
             val secondary = clock(if (rest != null) focused else remaining)
             val caption = if (rest != null) "FOCUSED" else if (left < 0) "OVERTIME" else "REMAINING"
             val summary = if (target > 0) "$phase $primary, $caption $secondary" else "$phase $primary"
-            if (contentDescription != summary) contentDescription = summary
+            if (contentDescription != summary) {
+                contentDescription = summary
+                // Secure windows can be omitted by UiAutomator. The emulator
+                // can still verify the two clocks actually rendered by Canvas.
+                if (BuildConfig.DEBUG && session.paused && rest != null)
+                    android.util.Log.d("StudyFlowSaver", summary)
+            }
             val w=width.toFloat()
             val h=height.toFloat()
             val unit=min(w*.05f,h*.06f)
