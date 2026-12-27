@@ -477,6 +477,7 @@ class MainActivity : Activity() {
                 ): Boolean {
                     if (!standalone) return false
                     rendererLost = true
+                    FocusDisplay.run = null
                     pairedSync(false)
                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                     view.destroy()
@@ -558,7 +559,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (standalone) application.unregisterActivityLifecycleCallbacks(saverLifecycle)
+        if (standalone) {
+            application.unregisterActivityLifecycleCallbacks(saverLifecycle)
+            FocusDisplay.run = null
+        }
         interruptWorkspaceRequests(foreground = false)
         pairedSync(false)
         workspaceWorker.shutdownNow()

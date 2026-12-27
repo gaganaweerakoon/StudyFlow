@@ -132,3 +132,12 @@ test('focus display adds hours for sessions of at least one hour', () => {
   assert.equal(defaults.focusSaver,true);
   assert.equal(schema.parse({...empty(),preferences:{focusSaver:false}}).preferences?.focusSaver,false);
 });
+
+test('Recovery notification and screensaver settings survive backup imports without adding legacy settings', () => {
+  const preferences = {...defaults,focusSaver:false,quiet:true,quietStart:'21:15',wakeTime:'06:45',
+    wakeDays:31,lead:20,stretch:true,timerAlerts:false,live:true,snooze:10,awards:false};
+  const restored=restore(JSON.stringify({...empty(),preferences}));
+  assert.deepEqual(restored.preferences,preferences);
+  assert.deepEqual(schema.parse(JSON.parse(JSON.stringify(restored))).preferences, preferences);
+  assert.equal(defaults.wake, undefined);
+});

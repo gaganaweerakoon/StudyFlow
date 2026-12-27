@@ -97,15 +97,15 @@ async function verifyBreakSaver() {
   await shot('break-paused');
 
   // Open the actual native activity via a three-second hold. Its window is
-  // secure, so compare its accessible clock with the WebView instead of pixels.
+  // secure, so compare the debug Canvas clock with the WebView instead of capturing pixels.
   await evaluate("document.querySelector('main:not([hidden]) .ft-dial').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0}))");
   await sleep(3000);
   await waitActivity('FocusSaverActivity');
   await sleep(900);
-  const xml='/sdcard/studyflow-saver.xml';
-  adb('shell','uiautomator','dump',xml);
-  const face=adb('exec-out','cat',xml).toString();
-  assert.ok(face.includes('BREAK PAUSED '+frozen+', FOCUSED '+study),'Native display must match both frozen clocks');
+  const expected='BREAK PAUSED '+frozen+', FOCUSED '+study;
+  const pid=adb('shell','pidof',pkg).toString().trim();
+  const face=adb('logcat','-d','--pid='+pid,'-v','raw','StudyFlowSaver:D','*:S').toString().trim().split('\n').at(-1);
+  assert.equal(face,expected,'Native display must match both frozen clocks');
   const [w,h]=adb('shell','wm','size').toString().match(/(\d+)x(\d+)/).slice(1).map(Number);
   adb('shell','input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
   await waitActivity('MainActivity');
