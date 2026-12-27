@@ -377,9 +377,9 @@ export const SettingsView: React.FC = () => {
               <div><span className="sf-tag">ANDROID</span>
                 <h2>Get StudyFlow on your phone</h2>
                 <p>Scan with your phone’s camera to download the Android installer from GitHub. Open the APK to install, then return here to pair.</p>
-                <button type="button" onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL + '/tag/android-v10')}>View Android release ↗</button>
-                <small>Version 2.2.1 · Android 8 or later</small></div>
-              <img src="/android-download.svg" alt="Download StudyFlow 2.2.1 for Android" width="196" height="196"/>
+                <button type="button" onClick={() => void update.openExternalGitHubUrl(GITHUB_RELEASES_URL + '/tag/android-v11')}>View Android release ↗</button>
+                <small>Version 2.2.7 · Android 8 or later</small></div>
+              <img src="/android-download.svg" alt="Download StudyFlow 2.2.7 for Android" width="196" height="196"/>
             </section>
             {document.querySelector('meta[name="studyflow-preview"]') ? <>
               <section><h2>Pair with your PC</h2><p>Open Settings → Mobile Companion in the Windows app and choose Pair phone. Keep both devices on the same Wi-Fi network. Scan the pairing code in the Android app and compare the numbers before confirming.</p>
