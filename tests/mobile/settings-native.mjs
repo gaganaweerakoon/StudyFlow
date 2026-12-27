@@ -71,14 +71,17 @@ async function section(title){
   await click('main:not([hidden]) .st-menu button[aria-label="'+title+'"]');
 }
 async function waitActivity(name) {
+  let current;
   for(let i=0;i<24;i++) {
-    const current=adb('shell','dumpsys','window').toString().split('\n').find(line=>line.includes('mCurrentFocus='));
+    current=adb('shell','dumpsys','window').toString().split('\n').find(line=>line.includes('mCurrentFocus='));
     if(current?.includes(pkg)&&current.includes(name))return;
     await sleep(300);
   }
-  throw Error('Android input focus never reached '+name);
+  throw Error('Android input focus never reached '+name+'; last window '+current);
 }
 async function exitSaver() {
+  // Window focus can change before the transition accepts touch input.
+  await sleep(1000);
   const [w,h]=adb('shell','wm','size').toString().match(/(\d+)x(\d+)/).slice(1).map(Number);
   adb('shell','input','swipe',String(w>>1),String(Math.floor(h*.75)),String(w>>1),String(h>>2),'350');
   await waitActivity('MainActivity');
