@@ -27,6 +27,8 @@ import { Progress } from '../../components/ui/progress';
 import { TaskItem, timeLabel } from './TaskItem';
 import { usePhone } from './shared';
 import {
+  breakLeft,
+  clock,
   dateAt,
   today,
   shift,
@@ -106,7 +108,8 @@ export function Today() {
           <div className="sf-kicker">
             <Timer />
             {timer
-              ? 'In progress'
+              ? timer.mode === 'break' ? timer.rest?.paused ? 'Break paused' : 'On break'
+                : timer.mode === 'paused' ? 'Paused' : 'In progress'
               : current
                 ? 'Happening now'
                 : top && top.date === day
@@ -118,7 +121,9 @@ export function Today() {
           <h2>{timer?.title || top?.title || 'Ready to focus?'}</h2>
           <div className="sf-detail">
             {timer
-              ? timeLabel(Math.round(timer.target / 60000))
+              ? timer.mode === 'break'
+                ? clock(Math.ceil(breakLeft(timer, data.breakMinutes, now) / 1000) * 1000) + ' remaining'
+                : timer.target ? timeLabel(Math.round(timer.target / 60000)) : 'Stopwatch'
               : top
                 ? [
                     top.date !== day ? pretty(top.date, locale) : subject(top)?.title,

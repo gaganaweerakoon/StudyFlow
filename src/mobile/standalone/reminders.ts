@@ -13,9 +13,9 @@ export function phoneAlerts(
   now: number,
 ): Alert[] {
   const alerts: Alert[] = [];
-  if (timer && timer.mode !== 'paused') {
+  if (timer && timer.mode !== 'paused' && !timer.rest?.paused) {
     const rest = timer.mode === 'break';
-    const time = timer.since + (rest ? breakMinutes * 60_000 : timer.target - timer.spent);
+    const time = timer.since + (rest ? (timer.rest?.remaining ?? breakMinutes * 60) * 1000 : timer.target - timer.spent);
     if (Number.isSafeInteger(time) && time > now) {
       alerts.push({
         id: 'standalone-' + (rest ? 'break-' : 'focus-') + timer.id.slice(0, 190),

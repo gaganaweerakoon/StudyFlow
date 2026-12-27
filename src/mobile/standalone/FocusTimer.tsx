@@ -1,3 +1,4 @@
+import { useDialHold } from './FocusSaver';
 import { useDateLocale } from './dateLocale';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -27,6 +28,7 @@ import {
 } from '../../components/ui/tabs';
 import {
   change,
+  breakLeft,
   clock,
   elapsed,
   finish,
@@ -57,9 +59,10 @@ function Dial({
   showElapsed: boolean;
   toggle?: () => void;
 }) {
+  const hold = useDialHold();
   return (
     <div className="ft-face">
-      <div className="ft-dial">
+      <div className="ft-dial" {...hold}>
         <svg viewBox="0 0 180 180" aria-hidden="true">
           <circle
             cx="90"
@@ -184,19 +187,19 @@ export function Focus() {
     if (panel) sheet.current?.showModal();
   }, [panel]);
   const t = data.timer;
+  const rest = t?.mode === 'break';
   useEffect(() => {
     mark(false);
-    if (!t) setElapsed(false);
     sheet.current?.close();
   }, [t?.id]);
+  useEffect(() => setElapsed(false), [t?.id, rest]);
   const day = today();
-  const rest = t?.mode === 'break';
-  const paused = t?.mode === 'paused';
+  const paused = t?.mode === 'paused' || (rest && t.rest?.paused);
   const ms = t ? elapsed(t, now) : 0;
   const target = rest
-    ? data.breakMinutes * 60000
+    ? (t.rest?.total ?? data.breakMinutes * 60) * 1000
     : (t?.target ?? task.minutes * 60000);
-  const phaseMs = rest ? Math.max(0, now - t.since) : ms;
+  const phaseMs = rest ? target - breakLeft(t,data.breakMinutes,now) : ms;
   const stopwatch = target === 0;
   const left = target - phaseMs;
   const elapsedSeconds = Math.floor(phaseMs / 1000);
@@ -205,7 +208,7 @@ export function Focus() {
   const status = !t
     ? 'Ready'
     : paused
-      ? 'Paused'
+      ? rest ? 'Break paused' : 'Paused'
       : !stopwatch && left < 0
         ? 'Overtime'
         : rest
@@ -302,7 +305,7 @@ export function Focus() {
                   save({
                     timer: change(
                       t,
-                      t.mode === 'focus' ? 'paused' : 'focus',
+                      t.mode === 'focus' || (rest && data.lan) ? 'paused' : 'focus',
                       Date.now(),
                     ),
                   })
@@ -320,12 +323,18 @@ export function Focus() {
                   </>
                 )}
               </Button>
-              {!rest && (
+              {rest ? (
+                <Button type="button" className="ft-outline"
+                  onClick={() => save({ timer: change(t, 'break', Date.now(), data.breakMinutes) })}>
+                  {paused ? <Play /> : <Pause />}
+                  {paused ? 'Resume break' : 'Pause break'}
+                </Button>
+              ) : (
                 <Button
                   type="button"
                   className="ft-outline"
                   onClick={() =>
-                    save({ timer: change(t, 'break', Date.now()) })
+                    save({ timer: change(t, 'break', Date.now(), data.breakMinutes) })
                   }
                 >
                   <Coffee />

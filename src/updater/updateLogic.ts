@@ -19,6 +19,7 @@ export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
       'Open Analytics → History to correct a session’s title, study time or focus rating.',
       'See the time you edited on Android in your Windows history and study totals after syncing.',
       'Find sessions by subject code as well as subject name.',
+      'Share the remaining break time and pause state with compatible Android versions.',
     ],
   },
   {

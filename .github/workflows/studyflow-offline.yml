@@ -62,7 +62,7 @@ jobs:
         run: node offline/pip-check.mjs
 
       - name: Run automated release and offline feature test suites
-        run: node --import tsx --test tests/studyflow-release.test.ts tests/lan/history-corrections.test.ts src/assistant/portrait/profile.test.ts src/assistant/learning/learning.test.ts src/assistant/learning/python.test.ts src/assistant/geminiMeter.test.ts src/assistant/replyRecovery.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
+        run: node --import tsx --test tests/studyflow-release.test.ts tests/lan/history-corrections.test.ts tests/lan/live-focus.test.ts src/assistant/portrait/profile.test.ts src/assistant/learning/learning.test.ts src/assistant/learning/python.test.ts src/assistant/geminiMeter.test.ts src/assistant/replyRecovery.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -320,6 +320,7 @@ jobs:
           - Open Analytics → History to edit a session’s title, logged time or focus rating.
           - Windows now uses the duration you saved on Android when calculating study totals after sync.
           - Search your sessions by subject name or code.
+          - Share break countdowns and pause state with compatible Android versions.
           - Back up both devices before updating or pairing, especially if you used Android Recovery.
           "@
           gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Edit session history on your PC" --notes $notes

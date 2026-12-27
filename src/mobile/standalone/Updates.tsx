@@ -188,6 +188,10 @@ export function Updates() {
       <Card>
         <Heading icon={Sparkles}>What’s new</Heading>
         <div className="st-news">
+          <strong>Break countdowns</strong>
+          <p>See running and paused breaks on your timer and screensaver. Pair with Windows 2.2.7 or later to share the countdown.</p>
+        </div>
+        <div className="st-news">
           <strong>Focus history</strong>
           <p>Search by subject, adjust logged time down to the second and preview your changes before saving.</p>
         </div>

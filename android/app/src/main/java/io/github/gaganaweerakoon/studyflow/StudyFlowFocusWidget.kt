@@ -95,6 +95,7 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 else -> "Ready to study"
             }
             val status = when {
+                active && phase == "break_paused" -> "Break paused · " + "%02d:%02d".format(seconds / 60, seconds % 60)
                 active && phase == "break" -> "Break"
                 active && overtime -> if (running) "Overtime +" else "Overtime paused +"
                 active && !running -> "Paused · " + "%02d:%02d".format(seconds / 60, seconds % 60)
@@ -121,8 +122,8 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 view.setViewVisibility(R.id.widget_timer, if (active) View.VISIBLE else View.GONE)
                 view.setViewVisibility(R.id.widget_progress, if (active) View.VISIBLE else View.GONE)
                 val base = SystemClock.elapsedRealtime() + if (stopwatch) -seconds * 1000 else seconds * 1000
-                view.setChronometer(R.id.widget_timer, base, if (overtime) "+%s" else null, running && active)
                 view.setChronometerCountDown(R.id.widget_timer, !stopwatch)
+                view.setChronometer(R.id.widget_timer, base, if (overtime) "+%s" else null, running && active)
                 val fraction = if (overtime) 1.0 else (if (stopwatch) seconds else total - seconds).toDouble() / total
                 view.setProgressBar(R.id.widget_progress, 1000, (fraction.coerceIn(0.0, 1.0) * 1000).toInt(), false)
                 view.setTextViewText(R.id.widget_next, upcoming.getOrNull(0)?.let { time(context, it.start) + "   " + it.title } ?: "No upcoming study sessions")
@@ -160,7 +161,14 @@ class StudyFlowFocusWidget : AppWidgetProvider() {
                 .setContentTitle(heading).setContentText(detail)
                 .setContentIntent(open(context, STATUS_ID, active))
                 .setOnlyAlertOnce(true).setOngoing(active || current != null)
-                .setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false)
+                .setPublicVersion(Notification.Builder(context, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle("StudyFlow").setContentText(if (active) status else "Study reminder")
+                    .setShowWhen(active && running).setUsesChronometer(active && running)
+                    .setChronometerCountDown(!stopwatch)
+                    .setWhen(System.currentTimeMillis() + if (stopwatch) -seconds * 1000 else seconds * 1000)
+                    .build())
             if (active && running) {
                 builder.setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(!stopwatch)
                     .setWhen(System.currentTimeMillis() + if (stopwatch) -seconds * 1000 else seconds * 1000)
