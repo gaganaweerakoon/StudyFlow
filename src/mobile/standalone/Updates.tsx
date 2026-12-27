@@ -188,6 +188,10 @@ export function Updates() {
       <Card>
         <Heading icon={Sparkles}>What’s new</Heading>
         <div className="st-news">
+          <strong>Focus screensaver</strong>
+          <p>Tap Screensaver during a session or hold the timer for 3 seconds. Automatic mode opens it after 15 seconds of inactivity during focus or a break.</p>
+        </div>
+        <div className="st-news">
           <strong>Break countdowns</strong>
           <p>See running and paused breaks on your timer and screensaver. Pair with Windows 2.2.7 or later to share the countdown.</p>
         </div>
