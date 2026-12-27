@@ -1,3 +1,4 @@
+import {breakState} from '../../companion/liveFocus';
 import { z } from 'zod';
 import {progressSchema} from '../../companion/progress';
 import {
@@ -23,7 +24,8 @@ export const clock = (ms: number) => {
   const seconds = Math.floor(Math.abs(ms) / 1000);
   return (
     (ms < 0 ? '+' : '') +
-    String(Math.floor(seconds / 60)).padStart(2, '0') +
+    (seconds >= 3600 ? String(Math.floor(seconds / 3600)).padStart(2, '0') + ':' : '') +
+    String(Math.floor(seconds / 60) % 60).padStart(2, '0') +
     ':' +
     String(seconds % 60).padStart(2, '0')
   );
@@ -75,6 +77,7 @@ const task = z.object({
 const timer = z.object({
   // Local anchors drive the offline clock. Keep the exact shared start for
   // reconciling two offline completions of the same run.
+  rest:breakState.optional(),
   pcStart:z.int().nonnegative().optional(),
   version:z.int().nonnegative().optional(),
   ...base,
@@ -84,7 +87,8 @@ const timer = z.object({
   spent: num,
   mode: z.enum(['focus', 'paused', 'break']),
   target: num,
-}).refine(t => t.pcStart === undefined || Math.abs(t.start - t.pcStart) <= 60000);
+}).refine(t => (!t.rest || t.mode === 'break') &&
+  (t.pcStart === undefined || Math.abs(t.start - t.pcStart) <= 60000));
 const handoff=z.object({to:z.enum(['android','windows']),remainingMs:z.number().int().min(1).max(36000000)});
 const log = z.object({ ...base,handoff:handoff.optional(), date: day, ms: num, task: text, rating: num });
 const color = text.regex(/^#[a-f0-9]{6}$/i);
@@ -128,6 +132,7 @@ export function profileNames(profile?: {name: string; firstName?: string; lastNa
   return { firstName: profile?.firstName ?? first, lastName: profile?.lastName ?? rest.join(' ') };
 }
 const preferences=z.object({
+  focusSaver:z.boolean().default(true),
   quickMinutes:z.number().int().min(1).max(180).optional(),name:text.max(241).default(''),firstName:text.max(120).optional(),lastName:text.max(120).optional(),field:text.max(120).default(''),email:text.max(120).default(''),
   language:z.enum(['English (US)','English (UK)']).default('English (US)'),
   automatic:z.boolean().default(false),reopen:z.boolean().default(false), motion:z.boolean().default(false), contrast:z.boolean().default(false),
@@ -312,8 +317,22 @@ export function repeat(t: Task, count: number, days: number) {
 export function elapsed(t: Timer, now: number) {
   return t.spent + (t.mode === 'focus' ? Math.max(0, now - t.since) : 0);
 }
-export function change(t: Timer, mode: Timer['mode'], now: number): Timer {
-  return { ...t, version:(t.version??0)+1, mode, spent: elapsed(t, now), since: Math.max(now,t.start) };
+export function breakLeft(t: Timer, minutes: number, now: number) {
+  const base = t.rest?.remaining ?? minutes * 60;
+  return Math.max(0, base * 1000 - (t.rest?.paused ? 0 : Math.max(0,now-t.since)));
+}
+export function change(t: Timer, mode: Timer['mode'], now: number, minutes = 5): Timer {
+  const seconds = minutes * 60;
+  const rest = mode === 'break' ? {
+    total: t.rest?.total ?? seconds,
+    remaining: t.mode === 'break' ? Math.ceil(breakLeft(t,minutes,now)/1000) : seconds,
+    paused: t.mode === 'break' && !t.rest?.paused,
+  } : undefined;
+  const {rest: _previous, ...base} = t;
+  // A pause tap can race the last tick after waking a suspended WebView.
+  // A break at zero is over, never a permanently frozen countdown.
+  if (rest?.remaining === 0) mode = 'paused';
+  return { ...base, ...(rest?.remaining ? {rest} : {}), version:(t.version??0)+1, mode, spent: elapsed(t, now), since: Math.max(now,t.start) };
 }
 export function takeHandoff(data:Data,run:string,now:number):Partial<Data>{
   const log=data.logs.find(l=>l.id===run);

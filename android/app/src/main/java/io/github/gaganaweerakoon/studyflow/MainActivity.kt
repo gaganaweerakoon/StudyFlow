@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream
 class MainActivity : Activity() {
     private val standalone get() = !packageName.endsWith(".connectedpilot")
     private var rendererLost = false
+    private val focusDisplay = FocusDisplay(this) { resumed && !rendererLost }
     private var documents: PhoneDocuments? = null
 
     private fun phoneBack() {
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
         if (standalone && ::webView.isInitialized) emit("studyflow-lan-network", JSONObject())
     }
     override fun onPause() {
+        if (standalone && FocusDisplay.run?.auto == true && getSystemService(android.os.PowerManager::class.java)?.isInteractive == false) focusDisplay.show()
         resumed = false
         if (!syncActive) interruptWorkspaceRequests(foreground = false)
         if (standalone && ::webView.isInitialized) {
@@ -242,9 +244,36 @@ class MainActivity : Activity() {
     private var resumed = false
     private var syncRequested = false
     private var syncActive = false
+    // Android can decline the paired foreground service. While the native
+    // saver is on screen, keep the same paired poller as the main activity.
+    private var saverVisible = false
+    private val pollingAllowed get() = syncActive || (saverVisible && syncRequested)
+    private val saverLifecycle = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            if (activity !is FocusSaverActivity || activity.taskId != taskId || rendererLost) return
+            saverVisible = true
+            if (syncRequested && !syncActive) {
+                synchronized(workspaceRequests) { workspaceForeground = true }
+                emit("studyflow-lan-reset", JSONObject())
+            }
+        }
+        override fun onActivityPaused(activity: Activity) {
+            if (activity !is FocusSaverActivity || activity.taskId != taskId) return
+            saverVisible = false
+            if (!resumed && !syncActive) {
+                interruptWorkspaceRequests(foreground = false)
+                emit("studyflow-lan-pause", JSONObject())
+            }
+        }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
     private val syncHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val poll = Runnable {
-        if (syncActive) emit("studyflow-lan-poll", JSONObject())
+        if (pollingAllowed) emit("studyflow-lan-poll", JSONObject())
     }
 
     private fun pairedSync(enabled: Boolean) {
@@ -271,7 +300,7 @@ class MainActivity : Activity() {
         // wake-up per requested delay preserves the same retry/backoff policy.
         @JavascriptInterface fun pollAfter(ms: Int) = runOnUiThread {
             syncHandler.removeCallbacks(poll)
-            if (syncActive && ms in 0..15000) syncHandler.postDelayed(poll, ms.toLong())
+            if (pollingAllowed && ms in 0..15000) syncHandler.postDelayed(poll, ms.toLong())
         }
 
         @JavascriptInterface fun scan() = PairingBridge().scan()
@@ -396,6 +425,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (standalone) application.registerActivityLifecycleCallbacks(saverLifecycle)
         if (standalone) getSystemService(android.net.ConnectivityManager::class.java)
             .registerDefaultNetworkCallback(networkListener)
 
@@ -424,6 +454,7 @@ class MainActivity : Activity() {
             if (!standalone) {
                 addJavascriptInterface(PairingBridge(), "StudyFlowPairing")
             } else {
+                addJavascriptInterface(focusDisplay, "FocusDisplay")
                 addJavascriptInterface(ModelBridge(), "PhonePip")
                 addJavascriptInterface(WorkspaceBridge(), "StudyFlowLan")
                 webChromeClient = documents
@@ -527,6 +558,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (standalone) application.unregisterActivityLifecycleCallbacks(saverLifecycle)
         interruptWorkspaceRequests(foreground = false)
         pairedSync(false)
         workspaceWorker.shutdownNow()

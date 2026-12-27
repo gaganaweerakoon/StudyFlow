@@ -91,7 +91,7 @@ try {
       await shot(page, 'focus' + suffix);
       const bounds = await focus.locator('.focus-clock').boundingBox();
       await focus.getByLabel('Minutes', { exact: true }).fill('600');
-      assert.equal(await digits.textContent(), '600:00');
+      assert.equal(await digits.textContent(), '10:00:00');
       const after = await focus.locator('.focus-clock').boundingBox();
       assert.equal(after.width, bounds.width);
       assert.equal(after.height, bounds.height);

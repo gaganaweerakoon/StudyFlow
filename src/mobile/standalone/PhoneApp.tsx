@@ -12,7 +12,7 @@ import {PipMark} from './PipMark';
 import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
-import { defaults, today, id, elapsed, clock, pretty, type Data, type Task } from './model';
+import { defaults, today, id, elapsed, clock, breakLeft, change, pretty, type Data, type Task } from './model';
 import { Phone, titles, type Route, type Entry } from './shared';
 import { Today } from "./Dashboard";
 import { Exams, ExamEditor } from './Exams';
@@ -25,6 +25,8 @@ import { Flashcards, Card, Practice, TestEditor } from './Study';
 import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
+import { FocusSaver } from './FocusSaver';
+import { widgetTimer } from './focusDisplay';
 import { usePhoneReminders } from './reminders';
 import './phone.css';
 import './dashboard.css';
@@ -271,6 +273,8 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }, []);
   const discard = useRef<HTMLDialogElement>(null);
   function leave() {
+    const saver = document.querySelector<HTMLDialogElement>('dialog.sf-night[open]');
+    if (saver) { saver.close(); return true; }
     const confirmation = document.querySelector<HTMLDialogElement>('dialog.editor-confirm[open]');
     if (confirmation) { confirmation.close(); return true; }
     if (replacing.current) return true;
@@ -365,9 +369,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       window.removeEventListener('studyflow-open-focus', widget);
     };
   }, [editor, menuOpen, go]);
-  useEffect(() => watchClock(active?.mode === 'focus' || active?.mode === 'break', tick,
+  useEffect(() => watchClock(active?.mode === 'focus' || (active?.mode === 'break' && !active.rest?.paused), tick,
     active ? active.since - (active.mode === 'focus' ? active.spent : 0) : 0),
-    [active?.mode, active?.since, active?.spent]);
+    [active?.mode, active?.since, active?.spent, active?.rest?.paused]);
+  useEffect(() => {
+    if (active?.mode !== 'break' || active.rest?.paused || latest.current.timer !== active) return;
+    const end = active.since + (active.rest?.remaining ?? data.breakMinutes * 60) * 1000;
+    if (Date.now() >= end) save({timer:change(active,'paused',end)});
+  }, [active, data.breakMinutes, now, save]);
   useEffect(() => {
     if (!window.StudyFlowWidget) return;
     const now = Date.now();
@@ -383,16 +392,10 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         events,
         theme: durable.theme,
         updatedAt: now,
-        focus: savedTimer && {
-          title: savedTimer.title,
-          phase: savedTimer.mode,
-          running: savedTimer.mode !== 'paused',
-          stopwatch: true,
-          seconds: Math.floor(elapsed(savedTimer, now) / 1000),
-        },
+        focus: savedTimer && widgetTimer(savedTimer, durable.breakMinutes, now),
       }),
     );
-  }, [durable.timer, durable.tasks, durable.theme]);
+  }, [durable.timer, durable.tasks, durable.theme, durable.breakMinutes]);
   const start = useCallback((t: Task, custom = false) => {
     const now = Date.now();
     const current = latest.current.timer;
@@ -504,6 +507,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
         busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
+      <FocusSaver timer={durable.timer} breakMinutes={durable.breakMinutes} auto={prefs.focusSaver !== false} now={now}/>
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (
@@ -516,14 +520,14 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
       {active && surface !== 'Focus' && !editor && (
         <button className="mini" onClick={() => go('Focus')}>
           <Timer size={18} />
-          {active.mode === 'break' ? 'Break' : active.mode === 'paused' ? 'Paused' : 'Focus'} ·{' '}
-          {clock(elapsed(active, now))}
+          {active.mode === 'break' ? active.rest?.paused ? 'Break paused' : 'Break' : active.mode === 'paused' ? 'Paused' : 'Focus'} ·{' '}
+          {clock(active.mode === 'break' ? Math.ceil(breakLeft(active,data.breakMinutes,now)/1000)*1000 : elapsed(active, now))}
         </button>
       )}
       {!editor && (
         <PhoneNavigation
           page={surface}
-          isFocusing={!!active && active.mode !== 'paused'}
+          isFocusing={!!active && active.mode !== 'paused' && !active.rest?.paused}
           menuOpen={menuOpen}
           setMenuOpen={setMenuOpen}
           go={go}
