@@ -1,4 +1,4 @@
-import { useDialHold } from './FocusSaver';
+import { openSaver, useDialHold } from './FocusSaver';
 import { useDateLocale } from './dateLocale';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Target,
   ListChecks,
+  Monitor,
   Timer,
   X,
 } from 'lucide-react';
@@ -253,6 +254,7 @@ export function Focus() {
           {t?.title ?? task.title}
         </h2>
         <Dial
+          key={t?.id}
           showElapsed={showElapsed}
           toggle={stopwatch ? undefined : () => setElapsed((v) => !v)}
           state={status}
@@ -385,6 +387,10 @@ export function Focus() {
                 </div>
               )}
               <div className="ft-end">
+                <Button type="button" className="ft-outline" onClick={openSaver}>
+                  <Monitor />
+                  Screensaver
+                </Button>
                 <Button
                   type="button"
                   className="ft-outline"

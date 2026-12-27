@@ -1,8 +1,76 @@
-// Run against the built standalone entry. The injected bridges only observe display snapshots.
+// Run against the built standalone entry with a controllable Android activity lifecycle.
 const { chromium } = require(process.env.PIP_DRIVER || 'playwright');
 const assert = require('node:assert/strict');
 const url = process.env.PHONE_URL || 'http://127.0.0.1:4174/';
 assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+
+async function testLaunch(browser) {
+  const p = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  p.setDefaultTimeout(5000);
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.addInitScript(() => {
+    window.launches = [];
+    window.StudyFlowDisplay = { keepAwake(on) { window.awake = on; } };
+    window.FocusDisplay = {
+      sync(raw) { window.display = JSON.parse(raw); },
+      show() { window.launches.push(window.display); },
+    };
+  });
+  const tap = name => p.getByRole('button', { name, exact: true }).tap();
+  const screen = p.getByRole('dialog', { name: 'Focus screensaver' });
+  const lifecycle = event => p.evaluate(name => window.dispatchEvent(new Event(name)), event);
+  const count = () => p.evaluate(() => window.launches.length);
+  await p.clock.install({ time: new Date('2026-01-02T11:00:00Z') });
+  await p.goto(url);
+  await tap('Focus');
+  await p.clock.pauseAt(new Date('2026-01-02T11:01:00Z'));
+  await tap('Start focus');
+  await p.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  assert.equal(await p.evaluate(() => window.awake), true);
+  await p.clock.fastForward(14999);
+  assert.equal(await count(), 0);
+  await p.clock.fastForward(1);
+  assert.equal(await count(), 1);
+  // A native launch pauses the WebView. No second saver should appear on return.
+  await lifecycle('studyflow-app-pause');
+  assert.equal(await p.evaluate(() => window.awake), false);
+  await p.clock.fastForward(20000);
+  await lifecycle('studyflow-app-resume');
+  await p.clock.fastForward(2000);
+  assert.equal(await screen.count(), 0);
+  assert.equal(await count(), 1);
+
+  // Hold the actual touch target, then simulate a silently refused Android launch.
+  const dial = await p.locator('.ft-dial').boundingBox();
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart',
+    touchPoints: [{ x: dial.x + dial.width / 2, y: dial.y + dial.height / 2 }] });
+  await p.clock.fastForward(3000);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.equal(await count(), 2);
+  await p.clock.fastForward(1500);
+  await screen.waitFor();
+  await p.keyboard.press('Escape');
+  await screen.waitFor({state:'hidden'});
+  await tap('5 min break');
+  await p.clock.fastForward(15000);
+  assert.equal(await count(), 3);
+  await p.clock.fastForward(1500);
+  await screen.getByText('Break remaining').waitFor();
+  await p.keyboard.press('Escape');
+  await screen.waitFor({state:'hidden'});
+  await tap('Pause break');
+  await p.clock.fastForward(20000);
+  assert.equal(await count(), 3);
+  assert.equal(await p.evaluate(() => window.awake), false);
+  await p.evaluate(() => { window.FocusDisplay.show = () => { throw Error('bridge unavailable'); }; });
+  await tap('Screensaver');
+  await screen.getByText('Break paused').waitFor();
+  assert.deepEqual(errors, []);
+  await p.close();
+  console.log('PASS idle launch, native pause, dial hold, refused launch, break and manual fallback');
+}
 
 async function test() {
   const browser = await chromium.launch({
@@ -10,6 +78,7 @@ async function test() {
     args: ['--no-sandbox'],
   });
   try {
+    await testLaunch(browser);
     const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));

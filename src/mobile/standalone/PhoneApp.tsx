@@ -507,7 +507,7 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
         peer={exchange.peer} last={data.lan?.at} auto={!active&&!menuOpen&&!data.draft}
         busy={exchange.busy} submit={exchange.decide}/>}
       {upgrade&&page!=='Updates'&&<button className="update-notice" onClick={()=>go('Updates')}>Review update · {upgrade}</button>}
-      <FocusSaver timer={durable.timer} breakMinutes={durable.breakMinutes} auto={prefs.focusSaver !== false} now={now}/>
+      <FocusSaver timer={active} breakMinutes={data.breakMinutes} auto={prefs.focusSaver !== false} now={now}/>
       <CheckIns data={durable} now={now}/>
       {backupError && <p role="alert">Automatic backup failed. Check free storage.</p>}
       {stack.map((item, i) => (
