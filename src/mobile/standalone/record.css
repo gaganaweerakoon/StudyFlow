@@ -1,3 +1,32 @@
+/* Keep the exact duration visible without squeezing long session names. */
+.phone [data-page='History'] .ws-row .ws-count {
+  max-width: 35%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.phone [data-page='History'] .ws-copy strong {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.phone [data-page='History'] .ws-metrics {
+  grid-template-columns: 1.25fr 1.5fr 1fr;
+  align-items: center;
+}
+.phone [data-page='History'] .ws-metrics small {
+  font-size: min(0.88em, 5vw);
+}
+.phone [data-page='History'] .ws-metrics strong {
+  padding-inline: 4px;
+  text-wrap: balance;
+}
+.phone[data-large='true'] [data-page='History'] .ws-icon {
+  display: none;
+}
+.phone[data-large='true'] [data-page='History'] .ws-copy small {
+  white-space: normal;
+}
 .phone .edit-panel.rec-time {
   background: linear-gradient(135deg, var(--tint), var(--bg-surface));
 }
@@ -14,16 +43,19 @@
 }
 .rec-digits {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
   align-items: start;
   text-align: center;
-  max-width: 330px;
+  max-width: 420px;
   width: 100%;
   margin: auto;
 }
+.phone .edit-panel .rec-digits label {
+  font-size: min(var(--field-label), 5vw);
+}
 .phone .edit-panel .rec-digits label input[type='text'] {
   text-align: center;
-  font-size: 2.65em;
+  font-size: min(2.45em, 10vw);
   line-height: 1.1;
   letter-spacing: -0.04em;
   font-weight: 700;
@@ -33,9 +65,22 @@
   border-radius: 14px;
   margin: 0 0 5px;
 }
+.phone .rec-time .rec-digits input[aria-invalid='true'] {
+  border-color: var(--danger-text, #b42318);
+}
+.phone .rec-time .rec-preview {
+  display: flex;
+  justify-content: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.rec-preview strong {
+  color: var(--ink);
+}
 .rec-digits strong {
-  font-size: 2em;
-  line-height: 1.75;
+  font-size: min(1.6em, 6vw);
+  line-height: 2;
   color: var(--ink);
 }
 .rec-steps,
@@ -48,7 +93,7 @@
   grid-template-columns: repeat(5, minmax(0, 1fr)) 1.4fr;
 }
 .phone :is(.rec-steps, .rec-stars) button {
-  min-height: 40px;
+  min-height: 44px;
   min-width: 0;
   padding: 3px 0;
   font-size: 0.86em;
@@ -79,6 +124,27 @@
   .phone .rec-steps button {
     font-size: 0.78em;
   }
+}
+.phone[data-large='true'] .rec-steps {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.phone[data-large='true'] .rec-stars {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.phone[data-large='true'] .rec-stars button:last-child {
+  grid-column: 1 / -1;
+}
+.phone[data-large='true'] [data-page='Record'] .save button {
+  font-size: min(1em, 5.5vw);
+}
+@media (max-width: 390px) {
+  .phone[data-large='true'] [data-page='Record'] .save button svg {
+    display: none;
+  }
+}
+.phone[data-large='true'] [data-page='Record'] .save .primary {
+  white-space: normal;
+  height: auto;
 }
 .phone .edit-panel.rec-profile {
   padding: 0;

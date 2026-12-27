@@ -580,10 +580,14 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
   out.focusHistory = adapt('logs', d.logs, w.focusHistory, (l, p) => {
     const meta = metadata('log', l);
     const instant = meta.completedAt ?? p?.completedAt;
+    const timingEdited = p && (Math.round(p.durationMinutes * 60000) !== l.ms || day(p.completedAt) !== l.date);
     return {
       mode: 'Custom',
       source: 'phone',
       ...p,
+      // A total-only correction removes exact timing. Do not resurrect old
+      // metadata from the local copy or the approved wire record won't match.
+      ...(timingEdited && { interval: undefined, startedAtMs: undefined, endedAtMs: undefined }),
       ...meta,
       id: l.id,
       handoff: l.handoff,

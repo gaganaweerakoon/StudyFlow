@@ -1,9 +1,14 @@
+import {Check, Clock3, X} from 'lucide-react';
+import {Button} from '../ui/button';
+import {ChoiceSelect, WorkDialog} from '../work/Controls';
+import {useCalendarZone} from '../../study/calendarZone';
+import './recordEditor.css';
 import React, {useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useApp} from '../../context/AppContext';
 import type {FocusHistoryItem} from '../../types/studyflow';
 import {localClock} from '../../study/intervals';
-import {possibleOverlap,studyRecord} from '../../utils/studyRecords';
+import {possibleOverlap,recordSeconds,recordStart,studyRecord} from '../../utils/studyRecords';
 import {formatFocusElapsedSeconds} from '../../utils/focusTimerLogic';
 
 const button = 'rounded-lg px-3 py-2 border border-[var(--border-strong)] text-sm font-medium';
@@ -41,66 +46,100 @@ export function InterruptedFocus() {
 }
 
 export function StudyRecordEditor({original,close}:{original?:FocusHistoryItem;close:()=>void}) {
-  const {subjects,tasks,focusHistory,saveStudyRecord}=useApp();
-  const recordZone = original?.interval?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const clock=localClock(recordZone);
-  const start=clock(original?.startedAtMs ?? Date.now()-1800000);
-  const duration=Math.round((original?.durationMinutes ?? 30)*60);
+  const {subjects,tasks,focusHistory,saveStudyRecord,pushToast,focusTimer}=useApp();
+  const calendar=useCalendarZone();
+  const [zone]=useState(original?.interval?.zone ?? calendar.zone);
+  const clock=localClock(zone);
+  const [start]=useState(()=>original ? recordStart(original) : Date.now()-1800000);
+  const stamp=start==null ? '' : clock(start);
+  const duration=original ? recordSeconds(original) : 1800;
   const [id]=useState(()=>original?.id ?? 'study-'+crypto.randomUUID());
-  const [subject,setSubject]=useState(original?.subjectId || subjects.find(s=>!s.archived)?.id || '');
+  const [subject,setSubject]=useState(original?.subjectId ?? subjects.find(s=>!s.archived)?.id ?? '');
   const [task,setTask]=useState(original?.taskId ?? '');
+  const [title,setTitle]=useState(original?.taskTitle ?? '');
+  const [rating,setRating]=useState(original?.qualityRating ?? 0);
   const [completed,setCompleted]=useState(false);
   const [warning,setWarning]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
-  const input='block w-full border border-[var(--border-strong)] rounded-lg p-2 text-sm mt-1 bg-[var(--bg-surface)]';
+  const available=tasks.filter(t=>t.subjectId===subject);
+  const linked=available.find(t=>t.id===task);
+  const heading=original?'Edit study session':'Log study time';
+  const dismiss=()=>{if (!busy) close()};
   async function submit(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !saveStudyRecord) return;
     const form=new FormData(event.currentTarget);
     setError('');
     try {
-      const linked=tasks.find(t=>t.id===task && t.subjectId===subject);
       if (task && !linked) throw Error('Choose a task in this subject or select No task.');
       const seconds=Number(form.get('hours'))*3600+Number(form.get('minutes'))*60+Number(form.get('seconds'));
-      const entry=studyRecord(id,{subjectId:subject,task:linked,date:String(form.get('date')),time:String(form.get('time')),seconds,zone:recordZone},original);
+      const entry=studyRecord(id,{title,rating,subjectId:subject,task:linked,date:String(form.get('date')),
+        time:String(form.get('time')),seconds,zone},original);
       if (!warning && possibleOverlap(entry,focusHistory)) {
-        setWarning('Possible duplicate or overlap with another study record. Check the time before saving both.');
+        setWarning('This may overlap another session. Check the time before saving both.');
         return;
       }
       setBusy(true);
       await saveStudyRecord(entry,original,completed);
       close();
-    } catch(e) {setError(String(e));setBusy(false);}
+      pushToast(original?'Study session updated':'Study time logged');
+    } catch(e) {setError(e instanceof Error ? e.message : String(e));setBusy(false);}
   }
-  return <Dialog>
-    <h2 className="font-semibold text-xl">{original?'Edit study record':'Log study time'}</h2>
-    <form className="space-y-3 text-sm" onSubmit={submit} onChange={()=>setWarning('')}>
-      <div className="grid grid-cols-2 gap-3">
-        <label>Date<input className={input} name="date" type="date" required defaultValue={original?.startedAtMs ? start.slice(0,10) : original?.completedAt.slice(0,10) ?? start.slice(0,10)} /></label>
-        <label>Start time<input className={input} name="time" type="time" step="1" required defaultValue={original && !original.startedAtMs ? '' : start.slice(11)} /></label>
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {(['hours','minutes','seconds'] as const).map((name,i)=><label key={name} className="capitalize">{name}
-          <input className={input} type="number" min="0" max={i===0?24:59} name={name} required
-            defaultValue={[Math.floor(duration/3600),Math.floor(duration/60)%60,duration%60][i]} /></label>)}
-      </div>
-      {original?.interval?.breaks.length ? <p>Changing the start or duration replaces the recorded pauses with one continuous interval.</p>:null}
-      <label className="block">Subject<select className={input} required value={subject} onChange={e=>{setSubject(e.target.value);setTask('');setCompleted(false);}}>
-        <option value="">Choose a subject</option>
-        {subjects.filter(s=>!s.archived || s.id===original?.subjectId).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
-      </select></label>
-      <label className="block">Task (optional)<select className={input} value={task} onChange={e=>{setTask(e.target.value);setCompleted(false);}}>
-        <option value="">No task</option>
-        {tasks.filter(t=>t.subjectId===subject).map(t=><option value={t.id} key={t.id}>{t.title}</option>)}
-      </select></label>
-      {task && <label className="flex items-center gap-2"><input type="checkbox" checked={completed} onChange={e=>setCompleted(e.target.checked)}/> Mark task complete</label>}
-      {error && <p role="alert">{error}</p>}
-      {warning && <p role="alert">{warning}</p>}
-      <div className="flex gap-2 justify-end">
-        <button type="button" className={button} onClick={close} disabled={busy}>Cancel</button>
-        <button className={primary} disabled={busy}>{busy?'Saving…':warning?'Save despite overlap':'Save study time'}</button>
-      </div>
+  return <WorkDialog label={heading} onDismiss={dismiss}>
+    <form className="record-editor" onSubmit={submit} onChange={()=>{setWarning('');setError('')}}>
+      <header>
+        <span><Clock3 size={20}/></span>
+        <div><h2>{heading}</h2><p>{original ? original.mode+' · ' : ''}{zone.replaceAll('_',' ')}</p></div>
+        <Button aria-label="Close editor" type="button" size="icon-sm" variant="ghost" disabled={busy} onClick={dismiss}><X/></Button>
+      </header>
+      <fieldset disabled={busy}>
+        <label>Topic<input name="title" placeholder={linked?.title || 'Independent study'}
+          value={title} onChange={e=>setTitle(e.target.value)}/></label>
+        <div className="record-pair">
+          <label>Date<input name="date" type="date" required max={clock(Date.now()).slice(0,10)}
+            defaultValue={stamp.slice(0,10) || original?.completedAt.slice(0,10)} /></label>
+          <label>Start time{start==null?' (optional)':''}<input name="time" type="time" step="1" required={start!=null}
+            defaultValue={stamp.slice(11)} /></label>
+        </div>
+        <div className="record-duration">
+          <div><strong>Logged time</strong>{original && <small>Saved · {duration===0 && original.durationMinutes>0 ? '<1s' : formatFocusElapsedSeconds(duration)}</small>}</div>
+          <div className="record-fields">
+            {['Hours','Minutes','Seconds'].map((name,i)=><label key={name}>
+              <input type="number" min="0" max={i===0?Math.max(24,Math.floor(duration/3600)):59} name={name.toLowerCase()} required
+                defaultValue={[Math.floor(duration/3600),Math.floor(duration/60)%60,duration%60][i]} />{name}
+            </label>)}
+          </div>
+          {!!original?.interval?.breaks.length && start!=null && <p>Changing the date, start or duration replaces recorded pauses with one continuous session.</p>}
+        </div>
+        <div className="record-pair">
+          <div>Subject
+            <ChoiceSelect label="Subject" value={subject} onChange={value=>{setSubject(value);setTask('');setCompleted(false)}}>
+              <option value="" disabled={original?.subjectId!==''}>{original?.subjectId===''?'Unassigned':'Choose a subject'}</option>
+              {subjects.filter(s=>!s.archived || s.id===original?.subjectId).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+            </ChoiceSelect>
+          </div>
+          <div>Linked task
+            <ChoiceSelect label="Linked task" value={task} onChange={value=>{setTask(value);setCompleted(false)}}>
+              <option value="">No task</option>
+              {task && !linked && <option value={task}>Unavailable task</option>}
+              {available.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}
+            </ChoiceSelect>
+          </div>
+        </div>
+        {linked && linked.status!=='done' && <label className="record-complete"><input type="checkbox" checked={completed}
+          onChange={e=>setCompleted(e.target.checked)}/> Mark linked task complete</label>}
+        <fieldset className="record-rating"><legend>Focus rating</legend>
+          {['Unrated','20%','40%','60%','80%','100%'].map((label,i)=><label key={label}>
+            <input type="radio" name="rating" checked={rating===i} onChange={()=>setRating(i)}/><span>{label}</span>
+          </label>)}
+        </fieldset>
+      </fieldset>
+      <footer>
+        {(focusTimer.running || error || warning) && <p role="alert">{focusTimer.running?'Pause your timer before saving a session.':error || warning}</p>}
+        <Button type="button" variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+        <Button type="submit" disabled={busy || focusTimer.running}><Check/>{busy?'Saving…':warning?'Save despite overlap':'Save study time'}</Button>
+      </footer>
     </form>
-  </Dialog>;
+  </WorkDialog>;
 }

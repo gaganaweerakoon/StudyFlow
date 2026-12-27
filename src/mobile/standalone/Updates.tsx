@@ -189,7 +189,7 @@ export function Updates() {
         <Heading icon={Sparkles}>What’s new</Heading>
         <div className="st-news">
           <strong>Focus history</strong>
-          <p>Edit session times in hours and minutes and set a focus rating.</p>
+          <p>Search by subject, adjust logged time down to the second and preview your changes before saving.</p>
         </div>
         <div className="st-news">
           <strong>Exams &amp; analytics</strong>

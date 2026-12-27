@@ -164,6 +164,7 @@ function destructive(old: Item, next: Item) {
   if (prior) {
     for (const [key, value] of Object.entries(prior)) {
       const field = current?.[key];
+      if (field === value) continue;
       if (field === undefined || field === null) {
         // These extensions are redundant once the user edits the common
         // value. A missing extension alone is never proof of such an edit.
@@ -172,6 +173,9 @@ function destructive(old: Item, next: Item) {
             typeof next.minutes === 'number' && next.minutes !== old.minutes) continue;
         if (key === 'startHour' && typeof next.time === 'string' && next.time !== old.time) continue;
         if (key === 'completedAt' && typeof next.date === 'string' && next.date !== old.date) continue;
+        if (['interval', 'startedAtMs', 'endedAtMs'].includes(key) &&
+            typeof old.ms === 'number' && typeof next.ms === 'number' &&
+            (next.ms !== old.ms || next.date !== old.date)) continue;
         return true;
       }
       if (Array.isArray(value) && (!Array.isArray(field) || value.length > field.length ||

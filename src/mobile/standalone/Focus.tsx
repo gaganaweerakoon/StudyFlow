@@ -3,19 +3,30 @@ import { Picker } from './Picker';
 import { SubjectArt } from './SubjectArt';
 import { CalendarDays, Pencil, Star, Timer } from 'lucide-react';
 import { Card } from '../../components/ui/card';
-import { timeLabel } from './TaskItem';
+import { useDateLocale } from './dateLocale';
+import { editedLog } from './logEdit';
 import { useState, type CSSProperties } from 'react';
-import { put, today } from './model';
+import { dateAt, put, today } from './model';
 import { Search, usePhone, Editor, SubjectName, List } from './shared';
 export { Focus } from './FocusTimer';
-function duration(ms: number) {
-  return ms < 60000 ? Math.floor(ms / 1000) + 's' : timeLabel(Math.floor(ms / 60000));
+function duration(ms: number, precise = false) {
+  if (!ms || (!precise && ms < 1000)) return ms > 0 ? '<1s' : '0s';
+  const hours = Math.floor(ms / 3600000);
+  const minutes = Math.floor(ms / 60000) % 60;
+  const seconds = precise ? (ms % 60000) / 1000 : Math.floor(ms / 1000) % 60;
+  return [hours && hours + 'h', minutes && minutes + 'm', seconds && seconds + 's']
+    .filter(Boolean).join(' ');
 }
 export function History() {
   const { data, go } = usePhone();
   const [query, search] = useState('');
+  const locale = useDateLocale();
+  const dates = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' });
+  const subjects = new Map(data.subjects.map((s) => [s.id, s.title]));
+  const term = query.trim().toLowerCase();
   const logs = data.logs
-    .filter((l) => l.title.toLowerCase().includes(query.trim().toLowerCase()))
+    .filter((l) => !term || [l.title, subjects.get(l.subject) || 'General', l.date]
+      .some((value) => value.toLowerCase().includes(term)))
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
@@ -26,39 +37,49 @@ export function History() {
           ['Days', new Set(logs.map((l) => l.date)).size],
         ]}
       />
-      {data.logs.length > 0 && <Search value={query} set={search} />}
+      {data.logs.length > 0 && <Search label="Search name or subject" value={query} set={search} />}
       <List
         items={logs}
         empty={query ? 'No matching sessions.' : 'Finish a focus session to see it here.'}
         render={(l) => (
           <LibraryRow
-            icon={Timer}
+            icon={Pencil}
             key={l.id}
             title={l.title}
             aside={<span className="ws-count">{duration(l.ms)}</span>}
             onClick={() => go('Record', l.id)}
           >
-            <small>{l.date}</small>
-            <SubjectName value={l.subject} />
+            <small><time dateTime={l.date}>{dates.format(dateAt(l.date))}</time></small>
+            {subjects.has(l.subject) ? <SubjectName value={l.subject} /> : <small>General</small>}
           </LibraryRow>
         )}
       />
     </>
   );
 }
+const maxSeconds = 24 * 60 * 60;
+const digits = (n: number) => String(n).padStart(2, '0');
+
 export function RecordEditor() {
   const { entry, data, save } = usePhone();
   const [original] = useState(() => data.logs.find((x) => x.id === entry.id)!);
   const [l, set] = useState(original);
-  const initial = Math.floor(original.ms / 60000);
-  const [hours, h] = useState(String(Math.floor(initial / 60)));
-  const [minutes, m] = useState(String(initial % 60));
-  const total = Number(hours) * 60 + Number(minutes);
-  const ms = total === initial ? original.ms : total * 60000;
-  const valid = !!(hours || minutes) && Number(minutes) < 60 && Number.isSafeInteger(ms) && ms > 0;
+  const initial = Math.floor(original.ms / 1000);
+  const [hours, setHours] = useState(digits(Math.floor(initial / 3600)));
+  const [minutes, setMinutes] = useState(digits(Math.floor(initial / 60) % 60));
+  const [seconds, setSeconds] = useState(digits(initial % 60));
+  const total = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+  // Preserve sub-second precision on unrelated edits and after Reset.
+  const ms = total === initial ? original.ms : total * 1000;
+  const rangeError = Number(minutes) >= 60 || Number(seconds) >= 60;
+  const valid = !rangeError && !!(hours || minutes || seconds) &&
+    ((ms === original.ms && ms > 0) || (total >= 1 && total <= maxSeconds));
+  const timeChanged = l.date !== original.date || ms !== original.ms;
+  const hadTiming = original.sync?.interval != null || original.sync?.startedAtMs != null;
   function adjust(n: number) {
-    h(String(Math.floor(n / 60)));
-    m(String(n % 60));
+    setHours(digits(Math.floor(n / 3600)));
+    setMinutes(digits(Math.floor(n / 60) % 60));
+    setSeconds(digits(n % 60));
   }
   function field(label: string, value: string, change: (s: string) => void) {
     return (
@@ -74,9 +95,10 @@ export function RecordEditor() {
             if (/^\d*$/.test(e.target.value)) change(e.target.value);
           }}
           onBlur={() => {
-            if (value) change(value.padStart(2, '0'));
+            change(value.padStart(2, '0'));
           }}
-          aria-invalid={!valid}
+          aria-invalid={!valid && (!rangeError || (label !== 'Hours' && Number(value) >= 60))}
+          aria-describedby={!valid ? 'record-time-error' : undefined}
         />
         {label}
       </label>
@@ -87,8 +109,9 @@ export function RecordEditor() {
     <Editor
       label="Save session"
       disabled={!valid}
-      changed={l !== original || ms !== original.ms || !valid}
-      submit={() => save({ logs: put(data.logs, { ...l, ms }) })}
+      changed={l.title !== original.title || l.subject !== original.subject ||
+        timeChanged || l.rating !== original.rating || !valid}
+      submit={() => save({ logs: put(data.logs, editedLog(original, { ...l, ms })) })}
       remove={() => save({ logs: data.logs.filter((x) => x.id !== l.id) })}
     >
       <Card
@@ -144,23 +167,25 @@ export function RecordEditor() {
       <Card className="edit-panel rec-time">
         <h2>
           <Timer />
-          Focus time
+          Logged time
           <button type="button" className="plain" onClick={() => adjust(initial)}>
             Reset
           </button>
         </h2>
         <div className="rec-digits">
-          {field('Hours', hours, h)}
-          <strong>:</strong>
-          {field('Minutes', minutes, m)}
+          {field('Hours', hours, setHours)}
+          <strong aria-hidden>:</strong>
+          {field('Minutes', minutes, setMinutes)}
+          <strong aria-hidden>:</strong>
+          {field('Seconds', seconds, setSeconds)}
         </div>
         <div className="rec-steps">
           {[-15, -5, 5, 15].map((n) => (
             <button
               key={n}
               type="button"
-              disabled={total + n < 1 || !Number.isSafeInteger((total + n) * 60000)}
-              onClick={() => adjust(total + n)}
+              disabled={rangeError || total + n * 60 < 1 || total + n * 60 > maxSeconds}
+              onClick={() => adjust(total + n * 60)}
             >
               {n > 0 ? '+' : '−'}
               {Math.abs(n)} min
@@ -168,18 +193,19 @@ export function RecordEditor() {
           ))}
         </div>
         {!valid ? (
-          <small role="alert">
-            {Number(minutes) >= 60
-              ? 'Minutes must be between 0 and 59.'
-              : 'Enter a valid duration of at least one minute.'}
+          <small role="alert" id="record-time-error">
+            {rangeError
+              ? 'Minutes and seconds must be between 0 and 59.'
+              : 'Enter a duration from 1 second to 24 hours.'}
           </small>
         ) : (
-          ms % 60000 !== 0 && (
-            <small>
-              Recorded time: {Math.floor(ms / 3600000)}h {initial % 60}m{' '}
-              {Number(((ms % 60000) / 1000).toFixed(3))}s
-            </small>
-          )
+          <small aria-live="polite" className="rec-preview">
+            Saved {duration(original.ms, true)}
+            {ms !== original.ms && <strong>New {duration(ms)}</strong>}
+          </small>
+        )}
+        {valid && timeChanged && hadTiming && (
+          <small>Saving removes this session’s original start, end and pause times.</small>
         )}
       </Card>
       <Card className="edit-panel">
