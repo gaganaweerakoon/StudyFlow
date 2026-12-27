@@ -3774,7 +3774,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const current = base.focusHistory.find(item=>item.id===row.id);
       const task = base.tasks.find(item=>item.id===row.taskId && item.subjectId===row.subjectId);
       if (base !== savedSnapshot.current || current !== original || (row.taskId && !task) ||
-          !base.subjects.some(s=>s.id===row.subjectId) || latestPlannerFocusTimer.current.running)
+          (!(current?.subjectId==='' && row.subjectId==='') && !base.subjects.some(s=>s.id===row.subjectId)) || latestPlannerFocusTimer.current.running)
         throw Error('Study data changed or focus is running. Pause and reopen History.');
       const next = {...base,
         focusHistory: current ? base.focusHistory.map(item=>item===current?row:item) : [row,...base.focusHistory],

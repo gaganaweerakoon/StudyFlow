@@ -83,7 +83,7 @@ export const FocusTimerView: React.FC = () => {
     openFocusOverlay,
     hideFocusOverlay,
     triggerCompleteFocusSession,
-    focusHistory: rawHistory, saveStudyRecord,
+    focusHistory: rawHistory, saveStudyRecord, companionWorkspace,
     subjects,
     sessions,
     tasks,
@@ -549,13 +549,14 @@ export const FocusTimerView: React.FC = () => {
                 <p className="ft-total">{formatFocusElapsedSeconds(totalLoggedMinutes*60)} total</p>}
               {focusHistory.map(item=>{
                 const sub=subjects.find(s=>s.id===item.subjectId);
+                const original=rawHistory.find(row=>row.id===item.id);
                 return <div key={item.id} className="ft-record" id={'focus/history/'+item.id} aria-current={item.id===historyTarget||undefined}>
                   <div><strong>{item.taskTitle||'General focus'}</strong>
                     <p>{sub?.code||'General'} · {formatFocusElapsedSeconds(item.durationMinutes*60)} · {item.mode}</p>
                     <p>{item.completedAt}</p></div>
                   <small aria-label={item.qualityRating?'Rated '+item.qualityRating+' of 5':'Unrated'}><Star fill="#f59e0b" color="#f59e0b" size={14}/>{item.qualityRating||'—'}</small>
-                  {saveStudyRecord && <Button variant="ghost" size="icon-sm" aria-label={'Edit study record '+item.taskTitle}
-                    onClick={()=>setEditing({original:rawHistory.find(row=>row.id===item.id)})}><Pencil/></Button>}
+                  {saveStudyRecord && original && companionWorkspace.focusHistory.includes(original) && <Button variant="ghost" size="icon-sm" aria-label={'Edit study record '+item.taskTitle}
+                    onClick={()=>setEditing({original})}><Pencil/></Button>}
                 </div>;
               })}
             </TabsContent>

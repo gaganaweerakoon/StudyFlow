@@ -1,0 +1,36 @@
+.record-editor {font-size:13px;line-height:1.45;--inset:clamp(14px,4vw,22px)}
+.record-editor header,.record-editor footer,.record-duration>div:first-child,.record-editor .record-complete {display:flex;align-items:center;gap:10px}
+.record-editor header,.record-editor footer {padding:15px var(--inset);background:var(--bg-elevated)}
+.record-editor header {border-bottom:1px solid var(--border-subtle)}
+.record-editor header>span {display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
+.record-editor header button {margin-left:auto}
+.record-editor p,.record-duration small {font-size:12px;color:var(--quiet);font-weight:450}
+.record-editor>fieldset {display:grid;min-width:0;gap:14px;padding:17px var(--inset);font-weight:540;color:var(--text-secondary)}
+.record-editor label,.record-editor .work-choice {display:block;min-width:0}
+.record-editor :is(input:not([type=checkbox],[type=radio]),.work-choice) {width:100%;margin-top:5px}
+.record-editor input:not([type=checkbox],[type=radio]) {display:block;padding-inline:10px;color-scheme:inherit}
+.record-pair,.record-fields,.record-rating {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.record-duration {padding:13px 15px;border-radius:13px;background:color-mix(in srgb,var(--accent) 6%,var(--bg-surface));border:1px solid color-mix(in srgb,var(--accent) 20%,var(--border-subtle))}
+.record-duration>div:first-child {justify-content:space-between;color:var(--text-primary);flex-wrap:wrap;gap:4px}
+.record-fields {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:5px}
+.record-duration .record-fields label {font-size:12px;color:var(--quiet);text-align:center}
+.work-modal .record-fields input[type=number] {font:600 21px var(--font-mono);height:44px;text-align:center;padding:0 4px;margin-bottom:4px;appearance:textfield}
+.record-fields input::-webkit-inner-spin-button {appearance:none}
+.record-duration p {margin-top:7px}
+.record-complete input {accent-color:var(--accent)}
+.record-rating {grid-template-columns:1.45fr repeat(5,1fr);gap:5px}
+.record-rating legend {margin-bottom:6px}
+.record-rating label {position:relative;cursor:pointer}
+.record-rating input[type=radio] {position:absolute;opacity:0;width:100%;height:100%;cursor:pointer}
+.record-rating span {display:block;border:1px solid var(--border-subtle);border-radius:8px;text-align:center;padding-block:7px;font-size:12px}
+.record-rating label:hover span {background:var(--soft)}
+.record-rating input:checked+span {border-color:var(--accent);color:var(--ink);background:color-mix(in srgb,var(--accent) 10%,transparent);font-weight:650}
+.record-rating input:focus-visible+span {outline:2px solid var(--accent);outline-offset:1px}
+.record-editor footer {border-top:1px solid var(--border-subtle);justify-content:flex-end;flex-wrap:wrap}
+.record-editor [role=alert] {width:100%;font-size:13px;color:var(--error)}
+@media(max-width:440px) {
+  .record-editor>fieldset {gap:10px;padding-block:12px}
+  .record-pair {grid-template-columns:minmax(0,1fr)}
+  .record-rating {grid-template-columns:repeat(3,1fr)}
+  .record-editor footer {padding:10px}
+}

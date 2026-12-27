@@ -20,6 +20,13 @@ export function projectHistory(row: History, taskTitle: string): FocusHistoryIte
 type Credit = {day: string; seconds: number; hour?: number; from?: number};
 const cache = new WeakMap<FocusHistoryItem, {zone:string; credits:readonly Credit[]}>();
 
+// Earlier Android versions sent a corrected total alongside the original
+// timer interval. Keep the edited total even on a previously synced workspace,
+// without inventing a new start time or assigning old pauses to the correction.
+export function matchesRecordedDuration(log: FocusHistoryItem, spans = log.interval && activeIntervals(log.interval)) {
+  return !!spans && spans.reduce((ms, span) => ms + (span.end - span.start), 0) === durationDisplayMs(log.durationMinutes);
+}
+
 // Timer start/end alone don't identify when a pause occurred. Preserve those
 // legacy totals on their recorded day until a complete interval is available.
 export function focusCredits(log: FocusHistoryItem, zone = log.interval?.zone): readonly Credit[] {
@@ -32,7 +39,7 @@ export function focusCredits(log: FocusHistoryItem, zone = log.interval?.zone): 
   const past = log.interval ?? (contiguous ? {start:new Date(start).toISOString(),end:new Date(end).toISOString(),
     breaks:[],zone:zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,subjectId:log.subjectId,source:'pc' as const} : undefined);
   const spans = past && past.subjectId === log.subjectId && activeIntervals(past);
-  if (!spans || !past) return [{day:log.completedAt.slice(0,10), seconds:durationDisplayMs(log.durationMinutes)/1000}];
+  if (!spans || !past || !matchesRecordedDuration(log, spans)) return [{day:log.completedAt.slice(0,10), seconds:durationDisplayMs(log.durationMinutes)/1000}];
   const displayZone = zone ?? past.zone;
   const clock = localClock(displayZone);
   const credits = spans.flatMap(span => splitHours(span,clock))

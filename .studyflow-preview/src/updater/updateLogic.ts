@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.6';
+export const APP_VERSION = '2.2.7';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,16 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.2.7',
+    date: '27 December 2026',
+    title: 'Edit session history on your PC',
+    highlights: [
+      'Open Analytics → History to correct a session’s title, study time or focus rating.',
+      'See the time you edited on Android in your Windows history and study totals after syncing.',
+      'Find sessions by subject code as well as subject name.',
+    ],
+  },
   {
     version: '2.2.6',
     date: '24 December 2026',

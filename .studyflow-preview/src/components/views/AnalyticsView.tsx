@@ -21,7 +21,9 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Gauge, Target, Timer, BookOpen, ChartNoAxesCombined, ArrowUpRight, History, Activity, ChartSpline, GraduationCap, Globe, SearchX } from 'lucide-react';
+import {StudyRecordEditor} from "../focus/StudyRecordEditor";
+import {formatFocusElapsedSeconds} from "../../utils/focusTimerLogic";
+import { CalendarDays, Pencil, ChevronLeft, ChevronRight, Clock3, Gauge, Target, Timer, BookOpen, ChartNoAxesCombined, ArrowUpRight, History, Activity, ChartSpline, GraduationCap, Globe, SearchX } from 'lucide-react';
 import { ChoiceSelect, Modes, Finder, SubjectTag } from '../work/Controls';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -41,6 +43,7 @@ const shift = (day: string, count: number) => {
   d.setDate(d.getDate() + count);
   return localDay(d);
 };
+const loggedTime = (ms:number) => ms>0 && ms<1000 ? '<1s' : formatFocusElapsedSeconds(Math.floor(ms/1000));
 const hours = (h: number) => formatAnalyticsDuration(Math.round(h * 3600000));
 const scopes = [['Overview',ChartNoAxesCombined],['Patterns',Activity],['Results',GraduationCap],['History',History]] as const;
 
@@ -52,11 +55,13 @@ function EmptyChart({children}:React.PropsWithChildren) {
 const timeSlots = Array.from({ length: 8 }, (_, index) => index * 3);
 const shortDate = (date: Date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 export const AnalyticsView: React.FC = () => {
-  const { subjects, sessions, focusHistory: rawHistory, tasks, decks, flashcards, exams, quizzes, setStudyResourceToOpen, setRoute } = useApp();
+  const { subjects, sessions, focusHistory: rawHistory, saveStudyRecord, companionWorkspace, tasks, decks, flashcards, exams, quizzes, setStudyResourceToOpen, setRoute } = useApp();
   const [dateRange, setDateRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [tableSearch, setTableSearch] = useState('');
 
+  const [editing,setEditing] = useState<typeof rawHistory[number]>();
+  const storedRows = useMemo(()=>new Set(companionWorkspace.focusHistory),[companionWorkspace.focusHistory]);
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
   const calendar = useCalendarZone();
   const [previewZone,setPreviewZone] = useState('');
@@ -108,10 +113,12 @@ export const AnalyticsView: React.FC = () => {
   const filteredPlans = sessions.filter(subjectMatches);
   const byDay = useMemo(()=>dailyHistory(allLogs,zone),[allLogs,zone]);
   const rows = useMemo(()=>allLogs.flatMap(log=>{
-    const credits = focusCredits(log,zone).filter(part=>scope==='all' && view==='History' || part.day>=start && part.day<=end);
+    const full = focusCredits(log,zone);
+    const credits = full.filter(part=>scope==='all' && view==='History' || part.day>=start && part.day<=end);
     if (!credits.length) return [];
     const ms=credits.reduce((n,p)=>n+Math.round(p.seconds*1000),0);
-    return [{...log, ms, date:credits[0].day}];
+    return [{...log, ms, date:credits[0].day, partial:credits.length!==full.length,
+      from:credits[0].from}];
   }).sort((a,b)=>b.date.localeCompare(a.date)||(b.startedAtMs??0)-(a.startedAtMs??0)),[allLogs,zone,start,end,scope,view]);
   const logs = rows;
   const rated = logs.filter(log=>log.qualityRating>0);
@@ -134,7 +141,11 @@ export const AnalyticsView: React.FC = () => {
       actual:(subjectDonutData.find(d=>d.id===s.id)?.loggedMs??0)/3600000};
   });
   const q=tableSearch.trim().toLowerCase();
-  const filteredSessions = rows.filter(r=>!q||[r.taskTitle,r.mode,r.date,subjects.find(s=>s.id===r.subjectId)?.name].join(' ').toLowerCase().includes(q));
+  const filteredSessions = rows.filter(r=>{
+    if (!q) return true;
+    const subject=subjects.find(s=>s.id===r.subjectId);
+    return [r.taskTitle||'Focus session',r.mode,r.date,subject?.name||'Unassigned',subject?.code].join(' ').toLowerCase().includes(q);
+  });
   const productivity = Array.from({length:14},(_,i)=>{
     const date = shift(anchor,i-13);
     const ratings = Array.from(byDay.get(date)?.values()??[]).filter(l=>l.qualityRating>0);
@@ -506,20 +517,26 @@ export const AnalyticsView: React.FC = () => {
       </>}
       {view==='History'&&<Card className="ins-history">
         <div className="work-header"><div>
-          <h2>Study sessions</h2><p>{filteredSessions.length} {filteredSessions.length===1?'session':'sessions'} · {formatAnalyticsDuration(filteredSessions.reduce((n,r)=>n+r.ms,0))} logged</p>
+          <h2>Study sessions</h2><p>{filteredSessions.length} {filteredSessions.length===1?'session':'sessions'} · {loggedTime(filteredSessions.reduce((n,r)=>n+r.ms,0))} logged</p>
         </div><Finder label="Search study session history" placeholder="Search topic, subject or mode" value={tableSearch} onChange={v=>{setTableSearch(v);setLimit(12)}}/></div>
         {filteredSessions.length?<><div className="overflow-x-auto"><table>
-          <thead><tr>{['Date','Subject','Topic','Mode','Planned','Logged','Focus'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+          <thead><tr>{['Date','Subject','Topic','Mode','Planned','Logged','Focus'].map(x=><th key={x}>{x}</th>)}{saveStudyRecord && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{filteredSessions.slice(0,limit).map(row=>{
             const plan = sessions.find(s=>s.id===row.calendarSessionId);
+            const original = rawHistory.find(item=>item.id===row.id);
             return <tr key={row.id}>
-              <td>{shortDate(atNoon(row.date))}<small> {row.date.slice(0,4)}</small></td>
+              <td>{shortDate(atNoon(row.date))} {row.date.slice(0,4)}
+                {row.from!=null && <small title={zone}>{new Date(Math.round(row.from*3600000)).toISOString().slice(11,16)}</small>}</td>
               <td><SubjectTag subject={subjects.find(s=>s.id===row.subjectId)}/></td>
               <td>{row.taskTitle||'Focus session'}</td>
               <td>{row.mode}</td>
               <td data-label="Planned">{plan?hours(plan.durationHours):'—'}</td>
-              <td data-label="Logged">{formatAnalyticsDuration(row.ms)}</td>
+              <td data-label="Logged">{loggedTime(row.ms)}
+                {row.partial && <small>of {loggedTime(Math.round(row.durationMinutes*60000))}</small>}</td>
               <td data-label="Focus">{row.qualityRating>0?row.qualityRating*20+'%':'—'}</td>
+              {saveStudyRecord && <td className="ins-action">{original && storedRows.has(original) &&
+                <Button size="sm" variant="ghost" aria-label={'Edit session '+(row.taskTitle||'Focus session')+' on '+row.date}
+                  onClick={()=>setEditing(original)}><Pencil/>Edit</Button>}</td>}
             </tr>
           })}</tbody>
         </table></div>
@@ -528,6 +545,7 @@ export const AnalyticsView: React.FC = () => {
           <Button variant="outline" onClick={()=>q?setTableSearch(''):!allDates?setScope('all'):setRoute('focus')}>{q?'Clear search':!allDates?'Show all dates':'Open Focus Timer'}</Button>
         </div>}
       </Card>}
+      {editing && <StudyRecordEditor original={editing} close={()=>setEditing(undefined)}/>}
     </div>
   );
 };
