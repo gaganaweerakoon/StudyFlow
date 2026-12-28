@@ -7,16 +7,19 @@ import { shift } from '../../scheduling/workspace';
 import { taskDateMatches, type TaskDateBinding } from '../../taskDateProposal';
 import type { startTurn } from '../controller';
 import type { Proposal } from '../contracts';
+import { batchHandle, canUndo, editableBlock, verifyReceipt, type UndoBlock } from './reconcile';
 import { previewAction } from './index';
 import { validateScopedTransition, type ScopedChange, type ScopedSource } from '../memory/scoped';
 
 type Turn = ReturnType<typeof startTurn>;
-export type BlockChange = {kind:'block'; title:string; date:string; zone:string; start:number; end:number};
+export type BlockChange = {kind:'block'; title:string; date:string; zone:string; start:number; end:number;
+  linkedTaskId?:string; move?:{before:StudySession}};
 type Change =
   | {kind:'card'; topicId:string; deckId:string; front:string; back:string}
   | {kind:'note'; topicId:string; title:string; content:string}
   | ({kind:'taskDate'} & Omit<TaskDateBinding,'requiresReview'>)
   | ScopedChange
+  | UndoBlock
   | BlockChange;
 export type BatchRow = {id:string; requires:string[]; change:Change};
 export type Batch = {
@@ -28,6 +31,8 @@ export interface BatchHost {
   workspace(): string;
   now(): number;
   zone?(): string;
+  valid?(): boolean;
+  locked?(sessionId:string): boolean;
   permits?(source: ScopedSource, pageIndex:number): boolean;
   // Rebuild planner constraints, source access and evidence from live host data.
   calendar?(blocks: readonly BlockChange[]): boolean;
@@ -71,7 +76,7 @@ export function eligibleSelection(rows:BatchRow[], selected:string[]) {
 function authorize(op:Batch,host:BatchHost) {
   const {turn} = host;
   const {scope,selection} = turn.context();
-  requireBatch(scope.profile === op.profile && host.workspace() === op.workspace && op.workspace.trim() &&
+  requireBatch(host.valid?.()!==false && scope.profile === op.profile && host.workspace() === op.workspace && op.workspace.trim() &&
     scope.retention === 'normal' && turn.allowed.study && op.subject.trim() && op.operation.trim() &&
     Number.isSafeInteger(op.expectedRevision) && op.expectedRevision >= 0, 'Action access changed.');
   const ids = eligibleSelection(op.rows,op.selected);
@@ -90,19 +95,51 @@ function authorize(op:Batch,host:BatchHost) {
       case 'scopedMemory':
         requireBatch(rows.length===1 && op.rows.length===1, 'Review memory separately.');
         return target(op.subject);
-      case 'block': return target(op.subject);
+      case 'undoBlock':
+        requireBatch(rows.length===1 && op.rows.length===1, 'Review removal separately.');
+        target(change.before.id);
+        return target(op.subject);
+      case 'block':
+        if (change.move) target(change.move.before.id);
+        if (change.linkedTaskId!==undefined) target(change.linkedTaskId);
+        return target(op.subject);
       default: throw Error('Unsupported action.');
     }
   });
   turn.check();
-  return {rows, anchor:refs[0], key:'batch-'+hash([op.profile,op.workspace,op.operation]), payload:hash(op)};
+  return {rows, anchor:refs[0], ...batchHandle(op)};
 }
 
-function verifyBlocks(data:WorkspaceSnapshot,blocks:BlockChange[],host:BatchHost) {
+function verifyBlocks(data:WorkspaceSnapshot,blocks:BlockChange[],host:BatchHost,subject:string) {
   if (!blocks.length) return;
   const zone = host.zone?.();
   const now = host.now();
   requireBatch(zone && blocks.every(b => b.zone === zone && b.end <= 1440 && b.title.trim()));
+  const moving = new Set<string>();
+  const linked = new Set<string>();
+  for (const b of blocks) {
+    requireBatch(Object.keys(b).every(k=>['kind','title','date','zone','start','end','move','linkedTaskId'].includes(k)));
+    if (b.move!==undefined) {
+      requireBatch(b.move && Object.keys(b.move).length===1);
+      const old=unique(data.sessions,b.move.before.id);
+      requireBatch(!moving.has(old.id) && old.subjectId===subject && old.title===b.title &&
+        old.linkedTaskId===b.linkedTaskId && hash(old)===hash(b.move.before) &&
+        Math.abs(old.durationHours*60-(b.end-b.start))<1e-8 &&
+        (old.date!==b.date || Math.abs(old.startHour*60-b.start)>1e-8) && editableBlock(data,old,zone,host),
+        'Block changed, locked or already in use. Review the calendar again.');
+      moving.add(old.id);
+    }
+    if (b.linkedTaskId!==undefined) {
+      const task=unique(data.tasks,b.linkedTaskId);
+      requireBatch(!linked.has(task.id) && task.subjectId===subject && task.status!=='done' &&
+        !task.lessonSessionId && data.focusClock?.timer.taskId!==task.id &&
+        !(data.goals??[]).some(g=>g.milestones.some(m=>m.taskId===task.id && (m.done || g.completedAt))) &&
+        !data.sessions.some(s=>s.linkedTaskId===task.id && s.id!==b.move?.before.id && s.status!=='missed'),
+        'Task link changed. Review the calendar again.');
+      linked.add(task.id);
+    }
+  }
+  const occupancy=moving.size ? {...data,sessions:data.sessions.filter(s=>!moving.has(s.id))} : data;
   const ordered = blocks.map(span).sort((a,b)=>a[0]-b[0]);
   const horizon = blocks.map(b=>b.date).sort().at(-1)!;
   // C1 checks zone transitions and real civil boundaries. No inferred time
@@ -116,7 +153,7 @@ function verifyBlocks(data:WorkspaceSnapshot,blocks:BlockChange[],host:BatchHost
   for (const b of blocks) {
     const [start,end] = span(b);
     for (const date of [shift(b.date,-1),b.date]) {
-      for (const row of planCalendarOccupancyOnDate(data,date)) {
+      for (const row of planCalendarOccupancyOnDate(occupancy,date)) {
         const from = day(date)+row.startHour*60;
         const to = from+row.durationHours*60;
         requireBatch(Number.isFinite(from) && to > from && (to <= start+1e-8 || from >= end-1e-8),
@@ -141,7 +178,7 @@ function plan(data:WorkspaceSnapshot,op:Batch,host:BatchHost,auth:ReturnType<typ
     op.expiresAt <= scope.expiresAt && Number.isSafeInteger(op.expiresAt), 'Review expired or workspace changed.');
   const subject = unique(data.subjects,op.subject);
   requireBatch(!subject.archived && !data.pipWriteReceipts?.[key]);
-  verifyBlocks(data,rows.flatMap(row=>row.change.kind==='block'?[row.change]:[]),host);
+  verifyBlocks(data,rows.flatMap(row=>row.change.kind==='block'?[row.change]:[]),host,op.subject);
   const next = {...data};
   const items:Item[] = [];
   const changes = rows.map(({id,requires,change}) => {
@@ -149,7 +186,10 @@ function plan(data:WorkspaceSnapshot,op:Batch,host:BatchHost,auth:ReturnType<typ
     const itemId = 'pip-'+operation;
     function record(route:Item['route'], target:string, label:string, before:unknown, after:unknown) {
       requireBatch(!items.some(i=>i.itemId===target && i.route===route), 'Duplicate target.');
-      items.push({row:id,route,itemId:target,afterHash:hash(after)});
+      items.push({row:id,route,itemId:target,
+        afterHash:hash(route==='settings' ? next.preferences.pipScopedMemory??null : after),
+        ...(change.kind==='block' ? {zone:change.zone} : {}),
+        ...(change.kind==='card' ? {topic:change.topicId} : {})});
       return {id,requires,route,target,label,before,after};
     }
     switch (change.kind) {
@@ -206,12 +246,23 @@ function plan(data:WorkspaceSnapshot,op:Batch,host:BatchHost,auth:ReturnType<typ
         next.tasks=next.tasks.map(t=>t.id===taskId?updated:t);
         return record('tasks',taskId,task.title,task,updated);
       }
+      case 'undoBlock': {
+        requireBatch(canUndo(data,change,op.subject,host), 'Block changed or in use. Your changes are preserved.');
+        next.sessions=next.sessions.filter(s=>s.id!==change.before.id);
+        return record('planner',change.before.id,change.zone,change.before,null);
+      }
       case 'block': {
-        requireBatch(!next.sessions.some(s=>s.id===itemId));
-        const {title,date,start,end,zone} = change;
-        const session:StudySession = {id:itemId,title,subjectId:op.subject,date,
-          dayIndex:(new Date(date).getUTCDay()+6)%7,startHour:start/60,durationHours:(end-start)/60,
-          status:'upcoming',blockType:'study',countsTowardStudy:true};
+        const {title,date,start,end,zone,linkedTaskId} = change;
+        const timing={date,dayIndex:(new Date(date).getUTCDay()+6)%7,startHour:start/60,durationHours:(end-start)/60};
+        if (change.move) {
+          const before=change.move.before;
+          const updated={...before,...timing};
+          next.sessions=next.sessions.map(s=>s.id===before.id ? updated : s);
+          return record('planner',before.id,zone,before,updated);
+        }
+        requireBatch(!next.sessions.some(s=>s.id===itemId) && !(next.tasks??[]).some(t=>t.lessonSessionId===itemId));
+        const session:StudySession = {id:itemId,title,subjectId:op.subject,...timing,
+          ...(linkedTaskId ? {linkedTaskId} : {}),status:'upcoming',blockType:'study',countsTowardStudy:true};
         next.sessions=[...next.sessions,session];
         return record('planner',itemId,zone,null,session);
       }
@@ -221,7 +272,7 @@ function plan(data:WorkspaceSnapshot,op:Batch,host:BatchHost,auth:ReturnType<typ
   const first = items[0];
   const receipt:PipWriteReceipt = {summary:'Saved '+items.length+(items.length===1?' change':' changes'),
     link:{route:first.route,itemId:first.itemId,label:'Open result'},
-    batch:{version:1,payload,revision:op.expectedRevision+1,items}};
+    batch:{version:1,scope:auth.scope,payload,revision:op.expectedRevision+1,items}};
   next.pipWriteReceipts = {...data.pipWriteReceipts,[key]:receipt};
   const diff = canonicalJson({workspace:op.workspace,subject:op.subject,subjectName:subject.name,
     revision:op.expectedRevision,epoch:scope.epoch,changes,receipt});
@@ -243,7 +294,7 @@ export async function commitBatch(writer:ExactDesktopWorkspaceWriter,input:Batch
   const op = structuredClone(input);
   const check = () => {
     host.turn.check();
-    requireBatch(current() && host.workspace() === op.workspace && writer.exactDurableCas === true &&
+    requireBatch(host.valid?.()!==false && current() && host.workspace() === op.workspace && writer.exactDurableCas === true &&
       !writer.isFenced?.() && !!writer.fence && !writer.hasPending() && !writer.isBusy(), 'Workspace busy or changed.');
   };
   check();
@@ -254,7 +305,10 @@ export async function commitBatch(writer:ExactDesktopWorkspaceWriter,input:Batch
   const prior = start.data.pipWriteReceipts?.[auth.key];
   if (prior) {
     requireBatch(prior.batch?.payload===auth.payload, 'Operation conflict.');
-    return {kind:'duplicate',receipt:prior} as const;
+    const verified=verifyReceipt(start.data,auth,host);
+    check();
+    if (verified.kind!=='verified') return verified;
+    return {kind:'duplicate',receipt:verified.receipt} as const;
   }
   requireBatch(start.revision===op.expectedRevision);
   const {proposal,next,receipt} = plan(start.data,op,host,auth);
@@ -269,6 +323,13 @@ export async function commitBatch(writer:ExactDesktopWorkspaceWriter,input:Batch
       (writer.getRevision()!==actual.revision && !writer.adoptCommittedRevision(start.revision,actual.revision))) {
     writer.fence?.('Study changes uncertain. Reload before editing.');
     throw Error('Save uncertain. Reopen to verify.');
+  }
+  try {
+    check();
+  } catch {
+    // Data may have reached disk. Prevent any stale ordinary snapshot overwriting it.
+    writer.fence?.('Workspace changed during save. Reload to verify.');
+    throw Error('Reload to verify saved changes.');
   }
   return {kind:'committed',receipt,snapshot:next} as const;
 }

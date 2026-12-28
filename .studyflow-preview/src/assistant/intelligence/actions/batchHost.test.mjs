@@ -9,6 +9,8 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
   const {chromium} = await import(process.env.PIP_DRIVER + '/index.mjs');
   const ui = await build({
     stdin:{resolveDir:fileURLToPath(new URL('.',import.meta.url)),loader:'tsx',contents:`
+      import {useState} from 'react';
+      import BatchReview from './BatchReview';
       import {createRoot} from 'react-dom/client';
       import {AppProvider,useApp} from '../../../context/AppContext';
       import {snapshotWriter} from '../../../desktop/storage';
@@ -17,7 +19,16 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
       const root = createRoot(document.getElementById('root'));
       function Mounted() {
         const app = window.app = useApp();
-        return <p>{app.flashcards.length} cards / {app.savedSessions.length} sessions</p>;
+        const [review,setReview]=useState();
+        window.review=setReview;
+        return <>
+          <p>{app.flashcards.length} cards / {app.savedSessions.length} sessions</p>
+          {review && <BatchReview key={review.batch.operation} {...review}
+            onSubmitting={handle=>window.handle=handle}
+            onOpen={link=>window.link=link}
+            onSaved={receipt=>window.receipt=receipt}
+            onCancel={()=>setReview(undefined)}/>}
+        </>;
       }
       let disk = {revision:7,data:{
         subjects:[{id:'chem',name:'Chemistry',chapters:[{id:'ch',topics:[{id:'topic',title:'Rates'}]}]}],
@@ -43,6 +54,35 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
           <Mounted/>
         </AppProvider>);
+      };
+      window.show=async mode=>{
+        await window.app.saveWorkspace();
+        window.receipt=null;
+        window.valid=true;
+        const expectedRevision=window.writer.getRevision();
+        const profile='synthetic',subject='chem',revision=String(expectedRevision);
+        const now=()=>Date.parse('2027-01-01T00:00:00Z');
+        const expiresAt=now()+60000;
+        const live=['topic','deck','chem',...disk.data.sessions.map(s=>s.id)]
+          .map(id=>({id,subject,profile,revision}));
+        const turn=startTurn({
+          scope:()=>({profile,workspaceRevision:revision,epoch:1,turn:mode,expiresAt,transport:'local',retention:'normal'}),
+          signal:new AbortController().signal,now,permittedSources:()=>({study:true}),
+          current:()=>({prompt:'Review',mode:'source',language:'en',selection:{documents:[],preferences:[],live}}),
+          page:()=>undefined,reviewed:()=>false,
+        });
+        const host={turn,workspace:()=>'desk',now,zone:()=>'Asia/Colombo',calendar:()=>true,valid:()=>window.valid};
+        const card={kind:'card',topicId:'topic',deckId:'deck',front:'Second card',back:'Mole'};
+        const rows=mode==='undo' ? (await window.app.inspectPipBatch(window.handle,host)).inverses : [
+          {id:'first',requires:[],change:{...card,front:'First card'}},
+          {id:'second',requires:[],change:card},
+          {id:'child',requires:['first'],change:{...card,front:'Dependent card'}},
+          {id:'review',requires:[],change:{kind:'block',title:'Study rates',date:'2027-01-03',
+            start:540,end:565,zone:'Asia/Colombo'}},
+        ];
+        const batch={profile,workspace:'desk',subject,operation:mode,expectedRevision,expiresAt,
+          selected:rows.map(r=>r.id),rows};
+        window.review({batch,host});
       };
       window.preference=async(mode)=>{
         await window.app.saveWorkspace();
@@ -114,6 +154,23 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
       await page.waitForFunction(()=>!!window.app?.previewPipBatch);
     };
     await mount();
+    const dialog=page.getByRole('dialog');
+    const apply=dialog.getByRole('button',{name:'Apply selected'});
+    const show=async mode=>{
+      await page.evaluate(m=>window.show(m),mode);
+      await dialog.waitFor();
+    };
+    await show('cancel');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    await show('stale');
+    await page.evaluate(()=>window.valid=false);
+    await dialog.getByRole('alert').waitFor();
+    assert.ok(await apply.isDisabled());
+    assert.doesNotMatch(await dialog.innerText(),/Second card/);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.handle),undefined);
     const {one,two,revision,expectedRevision,data,writes}=await page.evaluate(()=>window.exercise());
     assert.equal(writes,1);
     assert.deepEqual(one,two);
@@ -136,5 +193,31 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
     assert.doesNotMatch(JSON.stringify(forget),/Private cue/);
     await mount();
     assert.equal(await page.evaluate(()=>window.app.preferences.pipScopedMemory),undefined);
+
+    await show('subset');
+    const choices=dialog.getByRole('checkbox');
+    assert.equal(await choices.count(),4);
+    await choices.first().focus();
+    await page.keyboard.press('Space');
+    assert.ok(await choices.nth(2).isDisabled());
+    assert.equal(await choices.nth(2).isChecked(),false);
+    assert.doesNotMatch(await dialog.innerText(),/First card|Dependent card/);
+    assert.match(await dialog.innerText(),/Second card/);
+    assert.match(await dialog.innerText(),/2027-01-03 · 09:00–09:25/);
+    await apply.evaluate(b=>{b.click();b.click();});
+    await dialog.getByText('Saved changes').waitFor();
+    await dialog.getByText('Open card deck').click();
+    assert.equal(await page.evaluate(()=>window.link.itemId),'deck');
+    assert.deepEqual(await page.evaluate(()=>window.receipt.batch.items.map(i=>i.row)),['second','review']);
+    await mount();
+    await page.getByText('2 cards / 2 sessions').waitFor();
+    await show('undo');
+    assert.match(await dialog.innerText(),/Remove block/);
+    assert.match(await dialog.innerText(),/After · Removed/);
+    await apply.click();
+    await dialog.getByText('Saved changes').waitFor();
+    await mount();
+    await page.getByText('2 cards / 1 sessions').waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.app.savedSessions.map(s=>s.title)),['Review']);
   } finally {await browser.close();}
 });

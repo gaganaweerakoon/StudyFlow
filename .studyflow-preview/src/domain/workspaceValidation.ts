@@ -18,10 +18,13 @@ function validatePipActions(data: Omit<WorkspaceSnapshot,'previousWorkspace'>) {
     if (!/^batch-[a-f0-9]{64}$/.test(key) && receipt?.batch===undefined) continue;
     const batch = receipt?.batch;
     if (!/^batch-[a-f0-9]{64}$/.test(key) || !batch || batch.version!==1 || !digest(batch.payload) ||
+        (batch.scope!==undefined && !digest(batch.scope)) ||
         !Number.isSafeInteger(batch.revision) || batch.revision<1 || !Array.isArray(batch.items) ||
         !batch.items.length || batch.items.length>100 || typeof receipt.summary!=='string' ||
         batch.items.some(item => !item || typeof item.row!=='string' || !item.row.trim() ||
           typeof item.itemId!=='string' || !item.itemId.trim() || !digest(item.afterHash) ||
+          (item.zone!==undefined && (item.route!=='planner' || typeof item.zone!=='string' || !item.zone.trim())) ||
+          (item.topic!==undefined && (item.route!=='flashcards' || typeof item.topic!=='string' || !item.topic.trim())) ||
           !['tasks','notes','flashcards','planner','settings'].includes(item.route)) ||
         new Set(batch.items.map(item=>item.row)).size!==batch.items.length ||
         receipt.link?.route!==batch.items[0].route || receipt.link.itemId!==batch.items[0].itemId)

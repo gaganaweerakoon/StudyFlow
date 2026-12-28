@@ -257,7 +257,15 @@ export interface PipWriteReceipt {
     version: 1;
     payload: string;
     revision: number;
-    items: {row: string; route: 'planner' | 'tasks' | 'flashcards' | 'notes' | 'settings'; itemId: string; afterHash: string}[];
+    scope?: string;
+    items: {
+      row: string;
+      route: 'planner' | 'tasks' | 'flashcards' | 'notes' | 'settings';
+      itemId: string;
+      afterHash: string;
+      zone?: string;
+      topic?: string;
+    }[];
   };
   summary: string;
   link?: { route: NavRoute; label: string; itemId?: string };

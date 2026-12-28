@@ -2,6 +2,7 @@ import { onDesktop, type Command } from '../../../src/companion/liveFocus';
 import { pairedFocus } from '../../../src/companion/pairedFocus';
 import {acceptHandoff, persistHandoff} from '../../../src/companion/handoff';
 import {publishRows} from '../../../src/companion/coordinator';
+import { inspectBatch, type Lookup } from '../assistant/intelligence/actions/reconcile';
 import { commitBatch, previewBatch, type Batch, type BatchHost } from '../assistant/intelligence/actions/batch';
 import { commitAction, feedback, previewAction, type StudyAction } from '../assistant/intelligence/actions';
 import { commitRecovery, project as projectPractice, readRecovery,
@@ -225,6 +226,7 @@ interface AppContextValue {
     progress: ReturnType<typeof projectPractice>;
   };
   previewPipBatch?: (batch: Batch, host: BatchHost) => ReturnType<typeof previewBatch>;
+  inspectPipBatch?: (lookup: Lookup, host: BatchHost) => ReturnType<typeof inspectBatch>;
   commitPipBatch?: (batch: Batch, host: BatchHost, token: PracticeApproval['token']) => Promise<PipWriteReceipt>;
   previewPipAction?: (input: StudyAction, turn: PracticeApproval['turn'], expiresAt: number) => ReturnType<typeof previewAction>;
   commitPipAction?: (input: StudyAction, approval: PracticeApproval) => Promise<PipWriteReceipt>;
@@ -3943,6 +3945,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         savedSnapshot.current !== latestSnapshotRef.current) throw Error('Wait for workspace changes and review again.');
     return previewBatch(latestSnapshotRef.current, batch, host);
   });
+  const inspectPipBatch = batchWriter && ((lookup: Lookup, host: BatchHost) => {
+    const base = latestSnapshotRef.current;
+    const current = () => mountedWorkspaceRef.current && batchWriter === exactWriterRef.current &&
+      !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !reviewedAttempt.current &&
+      batchSettled() && base === latestSnapshotRef.current && base === savedSnapshot.current;
+    return inspectBatch(batchWriter, lookup, host, current);
+  });
   const commitPipBatch = batchWriter && ((input: Batch, host: BatchHost, token: PracticeApproval['token']) => {
     const batch = structuredClone(input);
     const turn = host.turn;
@@ -3950,6 +3959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       const valid = () => current() && batchSettled() && turn === host.turn;
       const result = await commitBatch(batchWriter, batch, host, token, valid);
       if (result.kind === 'duplicate') return result.receipt;
+      if (result.kind !== 'committed') throw Error(result.message);
       try {
         if (!valid()) throw Error('Workspace changed during save.');
         const saved = result.snapshot;
@@ -4600,7 +4610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         readPipPractice, commitPipPractice, previewPipAction, commitPipAction, pipFeedback,
-        previewPipBatch, commitPipBatch,
+        previewPipBatch, commitPipBatch, inspectPipBatch,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         companionWorkspace:snapshot,

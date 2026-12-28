@@ -10,6 +10,7 @@ const wasm = () => require.resolve('sql.js/dist/sql-wasm.wasm');
 const bundle = await build({
   stdin: { resolveDir: fileURLToPath(new URL('.', import.meta.url)), contents: `
     export * from './batch';
+    export * from './reconcile';
     export { verify } from '../../scheduling/validate';
     export { snapshotWriter } from '../../../desktop/storage';
     export { createSqliteExport } from '../../../desktop/databaseExport';
@@ -20,7 +21,7 @@ const bundle = await build({
     b.onResolve({ filter: /^sql\.js$/ }, () => ({ path: pathToFileURL(require.resolve('sql.js')).href, external: true }));
   } }],
 });
-const { previewBatch, commitBatch, eligibleSelection, verify, snapshotWriter, createSqliteExport, inspectSqliteDatabaseBytes } =
+const { inspectBatch, batchHandle, previewBatch, commitBatch, eligibleSelection, verify, snapshotWriter, createSqliteExport, inspectSqliteDatabaseBytes } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const now = Date.parse('2027-01-02T09:00:00+05:30');
@@ -296,4 +297,161 @@ test('checkpoint replacement hides the old source while preserving the private b
   f.batch.rows[0].change.before=altered;
   await assert.rejects(f.save(token));
   assert.equal(f.disk.attempts,0);
+});
+
+function relaunch(f) {
+  f.state.revision=f.disk.revision;
+  for (const ref of f.live) ref.revision=String(f.state.revision);
+  for (const s of f.disk.data.sessions)
+    if (!f.live.some(r=>r.id===s.id)) f.live.push({...f.live[0],id:s.id});
+  const host=f.bind(),writer=f.open();
+  const inspect=(lookup=batchHandle(f.batch))=>inspectBatch(writer,lookup,host,()=>true);
+  return {host,writer,inspect};
+}
+
+test('B07 / X04 read back the exact operation across interruption, reopen and SQLite import',async()=>{
+  for (const failure of ['before','after','unknown']) {
+    const f=fixture();
+    f.disk.failure=failure;
+    f.batch.rows[2].requires=['second'];
+    const delivery=f.save(f.approve());
+    if (failure==='after') await delivery;
+    else await assert.rejects(delivery,failure==='before'?/No commit/:/uncertain/);
+    f.disk.failure='';
+    const bytes=await createSqliteExport(f.disk.data,wasm);
+    f.disk.data=(await inspectSqliteDatabaseBytes(bytes,'restore.sqlite',{locateWasm:wasm})).workspace;
+    const {inspect}=relaunch(f);
+    const result=await inspect();
+    assert.equal(f.disk.attempts,1);
+    if (failure==='before') {
+      assert.equal(result.kind,'absent');
+      assert.equal((await inspect({latest:true,subject:'chem'})).kind,'uncertain');
+      f.disk.revision++;
+      assert.equal((await relaunch(f).inspect()).kind,'uncertain');
+    } else {
+      assert.equal(result.kind,'verified');
+      assert.deepEqual(result.links.map(l=>l.itemId),['deck',f.disk.data.sessions[0].id]);
+      assert.equal(result.receipt.batch.items[0].itemId,f.disk.data.flashcards[0].id);
+      assert.deepEqual(await inspect({latest:true,subject:'chem'}),result);
+      assert.equal((await inspect({...batchHandle(f.batch),payload:'0'.repeat(64)})).kind,'uncertain');
+    }
+  }
+});
+
+test('B08 inverse is a new single-row approval, deletion is idempotent and keeps card and progress',async()=>{
+  const f=fixture();
+  await f.save(f.approve());
+  const {writer,host,inspect}=relaunch(f);
+  const {inverses}=await inspect();
+  assert.equal(inverses.length,1);
+  const op={...f.batch,operation:'undo',rows:inverses,selected:[inverses[0].id],expectedRevision:8};
+  const review=previewBatch(f.disk.data,op,host);
+  const [change]=JSON.parse(review.diff).changes;
+  assert.deepEqual(change.before,f.disk.data.sessions[0]);
+  assert.equal(change.after,null);
+  assert.equal(f.disk.attempts,1);
+  const token=host.turn.approve(review,review.expiresAt);
+  await commitBatch(writer,op,host,token,()=>true);
+  assert.equal(f.disk.data.sessions.length,0);
+  assert.equal(f.disk.data.flashcards.length,1);
+  assert.deepEqual(f.disk.data.focusHistory,f.data.focusHistory);
+  assert.equal((await commitBatch(writer,op,host,token,()=>true)).kind,'duplicate');
+  assert.equal(f.disk.attempts,2);
+  assert.equal((await relaunch(f).inspect()).kind,'changed');
+  assert.equal((await relaunch(f).inspect(batchHandle(op))).kind,'verified');
+});
+
+test('B08 stale replay, review and inverse preserve a manual edit, progress, locks and new relationships',async()=>{
+  for (const alter of [
+    (d,s)=>{s.title='Learner edit';},
+    (d,s)=>{s.status='completed';},
+    (d,s)=>{s.seriesId='series';},
+    (d,s)=>{s.linkedTaskId='task';},
+    (d,s)=>{d.focusHistory.push({calendarSessionId:s.id});},
+    (d,s)=>{d.focusClock={timer:{running:false,calendarSessionId:s.id}};},
+    (d,s)=>{d.tasks[0].lessonSessionId=s.id;},
+    d=>{d.subjects[0].archived=true;},
+    (d,s,host)=>{host.locked=id=>id===s.id;},
+    d=>{d.sessions.length=0;},
+  ]) {
+    const f=fixture(),original=f.approve();
+    await f.save(original);
+    const {writer,host,inspect}=relaunch(f);
+    const {inverses}=await inspect();
+    const op={...f.batch,operation:'remove',rows:inverses,selected:[inverses[0].id],expectedRevision:8};
+    const token=host.turn.approve(previewBatch(f.disk.data,op,host),op.expiresAt);
+    alter(f.disk.data,f.disk.data.sessions[0],host);
+    const expected=structuredClone(f.disk.data);
+    await assert.rejects(commitBatch(writer,op,host,token,()=>true));
+    const result=await inspect();
+    assert.ok(result.kind==='changed' || !result.inverses.length);
+    if (result.kind==='changed') {
+      assert.match(result.message,/preserved/);
+      assert.equal((await commitBatch(writer,f.batch,host,original,()=>true)).kind,'changed');
+    }
+    assert.deepEqual(f.disk.data,expected);
+    assert.equal(f.disk.attempts,1);
+  }
+});
+
+test('C3 moves validate the exact selected set, preserve metadata, and never fall back to inserts',async()=>{
+  const f=fixture();
+  const sessions=[18,19].map((startHour,i)=>({id:'s'+i,title:'Review',startHour,durationHours:25/60,
+    date:block.date,subjectId:'chem',status:'upcoming',blockType:'study',notes:'Keep',dayIndex:6,
+    ...(i?{}:{linkedTaskId:'task'})}));
+  f.data.sessions=sessions;
+  f.live.push(...sessions.map(s=>({...f.live[0],id:s.id})));
+  Object.assign(f.host,f.bind());
+  f.batch.rows=sessions.map((before,i)=>{
+    const start=(19-i)*60;
+    return row(before.id,{...block,title:before.title,start,end:start+25,move:{before},
+      ...(i?{}:{linkedTaskId:'task'})});
+  });
+  f.batch.selected=['s0'];
+  assert.throws(f.preview,/occupied/);
+  f.batch.selected=['s0','s1'];
+  const token=f.approve();
+  f.data.goals=[{milestones:[{taskId:'task',done:true}]}];
+  await assert.rejects(f.save(token),/link/);
+  f.data.goals=[];
+  f.host.locked=id=>id==='s0';
+  await assert.rejects(f.save(token),/locked/);
+  f.host.locked=()=>false;
+  f.data.sessions=sessions.slice(1);
+  await assert.rejects(f.save(token));
+  f.data.sessions=sessions;
+  assert.equal(f.disk.attempts,0);
+  await f.save(token);
+  assert.deepEqual(f.disk.data.sessions,sessions.map((s,i)=>({...s,startHour:19-i})));
+  assert.deepEqual((await relaunch(f).inspect()).inverses,[]);
+});
+
+test('B07 changed deck, archived unit, revoked source and revocation during durable readback',async()=>{
+  const f=fixture();
+  await f.save(f.approve());
+  const {writer,host,inspect}=relaunch(f);
+  const data=f.disk.data;
+  data.subjects[0].chapters[0].unitId='u';
+  data.subjects[0].units=[{id:'u',archived:true}];
+  assert.equal((await inspect()).kind,'changed');
+  data.subjects[0].units[0].archived=false;
+  assert.equal((await inspect()).kind,'verified');
+  data.decks=[];
+  assert.equal((await inspect()).kind,'changed');
+  await assert.rejects(inspectBatch({...writer,inspect:async()=>{
+    const data=await writer.inspect();
+    f.state.epoch++;
+    return data;
+  }},batchHandle(f.batch),host,()=>true));
+
+  const g=fixture(),token=g.approve();
+  const save=g.writer.saveExact;
+  g.writer.saveExact=async data=>{
+    const revision=await save(data);
+    g.state.study=false;
+    return revision;
+  };
+  await assert.rejects(g.save(token),/Reload/);
+  assert.ok(g.writer.isFenced());
+  assert.equal(g.disk.attempts,1);
 });

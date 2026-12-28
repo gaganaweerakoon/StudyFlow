@@ -247,3 +247,20 @@ export function createActionResolver() {
   }
   return {resolve,clear};
 }
+
+// Translate only a local resolver draft. The host still supplies operation,
+// scope, calendar validation and consent. Memory and practice use their own adapters.
+export function actionRow(change:Readonly<Draft>,zone:string):import('./batch').BatchRow | undefined {
+  const row = (change:import('./batch').BatchRow['change']) => ({id:'action',requires:[],change});
+  switch (change.kind) {
+    case 'taskDate': return row({...change});
+    case 'note': return row({kind:'note',topicId:change.topicId,title:change.title,content:change.content});
+    case 'card': return row({kind:'card',topicId:change.topicId,deckId:change.deckId,front:change.front,back:change.back});
+    case 'block': {
+      const [hours,minutes]=change.start.split(':').map(Number);
+      const start=hours*60+minutes;
+      return row({kind:'block',title:change.subjectName+' review',date:change.date,zone,start,end:start+change.minutes});
+    }
+    default: return undefined;
+  }
+}

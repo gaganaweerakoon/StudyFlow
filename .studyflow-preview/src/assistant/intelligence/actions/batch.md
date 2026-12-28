@@ -20,3 +20,22 @@ For two cards and a review, use row IDs c1, c2, b1 and selected IDs c2, b1. If b
 The durable record lives in the existing pipWriteReceipts map. Each batch receipt has the immutable payload fingerprint, revision, row links and saved value fingerprints. Older receipts and the five legacy memory fields remain readable. The optional preference field is absent after the last scoped rule is forgotten. Existing backups are not rewritten. Retain a verified backup and newer workspace separately before rollback. Revert this change on a reviewed branch before its dependents or revert the dependents first.
 
 Run `node --test --test-concurrency=1 .studyflow-preview/src/assistant/intelligence/actions/batch*.test.mjs` with PIP_DRIVER and PIP_CHROMIUM set. The mounted React test uses synthetic IPC. Native Windows qualification is separate.
+
+## Review and restart
+
+Mount the default export of `BatchReview.tsx` with `key={batch.operation}` and stable props `{batch, host, onCancel, onSaved, onOpen?, onSubmitting?}`. Use the existing offline review.css. The dialog is local, keyboard accessible and uses plain text. Only the trusted Apply button mints a token. Unmount when context changes. Rebuild stale drafts with a fresh turn. The optional synchronous `onSubmitting(handle)` receives a fingerprint of the exact approved subset. It grants no write authority. Never store raw drafts in chat. Keep the receipt callback private and recheck the active chat before using it.
+
+Pass `host.valid()` when a draft depends on an external guard such as the tutor's current pin and evidence. For a linked insert include `linkedTaskId`, a selected live task, and the subject. For a move also select the session, supply `move:{before:exactSavedSession}` and retain the original title, duration and task link. The planner must revalidate the exact selected set against current locks, links, deadlines, protected intervals and constraints in `host.calendar(blocks)`. A lock reader can also be supplied as `host.locked(sessionId)`. Moves retain all unrelated fields. Changing a move into an insert requires a different review. No automatic repair.
+
+After reopening, flush ordinary edits. Use a fresh permitted normal turn with the subject ID in the live selection. Read only through `app.inspectPipBatch(handle, host)`. For an explicit history query use `{latest:true,subject}` in place of a handle. History identifies the latest scoped receipt, never an unrecorded failed attempt. An absent receipt proves a failed attempt only with an exact handle and unchanged revision. Older receipts without scope information cannot authorize an inverse.
+
+| Result | Host response |
+| --- | --- |
+| verified | Show the checked links. Each receipt item has the exact record ID. The flashcard route opens the containing deck. |
+| absent | No commit at the expected revision. Request a fresh review. |
+| changed | Preserve the later edit. Explain that the record or destination changed. |
+| uncertain or an interrupted lookup | Withhold success. Do not retry automatically. Reload and inspect the records. |
+
+A verified result may contain `inverses`. To reverse one new, unlinked, upcoming study block, use exactly one returned row in a separate Batch with a new operation, fresh revision, current zone and selected live subject and session IDs. Require another explicit review. Current progress, Focus, a link, a changed session, an archived subject or a lock prevents removal. No generated study time, general delete, bulk rollback, automatic undo of moves, cards, notes, tasks or preference writes. Use their existing feature editors for subsequent corrections. If no fingerprint survived a crash, an empty history cannot establish failure. Check current records before starting over.
+
+Run the batch tests with the browser driver configured. They exercise the mounted review, exact selection, failed and ambiguous writes, SQLite import, fresh inspection, stale conflicts, time swaps, review of a removal and replay after reopening. No native command, migration, sync format or additional local store is required.
