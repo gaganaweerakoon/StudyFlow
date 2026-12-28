@@ -117,6 +117,17 @@ export function preferenceContext(turn: Turn, host: PreferenceHost, once?: Langu
   return Object.freeze({view, check});
 }
 
+// Render the changed entry only. Losing access must never require reopening a
+// source to forget it. The trusted writer still compares the full private value.
+export function visibleEntry(row: ScopedEntry, host: ScopedHost) {
+  guard(applies(row, host) && !host.temporary);
+  if (row.rule.kind === 'checkpoint' && (!host.enabled ||
+    (row.expiresAt !== undefined && host.now >= row.expiresAt) || !currentSource(row, host))) {
+    return Object.freeze({id:row.id, subject:row.subject, unavailable:true} as const);
+  }
+  return row;
+}
+
 // Trusted local editor only. take() hands an inert exact operation to the host's
 // review flow. It cannot approve a change or call a writer. Never serialize it.
 export function proposePreference(turn: Turn, host: PreferenceHost, id: string, replacement: ScopedEntry | null) {
@@ -137,15 +148,31 @@ export function proposePreference(turn: Turn, host: PreferenceHost, id: string, 
   const after = rows.length ? parseScopedMemory({version:1,entries:rows}) : null;
   const change = validateScopedTransition({kind:'scopedMemory',before,after}, before, host.state());
   guard(key === binding(turn, host));
-  const preview = Object.freeze({before:previous ?? null, after:after?.entries.find(row => row.id === id) ?? null});
+  function render() {
+    guard(key === binding(turn,host));
+    const state = host.state();
+    const policy = { ...state, enabled:state.enabled && turn.allowed.memory,
+      permits:(source: Parameters<ScopedHost['permits']>[0], page: number) =>
+        (source.kind === 'note' ? turn.allowed.notes : turn.allowed.study) && state.permits(source,page) };
+    const next = after?.entries.find(row => row.id === id);
+    const preview = Object.freeze({before:previous ? visibleEntry(previous,policy) : null,
+      after:next ? visibleEntry(next,policy) : null});
+    guard(key === binding(turn,host));
+    return preview;
+  }
+  const expected = JSON.stringify(render());
   let pending = true;
   return Object.freeze({
-    preview,
+    get preview() {
+      guard(pending);
+      return render();
+    },
     dismiss() { pending = false; },
     take() {
       guard(pending);
       pending = false;
       guard(key === binding(turn,host));
+      guard(JSON.stringify(render()) === expected);
       const checked = validateScopedTransition(change, read(host), host.state());
       guard(key === binding(turn,host));
       return checked;

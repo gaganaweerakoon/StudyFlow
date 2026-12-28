@@ -204,3 +204,30 @@ test('Forget prevents an old mock dispatch and removes the rule from a reopened 
   await reopened.send();
   assert.deepEqual(sent[1],{language:'en', rules:[]});
 });
+
+test('revoked checkpoints can be erased or replaced without revealing their previous contents',()=>{
+  for (const mode of ['excluded','revoked','replace','disabled']) {
+    const f=fixture();
+    if(mode==='excluded') f.choices.notes=false;
+    if(mode==='disabled') f.state.enabled=false;
+    f.state.permits=mode==='excluded' || mode==='disabled' ? assert.fail : s=>s.id==='new';
+    const replacement=mode==='replace' ? {...checkpoint,revision:'2',source:{...checkpoint.source,id:'new'},
+      rule:{kind:'checkpoint',pageIndex:0}} : null;
+    const draft=proposePreference(f.bind(),f.host,'p2',replacement);
+    assert.deepEqual(draft.preview.before,{id:'p2',subject:'physics',unavailable:true});
+    assert.doesNotMatch(JSON.stringify(draft.preview),/SYNTHETIC_CUE|book/);
+    assert.deepEqual(draft.preview.after,replacement);
+    const operation=draft.take();
+    assert.deepEqual(operation.before,saved);
+    assert.equal(operation.after.entries.length,replacement ? 2 : 1);
+  }
+});
+
+test('permission loss between viewing and taking a draft invalidates the preview and change',()=>{
+  const f=fixture();
+  const draft=proposePreference(f.bind(),f.host,'p2',null);
+  assert.equal(draft.preview.before.rule.cue,'SYNTHETIC_CUE');
+  f.state.permits=()=>false;
+  assert.throws(()=>draft.preview);
+  assert.throws(draft.take);
+});
