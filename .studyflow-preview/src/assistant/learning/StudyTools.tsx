@@ -1,5 +1,6 @@
 import ActionReview from '../intelligence/actions/ActionReview';
 import { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { readLabels } from '../intelligence/evidence/passages';
 import { EvidencePanel } from '../intelligence/evidence/EvidencePanel';
 import { useAssistant } from '../AssistantContext';
 import { useApp } from '../../context/AppContext';
@@ -120,12 +121,13 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       return;
     close();
   }
-  function addPages(name: string, pages: { text: string; unreliableText?: boolean; fontFamily?: string }[]) {
+  function addPages(name: string, pages: { text: string; unreliableText?: boolean; fontFamily?: string }[],
+    labels: (string | null)[] = []) {
     setPreview(false);
     pip.evidence.openEvidenceFile({
       id: 'local-' + crypto.randomUUID(), updatedAt: new Date().toISOString(), title: name,
-      content: '', pdf: { name, data: '', marks: [], pages: pages.map(({ text, unreliableText, fontFamily }) =>
-        ({ text, unreliableText, fontFamily })) },
+      content: '', pdf: { name, data: '', marks: [], pages: pages.map(({ text, unreliableText, fontFamily }, index) =>
+        ({ text, unreliableText, fontFamily, printedLabel: labels[index] ?? null })) },
     }, topic);
     setNotice('Pin readable passages to include them. Opening a file replaces the previous selection.');
   }
@@ -143,10 +145,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           const pages = await preparePages(doc, false, (n, count) =>
             setNotice('Reading page ' + n + ' of ' + count),
           );
-          addPages(
-            file.name,
-            pages,
-          );
+          addPages(file.name, pages, await readLabels(doc));
           const empty = pages.filter((p) => !p.text.trim()).length;
           if (empty)
             setNotice(empty + ' pages without readable text skipped. Paste a transcript to include them.');
