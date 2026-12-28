@@ -1,5 +1,6 @@
 import ActionReview from '../intelligence/actions/ActionReview';
 import { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import RateTutor from '../intelligence/practice/RateTutor';
 import { readLabels } from '../intelligence/evidence/passages';
 import { EvidencePanel } from '../intelligence/evidence/EvidencePanel';
 import { useAssistant } from '../AssistantContext';
@@ -460,6 +461,16 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   setPreview(false);
                   evidence.change(next);
                 }} />
+                {result.pins.length === 1 && <RateTutor
+                  key={JSON.stringify([pip.learningScope, pip.active.id, pip.active.temporary,
+                    policy.study, policy.notes, policy.files, result.pins[0].ref])}
+                  source={result.pins[0]} profile={pip.learningScope}
+                  notes={policy.notes} files={policy.files}
+                  canSave={policy.study && !pip.active.temporary && pip.learningScope.startsWith('desktop.')}
+                  read={() => {
+                    const fresh = evidence.reviewPassages(topic).pins;
+                    return fresh.length === 1 ? fresh[0] : undefined;
+                  }} />}
                 <small>Only pinned passages enter the lesson preview, up to 3,000 characters each.
                   Review mode applies to the offline evidence above. Lessons also use your pasted material.</small>
               </>}
