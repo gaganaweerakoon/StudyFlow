@@ -25,6 +25,7 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
           <p>{app.flashcards.length} cards / {app.savedSessions.length} sessions</p>
           {review && <BatchReview key={review.batch.operation} {...review}
             onSubmitting={handle=>window.handle=handle}
+            onReconcile={handle=>window.reconcile=handle}
             onOpen={link=>window.link=link}
             onSaved={receipt=>window.receipt=receipt}
             onCancel={()=>setReview(undefined)}/>}
@@ -67,11 +68,12 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
           .map(id=>({id,subject,profile,revision}));
         const turn=startTurn({
           scope:()=>({profile,workspaceRevision:revision,epoch:1,turn:mode,expiresAt,transport:'local',retention:'normal'}),
-          signal:new AbortController().signal,now,permittedSources:()=>({study:true}),
+          signal:new AbortController().signal,now,permittedSources:()=>({study:true,memory:true}),
           current:()=>({prompt:'Review',mode:'source',language:'en',selection:{documents:[],preferences:[],live}}),
           page:()=>undefined,reviewed:()=>false,
         });
         const host={turn,workspace:()=>'desk',now,zone:()=>'Asia/Colombo',calendar:()=>true,valid:()=>window.valid};
+        if (mode==='inspect') return window.app.inspectPipBatch(window.reconcile,host);
         const card={kind:'card',topicId:'topic',deckId:'deck',front:'Second card',back:'Mole'};
         const rows=mode==='undo' ? (await window.app.inspectPipBatch(window.handle,host)).inverses : [
           {id:'first',requires:[],change:{...card,front:'First card'}},
@@ -91,7 +93,9 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         const now=()=>Date.parse('2027-01-01T00:00:00Z');
         const expiresAt=now()+60000;
         const turn=startTurn({
-          scope:()=>({profile,workspaceRevision:revision,epoch:1,turn:mode,expiresAt,transport:'local',retention:'normal'}),
+          scope:()=>({profile,workspaceRevision:revision,
+            epoch:mode==='publish' && window.app.preferences.pipScopedMemory ? 2 : 1,
+            turn:mode,expiresAt,transport:'local',retention:'normal'}),
           signal:new AbortController().signal,now,permittedSources:()=>({study:true,notes:true,memory:true}),
           current:()=>({prompt:'Manage checkpoint',mode:'source',language:'en',selection:{documents:[],preferences:[],
             live:[{id:subject,subject,profile,revision}]}}),
@@ -107,6 +111,11 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         const host={turn,workspace:()=>workspace,now,permits};
         const op={profile,workspace,subject,operation:mode,expectedRevision,expiresAt,
           selected:['pin'],rows:[{id:'pin',requires:[],change}]};
+        if (mode==='publish') {
+          window.receipt=null;
+          window.review({batch:op,host});
+          return;
+        }
         const review=window.app.previewPipBatch(op,host);
         const token=turn.approve(review,expiresAt);
         if(mode==='revoke') access=false;
@@ -219,5 +228,19 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
     await mount();
     await page.getByText('2 cards / 1 sessions').waitFor();
     assert.deepEqual(await page.evaluate(()=>window.app.savedSessions.map(s=>s.title)),['Review']);
+
+    // Publishing memory intentionally changes the permission epoch in the
+    // mounted provider. Only the fresh inspection can report the result.
+    await page.evaluate(()=>window.preference('publish'));
+    await dialog.waitFor();
+    assert.match(await dialog.innerText(),/Resume at page 3 · Private cue/);
+    await apply.click();
+    await page.waitForFunction(()=>!!window.reconcile);
+    assert.equal(await page.evaluate(()=>window.receipt),null);
+    assert.doesNotMatch(await dialog.innerText(),/Private cue/);
+    assert.deepEqual(await page.evaluate(()=>window.handle),await page.evaluate(()=>window.reconcile));
+    const verified=await page.evaluate(()=>window.show('inspect'));
+    assert.equal(verified.kind,'verified');
+    assert.doesNotMatch(JSON.stringify(verified),/Private cue/);
   } finally {await browser.close();}
 });

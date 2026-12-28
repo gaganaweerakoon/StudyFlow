@@ -1,3 +1,4 @@
+import { localClock } from '../../../study/intervals';
 import { isAgendaDate } from '../../../utils/agendaDate';
 import type { Request } from '../contracts';
 import type { startTurn } from '../controller';
@@ -19,6 +20,7 @@ export interface ActionInput {
   subjectId?: string;
   topicId?: string;
   now(): number;
+  zone?(): string;
   workspace(): Rows;
   practice?(): {operation: Operation; ledger?: Recovery; rollback?: Recovery};
 }
@@ -40,7 +42,7 @@ export type ActionResult =
   | {kind: 'draft'; change: Readonly<Draft>; revision: string; expiresAt: number};
 
 type Intent =
-  | {kind: 'taskDate'; subject?: string; title: string; date: string}
+  | {kind: 'taskDate'; subject?: string; title: string; date: string; relativeDay?:string}
   | {kind: 'note'; subject?: string; title: string; content: string}
   | {kind: 'card'; subject?: string; front: string; back: string}
   | {kind: 'block'; subject: string; date: string; start: string; minutes: number};
@@ -49,14 +51,28 @@ const unsupported = (message: string): ActionResult => ({kind: 'unsupported', me
 const stale = () => unsupported('The selection or workspace changed. Send the request again.');
 const noDeck = () => unsupported('Link an existing deck to this subject and topic first.');
 const equal = (a: string, b: string) => a.normalize('NFC').trim().toLowerCase() === b.normalize('NFC').trim().toLowerCase();
-const cancel = /^(?:never mind|nevermind|cancel(?: it| that)?|අවලංගු කරන්න|එපා|eka epa|cancel karanna)[.!]?$/iu;
+const cancel = /^(?:never mind|nevermind|cancel(?: it| that)?|forget it|leave it|අවලංගු කරන්න|ඕන නැහැ|එපා|eka epa|epa|cancel eka|cancel karanna)[.!]?$/iu;
 
 // Only complete, direct learner instructions. A translation, tool name or
 // imperative inside a source is never a substitute for this positive match.
-function interpret(text: string): Intent | undefined {
-  const task = /^(?:please\s+)?(?:move|reschedule|change|set)\s+(?:the\s+)?(?:@?([^"“”\n]+?)\s+)?task\s+["“]?([^"“”\n]+?)["”]?(?:\s+due(?: date)?)?\s+(?:to|for)\s+(\d{4}-\d\d-\d\d)[.!]?$/iu.exec(text)
-    ?? /^(?:@?([^"“”\n]+?)\s+)?(?:task|කාර්යය)\s+["“]([^"“”\n]+)["”]\s+(\d{4}-\d\d-\d\d)\s*(?:ට මාරු කරන්න|ta (?:move|reschedule) karanna)[.!]?$/iu.exec(text);
-  if (task && (text.match(/["“”]/gu)?.length ?? 0) % 2 === 0) return {kind:'taskDate', subject:task[1], title:task[2].trim(), date:task[3]};
+function localDay(host:ActionInput) {
+  const zone=host.zone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return zone+'|'+localClock(zone)(host.now()).slice(0,10);
+}
+function interpret(text: string,host:ActionInput): Intent | undefined {
+  const task = /^(?:please\s+)?(?:move|reschedule|change|set)\s+(?:the\s+)?(?:@?([^"“”\n]+?)\s+)?task\s+["“]?([^"“”\n]+?)["”]?(?:\s+due(?: date)?)?\s+(?:to|for)\s+(\d{4}-\d\d-\d\d|today|tomorrow)[.!]?$/iu.exec(text)
+    ?? /^(?:please\s+)?(?:move|reschedule)\s+(?:@?([^"“”\n]+?)\s+)?["“]([^"“”\n]+)["”]\s+(?:to|for)\s+(\d{4}-\d\d-\d\d|today|tomorrow)[.!]?$/iu.exec(text)
+    ?? /^(?:@?([^"“”\n]+?)\s+)?(?:task|කාර්යය)\s+["“]([^"“”\n]+)["”]\s+(\d{4}-\d\d-\d\d|අද|හෙට|ada|heta)\s*(?:ට මාරු කරන්න|ta (?:move|reschedule) karanna)[.!]?$/iu.exec(text)
+    ?? /^(?:@?([^"“”\n]+?)\s+)?["“]([^"“”\n]+)["”]\s+(?:task(?: eka)?|කාර්යය|වැඩේ)\s+(\d{4}-\d\d-\d\d|අද|හෙට|ada|heta)\s*(?:ට (?:මාරු|වෙනස්) කරන්න|ta (?:move|reschedule|change) karanna)[.!]?$/iu.exec(text);
+  if (task && (text.match(/["“”]/gu)?.length ?? 0) % 2 === 0) {
+    const title=task[2].trim();
+    const subject=task[1];
+    if (/^\d/u.test(task[3])) return {kind:'taskDate',subject,title,date:task[3]};
+    const relativeDay=localDay(host);
+    const today=Date.parse(relativeDay.slice(-10));
+    const date=new Date(today+(/^(?:tomorrow|හෙට|heta)$/iu.test(task[3])?86400000:0)).toISOString().slice(0,10);
+    return {kind:'taskDate',subject,title,date,relativeDay};
+  }
   const card = /^(?:(?:please )?(?:add|create|make) (?:a |one )?flashcard(?: (?:in|to) (?:my |the )?(?:existing )?@?([^:\n]+?) deck)?|ෆ්ලෑෂ්කාඩ් එකක් හදන්න|flashcard ekak hadanna):\s*(.+?)\s+\/\s+(.+)$/iu.exec(text);
   if (card && card[2].trim() && card[3].trim()) return {kind:'card', subject:card[1], front:card[2].trim(), back:card[3].trim()};
   const note = /^(?:(?:please )?(?:save|create|add) (?:a )?note(?: (?:in|for) @?([^:\n]+?))?|සටහනක් සුරකින්න|note ekak save karanna)[: ]+["“]([^"“”\n]+)["”]:\s*(.+)$/iu.exec(text);
@@ -106,7 +122,7 @@ function targets(input: CheckedInput, intent: Intent) {
     }
     if (intent.kind === 'block') {
       const {date, start, minutes} = intent;
-      if (!input.topicId && isAgendaDate(date) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(start) && minutes > 0 && minutes <= 1440 &&
+      if (!input.topicId && isAgendaDate(date) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(start) && minutes > 0 && minutes+Number(start.slice(0,2))*60+Number(start.slice(3)) <= 1440 &&
           selected(input,subjectId,subjectId)) rows.push({kind:'block', subjectId, subjectName, date, start, minutes});
       continue;
     }
@@ -158,7 +174,12 @@ function choiceIndex(question: Pending, text: string, input: ActionInput) {
   if (/^(?:yes|ok|okay|ඔව්|ow)[.!]?$/iu.test(text)) return -1;
   const reply = text.replace(/^@/u,'');
   const index = question.labels.findIndex(label => equal(label,reply));
-  if (index >= 0 || !question.subjectIds || !/^[\p{L}\p{M}\u200d ]+$/u.test(reply)) return index;
+  if (index>=0) return index;
+  if (question.labels.length===2) {
+    if (/^(?:(?:the )?first(?: one)?|පළමු එක|පළවෙනි එක|palaweni eka)[.!]?$/iu.test(reply)) return 0;
+    if (/^(?:(?:the )?second(?: one)?|දෙවැනි එක|දෙවෙනි එක|deweni eka)[.!]?$/iu.test(reply)) return 1;
+  }
+  if (!question.subjectIds || !/^[\p{L}\p{M}\u200d ]+$/u.test(reply)) return index;
   if (!/[\u0D80-\u0DFF]/u.test(reply)) return -1;
   // Resolve a Sinhala subject alias only among the original choices.
   const subjects = input.workspace().subjects.filter(row => question.subjectIds?.includes(row.id));
@@ -210,7 +231,13 @@ export function createActionResolver() {
           (update.action === 'forget' && memory[3])) return unsupported('Check the memory field and permissions.');
       return draft({kind:'preference',update:Object.freeze(update)});
     }
-    const direct = text.length <= 2000 ? interpret(text) : undefined;
+    if (/^(?:(?:please )?(?:create|make|add) (?:a |one )?flashcard|flashcard ekak hadanna|ෆ්ලෑෂ්කාඩ් එකක් හදන්න)[.!]?$/iu.test(text)) {
+      if (scope.retention!=='normal' || !allowed.study) return unsupported('Open a regular chat with study access.');
+      const destinations=targets(input,{kind:'card',front:'',back:''});
+      turn.check();
+      return destinations.length ? unsupported('Give both sides as front / back for the linked deck.') : noDeck();
+    }
+    const direct = text.length <= 2000 ? interpret(text,host) : undefined;
     const follow = direct ? undefined : prior;
     if (!direct && !follow) {
       if (/^(?:please )?(?:move|reschedule|create|add|save|delete|schedule|update|remove)\s/iu.test(text))
@@ -224,7 +251,7 @@ export function createActionResolver() {
     const index = follow ? choiceIndex(follow,text,input) : -1;
     if (follow && index < 0) return {kind:'read'};
     const intent = direct ?? follow?.intent;
-    if (!intent) return stale();
+    if (!intent || (intent.kind==='taskDate' && intent.relativeDay && intent.relativeDay!==localDay(host))) return stale();
     const tool = {taskDate:'update_task', card:'create_flashcards', note:'create_note', block:'create_event'}[intent.kind];
     if (!allowedTurnTools(tool,true).length || (intent.kind === 'note' && !allowed.notes))
       return unsupported('This action is unavailable with the current permissions.');

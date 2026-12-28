@@ -6,7 +6,7 @@ import { startTurn } from '../controller/index.ts';
 
 const bundle = await build({ entryPoints: [fileURLToPath(new URL('./resolve.ts', import.meta.url))],
   bundle: true, platform: 'node', format: 'esm', write: false });
-const { createActionResolver } = await import('data:text/javascript;base64,' +
+const { createActionResolver, actionRow } = await import('data:text/javascript;base64,' +
   Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 function fixture() {
@@ -239,4 +239,59 @@ test('a duplicate local name, bad quoting or an empty card side cannot produce a
   }
   f.data.subjects[0].name='Chemistry';
   assert.equal(f.ask(move).kind,'unsupported');
+});
+
+test('plain-data adapter narrows drafts to one inert row and leaves unrelated operations to their hosts',()=>{
+  const f=fixture();
+  const adapt=(prompt,options)=>actionRow(f.ask(prompt,options).change,'Asia/Colombo');
+  const task=adapt('Move the Chemistry task "Workbook 6" to 2027-01-08');
+  assert.equal(task.change.taskId,'task1');
+  assert.deepEqual(task.requires,[]);
+  assert.deepEqual(adapt(card).change,{kind:'card',front:'Unit?',back:'mole',topicId:'topic1',deckId:'deck'});
+  assert.deepEqual(adapt('Save a note "Facts": Count atoms',{subjectId:'s1'}).change,
+    {kind:'note',title:'Facts',content:'Count atoms',topicId:'topic1'});
+  f.selection.live.push({...f.selection.live[1],id:'s1'});
+  const block=adapt('Schedule a 25-minute review block for Chemistry on 2027-01-09 at 18:30');
+  assert.equal(block.change.start,1110);
+  assert.equal(block.change.end,1135);
+  assert.equal(adapt('/forget feedback'),undefined);
+});
+
+test('direct requests in local civil time use the trusted day and consume one short reply',()=>{
+  for (const [text,answer] of [
+    ['Reschedule “Workbook 6” for tomorrow','the second one'],
+    ['“Workbook 6” කාර්යය හෙටට මාරු කරන්න','දෙවැනි එක'],
+    ['"Workbook 6" task eka heta ta move karanna','deweni eka'],
+  ]) {
+    const f=fixture();
+    const now=Date.parse('2027-01-05T19:00:00Z');
+    f.scope.expiresAt=now+10000;
+    const options={now:()=>now,zone:()=> 'Asia/Colombo'};
+    assert.deepEqual(f.ask(text,options).choices,['Physics','Chemistry']);
+    const next=f.ask(answer,options);
+    assert.equal(next.change.taskId,'task1');
+    assert.equal(next.change.requestedDate,'2027-01-07');
+  }
+});
+test('a midnight or zone change invalidates an unanswered relative request',()=>{
+  for (const changed of [true,false]) {
+    const f=fixture();
+    const now=Date.parse('2027-01-07T18:29:59Z');
+    f.scope.expiresAt=now+60000;
+    const zone=()=> 'Asia/Colombo';
+    assert.equal(f.ask('Move task "Workbook 6" to tomorrow',{now:()=>now,zone}).kind,'clarify');
+    const reply=f.ask('Chemistry',{now:()=>now+(changed?2000:0),zone:changed?zone:()=> 'UTC'});
+    assert.equal(reply.kind,'unsupported');
+  }
+});
+test('a card request without text or a linked deck cannot fall into a generic create route',()=>{
+  const f=fixture();
+  f.data.decks=[];
+  for (const prompt of ['Create a flashcard','flashcard ekak hadanna','ෆ්ලෑෂ්කාඩ් එකක් හදන්න']) {
+    const result=f.ask(prompt);
+    assert.equal(result.kind,'unsupported');
+    assert.match(result.message,/deck/);
+    assert.equal(f.ask('cancel eka').cancelled,true);
+    assert.equal(f.ask('yes').kind,'read');
+  }
 });

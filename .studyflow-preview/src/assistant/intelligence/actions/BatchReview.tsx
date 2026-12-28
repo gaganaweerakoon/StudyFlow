@@ -13,6 +13,7 @@ type Props = {
   onCancel():void;
   onSaved(receipt:PipWriteReceipt):void;
   onOpen?(link:CommandLink):void;
+  onReconcile?(handle:ReturnType<typeof batchHandle>):void;
   onSubmitting?(handle:ReturnType<typeof batchHandle>):void;
 };
 type Row = {id:string; label:string; route:CommandLink['route']; target:string; before:unknown; after:unknown};
@@ -69,7 +70,7 @@ function link(row:Row,subject:string):CommandLink {
 
 // The chat supplies one stable trusted host per operation. Only a button click
 // can mint an approval. Any changed selection requires a newly rendered diff.
-export default function BatchReview({batch,host,onCancel,onSaved,onOpen,onSubmitting}:Props) {
+export default function BatchReview({batch,host,onCancel,onSaved,onOpen,onSubmitting,onReconcile}:Props) {
   const app=useApp();
   const title=useId();
   const dialog=useRef<HTMLDialogElement>(null);
@@ -135,16 +136,21 @@ export default function BatchReview({batch,host,onCancel,onSaved,onOpen,onSubmit
     setBusy(true);
     const op=structuredClone({...batch,selected});
     let receipt:PipWriteReceipt;
+    let dispatched=false;
     try {
       const token=host.turn.approve(review,review.expiresAt);
       onSubmitting?.(batchHandle(op));
+      dispatched=true;
       receipt=await app.commitPipBatch(op,host,token);
       host.turn.check();
-      if (host.valid?.()===false || !dialog.current?.isConnected) return;
+      if (host.valid?.()===false || !dialog.current?.isConnected) throw Error('Review invalidated.');
     } catch (reason) {
-      setError(reason instanceof Error && reason.message==='No commit. Review again.'
-        ? 'Nothing was saved. Start a fresh review.'
+      const absent=reason instanceof Error && reason.message==='No commit. Review again.';
+      setError(absent || !dispatched ? 'Nothing was saved. Start a fresh review.'
         : 'Save could not be verified. Check the records after reopening before trying again.');
+      // A successful publication may itself invalidate the selection. Pass
+      // only the fingerprint, never a stale result, to a fresh host lookup.
+      if (dispatched && !absent) onReconcile?.(batchHandle(op));
       return;
     } finally {
       submitting.current=false;
@@ -178,7 +184,8 @@ export default function BatchReview({batch,host,onCancel,onSaved,onOpen,onSubmit
           {!!requires.length && <p>Requires {requires.map(r=>'#'+number(r)).join(', ')}</p>}
           {row && <>
             <p>{row.label}</p>
-            <pre>Before · {describe(row,'before')}{'\n'}After · {describe(row,'after')}</pre>
+            {saved && row.route==='settings' ? <p>Memory updated</p> :
+              <pre>Before · {describe(row,'before')}{'\n'}After · {describe(row,'after')}</pre>}
             <details style={{borderBottom:0}}><summary>Record details</summary>
               <pre>{row.target}{change.kind==='card'?'\nDeck · '+change.deckId:''}</pre>
             </details>
