@@ -70,7 +70,7 @@ export async function review(data: Snapshot, signal: AbortSignal, initial = defa
     input.setAttribute('aria-label','Include ' + names[key]);
     input.onchange = () => { choice[key] = input.checked; refresh(); };
     inputs.set(key,input);
-    summary.append(input, element('b', names[key]), element('span'));
+    summary.append(input, element('b', names[key]), element('span', new TextEncoder().encode(values[key]).length.toLocaleString() + ' bytes'));
     details.append(summary, element('pre',values[key]));
     details.open = key === 'files';
     body.append(details);

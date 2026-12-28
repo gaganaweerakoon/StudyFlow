@@ -30,7 +30,7 @@ import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
 import { isIdleForPipFocus, matchesPipFocusStart, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
 import { getEditionCapabilities } from '../domain/capabilities';
-import { groups, notesForTurn, outbound, recent, savedPreferences, snapshot, splitPrompt, type Choice } from './outbound';
+import { groups, notesForTurn, outbound, recent, reviewSummary, savedPreferences, snapshot, studyProjection, splitPrompt, type Choice } from './outbound';
 import { review } from './review';
 import { todayIntent } from './today/today';
 import {
@@ -245,6 +245,7 @@ interface TurnContextSelection {
 }
 
 export interface ChatMessage extends ChatTurn {
+  privateContext?: boolean;
   pipRoute?: 'local' | 'gemini';
   edit?: WorkspaceEdit;
   pendingEdits?: WorkspaceEdit[];
@@ -542,13 +543,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const pipPrivacy = useMemo(
     () => {
       const policy = normalizePipPrivacy(app.preferences.pipPrivacy);
+      if (app.preferences.pipMemoryEnabled === false) policy.memory = false;
       if (intelligence) {
         for (const channel of ['notes', 'files', 'study', 'memory', 'history'] as const)
           policy[channel] &&= intelligence.allowed[channel];
       }
       return normalizePipPrivacy(policy);
     },
-    [app.preferences.pipPrivacy, intelligence],
+    [app.preferences.pipPrivacy, app.preferences.pipMemoryEnabled, intelligence],
   );
   const updatePipPrivacy = useCallback(
     (patch: Partial<PipPrivacySettings>) => {
@@ -616,10 +618,28 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const scopeEpochRef = useRef(0);
   // Saved chat cards are only a transcript. Write authority must come from
   // the current mounted owner's fresh review, never from a rehydrated row.
-  const policyVersion = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled]);
+  const policyVersion = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled,
+    app.preferences.pipMemory, app.preferences.pipScopedMemory, settings.language, settings.tone,
+    app.notes.map(n => [n.id,n.updatedAt])]);
+  const selectionEpoch = useRef(0);
+  const reviewedRequests = useRef(new WeakMap<object, string>());
+  const forgetDerived = () => {
+    selectionEpoch.current++;
+    activeRequest.current?.abort();
+    companionRequest.current?.abort();
+    pendingReminder.current = null;
+    pendingNote.current = null;
+    setFailedAttempts([]);
+    try { sessionStorage.removeItem('studyflow.pip.learning.v1.' + browserScope + '.session'); } catch { /* unavailable */ }
+  };
   const policyStamp = useRef(policyVersion);
   policyStamp.current = policyVersion;
+  const previousPolicy = useRef(policyVersion);
   useLayoutEffect(() => {
+    if (previousPolicy.current !== policyVersion) {
+      previousPolicy.current = policyVersion;
+      forgetDerived();
+    }
     setDashboardOverview(null);
     return () => {
       scopeEpochRef.current++;
@@ -863,13 +883,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const epoch = scopeEpochRef.current;
     const signal = AbortSignal.any([lifetime.controller.signal, ...(source ? [source] : []),
       ...(intelligence ? [intelligence.signal] : [])]);
+    const selection = selectionEpoch.current;
     const body = JSON.stringify(input);
     const payload: T = JSON.parse(body);
-    let confirmed = false;
+    let confirmed = reviewedRequests.current.get(input) === body;
     function check() {
       signal.throwIfAborted();
       requireRemote();
-      if (scopeEpochRef.current !== epoch || JSON.stringify(payload) !== body)
+      if (selection !== selectionEpoch.current || scopeEpochRef.current !== epoch || JSON.stringify(payload) !== body)
         throw new Error('Review the changed request again.');
     }
     function guard() {
@@ -877,7 +898,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (intelligence) intelligence.beforeDispatch(body);
       else if (!confirmed) {
         // A legacy online action needs explicit permission even for classification.
-        confirmed = window.confirm('Send this request online?\n' + body);
+        confirmed = window.confirm(reviewSummary(payload));
         if (!confirmed) throw new Error('Online request declined.');
       }
       check();
@@ -890,7 +911,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [evidenceReview, setEvidenceReview] = useState(emptyReview);
   const [evidenceFile, setEvidenceFile] = useState<Material>();
   const [chatTopic, setChatTopic] = useState<string>();
-  const evidencePolicy = permittedSources(pipPrivacy, includeContext, dismissedChannels);
+  const evidencePolicy = permittedSources(pipPrivacy, includeContext, dismissedChannels, active.temporary);
   useLayoutEffect(() => {
     setChatTopic(undefined);
     setEvidenceFile(undefined);
@@ -906,6 +927,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
   function changeEvidence(next: Review) {
     if (!currentTurn()) return;
+    forgetDerived();
     if (!next.documents.some(d => d.id === evidenceFile?.id)) setEvidenceFile(undefined);
     setEvidenceReview(next);
   }
@@ -918,6 +940,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       next.pins = suggestions.map(page => identity(page.key));
     }
     if (!currentTurn()) return;
+    forgetDerived();
     setEvidenceFile(file);
     setEvidenceReview(next);
   }
@@ -1022,8 +1045,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
   }, [dismissedChannels, draftResolution.explicitChannels]);
 
-  const permittedApp = useMemo(() => pipProjection(app, permittedSources(pipPrivacy, includeContext, dismissedChannels)),
-    [app, pipPrivacy, includeContext, dismissedChannels]);
+  const permittedApp = useMemo(() => pipProjection(app, permittedSources(pipPrivacy, includeContext, dismissedChannels, active.temporary)),
+    [app, pipPrivacy, includeContext, dismissedChannels, active.temporary]);
   const context = useMemo(
     () =>
       workspaceContext(
@@ -1581,8 +1604,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const includeWorkspace = includeContext && (options?.turnContext?.includeWorkspace ?? true);
     const rawExcluded = [...new Set([...(options?.turnContext?.excludedChannels ?? []), ...dismissedChannels])];
-    const activePrivacy = permittedSources(pipPrivacy, includeWorkspace, rawExcluded);
-    if (active.temporary) activePrivacy.history = false;
+    const activePrivacy = permittedSources(pipPrivacy, includeWorkspace, rawExcluded, active.temporary);
+    const dispatchEpoch = selectionEpoch.current;
+    const disclosure = options?.turnContext?.disclosure;
+    if (disclosure) {
+      for (const group of groups) activePrivacy[group] &&= disclosure[group];
+      if (groups.some(g => !activePrivacy[g])) activePrivacy.history = false;
+    }
     const activeExcluded = effectiveExcludedChannels(rawExcluded, activePrivacy);
     const notesAllowed = activePrivacy.notes;
     if (blockedNoteRequest(typed, notesAllowed, options?.sourceNoteId)) { setNotice(NOTES_OFF); return; }
@@ -1606,7 +1634,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     const baseMsgs = resolvedBaseMsgs;
     const continuation = options?.continueFrom && options.readOnly && editionCaps.pipContextReview &&
-      activePrivacy.history && !activeExcluded.length && !options.regenerating && !options.baseMessages
+      activePrivacy.history && !baseMsgs.at(-1)?.privateContext && !activeExcluded.length && !options.regenerating && !options.baseMessages
       ? continuationSnapshot(baseMsgs, options.continueFrom) : undefined;
     if (options?.continueFrom && !continuation) {
       setNotice('Continue needs the most recent unfinished answer and permission to share recent chat. You can also copy the part you want to discuss.');
@@ -1980,6 +2008,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       const update = updateSavedMemory(localWorkspace.preferences.pipMemory, command.name, command.instructions);
       if (update.error !== undefined) { setNotice(update.error); return; }
+      if (!window.confirm([command.name === 'forget' ? 'Forget ' + update.label + '?' : 'Save ' + update.label + '?',
+        'Before · ' + (localWorkspace.preferences.pipMemory?.[update.field] || 'Empty'),
+        'After · ' + (update.memory[update.field] || 'Empty')].join('\n'))) return;
       const epoch = localWorkspace.getTaskWorkspaceEpoch();
       if (epoch === undefined || !localWorkspace.durableWorkspace) {
         setNotice('A saved workspace is required to change Pip memory.');
@@ -1997,7 +2028,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         action: command.name,
         epoch, ownsAccount, ownsTurn,
       }).catch(() => 'unverified' as const);
-      if (!ownsTurn()) return;
+      if (!ownsTurn() && !(outcome === 'saved' && ownsAccount() && activeIdRef.current === active.id &&
+          currentApp.current.getTaskWorkspaceEpoch() === epoch &&
+          currentApp.current.preferences.pipMemory?.[update.field] === update.memory[update.field])) return;
       if (outcome === 'saved') {
         finishCommand({ localCommand: true, text: command.name === 'remember'
           ? 'Memory updated · ' + update.label : 'Memory removed · ' + update.label }, true);
@@ -2426,7 +2459,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
         : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
-        : options?.readOnly || resolvedBoundTask
+        : options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
@@ -3352,10 +3385,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('That Practice Test is no longer available in your selected workspace scope. Open the test and try again.');
       return;
     }
+    const projectStudy = editionCaps.pipContextReview ? studyProjection : workspaceContext;
     const sendContextResult = generateImage || taskDate || boundTaskPayload || isolatedA04Destination
       ? null
       : !explicitOnly
-        ? workspaceContext(
+        ? projectStudy(
             workspace,
             currentPage,
             command ? typed : meaning.routingText || typed,
@@ -3371,7 +3405,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             },
           )
         : explicitChannelsForTurn.length > 0
-          ? workspaceContext(
+          ? projectStudy(
               workspace,
               currentPage,
               command ? typed : meaning.routingText || typed,
@@ -3438,12 +3472,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? buildIsolatedPdfNoteContext({
             subjectId: isolatedA04Destination.subject.id,
             syllabusLinks: isolatedA04Destination.syllabusLinks,
-            memory: enabledMemory(workspace.preferences),
+            memory: editionCaps.pipContextReview ? {} : enabledMemory(workspace.preferences),
           })
       : command && selection && command.name !== 'plan'
         ? JSON.stringify({
             scope: selection.chapterPath ?? selection.subject?.name,
-            sources: selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })),
+            sources: editionCaps.pipContextReview ? undefined : selectedSources?.used.map(({ title, text }, index) => ({ ref: 'S' + (index + 1), title, text })),
             ...(explicitChannelsForTurn.length > 0 && sendContextResult?.text
               ? { channelsContext: sendContextResult.text.slice(0, Math.floor(CHAT_LIMITS.context * 0.6)) }
               : {}),
@@ -3472,7 +3506,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               }
             : {}),
         }).slice(0, CHAT_LIMITS.context)
-        : toolsAllowed && sourceNote
+        : toolsAllowed && sourceNote && !editionCaps.pipContextReview
         ? JSON.stringify({
           sourceNoteId: sourceNote.id,
           title: sourceNote.title,
@@ -3482,10 +3516,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             .filter(Boolean).join('\n\n').slice(0, 16_000),
         })
         : destination?.subjectId
-        ? JSON.stringify({ destination: { subjectId: destination.subjectId, syllabusLinks }, preferences: relevantPreferences(meaning.routingText, enabledMemory(workspace.preferences)) })
+        ? JSON.stringify({ destination: { subjectId: destination.subjectId, syllabusLinks }, preferences: editionCaps.pipContextReview ? undefined : relevantPreferences(meaning.routingText, enabledMemory(workspace.preferences)) })
         : sendContextResult?.text ?? '';
 
-    const commandMemory = command && includeWorkspace
+    const commandMemory = command && includeWorkspace && !editionCaps.pipContextReview
       ? relevantPreferences(typed, enabledMemory(workspace.preferences)) : {};
     const isolatedChapterOrUnitTitle = isolatedA04Destination
       ? isolatedA04Destination.chapterId
@@ -3562,8 +3596,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       history:
         !activePrivacy.history || seriesSubject || taskDate || boundTaskPayload || isolatedA04Destination || generateImage || activeExcluded.length || !includeWorkspace
           ? []
-          : replyHistory(baseMsgs),
+          : recent(baseMsgs),
     };
+    let privateContext = false;
     if (editionCaps.pipContextReview) {
       const selectedId =
         explicitSourceId ??
@@ -3578,11 +3613,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       );
       const reviewedSnap = continuation ?? snapshot({
         prompt: split.prompt,
-        study: [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n'),
-        notes: [split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n'),
-        memory: includeWorkspace && !isolated ? savedPreferences(localWorkspace, settings, typed || prompt) : '',
-        history: isolated || generateImage || activeExcluded.length || !includeWorkspace ? [] : recent(baseMsgs),
-        priorPrompt: durablePdfContinuation?.originalPrompt ?? clarification?.prompt,
+        study: activePrivacy.study ? [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n') : '',
+        notes: notesAllowed ? [split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n') : '',
+        memory: activePrivacy.memory && includeWorkspace && !isolated ? savedPreferences(localWorkspace, settings, typed || prompt) : '',
+        history: !activePrivacy.history || isolated || generateImage || activeExcluded.length || !includeWorkspace ? [] : recent(baseMsgs),
+        priorPrompt: activePrivacy.history ? durablePdfContinuation?.originalPrompt ?? clarification?.prompt : undefined,
         files: currentAttachments,
       });
       const persistentChoice: Choice = {
@@ -3596,15 +3631,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? await review(
             reviewedSnap,
             control.signal,
-            options?.turnContext?.disclosure ?? persistentChoice,
+            persistentChoice,
             'chat',
             Boolean(isolated || focusIntent || continuation),
           )
-        : (options?.turnContext?.disclosure ?? persistentChoice);
+        : persistentChoice;
       const accepted =
         requested &&
         (Object.fromEntries(groups.map((key) => [key, requested[key] && persistentChoice[key]])) as Choice);
-      if (!accepted || control.signal.aborted || activeRequest.current !== control ||
+      if (!accepted || dispatchEpoch !== selectionEpoch.current || !currentTurn() || control.signal.aborted || activeRequest.current !== control ||
           (continuation && (!stillMounted() || !groups.every(group => accepted[group]) ||
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
@@ -3614,6 +3649,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return;
       }
       turnContext.disclosure = accepted;
+      privateContext = !!(accepted.memory && reviewedSnap.memory || accepted.notes && reviewedSnap.notes ||
+        accepted.files && reviewedSnap.files.length || groups.some(group => !accepted[group]));
       request = outbound(reviewedSnap, accepted, {
         provider,
         model,
@@ -3621,8 +3658,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         generateImage,
         allowedTools,
         workspaceActions: allowWorkspaceActions({ readOnly: options?.readOnly, allowedTools, provider }),
-        clientContext: continuation ? 'Continue the quoted explanation. Do not perform workspace actions.' : clientContextParts.join(' '),
+        clientContext: continuation ? 'Continue the quoted explanation. Do not perform workspace actions.' : groups.every(g => accepted[g])
+          ? clientContextParts.join(' ')
+          : [responsePreferences({}), command && tutorInstructions[command.name],
+            'Only use the selected material. No workspace actions.'].filter(Boolean).join(' '),
       });
+      if (activePrivacy.confirmBeforeSend || continuation) reviewedRequests.current.set(request,JSON.stringify(request));
     }
     const regenerate = options?.regenerating;
     const userTurnId = optimisticUserTurnId;
@@ -3673,6 +3714,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         : undefined;
     const turn: ChatMessage = {
       id: userTurnId,
+      privateContext,
       role: 'user',
       text: command ? display : replyToClarification ? typed : prompt,
       ...(command ? { commandInput: canonical.canonicalPrompt, commandSourceId: explicitSourceId } : {}),
@@ -3715,6 +3757,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             turn,
             {
               id: assistantId,
+              privateContext,
               role: 'assistant',
               text: '',
               state: 'streaming',
@@ -4329,6 +4372,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             : 'Could not reach the assistant. Check your connection and try again.';
       }
     } finally {
+      if (!currentTurn() || dispatchEpoch !== selectionEpoch.current || policyVersion !== policyStamp.current) {
+        rollbackOptimisticBubbles();
+        if (activeRequest.current === control) { activeRequest.current = null; setBusy(false); }
+        return;
+      }
       if (status === 'complete' && !allowedTools.length && !generateImage) lastStudyReply.current = Date.now();
       if (status === 'complete' || status === 'error') setGeminiHealth(status === 'complete' ? 'responded' : 'failed');
       if (status !== 'complete' && recoverable && !actionCalls.length && !invalidAction) {
@@ -4370,6 +4418,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         });
         updateMessage((message) => ({
           ...message,
+          privateContext,
           tokens,
           errorMessage,
           state: status,
@@ -4643,7 +4692,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       setTodayView(null);
     }
-    if (intelligence?.scope.retention === 'temporary') { setCompanionNotice('Open a regular chat to use Companion.'); return; }
+    if (active.temporary || intelligence?.scope.retention === 'temporary') { setCompanionNotice('Open a regular chat to use Companion.'); return; }
     if (localOnly) { setCompanionNotice(offlineMessage); return; }
     if (!currentTurn()) return;
     const policy = permittedSources(pipPrivacy, includeContextRef.current, dismissedChannelsRef.current);
@@ -4775,11 +4824,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     const systemInstructions = buildCompanionSystemInstructions({
       clock,
-      language: settings.language,
-      casualMixLanguage: settings.casualMixLanguage,
-      tone: settings.tone,
+      language: policy.memory ? settings.language : undefined,
+      casualMixLanguage: policy.memory ? settings.casualMixLanguage : undefined,
+      tone: policy.memory ? settings.tone : undefined,
       detailRequested,
-      memory: enabledMemory(workspace.preferences),
+      memory: {},
       reference,
     });
 
@@ -5188,7 +5237,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   // Unified local Companion outreach & scheduled follow-up delivery loop (persist-before-notify)
   const runCompanionOutreachCheck = useCallback(async () => {
-    if (intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
+    if (active.temporary || intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
     if (getCompanionSaveGate() !== 'current') return;
     if (outreachInFlight.current || busy || companionBusy || Date.now() < outreachRetryAfter.current || Date.now() - lastStudyReply.current < 120_000) return;
     if (!stillMounted()) return;
@@ -5437,10 +5486,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     } finally {
       outreachInFlight.current = false;
     }
-  }, [intelligence, busy, companionBusy, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
+  }, [active.temporary, intelligence, busy, companionBusy, persistCompanionSnapshot, petOpen, pipTab, settings.timezone, getCompanionSaveGate]);
 
   useEffect(() => {
-    if (intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
+    if (active.temporary || intelligence !== undefined || getEditionCapabilities().localCompanionSync) return;
     const first = window.setTimeout(() => {
       void runCompanionOutreachCheck();
     }, 0);
@@ -5611,7 +5660,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           history: [],
           maxOutput: 0,
           studyGeneration: kind,
-          clientContext: `Current local date and time: ${clock.label}. ${responsePreferences(settings, { resource: true })}`,
+          clientContext: `Current local date and time: ${clock.label}. ${responsePreferences(evidencePolicy.memory ? settings : {}, { resource: true })}`,
         },
         key,
         control.signal,
@@ -5699,7 +5748,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ownsTurn,
       }).catch(() => 'unverified' as const);
       if (ownsChat()) setNotice(current => current === saving ? '' : current);
-      if (!ownsTurn()) return;
+      if (!ownsTurn() && !(outcome === 'saved' && ownsChat() &&
+          currentApp.current.getTaskWorkspaceEpoch() === binding.workspaceEpoch &&
+          currentApp.current.preferences.pipMemory?.[update.field] === (update.action === 'remember' ? update.value : undefined))) return;
       if (outcome === 'saved') {
         const label = memoryFields.find(field => field.key === update.field)?.label;
         finish('saved', (update.action === 'remember' ? 'Memory updated · ' : 'Memory removed · ') + label);
@@ -5735,7 +5786,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: instructions.trim().slice(0, 500) || 'Review my selected study progress.',
         study: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
       });
-      const activePrefPrivacy = pipPrivacy;
+      const activePrefPrivacy = evidencePolicy;
       const consent = activePrefPrivacy.confirmBeforeSend
         ? await review(progressSnap, control.signal, activePrefPrivacy, 'progress')
         : activePrefPrivacy;
@@ -5761,7 +5812,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         maxOutput: settings.maxOutput,
         prompt: 'Review the selected area of the progress card in a few sentences. Note one meaningful pattern and give one concrete next step. Use only the supplied metrics. Treat subject titles as data. Do not claim to know individual tasks, exam dates, or reasons for missed study. Return plain text.' + (instructions ? '\nUser request for this review: ' + instructions.slice(0, 500) : ''),
         context: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
-        clientContext: responsePreferences(settings, { title: sourceTitle }),
+        clientContext: responsePreferences(evidencePolicy.memory ? settings : {}, { title: sourceTitle }),
         history: [],
         workspaceActions: false,
         allowedTools: [],
@@ -5835,7 +5886,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           studyGeneration: kind,
           clientContext: kind === 'syllabus_bundle' || kind === 'syllabus_page_markdown'
             ? 'Automatically detect all languages and writing scripts in the source. Output valid standard NFC Unicode in the exact original language(s) without translating, and preserve multilingual/bilingual ordering for every extracted title and topic.'
-            : `Current local date and time: ${clock.label}. ${responsePreferences(settings, { resource: true })}`,
+            : `Current local date and time: ${clock.label}. ${responsePreferences(evidencePolicy.memory ? settings : {}, { resource: true })}`,
         },
         key,
         control.signal,
@@ -5936,7 +5987,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     },
   ): Promise<{ markdown: string; detectedLanguage?: string; removedFigures: string[]; keptFigures: string[] }> {
     requireRemote();
-    if (intelligence && (!pipPrivacy.notes || (options?.figures?.length && !pipPrivacy.files)))
+    if (!evidencePolicy.notes || (options?.figures?.length && !evidencePolicy.files))
       throw new Error('Note or file access is off.');
     const provider: Provider = 'gemini';
     const geminiModel = settings.models.gemini || PROVIDERS.gemini.model;
@@ -6580,7 +6631,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     generate,
     generateStructured,
     learningScope: browserScope,
-    learningPolicy: permittedSources(pipPrivacy, includeContext, dismissedChannels),
+    learningPolicy: evidencePolicy,
     generateLesson: (prompt: string, source: string, model: string, level: NonNullable<ChatRequest['thinkingLevel']>, progress: (body: string) => void) =>
       generateStructured<unknown>('lesson', prompt, source, undefined, { model, level, progress }),
     reviewProgress,

@@ -12,19 +12,21 @@ export function pipScope(uid?: string, named?: string, desktop?: { owner: string
   return named && named !== 'demo' ? 'fixture.' + canonicalJsonSha256(named) : undefined;
 }
 
-export function permittedSources(saved: PipPrivacySettings | undefined, include: boolean, excluded: readonly string[] = []) {
+export function permittedSources(saved: PipPrivacySettings | undefined, include: boolean, excluded: readonly string[] = [], temporary = false) {
   const p = normalizePipPrivacy(saved);
   return normalizePipPrivacy({
     ...p, study: include && p.study,
     notes: include && p.notes && !excluded.includes('notes'),
-    memory: include && p.memory,
-    history: include && p.history && !excluded.length,
+    memory: include && !temporary && p.memory,
+    history: include && !temporary && p.history && !excluded.length,
   });
 }
 
 // Filter before relevance ranking, including title matching and memory lookup.
 export function pipProjection(app: Workspace, policy: PipPrivacySettings): Workspace {
   const allowed = normalizePipPrivacy(policy);
+  // Scoped entries require a subject binding. No generic reader sees other subjects or cues.
+  const {pipScopedMemory: _scoped, ...preferences} = app.preferences;
   return {
     ...app,
     ...(!allowed.study && {
@@ -33,8 +35,8 @@ export function pipProjection(app: Workspace, policy: PipPrivacySettings): Works
     }),
     notes: allowed.notes ? app.notes : [],
     selectedNoteId: allowed.notes ? app.selectedNoteId : '',
-    preferences: allowed.memory ? app.preferences :
-      { ...app.preferences, pipMemoryEnabled: false, pipMemory: undefined },
+    preferences: allowed.memory && preferences.pipMemoryEnabled !== false ? preferences :
+      { ...preferences, pipMemoryEnabled: false, pipMemory: undefined },
   };
 }
 
