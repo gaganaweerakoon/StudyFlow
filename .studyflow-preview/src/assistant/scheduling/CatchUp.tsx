@@ -1,3 +1,5 @@
+import { studyHours } from './protections';
+import { Returns } from './Returns';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../AssistantContext';
@@ -34,7 +36,7 @@ export function CatchUp() {
       key={JSON.stringify([
         pip.learningScope,
         pip.active.id,
-        pip.learningPolicy.history,
+        pip.learningPolicy,
         app.getTaskWorkspaceEpoch(),
       ])}
     />
@@ -42,7 +44,7 @@ export function CatchUp() {
 }
 function Planner() {
   const app = useApp();
-  const { learningPolicy } = useAssistant();
+  const { learningPolicy, learningScope } = useAssistant();
   const { zone, clock } = useCalendarZone();
   const [opened, setOpened] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -75,7 +77,7 @@ function Planner() {
   const [last, setLast] = useState<{
     key: string;
     plans: ReturnType<typeof compare>;
-    fixed: Calendar['fixed'];
+    calendar: Calendar;
   }>();
   const [prior, setPrior] = useState<Calendar['previous']>();
   const [locked, setLocked] = useState<string[]>([]);
@@ -84,8 +86,8 @@ function Planner() {
   const name = (id: string) => tasks.find((t) => t.id === id)?.title ?? id;
   const subject = (id: string) => subjects.find((s) => s.id === id)?.name;
   const horizon = shift(today, days - 1);
-  const input = (at: number) =>
-    readCalendar(
+  function input(at: number) {
+    const calendar = readCalendar(
       {
         subjects: app.subjects,
         tasks: app.tasks,
@@ -106,8 +108,19 @@ function Planner() {
       paused,
       caps,
     );
+    const rev = app.companionRevision();
+    if (rev !== undefined) calendar.revision = String(rev);
+    return learningPolicy.memory && app.preferences.pipMemoryEnabled !== false
+      ? studyHours(
+          calendar,
+          learningScope,
+          app.getTaskWorkspaceEpoch()!,
+          () => app.preferences.pipScopedMemory,
+        )
+      : calendar;
+  }
   const key = (x: Calendar) =>
-    JSON.stringify({ ...x, now: Math.floor(Date.parse(x.now) / 60000), prior, locked });
+    JSON.stringify({ ...x, now: Math.ceil(Date.parse(x.now) / 60000), prior, locked });
   let valid = false;
   if (opened && last)
     try {
@@ -118,9 +131,20 @@ function Planner() {
   const plan = valid ? last?.plans[mode] : undefined;
   const describeChange = (id: string) => {
     const change = plan?.changes.find((c) => c.id === id);
-    if (!prior || !change) return '';
+    if ((!prior && !last?.calendar.previous) || !change) return '';
     if (change.type === 'move' && change.from)
-      return ' · moved from ' + change.from.date + ' ' + time(change.from.start);
+      return (
+        ' · moved from ' +
+        change.from.date +
+        ' ' +
+        time(change.from.start) +
+        ' · ' +
+        (last?.calendar.fixed.some(
+          (f) => f.date === change.from!.date && f.start < change.from!.end && f.end > change.from!.start,
+        )
+          ? 'previous time occupied'
+          : label[mode])
+      );
     return change.type === 'insert' ? ' · new' : ' · unchanged';
   };
   function generate() {
@@ -130,11 +154,27 @@ function Planner() {
         throw Error('Remove windows outside the chosen date range.');
       const at = Date.now(),
         base = input(at);
-      const x = { ...base, previous: prior, locked };
+      const x = {
+        ...base,
+        previous: base.previous
+          ? [...base.previous, ...(prior ?? []).filter((p) => !base.retain?.includes(p.id))]
+          : prior,
+        locked,
+      };
+      if (
+        base.previous?.some(
+          (p) =>
+            locked.includes(p.id) &&
+            prior?.some(
+              (b) => b.id === p.id && (b.start !== p.start || b.date !== p.date || b.end !== p.end),
+            ),
+        )
+      )
+        throw Error('Clear the reference lock before moving a saved block.');
       const plans = compare(x);
       setNow(at);
       setError('');
-      setLast({ key: key(base), plans, fixed: base.fixed });
+      setLast({ key: key(base), plans, calendar: x });
     } catch (e) {
       setLast(undefined);
       setError(e instanceof Error ? e.message : 'Check the calendar.');
@@ -155,6 +195,10 @@ function Planner() {
           {!tasks.length && <p>No open tasks. Add recordings to Tasks to plan them here.</p>}
           {tasks.map((t) => {
             const c = choices.find((q) => q.id === t.id);
+            const linked = app.savedSessions.filter(
+              (row) => row.linkedTaskId === t.id && row.status === 'upcoming',
+            );
+            const saved = linked.length === 1 ? linked[0] : undefined;
             return (
               <div key={t.id}>
                 <label>
@@ -185,6 +229,22 @@ function Planner() {
                 </label>
                 {c && (
                   <div className="st-grid">
+                    {saved && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={c.moveSession === saved.id}
+                          onChange={(e) =>
+                            edit(t.id, {
+                              moveSession: e.target.checked ? saved.id : undefined,
+                              minutes: Math.round(saved.durationHours * 60),
+                            })
+                          }
+                        />
+                        Reopen saved time · {saved.date} {time(Math.round(saved.startHour * 60))}. Keep its
+                        original duration.
+                      </label>
+                    )}
                     <label>
                       Activity
                       <select
@@ -380,6 +440,8 @@ function Planner() {
                       ? 'Keeps as many reference times as possible, then compares finish times.'
                       : 'Finishes required work first, then optional reviews.'}{' '}
                     Both choices prioritize required tasks and respect protected time.
+                    {!!last.calendar.protectedHours?.length &&
+                      ' Includes saved protected hours for selected subjects.'}
                   </small>
                   {Object.entries(plan.capacity).map(([day, free]) => (
                     <section key={day}>
@@ -389,7 +451,7 @@ function Planner() {
                         )}{' '}
                         · {day} · {free} min free
                       </strong>
-                      {last.fixed
+                      {last.calendar.fixed
                         .filter((f) => f.kind === 'live' && f.date === day)
                         .map((f) => (
                           <small key={f.id}>
@@ -417,7 +479,8 @@ function Planner() {
                     .map((c) => (
                       <p key={c.id}>Removed from preview · {name(c.id)}</p>
                     ))}
-                  {!!plan.blocks.length && (
+                  <Returns key={mode + last.key} calendar={last.calendar} mode={mode} subject={subject} />
+                  {!!plan.blocks.length && !last.calendar.retain?.length && (
                     <button
                       onClick={() => {
                         setPrior(plan.blocks);

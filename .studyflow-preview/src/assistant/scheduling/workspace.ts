@@ -22,6 +22,7 @@ export type Choice = {
   kind: 'recording' | 'review' | 'task';
   cutoff?: string;
   access: boolean;
+  moveSession?: string;
   release?: string;
 };
 export const shift = (d: string, n: number) =>
@@ -48,6 +49,56 @@ export function readCalendar(
     horizon = shift(today, days - 1);
   const fixed: Calendar['fixed'] = [];
   const linked = new Set<string>();
+  const reopening = choices.filter((c) => c.moveSession && !(noPractice && c.kind === 'review'));
+  const previous: NonNullable<Calendar['previous']> = [];
+  const checked = new Set<string>();
+  for (const c of reopening) {
+    const rows = app.savedSessions.filter((r) => r.id === c.moveSession);
+    const row = rows[0];
+    if (
+      rows.length !== 1 ||
+      row.linkedTaskId !== c.id ||
+      row.status !== 'upcoming' ||
+      row.seriesId ||
+      row.recurring ||
+      !study(row) ||
+      kind(row) === 'live' ||
+      !app.focusHistory ||
+      app.focusHistory.some((h) => h.calendarSessionId === row.id) ||
+      app.focusTimer.taskId === c.id ||
+      app.savedSessions.some(
+        (other) => other !== row && other.linkedTaskId === c.id && other.status !== 'missed',
+      )
+    )
+      throw Error('Only a unique, untouched future block can move. Check history access and Planner.');
+    const start = Math.round(row.startHour * 60),
+      duration = Math.round(row.durationHours * 60);
+    if (
+      !validDay(row.date) ||
+      row.date > horizon ||
+      row.date +
+        'T' +
+        String(Math.floor(start / 60)).padStart(2, '0') +
+        ':' +
+        String(start % 60).padStart(2, '0') <=
+        wall.replace(' ', 'T') ||
+      duration !== c.minutes ||
+      Math.abs(row.durationHours * 60 - duration) > 1e-7 ||
+      Math.abs(row.startHour * 60 - start) > 1e-7 ||
+      start < 0 ||
+      start + duration > 1440 ||
+      (kind(row) === 'recording') !== (c.kind === 'recording')
+    )
+      throw Error('Keep the original activity and duration when moving a future block.');
+    previous.push({
+      id: c.id,
+      subject: row.subjectId,
+      kind: c.kind,
+      date: row.date,
+      start,
+      end: start + duration,
+    });
+  }
   if (new Set(app.tasks.map((t) => t.id)).size !== app.tasks.length) throw Error('Check duplicate task IDs.');
   const verifiedSubjects = new Set<string>();
   for (const item of app.focusHistory ?? []) {
@@ -63,7 +114,8 @@ export function readCalendar(
       if (!target) continue;
       if (target.subjectId !== row.subjectId) throw Error('Check calendar link for ' + target.title + '.');
       if (row.status === 'completed') done.add(row.linkedTaskId);
-      else if (row.status === 'upcoming') linked.add(row.linkedTaskId);
+      else if (row.status === 'upcoming' && !reopening.some((c) => c.moveSession === row.id))
+        linked.add(row.linkedTaskId);
     }
   for (let n = -1; n < days; n++) {
     const date = shift(today, n);
@@ -76,6 +128,22 @@ export function readCalendar(
       const start = Math.floor(row.startHour * 60 + 1e-8);
       const end = Math.ceil((row.startHour + row.durationHours) * 60 - 1e-8);
       if (row.date !== date || !(row.durationHours > 0)) throw Error('Check calendar times.');
+      if (reopening.some((c) => c.moveSession === row.id)) {
+        if (
+          checked.has(row.id) ||
+          !app.savedSessions.some(
+            (r) =>
+              r.id === row.id &&
+              r.date === row.date &&
+              r.startHour === row.startHour &&
+              r.durationHours === row.durationHours &&
+              r.linkedTaskId === row.linkedTaskId,
+          )
+        )
+          throw Error('Check the original calendar block.');
+        checked.add(row.id);
+        continue;
+      }
       if (row.linkedTaskId && row.status !== 'missed') linked.add(row.linkedTaskId);
       const learning = study(row) && row.status !== 'missed';
       if (learning && !row.subjectId) throw Error('Confirm the subject of ' + row.title + '.');
@@ -89,6 +157,7 @@ export function readCalendar(
       });
     }
   }
+  if (checked.size !== reopening.length) throw Error('Check the calendar before moving this block.');
   const timer = app.focusTimer;
   if (timer.running) {
     if (timer.mode === 'Stopwatch' || !Number.isFinite(timer.secondsLeft) || timer.secondsLeft <= 0)
@@ -118,6 +187,15 @@ export function readCalendar(
     const task = byTask.get(c.id);
     if (!task || !app.subjects.some((s) => !s.archived && s.id === task.subjectId))
       throw Error('Check the selected task and subject.');
+    if (
+      c.moveSession &&
+      (done.has(task.id) ||
+        task.status !== 'todo' ||
+        task.lessonSessionId ||
+        task.recording?.watchedSeconds ||
+        task.subtasks?.some((t) => t.done))
+    )
+      throw Error('Keep work with existing progress in place.');
     if (done.has(task.id)) continue;
     if (task.lessonSessionId) {
       const rows = app.savedSessions.filter((r) => r.id === task.lessonSessionId);
@@ -168,6 +246,7 @@ export function readCalendar(
     zone,
     now: new Date(now).toISOString(),
     horizon,
+    ...(previous.length ? { previous, retain: previous.map((b) => b.id) } : {}),
     windows,
     fixed,
     work,

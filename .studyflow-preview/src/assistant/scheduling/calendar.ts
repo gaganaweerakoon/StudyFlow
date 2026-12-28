@@ -29,11 +29,14 @@ export type Calendar = {
   caps: { subjects: number; classDay: number; otherDay: number };
   work: Task[];
   noPractice?: boolean;
+  protectedHours?: { subject: string; start: number; end: number }[];
   verifiedSubjects?: string[];
   history?: { id: string; verifiedMinutes?: number }[];
   disputed?: string[];
   previous?: Block[];
   locked?: string[];
+  // Reopened saved blocks may move, but never disappear from a proposal.
+  retain?: string[];
 };
 type Span = [number, number];
 type Missing = { id: string; minutes?: number; reason: string };
@@ -105,6 +108,17 @@ export function snapshot(input: Calendar) {
   unique(x.previous ?? []);
   for (const n of [x.caps.subjects, x.caps.classDay, x.caps.otherDay])
     if (!Number.isInteger(n) || n < 0) throw Error('Check daily limits');
+  for (const w of x.protectedHours ?? []) {
+    if (
+      !w.subject ||
+      !Number.isInteger(w.start) ||
+      !Number.isInteger(w.end) ||
+      w.start < 0 ||
+      w.end > DAY ||
+      w.start >= w.end
+    )
+      throw Error('Check protected hours.');
+  }
   const history = new Set(x.history?.map((h) => h.id));
   const work = x.work
     .filter(
@@ -158,6 +172,7 @@ export function snapshot(input: Calendar) {
     }
   }
   return {
+    protectedHours: x.protectedHours ?? [],
     verifiedSubjects: x.verifiedSubjects ?? [],
     zone: x.zone,
     revision: x.revision,

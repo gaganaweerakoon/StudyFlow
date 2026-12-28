@@ -25,6 +25,7 @@ function ranking(s: Snapshot, previous: Block[], budget: number) {
   const locked = new Set(s.locks.map((b) => b.id));
   let step = DAY;
   for (const w of [...s.windows, ...previous]) step = gcd(step, gcd(w.start, w.end));
+  for (const hours of s.protectedHours) step = gcd(step, gcd(hours.start, hours.end));
   const jobs = s.work.map((w) => {
     if (w.priority != null && !Number.isFinite(w.priority)) throw Error('Check activity priority');
     const due = w.deadline ? boundary(w.deadline, true) : s.until;
@@ -44,6 +45,8 @@ function ranking(s: Snapshot, previous: Block[], budget: number) {
       for (let a = Math.max(win.start, release - base); a <= last; a += step) {
         if (--remaining < 0) break;
         if (locked.has(w.id) && (old?.date !== win.date || old?.start !== a)) continue;
+        if (s.protectedHours.some((h) => h.subject === w.subject && a < h.end && a + w.minutes! > h.start))
+          continue;
         j.options.push({
           id: w.id,
           subject: w.subject,
@@ -134,7 +137,7 @@ export function compare(x: Calendar, budget = 150000) {
   type Best = { score: number[]; blocks: Block[] };
   let early: Best | undefined, repair: Best | undefined;
   function evaluate() {
-    if ([...locks].some((id) => !chosen.some((b) => b.id === id))) return;
+    if ([...locks, ...(x.retain ?? [])].some((id) => !chosen.some((b) => b.id === id))) return;
     const blocks = chosen.slice().sort(byTime);
     const moved = previous.filter((p) => !blocks.some((b) => p.id === b.id && same(b, p))).length;
     const required = blocks.filter((b) => b.kind !== 'review');
@@ -210,7 +213,7 @@ export function compare(x: Calendar, budget = 150000) {
         chosen.pop();
         if (exhausted) return;
       }
-    if (!lock) visit(i + 1);
+    if (!lock && !x.retain?.includes(w.id)) visit(i + 1);
   }
   if (!limited) visit(0);
   function describe(best?: Best) {

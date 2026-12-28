@@ -5,9 +5,11 @@ import { boundary, day, DAY, snapshot, span, type Calendar, type Block } from '.
 export function verify(input: Calendar, blocks: Block[]): boolean {
   const s = snapshot(input);
   const byId = new Map(blocks.map((b) => [b.id, b]));
-  if (byId.size !== blocks.length) return false;
+  if (byId.size !== blocks.length || input.retain?.some((id) => !byId.has(id))) return false;
   const checks = new Map<string, { subjects: Set<string>; recordings: number; live: boolean }>();
   for (const b of blocks) {
+    if (s.protectedHours.some((h) => h.subject === b.subject && b.start < h.end && h.start < b.end))
+      return false;
     const task = s.eligible.find((t) => t.id === b.id);
     if (
       !task ||
