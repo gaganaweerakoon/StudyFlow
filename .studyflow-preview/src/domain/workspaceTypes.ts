@@ -244,6 +244,7 @@ export interface UserPreferences {
   };
   pipMemoryEnabled?: boolean;
   pipMemory?: StudyPreferences;
+  pipScopedMemory?: import('../assistant/intelligence/memory/scoped').ScopedMemory;
   goalsPrefs?: GoalViewPreferences;
   autoCheckUpdates?: boolean;
   lastSeenReleaseVersion?: string;
@@ -252,6 +253,12 @@ export interface UserPreferences {
 }
 
 export interface PipWriteReceipt {
+  batch?: {
+    version: 1;
+    payload: string;
+    revision: number;
+    items: {row: string; route: 'planner' | 'tasks' | 'flashcards' | 'notes' | 'settings'; itemId: string; afterHash: string}[];
+  };
   summary: string;
   link?: { route: NavRoute; label: string; itemId?: string };
   noteHash?: string;
