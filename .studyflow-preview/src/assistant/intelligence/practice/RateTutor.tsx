@@ -4,6 +4,7 @@ import { startTurn } from '../controller';
 import type { Proposal } from '../contracts';
 import { previewRecovery, type Operation } from '../recovery';
 import { canonicalJson } from '../../../domain/canonicalJson';
+import { coaching } from './adapt';
 import { rateKey, rateProblem, teachRate, type ReadRate, type RateSource } from './tutor';
 
 type Props = { source: RateSource; read: ReadRate; profile: string; canSave: boolean; notes: boolean; files: boolean };
@@ -27,6 +28,7 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
   const [corrected, setCorrected] = useState(false);
   const [correction, setCorrection] = useState('');
   const [review, setReview] = useState<Review>();
+  const [dismissed, setDismissed] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
@@ -41,6 +43,17 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
   const subjects = canSave ? app.subjects.filter(s => !s.archived && (!linked || s.id === linked)) : [];
   const selected = subjects.find(s => s.id === subject);
   const writable = canSave && !!app.readPipPractice && !!app.commitPipPractice;
+  function progressNow() {
+    if (!writable || !selected || !app.readPipPractice) return;
+    try {
+      const { ledger } = app.readPipPractice();
+      return coaching(ledger, profile, selected.id);
+    } catch {
+      return undefined;
+    }
+  }
+  const progress = progressNow();
+  const suggestion = progress?.suggestion;
   const token = (value: string, unit = answer.unit) => ({ value, unit, confirmed: answer.confirmed });
   const submission = { disappearance: token(answer.loss), normalized: token(answer.rate) };
   const key = answer.key ? rateKey(problem, answer.key, answer.confirmed) : undefined;
@@ -175,13 +188,25 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
       {notice && <p>{notice}</p>}
     </div>
     {writable && !review && !busy && <>
-      {!saved && canRecord && <>
-        <label>Save under subject<select value={subject} onChange={e => setSubject(e.target.value)}>
-          <option value="">Choose subject</option>
-          {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></label>
-        <button type="button" disabled={!selected} onClick={() => preview('record')}>Review attempt</button>
-      </>}
+      {!saved && <label>Practice subject<select value={subject} onChange={e => setSubject(e.target.value)}>
+        <option value="">Choose subject</option>
+        {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select></label>}
+      {progress && <aside aria-label="Rate practice history">
+        <p>{progress.independent} independent · {progress.assisted} assisted · {progress.disputed} disputed
+          {' · '}{progress.corrected} corrected</p>
+        {suggestion && dismissed !== suggestion.practiceRevision && <>
+          <p>{suggestion.reason}</p>
+          <details><summary>Why this suggestion?</summary>
+            <p>Only consecutive independent errors on this step count. A correction or challenge updates this advice.</p>
+            <small style={{ overflowWrap: 'anywhere' }}>Attempt {suggestion.attempt} · Revision {suggestion.practiceRevision}</small>
+          </details>
+          <button type="button" onClick={() => setDismissed(suggestion.practiceRevision)}>Dismiss suggestion</button>
+        </>}
+        {!suggestion && progress.independent > 0 && <p>Your latest independent attempt passed both steps.</p>}
+      </aside>}
+      {!saved && canRecord &&
+        <button type="button" disabled={!selected} onClick={() => preview('record')}>Review attempt</button>}
       {saved && !challenged && !corrected &&
         <button type="button" onClick={() => preview('challenge')}>Review challenge</button>}
       {saved && challenged && <>
