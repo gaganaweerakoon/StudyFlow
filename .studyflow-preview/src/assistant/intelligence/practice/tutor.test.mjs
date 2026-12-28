@@ -112,6 +112,40 @@ test('verified source template refuses altered symbols and trailing instructions
   }
 });
 
+
+test('uncertain submissions cannot become recordable because of a conflicting key',()=>{
+  const bad = {...good, normalized:q('-0.075','mol/L/s',false)};
+  const conflict=pair('0.15','0.15');
+  const invalid=teachRate(current,'check',{submission:bad,key:conflict});
+  assert.equal(invalid.normalized.reason,'confirm-token');
+  assert.equal(invalid.recordable,false);
+  assert.equal(teachRate(current,'check',{submission:good,key:conflict}).recordable,true);
+  assert.equal(teachRate(current,'check',{submission:good}).recordable,true);
+  assert.equal(teachRate(current,'hint').recordable,false);
+  assert.equal(teachRate(current,'worked').recordable,false);
+  assert.equal(teachRate(()=>undefined,'check',{submission:good}).recordable,false);
+});
+
+test('D06 the saved conflict holds both the original submission and assistance metadata',()=>{
+  const submission=pair('150','75','mmol/L/s');
+  const key=rateKey(problem,'0.15',true);
+  const held=teachRate(current,'check',{submission,key,assisted:true});
+  assert.equal(held.kind,'hold');
+  assert.equal(held.cause,'criterion');
+  assert.equal(held.recordable,true);
+  assert.equal(held.assisted,true);
+  assert.deepEqual(held.submission,submission);
+  const attempt={id:'saved',subject:'chem',parents:[],assisted:held.assisted,places:null,
+    problem,submission:held.submission};
+  const plan=previewRecovery(undefined,{profile:'demo',expectedRevision:0,operation:'save-held',
+    change:{kind:'record',attempt,key}});
+  const saved=plan.next.entries[0];
+  assert.equal(saved.assisted,true);
+  assert.deepEqual(saved.submission,submission);
+  assert.equal(saved.history[0].decision.normalized.reason,'key-conflict');
+  assert.deepEqual(project(plan.next),[]);
+});
+
 test('keyboard hint, explicit solution and fresh independent rate check in the tutor', {
   skip: !process.env.PIP_DRIVER || !process.env.PIP_CHROMIUM,
 }, async () => {

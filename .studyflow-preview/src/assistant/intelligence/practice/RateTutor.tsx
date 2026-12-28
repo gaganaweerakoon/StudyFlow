@@ -44,9 +44,7 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
   const token = (value: string, unit = answer.unit) => ({ value, unit, confirmed: answer.confirmed });
   const submission = { disappearance: token(answer.loss), normalized: token(answer.rate) };
   const key = answer.key ? rateKey(problem, answer.key, answer.confirmed) : undefined;
-  const canRecord = !!result && 'submission' in result && answer.confirmed &&
-    (result.kind === 'checked' || (result.disappearance?.status === 'checked' &&
-      result.normalized?.status === 'hold' && result.normalized.reason === 'key-conflict'));
+  const canRecord = answer.confirmed && result?.recordable === true;
 
   function current() {
     const page = read();

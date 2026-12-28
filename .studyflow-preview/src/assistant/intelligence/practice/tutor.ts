@@ -56,23 +56,26 @@ export function rateKey(problem: Problem, value: string, confirmed: boolean): Ra
 export function teachRate(read: ReadRate, mode: 'hint' | 'worked' | 'check', input: Input = {}) {
   const source = read();
   const problem = source && rateProblem(source, input.fresh);
-  const hold = (text: string) => ({ kind: 'hold', text, score: null } as const);
+  const hold = (text: string) => ({ kind: 'hold', cause: 'unavailable', recordable: false, text, score: null } as const);
   if (!source || !problem) return hold('Pin one readable fixed-volume 2A → 3B problem and confirm the quantities.');
   const ref = source.ref;
-  if (mode === 'hint') return { kind: 'hint', ref, assisted: true,
+  if (mode === 'hint') return { kind: 'hint', ref, recordable: false, assisted: true,
     text: 'What does the coefficient of A tell you about the relationship between its disappearance rate and the reaction rate?' } as const;
   if (mode === 'worked') {
     const solved = solve(problem);
     if (solved.status !== 'checked') return hold('Confirm the reaction and measurements.');
     const loss = display(solved.value.disappearance);
     const normalized = display(solved.value.normalized);
-    return { kind: 'worked', ref, assisted: true,
+    return { kind: 'worked', ref, recordable: false, assisted: true,
       text: 'A disappearance rate = (' + problem.initial.value + ' − ' + problem.final.value + ') / ' +
         problem.elapsed.value + ' = ' + loss + ' mol/L/s. The reaction rate = (' + loss + ') / 2 = ' +
         normalized + ' mol/L/s.' } as const;
   }
   if (mode !== 'check' || !input.submission) return hold('Submit both rates with confirmed units.');
-  const result = evaluate(problem, input.submission, input.key);
+  // A key conflict must not mask an invalid or unconfirmed learner token.
+  const checked = evaluate(problem, input.submission);
+  const result = checked.status === 'checked' && input.key
+    ? evaluate(problem, input.submission, input.key) : checked;
   if (!('disappearance' in result) || !result.disappearance || !result.normalized)
     return hold('Check the measurements before submitting.');
   const { submission, disappearance, normalized, score } = result;
@@ -80,7 +83,9 @@ export function teachRate(read: ReadRate, mode: 'hint' | 'worked' | 'check', inp
   if (disappearance.status === 'hold' || normalized.status === 'hold') {
     const held = disappearance.status === 'hold' ? disappearance : normalized;
     const conflict = held.status === 'hold' && held.reason === 'key-conflict';
-    return { ...details, kind: 'hold', score: null, text: conflict
+    const recordable = checked.status === 'checked' && disappearance.status === 'checked' &&
+      normalized.status === 'hold' && normalized.reason === 'key-conflict';
+    return { ...details, kind: 'hold', cause: 'criterion', recordable, score: null, text: conflict
       ? 'The key conflicts with the checked rate. Disappearance measures A lost per second. Reaction rate also accounts for the coefficient. Review the key.'
       : 'Confirm the sign, exponent, value and a rate unit for the held step.' } as const;
   }
@@ -88,7 +93,7 @@ export function teachRate(read: ReadRate, mode: 'hint' | 'worked' | 'check', inp
   const text = first === 'disappearance' ? 'Check the first step. Subtract the final concentration from the initial one, then divide by elapsed time.'
     : first === 'normalized' ? 'Your disappearance rate is correct. Recheck how the coefficient of A affects the reaction rate.'
     : 'Both rates are correct.';
-  return { ...details, kind: 'checked', first, text } as const;
+  return { ...details, kind: 'checked', recordable: true, first, text } as const;
 }
 
 // The exact-v1 comparator returns false for unsupported questions as well as
