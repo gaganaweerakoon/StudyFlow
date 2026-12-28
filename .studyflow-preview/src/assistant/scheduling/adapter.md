@@ -14,7 +14,7 @@ For the shared example "Plan without practice" yields kind plan, intent pause, 4
 
 Flush ordinary saves, then bind a fresh normal local turn. Rebuild readCalendar from the current AppContext and replace its epoch revision with String(app.companionRevision()). Do not continue on a missing revision or a changed preview. Use pip.learningScope for both profile and workspace. Select one subject and the exact task and session live references. Use a fresh operation for each selection.
 
-Call planBatch(turn, readLive, Date.now). The reader must return fresh calendar, workspace, profile, conversation, numeric revision, selected task IDs, mode, authorized tasks, saved sessions and existing blocks with exact session IDs if any. An earlier preview is only a comparison reference. Only a verified one-off link counts as a saved block. Never turn a move into an insert. Reject duplicate identities, partial prerequisite sets and unverifiable selections. The insert-only B2 host cannot apply saved moves. Keep this lane disabled in Study Tools until linked blocks and exact moves are supported.
+Call planBatch(turn, readLive, Date.now, currentWorkspaceId). Use a pure live identity reader for currentWorkspaceId. Bind the turn to the displayed snapshot and guard the current numeric revision in readLive up to the exclusive write. The writer counter advances before the new UI snapshot appears. Capture the selected fingerprint with onSubmitting, then use onReconcile or onSaved and a fresh read-only turn with inspectPipBatch to verify the exact receipt after publication. The reader must return fresh calendar, workspace, profile, conversation, numeric revision, selected task IDs, mode, authorized tasks, saved sessions and existing blocks with exact session IDs if any. An earlier preview is only a comparison reference. Only a verified one-off link counts as a saved block. Never turn a move into an insert. Reject duplicate identities, partial prerequisite sets and unverifiable selections. A move carries the exact saved session in move.before. It keeps its link, identity, title and duration. After a verified save, compare again to include the new occupancy and revision. Keep the review unavailable if the current workspace cannot support verified writes.
 
 ## Mixed card and tutor review
 
@@ -23,9 +23,9 @@ Example for a selected Chemistry topic, two independent card drafts and a 25-min
 ```ts
 const readCurrent = () => {
   turn.check()
-  if (!tutor.valid()) throw Error('Refresh the tutor evidence.')
+  if (!tutor.valid(tutorHost, draft)) throw Error('Refresh the tutor evidence.')
   const calendar = readAuthorizedCalendar()
-  const task = currentEligibleReview() // D, kind review, 25 min, attempt + practice revision
+  const task = draft.work // D, kind review, 25 min, bound to the current attempt and practice revision
   if (!task || calendar.noPractice) throw Error('Review unavailable.')
   return {
     calendar: { ...calendar, work: [...calendar.work, task] },
@@ -39,7 +39,8 @@ const rows = [
   { id: 'review', requires: [], change: review.block }
 ]
 const batch = { ...currentBatchScope(), rows, selected: ['card2', 'review'] }
-const host = { ...trustedHost, turn, calendar: review.calendar }
+const host = { ...trustedHost, turn, calendar: review.calendar,
+  valid: () => tutor.valid(tutorHost, draft) }
 ```
 
 With a free 18:00–19:00 window and no other work, the returned block is 18:00–18:25. Pass batch and host to B's trusted review UI. Check the current subject, source and D evidence on each render, retry and commit. Invalidate on a dispute, revision advance, no-practice change or source loss. Recreate the review after any selection change. Reopen only from a verified receipt. An accepted upcoming block remains uncompleted.

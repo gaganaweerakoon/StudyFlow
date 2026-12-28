@@ -1,7 +1,7 @@
 import type { useApp } from '../../context/AppContext';
 import { validDay, localClock, validZone } from '../../study/intervals.ts';
 import { kind, study } from '../recovery/lessons.ts';
-import { boundary, type Calendar, type Window } from './calendar.ts';
+import { day, boundary, type Calendar, type Window } from './calendar.ts';
 
 type App = Partial<Pick<ReturnType<typeof useApp>, 'focusHistory'>> &
   Pick<
@@ -64,7 +64,7 @@ export function readCalendar(
       !study(row) ||
       kind(row) === 'live' ||
       !app.focusHistory ||
-      app.focusHistory.some((h) => h.calendarSessionId === row.id) ||
+      app.focusHistory.some((h) => h.calendarSessionId === row.id || h.taskId === c.id) ||
       app.focusTimer.taskId === c.id ||
       app.savedSessions.some(
         (other) => other !== row && other.linkedTaskId === c.id && other.status !== 'missed',
@@ -76,12 +76,9 @@ export function readCalendar(
     if (
       !validDay(row.date) ||
       row.date > horizon ||
-      row.date +
-        'T' +
-        String(Math.floor(start / 60)).padStart(2, '0') +
-        ':' +
-        String(start % 60).padStart(2, '0') <=
-        wall.replace(' ', 'T') ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(duration) ||
+      day(row.date) + start <= day(today) + Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16)) ||
       duration !== c.minutes ||
       Math.abs(row.durationHours * 60 - duration) > 1e-7 ||
       Math.abs(row.startHour * 60 - start) > 1e-7 ||

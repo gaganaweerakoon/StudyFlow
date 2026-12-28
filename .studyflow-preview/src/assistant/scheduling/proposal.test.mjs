@@ -211,6 +211,8 @@ test('Only an explicitly reopened future session can leave occupancy for repair'
   app.savedSessions = [row, phone];
   app.focusHistory.push({ calendarSessionId: row.id });
   assert.throws(read);
+  app.focusHistory = [{ taskId: c.id }];
+  assert.throws(read);
   app.focusHistory = [];
   c.moveSession = undefined;
   assert.throws(read);

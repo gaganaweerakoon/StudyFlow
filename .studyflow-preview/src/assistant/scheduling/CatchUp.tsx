@@ -1,6 +1,8 @@
+import { PlanReview, VerifiedRows, inspectPlan, type PlanHandle } from './PlanReview';
+import type { PipWriteReceipt } from '../../domain/workspaceTypes';
 import { studyHours } from './protections';
 import { Returns } from './Returns';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAssistant } from '../AssistantContext';
 import { useCalendarZone } from '../../study/calendarZone';
@@ -73,6 +75,8 @@ function Planner() {
   const [caps, setCaps] = useState(initial);
   const [paused, setPaused] = useState(false);
   const [mode, setMode] = useState<(typeof modes)[number]>('earliest');
+  const [submitted, setSubmitted] = useState<PlanHandle>();
+  const [receipt, setReceipt] = useState<PipWriteReceipt>();
   const [error, setError] = useState('');
   const [last, setLast] = useState<{
     key: string;
@@ -81,6 +85,35 @@ function Planner() {
   }>();
   const [prior, setPrior] = useState<Calendar['previous']>();
   const [locked, setLocked] = useState<string[]>([]);
+  // A successful B write publishes the verified snapshot in flushSync.
+  // Its new revision invalidates the old plan and unmounts the dialog before
+  // its callback can return. Only accept the exact reviewed payload.
+  const published = submitted ? app.pipWriteReceipts[submitted.key] : undefined;
+  useLayoutEffect(() => {
+    if (!submitted || !published?.batch) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const receipt = await inspectPlan(submitted, app, learningScope, zone, controller.signal);
+        if (controller.signal.aborted || !receipt.batch) return;
+        const ids = receipt.batch.items.map(
+          (item) => app.savedSessions.find((row) => row.id === item.itemId)?.linkedTaskId,
+        );
+        setChoices((current) => current.filter((c) => !ids.includes(c.id)));
+        setReceipt(receipt);
+        setLast(undefined);
+        setPrior(undefined);
+        setLocked([]);
+        setError('');
+      } catch {
+        if (!controller.signal.aborted)
+          setError('Reopen Planner to verify the saved blocks before trying again.');
+      } finally {
+        if (!controller.signal.aborted) setSubmitted(undefined);
+      }
+    })();
+    return () => controller.abort();
+  }, [submitted, published, app.savedSessions, learningScope, zone]);
   const subjects = app.subjects.filter((s) => !s.archived);
   const tasks = app.tasks.filter((t) => t.status !== 'done' && subjects.some((s) => s.id === t.subjectId));
   const name = (id: string) => tasks.find((t) => t.id === id)?.title ?? id;
@@ -188,9 +221,10 @@ function Planner() {
       {opened && (
         <>
           <small>
-            Local preview only · {zone} · No calendar changes or study credit. Include breaks in your reserved
-            time. Exam days are protected from the exam start through midnight.
+            Local preview · {zone} · Only confirmed blocks are saved. No study credit. Include breaks in your
+            reserved time. Exam days are protected from the exam start through midnight.
           </small>
+          {receipt && <VerifiedRows receipt={receipt} />}
           <h3>1 · Choose unfinished tasks</h3>
           {!tasks.length && <p>No open tasks. Add recordings to Tasks to plan them here.</p>}
           {tasks.map((t) => {
@@ -479,6 +513,24 @@ function Planner() {
                     .map((c) => (
                       <p key={c.id}>Removed from preview · {name(c.id)}</p>
                     ))}
+                  <PlanReview
+                    key={'review' + mode + last.key}
+                    blocks={plan.blocks}
+                    mode={mode}
+                    existing={(last.calendar.previous ?? []).flatMap((b) => {
+                      const session = choices.find((c) => c.id === b.id)?.moveSession;
+                      return session && last.calendar.retain?.includes(b.id) ? [{ ...b, session }] : [];
+                    })}
+                    rebuild={() => {
+                      const base = input(Date.now());
+                      if (key(base) !== last.key) throw Error('Calendar changed.');
+                      return { ...base, previous: last.calendar.previous, locked };
+                    }}
+                    inspect={(handle) => {
+                      setReceipt(undefined);
+                      setSubmitted(handle);
+                    }}
+                  />
                   <Returns key={mode + last.key} calendar={last.calendar} mode={mode} subject={subject} />
                   {!!plan.blocks.length && !last.calendar.retain?.length && (
                     <button

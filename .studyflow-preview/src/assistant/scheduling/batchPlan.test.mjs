@@ -11,14 +11,14 @@ const bundle = await build({
   stdin: {
     resolveDir: fileURLToPath(new URL('.', import.meta.url)),
     contents:
-      "export * from '../intelligence/actions/batch';export {snapshotWriter} from '../../desktop/storage'",
+      "export {createTutor} from '../intelligence/practice/adapt';export {previewRecovery} from '../intelligence/recovery';export * from '../intelligence/actions/batch';export {snapshotWriter} from '../../desktop/storage'",
   },
   bundle: true,
   platform: 'node',
   format: 'esm',
   write: false,
 });
-const { previewBatch, commitBatch, snapshotWriter } = await import(
+const { createTutor, previewRecovery, previewBatch, commitBatch, snapshotWriter } = await import(
   'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64')
 );
 
@@ -121,6 +121,7 @@ test('X05 live B writer rejects a phone edit, then verifies only the rescheduled
   assert.equal(p1.startHour, 9);
   assert.equal(p1.durationHours, 2);
   assert.equal(p1.status, 'upcoming');
+  assert.equal(p1.linkedTaskId, 'P1');
   assert.deepEqual(disk.data.focusHistory, before.focusHistory);
   assert.deepEqual(disk.data.tasks, before.tasks);
 });
@@ -149,7 +150,336 @@ test('Selected prerequisites are explicit, and no caller may substitute another 
   );
   const blocks = batch.rows.map((r) => structuredClone(r.change));
   assert.ok(host.calendar(blocks));
+  assert.ok(host.calendar(blocks.slice(0, 2)));
+  assert.equal(host.calendar(blocks.slice(1)), false);
+  assert.equal(host.calendar([blocks[0], blocks[0]]), false);
   blocks[0].title = 'Substituted';
   assert.equal(host.calendar(blocks), false);
   assert.throws(() => scenario('Chemistry', ['K2']).review());
 });
+
+test('Reopening a saved P1 repairs its time with the same ID and never inserts a second session', async () => {
+  const f = scenario();
+  const x = calendar(fixture.tests[1]);
+  x.revision = '5';
+  x.previous = compare(f.state.calendar).earliest.blocks;
+  x.retain = ['P1'];
+  const prior = x.previous.find((b) => b.id === 'P1');
+  f.state.existing = [{ ...prior, session: 'saved' }];
+  f.state.calendar = x;
+  f.state.mode = 'repair';
+  const original = {
+    id: 'saved',
+    linkedTaskId: 'P1',
+    title: 'Replay · P1',
+    date: prior.date,
+    subjectId: prior.subject,
+    dayIndex: 1,
+    startHour: 14,
+    durationHours: 2,
+    status: 'upcoming',
+    blockType: 'study',
+    countsTowardStudy: true,
+  };
+  f.disk.data.sessions.push(structuredClone(original), {
+    id: 'phone',
+    date: prior.date,
+    startHour: 14,
+    durationHours: 1,
+  });
+  const stale = f.review();
+  f.disk.data.sessions[0].startHour = 13;
+  await assert.rejects(stale.save);
+  assert.throws(f.review);
+  f.disk.data.sessions[0].startHour = 14;
+  const fresh = f.review();
+  assert.deepEqual(fresh.batch.rows[0].change.move.before, original);
+  assert.equal((await fresh.save()).kind, 'committed');
+  assert.equal(f.disk.data.sessions.length, 2);
+  assert.deepEqual(
+    f.disk.data.sessions.find((s) => s.id === 'saved'),
+    { ...original, startHour: 9, date: '2027-01-06', dayIndex: 2 },
+  );
+  assert.deepEqual(f.disk.data.focusHistory, f.before.focusHistory);
+});
+
+import { tutorBlock } from './proposal.ts';
+test('X06 real practice challenge invalidates a scheduled review, including its B approval', async () => {
+  const x = calendar();
+  const profile = 'demo',
+    subject = 'Chemistry',
+    revision = '5',
+    now = Date.parse(x.now);
+  const q = (value, unit = 'mol/L/s') => ({ value, unit, confirmed: true });
+  const problem = {
+    equation: '2A → 3B',
+    equationConfirmed: true,
+    fixedVolume: true,
+    initial: q('0.80', 'mol/L'),
+    final: q('0.20', 'mol/L'),
+    elapsed: q('4', 's'),
+  };
+  const text = '2A → 3B at fixed volume. [A] falls from 0.80 to 0.20 mol/L in 4 s.';
+  const ref = {
+    profile,
+    id: 'lab',
+    revision: 'r2',
+    pageIndex: 3,
+    printedLabel: '3',
+    extraction: '["pdf","v1",null,null]',
+    start: 0,
+    end: new TextEncoder().encode(text).length,
+    origin: 'pin',
+  };
+  const scope = {
+    profile,
+    workspaceRevision: revision,
+    turn: 'review',
+    epoch: 1,
+    transport: 'local',
+    retention: 'normal',
+    expiresAt: now + 60000,
+  };
+  const turn = startTurn({
+    scope: () => scope,
+    signal: new AbortController().signal,
+    now: () => now,
+    permittedSources: () => ({ study: true, notes: true, history: true }),
+    current: () => ({
+      prompt: 'Draft two cards and a 25-minute practice review',
+      mode: 'source',
+      language: 'en',
+      selection: {
+        documents: [ref],
+        preferences: [],
+        live: [subject, 'topic', 'deck'].map((id) => ({ id, profile, revision, subject })),
+      },
+    }),
+    page: () => text,
+    reviewed: () => false,
+  });
+  const attempt = {
+    id: 'held',
+    subject,
+    assisted: false,
+    parents: [],
+    places: null,
+    problem,
+    submission: { disappearance: q('0.15'), normalized: q('0.15') },
+  };
+  let ledger = previewRecovery(undefined, {
+    profile,
+    operation: 'first',
+    expectedRevision: 4,
+    change: { kind: 'record', key: null, attempt },
+  }).next;
+  const deck = { id: 'deck', subjectId: subject, title: 'Review', syllabusLinks: { topicIds: ['topic'] } };
+  const host = {
+    turn,
+    subject,
+    topic: 'topic',
+    read: () => ({ ref, text }),
+    decks: () => [deck],
+    practice: () => ledger,
+  };
+  const tutor = createTutor();
+  const draft = tutor.read(host, { kind: 'cards', count: 2, minutes: 25, deckId: 'deck' });
+  assert.equal(draft.kind, 'cards');
+  assert.equal(draft.work.evidence, attempt.id);
+  x.revision = revision;
+  x.work = [draft.work];
+  x.noPractice = true;
+  const read = () => {
+    if (!tutor.valid(host, draft)) throw Error('Expired evidence');
+    return {
+      calendar: x,
+      mode: 'earliest',
+      selected: [draft.work.id],
+      workspace: profile,
+      profile,
+      conversation: 'one',
+      revision: 5,
+    };
+  };
+  assert.equal(compare(x).earliest.minutes, 0);
+  assert.throws(() => tutorBlock(turn, read, 'Rate review'));
+  x.noPractice = false;
+  const review = tutorBlock(turn, read, 'Rate review');
+  const batch = {
+    profile,
+    workspace: profile,
+    expectedRevision: 5,
+    operation: 'pair',
+    subject,
+    expiresAt: scope.expiresAt,
+    rows: [...draft.cards, { id: 'review', requires: [], change: review.block }],
+    selected: ['rate-card-1', 'review'],
+  };
+  const writerHost = {
+    turn,
+    workspace: () => profile,
+    zone: () => x.zone,
+    now: () => now,
+    calendar: review.calendar,
+    valid: () => tutor.valid(host, draft),
+  };
+  const data = {
+    subjects: [
+      { id: subject, name: subject, chapters: [{ id: 'ch', topics: [{ id: 'topic', title: 'Rates' }] }] },
+    ],
+    sessions: [
+      {
+        id: 'complete',
+        status: 'completed',
+        date: '2027-01-01',
+        subjectId: subject,
+        startHour: 9,
+        durationHours: 1,
+      },
+    ],
+    focusHistory: [{ id: 'past', durationMinutes: 60 }],
+    decks: [deck],
+    goals: [],
+    tasks: [],
+    exams: [],
+    flashcards: [],
+    preferences: {},
+    pipRecovery: ledger,
+  };
+  const before = structuredClone(data);
+  const preview = previewBatch(data, batch, writerHost);
+  const changes = JSON.parse(preview.diff).changes;
+  assert.deepEqual(
+    changes.map((c) => c.id),
+    batch.selected,
+  );
+  assert.equal(changes[1].after.durationHours, 25 / 60);
+  const token = turn.approve(preview, scope.expiresAt);
+  ledger = previewRecovery(ledger, {
+    profile,
+    operation: 'dispute',
+    expectedRevision: 5,
+    change: { kind: 'challenge', id: attempt.id },
+  }).next;
+  assert.equal(tutor.valid(host, draft), false);
+  assert.equal(review.calendar([review.block]), false);
+  assert.throws(() => previewBatch(data, batch, writerHost));
+  let writes = 0;
+  const writer = snapshotWriter('workspace', 5, {
+    load: async () => ({ revision: 5, data: structuredClone(data) }),
+    save: async () => {
+      writes++;
+      return 6;
+    },
+  });
+  await assert.rejects(commitBatch(writer, batch, writerHost, token, () => true));
+  assert.equal(writes, 0);
+  assert.deepEqual(data, before);
+});
+
+test(
+  'Mounted planner narrows a dependency group, cancels and saves once across the writer revision change',
+  {
+    skip: !process.env.PIP_DRIVER || !process.env.PIP_CHROMIUM,
+  },
+  async () => {
+    const { chromium } = await import(process.env.PIP_DRIVER + '/index.mjs');
+    const ui = await build({
+      stdin: {
+        resolveDir: fileURLToPath(new URL('.', import.meta.url)),
+        loader: 'tsx',
+        contents: `
+    import {createRoot} from 'react-dom/client'
+    import {AppProvider} from '../../context/AppContext'
+    import {snapshotWriter} from '../../desktop/storage'
+    import {CatchUp} from './CatchUp'
+    const root=createRoot(document.getElementById('root'))
+    const disk=window.disk={revision:4,data:{
+      subjects:[{id:'chem',name:'Chemistry',chapters:[]}],
+      tasks:['First','Second'].map((id,i)=>({id,title:id,subjectId:'chem',status:'todo',estimatedMinutes:30,
+        priority:'medium',subtasks:[],description:'',dueDate:'2027-01-04',dueLabel:'Today',prerequisiteIds:i?['First']:[]})),
+      sessions:[],focusHistory:[],goals:[],exams:[],preferences:{},notes:[],flashcards:[]
+    }}
+    window.mount=()=>{
+      const writer=snapshotWriter('workspace',disk.revision,{
+        load:async()=>structuredClone(disk),
+        save:async(_,rev,data)=>{
+          if(rev!==disk.revision)throw Error('Stale')
+          disk.data=structuredClone(data)
+          return ++disk.revision
+        }
+      })
+      root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
+        <CatchUp/>
+      </AppProvider>)
+    }
+    window.mount()
+  `,
+      },
+      bundle: true,
+      write: false,
+      jsx: 'automatic',
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+      plugins: [
+        {
+          name: 'synthetic-conversation',
+          setup(b) {
+            b.onResolve({ filter: /^\.\.\/AssistantContext$/ }, (args) =>
+              args.importer.replaceAll('\\', '/').includes('/scheduling/')
+                ? { path: 'conversation', namespace: 'synthetic' }
+                : undefined,
+            );
+            b.onLoad({ filter: /.*/, namespace: 'synthetic' }, () => ({
+              contents: `
+      export const useAssistant=()=>({active:{id:'study',temporary:false},learningScope:'desktop.synthetic',
+        learningPolicy:{study:true,history:true,notes:false,memory:false,files:false}})
+    `,
+            }));
+          },
+        },
+      ],
+    });
+    const browser = await chromium.launch({ executablePath: process.env.PIP_CHROMIUM });
+    try {
+      const page = await browser.newPage({ timezoneId: 'Asia/Colombo' });
+      page.setDefaultTimeout(10000);
+      await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
+      await page.goto('http://localhost/');
+      await page.clock.setFixedTime(new Date('2027-01-04T08:00:00+05:30'));
+      await page.addScriptTag({ content: ui.outputFiles[0].text });
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      const open = () => page.getByText('Catch up across subjects').press('Enter');
+      await open();
+      for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^' + name + ' ·')).check();
+      for (const field of await page.getByLabel('Minutes with buffer').all()) await field.fill('30');
+      await button('Add window').click();
+      await button('Compare schedules').click();
+      await button('Fewest moves').click();
+      for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^Add · ' + name)).check();
+      await button('Review selected blocks').press('Enter');
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText(/2 selected/).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.disk.data.sessions.length), 0);
+      await button('Review selected blocks').press('Enter');
+      await dialog.getByRole('checkbox').nth(1).uncheck();
+      await dialog.getByText(/1 selected/).waitFor();
+      await button('Apply selected').press('Enter');
+      await page.getByText(/Saved in Planner/).waitFor();
+      const saved = await page.evaluate(() => window.disk.data);
+      assert.deepEqual(
+        saved.sessions.map((s) => [s.linkedTaskId, s.status]),
+        [['First', 'upcoming']],
+      );
+      assert.deepEqual(saved.focusHistory, []);
+      assert.equal(Object.keys(saved.pipWriteReceipts).length, 1);
+      await page.evaluate(() => window.mount());
+      await page.getByText(/Saved in Planner/).waitFor({ state: 'hidden' });
+      await open();
+      assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+    } finally {
+      await browser.close();
+    }
+  },
+);
