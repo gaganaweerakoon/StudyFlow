@@ -190,3 +190,22 @@ test('native staging revalidates before inference', async () => {
     }
   }
 });
+
+test('temporary memory is disabled before selection, including on retry', async () => {
+  const f = fixture('reviewed-remote', 'temporary');
+  f.policy.memory = true;
+  const turn = startTurn(f.host);
+  const payload = JSON.stringify({
+    preferences: turn.allowed.memory ? ['PRIVATE_PREF'] : [],
+    history: turn.allowed.history ? ['PRIVATE_HISTORY'] : [],
+  });
+  f.host.reviewed = (_, body) => body === payload;
+  const sent = await Array.fromAsync(turn.stream(payload, async function* (body, _, guard) {
+    guard();
+    yield body;
+  }));
+  assert.doesNotMatch(sent[0], /PRIVATE/);
+  assert.ok(f.calls.every(c => !c.memory && !c.history));
+  f.selection.preferences.push({ profile: f.scope.profile, revision: 'r', id: 'p', field: 'general' });
+  assert.throws(() => startTurn(f.host), /denied/);
+});
