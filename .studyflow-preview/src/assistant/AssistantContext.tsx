@@ -382,7 +382,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const readUsage = () => readScopedUsage(browserScope);
   const [usage, setUsage] = useState(() => mergeUsage(desktopUsage?.records ?? readUsage()));
   const usageRef = useRef(usage);
+  const temporaryChat = useRef(false);
   const recordAttempt = useCallback((row: UsageEntry) => {
+    if (temporaryChat.current || !a04MountedRef.current) return;
     const records = desktopUsage ? mergeUsage(usageRef.current, [row]) : writeScopedUsage([...usageRef.current, row], browserScope);
     usageRef.current = records;
     setUsage(records);
@@ -630,6 +632,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     pendingReminder.current = null;
     pendingNote.current = null;
     setFailedAttempts([]);
+    turnFiles.current.clear();
+    setPreviousAttachments([]);
     try { sessionStorage.removeItem('studyflow.pip.learning.v1.' + browserScope + '.session'); } catch { /* unavailable */ }
   };
   const policyStamp = useRef(policyVersion);
@@ -845,6 +849,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }, [busy, companionBusy, conversations, companionThread, desktopHistory, scopedHistoryKey, scopedCompanionKey, serializeConversations]);
 
   const active = conversations.find((chat) => chat.id === activeId) ?? conversations[0];
+  temporaryChat.current = Boolean(active.temporary);
   const lifetime = useMemo(() => ({ controller: new AbortController() }), [policyVersion, activeId, intelligence]);
   useLayoutEffect(() => {
     if (lifetime.controller.signal.aborted) lifetime.controller = new AbortController();
@@ -908,6 +913,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   // Only these transient source identities and local file text bridge the two
   // review surfaces. Nothing enters the transcript or workspace automatically.
+  const [pageReview, setPageReview] = useState(false);
   const [evidenceReview, setEvidenceReview] = useState(emptyReview);
   const [evidenceFile, setEvidenceFile] = useState<Material>();
   const [chatTopic, setChatTopic] = useState<string>();
@@ -916,6 +922,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     setChatTopic(undefined);
     setEvidenceFile(undefined);
     setEvidenceReview(emptyReview());
+    setPageReview(false);
   }, [lifetime, evidencePolicy.notes, evidencePolicy.files]);
   const materials: Material[] = [
     ...(evidencePolicy.notes ? app.notes : []),
@@ -929,6 +936,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!currentTurn()) return;
     forgetDerived();
     if (!next.documents.some(d => d.id === evidenceFile?.id)) setEvidenceFile(undefined);
+    setPageReview(true);
     setEvidenceReview(next);
   }
   function openEvidenceFile(file: Material, topic: string) {
@@ -942,6 +950,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!currentTurn()) return;
     forgetDerived();
     setEvidenceFile(file);
+    setPageReview(true);
     setEvidenceReview(next);
   }
   const evidence = { materials, review: evidenceReview, change: changeEvidence, openEvidenceFile, reviewPassages };
@@ -1222,6 +1231,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function switchChat(id: string) {
     if (busy) return;
     scopeEpochRef.current += 1;
+    if (active.temporary) forgetDerived();
     if (pendingNote.current?.chatId !== id) pendingNote.current = null;
     setActiveId(id);
     setDraft('');
@@ -1611,6 +1621,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       for (const group of groups) activePrivacy[group] &&= disclosure[group];
       if (groups.some(g => !activePrivacy[g])) activePrivacy.history = false;
     }
+    // A previous reply or continuation may quote a page that was just unpinned.
+    if (pageReview) activePrivacy.history = false;
     const activeExcluded = effectiveExcludedChannels(rawExcluded, activePrivacy);
     const notesAllowed = activePrivacy.notes;
     if (blockedNoteRequest(typed, notesAllowed, options?.sourceNoteId)) { setNotice(NOTES_OFF); return; }
@@ -2138,7 +2150,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('The source note is no longer available. Choose another source.');
       return;
     }
-    const selectedSources = command && selection && useNoteSources ? commandSources(localWorkspace.notes, selection, explicitSourceId) : undefined;
+    const reviewedPages = pageReview && notesAllowed ? reviewPassages(typed) : undefined;
+    const pins = reviewedPages?.pins.flatMap(page => {
+      const note = localWorkspace.notes.find(row => row.id === page.ref.id && row.updatedAt === page.ref.revision);
+      if (!note || note.id === evidenceFile?.id || (explicitSourceId && explicitSourceId !== note.id) ||
+          (selection && !commandSources([note], selection, explicitSourceId).used.length)) return [];
+      return [{id: note.id, title: reviewedPages.label(page.key), text: page.text, pages: 1, partial: true}];
+    });
+    if (pins && pins.reduce((bytes, page) => bytes + page.text.length, 0) > 16000) {
+      setNotice('Choose fewer pages for this request.');
+      return;
+    }
+    const selectedSources = command && selection && useNoteSources
+      ? pins ? {used:pins, omitted:0} : commandSources(localWorkspace.notes, selection, explicitSourceId)
+      : undefined;
     if (command?.name === 'summarize' && !selectedSources?.used.length && !currentAttachments.length &&
       (!command.instructions.trim() || (selection?.scope.subjectId && !command.instructions.startsWith('-- ')))) {
       setNotice('Attach a document or select a chapter with readable notes. For pasted material with a chapter selected, put -- before your text.');
@@ -3607,14 +3632,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         command ? command.instructions.trim() || '/' + command.name : prompt,
         localWorkspace.notes.find((n) => n.id === selectedId)?.title,
       );
-      const selectedNotes = command?.name === 'plan' ? '' : notesForTurn(localWorkspace, selectedId, selectedSources?.used);
+      const selectedNotes = command?.name === 'plan' ? '' : notesForTurn(localWorkspace, selectedId, selectedSources?.used, pins);
       const isolated = Boolean(
         seriesSubject || taskDate || resolvedBoundTask || durablePdfContinuation || regenerateProvenance,
       );
       const reviewedSnap = continuation ?? snapshot({
         prompt: split.prompt,
         study: activePrivacy.study ? [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n') : '',
-        notes: notesAllowed ? [split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n') : '',
+        notes: notesAllowed ? [!pageReview && split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n') : '',
         memory: activePrivacy.memory && includeWorkspace && !isolated ? savedPreferences(localWorkspace, settings, typed || prompt) : '',
         history: !activePrivacy.history || isolated || generateImage || activeExcluded.length || !includeWorkspace ? [] : recent(baseMsgs),
         priorPrompt: activePrivacy.history ? durablePdfContinuation?.originalPrompt ?? clarification?.prompt : undefined,
@@ -5561,6 +5586,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   const refreshDashboardOverview = useCallback(async () => {
     if (dashboardOverviewLoading) return;
+    if (active.temporary) { setDashboardOverviewError('Open a regular chat to use the dashboard overview.'); return; }
     if (intelligence && !intelligence.allowed.study) { setDashboardOverviewError('Study access is off.'); return; }
     if (localOnly) { setDashboardOverviewError(offlineMessage); return; }
     if (!includeContext || !pipPrivacy.study) { setDashboardOverviewError('Study access is off.'); return; }
