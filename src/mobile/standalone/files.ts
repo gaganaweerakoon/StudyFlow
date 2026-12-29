@@ -1,5 +1,21 @@
 import {allowed,MAX_ATTACHMENT_BYTES} from './storage';
-import type {Data} from './model';
+import type {Asset,Data,Note} from './model';
+
+// Older local copies can have duplicate IDs. Edit the selected attachment
+// without replacing another file or copying the ink to a different PDF.
+export function annotateAttachment(note: Note, asset: Asset, ink: Asset['ink']): Note {
+  return { ...note, assets: note.assets.map(item => item === asset ? { ...item, ink } : item) };
+}
+
+// Desktop PDF marks live on the note and describe its first PDF only.
+// Other attachments retain their own strokes, even for identical filenames.
+export function removeAttachment(note:Note, asset:Asset):Note {
+  const assets=note.assets.filter(a=>a!==asset);
+  if(!note.sync || note.assets.find(a=>a.file.type==='application/pdf')!==asset)
+    return {...note,assets};
+  const {pdfMarks,pdfHighlights,...sync}=note.sync;
+  return {...note,assets,sync:Object.keys(sync).length ? sync : undefined};
+}
 
 // Validate before encoding and again before persisting a Windows proposal.
 // Identity is scoped to a note, never inferred from the display filename.

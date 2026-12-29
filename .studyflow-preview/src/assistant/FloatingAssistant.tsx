@@ -1,3 +1,4 @@
+import { usePipDesktop } from './pipDesktop';
 import { readProfile } from './portrait/profile';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
@@ -15,7 +16,9 @@ const VIEWPORT_MARGIN = 12;
 export function FloatingAssistant() {
   const { route, focusTimer, activeModal, commandPaletteOpen, preferences } = useApp();
   const petName = readProfile(preferences.pipProfile).name;
-  const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = useAssistant();
+  const assistant = useAssistant();
+  usePipDesktop(assistant, petName, !!preferences.reducedMotion);
+  const { petOpen, setPetOpen, busy, companionBusy, companionUnreadCount, setPipTab } = assistant;
   const panel = useRef<HTMLDivElement>(null);
 
   const {
@@ -62,6 +65,10 @@ export function FloatingAssistant() {
     const vh = viewport.height;
     const panelWidth = Math.min(460, vw - 32);
 
+    if (vh < 420) {
+      return { position:'fixed', zIndex:45, left:(vw-panelWidth)/2,
+        top:VIEWPORT_MARGIN, width:panelWidth, height:vh-2*VIEWPORT_MARGIN };
+    }
     const launcherCenterX = anchorX + LAUNCHER_SIZE / 2;
     const alignLeft = launcherCenterX < vw / 2;
     const rawLeft = alignLeft ? anchorX : anchorX + LAUNCHER_SIZE - panelWidth;
@@ -127,7 +134,7 @@ export function FloatingAssistant() {
           className="pip-panel-anchor"
           style={panelStyle}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as HTMLElement).closest('dialog,[role=dialog]')) {
               event.stopPropagation();
               close();
             }

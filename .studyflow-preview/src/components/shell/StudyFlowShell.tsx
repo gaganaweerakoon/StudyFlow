@@ -2,7 +2,6 @@ import { ReminderHost } from '../../reminders/ReminderHost';
 import { useWorkspaceAppearance } from './WorkspaceAppearance';
 import React from 'react';
 import {lazy,Suspense} from 'react';
-import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
 import { getEditionCapabilities } from '../../domain/capabilities';
 import { CalendarZoneContext } from '../../study/calendarZone';
@@ -105,7 +104,7 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
       case 'achievements':
         return hasGallery ? <AchievementGallery /> : <DashboardView />;
       case 'lab':
-        return <Suspense fallback={<p>Opening Study Lab…</p>}><StudyLab/></Suspense>;
+        return <Suspense fallback={<p role="status" className="sf-feedback">Opening Study Lab…</p>}><StudyLab/></Suspense>;
       case 'analytics':
         return <AnalyticsView />;
       case 'assistant':
@@ -144,17 +143,12 @@ export const StudyFlowShell: React.FC<{ showOnboarding?: boolean }> = ({ showOnb
                     : 'max-w-[1440px] mx-auto w-full'
               }
             >
-
-                <motion.div
-                  key={route}
-                  className={route === 'planner' || route === 'assistant' ? 'h-full' : undefined}
-                  initial={preferences.reducedMotion ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  {renderView()}
-                </motion.div>
-
+              <div
+                key={route}
+                className={route === 'planner' || route === 'assistant' ? 'sf-route h-full' : 'sf-route'}
+              >
+                {renderView()}
+              </div>
             </div>
           </main>
         </div>

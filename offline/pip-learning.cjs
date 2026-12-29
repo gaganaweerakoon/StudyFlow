@@ -201,6 +201,17 @@ async function main() {
     const read = () => page.evaluate(() => JSON.parse(localStorage.workspace).data);
     page.on('dialog', (d) => d.accept());
     await click('AI Assistant');
+    // The header button ships on the interface branch. Require its mount
+    // when rehearsing both PRs, and exercise it whenever present.
+    const context = page.locator('.pip-header').getByRole('button', { name: 'Context', exact: true });
+    if (process.env.PIP_REQUIRE_CONTEXT || await context.count()) {
+      await context.click();
+      const panel = page.getByRole('dialog', { name: 'Pip context' });
+      await panel.getByText('What Pip can use').waitFor();
+      await panel.getByRole('button', { name: 'Done' }).click();
+      await panel.waitFor({ state: 'hidden' });
+      console.log('PASS Context header');
+    }
     await click('Study Tools');
     const dlg = page.locator('dialog.pip-study');
     const mat = dlg.getByRole('textbox', { name: 'Study material', exact: true });

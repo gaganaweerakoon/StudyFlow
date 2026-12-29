@@ -82,8 +82,15 @@ export async function recordChanges(journal:Journal,before:Data,after:Data,resto
   }
   return next;
 }
-export function deletions(journal:Journal){
-  if(!journal.baseline)return [];
+// Only the keys of current, unsynced edits accompany a full snapshot.
+// Dedupe repeated edits and never disclose operations from a previous pairing.
+export function snapshotChanges(journal:Journal){
+  if(!journal.baseline)return {deleted:[]};
   const last=new Map(journal.pending.filter(op=>op.rev>(journal.resetRev??-1)).map(op=>[op.key,op.deleted]));
-  return [...last].filter(([,deleted])=>deleted).map(([key])=>key);
+  const deleted=[...last].filter(([,removed])=>removed).map(([key])=>key);
+  return last.size ? {deleted,pending:[...last.keys()]} : {deleted};
+}
+
+export function deletions(journal:Journal){
+  return snapshotChanges(journal).deleted;
 }

@@ -21,7 +21,7 @@ try {
     assert.equal(animation, reducedMotion === 'reduce' ? 'none' : 'arrive');
     await page.getByRole('button', { name: 'Continue without pairing' }).click();
     await page.getByRole('button', { name: 'Skip for now' }).click();
-    await page.waitForSelector('.home-day');
+    await page.waitForSelector('main[data-page=Today]:not([hidden]) button');
     await page.waitForFunction(() => typeof window.studyFlowBack === 'function');
     const timings = await page.evaluate(async () => {
       const more = document.querySelector('nav [aria-haspopup=dialog]');
@@ -39,7 +39,7 @@ try {
         } while (!ready());
         samples.push(performance.now() - start);
       }
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 20; i++) {
         more.focus();
         await time(() => { more.click(); more.click(); },
           () => sheet.open && sheet.contains(document.activeElement), opens);
@@ -49,7 +49,7 @@ try {
         }, () => !sheet.open && document.activeElement === more, closes);
         await time(() => document.querySelector('nav [data-route=Tasks]').click(),
           () => document.querySelector('main[data-page=Tasks] input')?.offsetWidth, routes);
-        await time(() => window.studyFlowBack(), () => document.querySelector('.home-day')?.offsetWidth, routes);
+        await time(() => window.studyFlowBack(), () => document.querySelector('main[data-page=Today]:not([hidden]) button')?.offsetWidth, routes);
       }
       const stats = values => {
         values.sort((a,b) => a-b);

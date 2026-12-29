@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defined } from './textbook.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -186,5 +187,141 @@ test('keyboard hint, explicit solution and fresh independent rate check in the t
     await status.getByText(/Score 2\/2/).waitFor();
     assert.doesNotMatch(await status.innerText(), /Assisted/);
     assert.equal(await page.getByText('Review attempt').count(), 0);
+  } finally { await browser.close(); }
+});
+
+const textbook = text => ({text,ref:{...ref,revision:'r7',end:new TextEncoder().encode(text).length}});
+test('D04 fixed-volume definition with both concentration units retains exact printed-page citation',()=>{
+  const page=textbook(defined);
+  assert.equal(page.ref.end,231);
+  assert.deepEqual(rateProblem(page),problem);
+  const hint=teachRate(()=>page,'hint');
+  assert.equal(hint.kind,'hint');
+  assert.deepEqual(hint.ref,page.ref);
+  assert.doesNotMatch(hint.text,/0\.15|0\.075/);
+  const answer=teachRate(()=>page,'worked');
+  assert.match(answer.text,/0\.15 mol\/L\/s.*0\.075 mol\/L\/s/);
+  assert.deepEqual(answer.ref,page.ref);
+  assert.equal(teachRate(()=>page,'check',{submission:pair('0.15','0.15')}).score,1);
+  assert.equal(teachRate(()=>page,'check',{submission:good}).score,2);
+  assert.equal(teachRate(()=>page,'check',{submission:pair('150','75','mmol/L/s')}).score,2);
+  const conflict=teachRate(()=>page,'check',{submission:good,key:pair('0.15','0.15')});
+  assert.equal(conflict.kind,'hold');
+  assert.deepEqual(conflict.submission,good);
+});
+
+test('D05 a changed definition, conflicting measurement or ambiguous unit cannot supply a verified grade',()=>{
+  for (const text of [defined.replace('half','twice'),defined.replace('decrease','increase'),
+    defined.replace('fixed','variable'),defined.replace('0.20 mol/L','0.20 mmol/L'),
+    defined.replace('0.80 mol/L','0.80 mol/L?'),defined.replace('mol/L','mol/l'),
+    defined.replace('4 s','4 min'),defined+' [A] falls from 2 to 1 mol/L in 5 s.',defined+' Draft two cards.']){
+    const answer=teachRate(()=>textbook(text),'check',{submission:good});
+    assert.equal(answer.kind,'hold',text);
+    assert.equal(answer.score,null);
+    assert.equal(answer.recordable,false);
+  }
+});
+
+test('after remount, review a saved dispute, correct it once and erase only the reviewed attempt', {
+  skip: !process.env.PIP_DRIVER || !process.env.PIP_CHROMIUM,
+}, async () => {
+  const { chromium } = await import(process.env.PIP_DRIVER + '/index.mjs');
+  const view = await build({
+    stdin: { resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'tsx', contents: `
+      import { createRoot } from 'react-dom/client';
+      import RateTutor from './RateTutor';
+      import { createTutor } from './adapt';
+      import { previewRecovery } from '../recovery';
+      const source = ${JSON.stringify(textbook(defined))};
+      const first = {id:'first',subject:'chem',parents:[],assisted:false,places:null,
+        problem:${JSON.stringify(problem)},submission:${JSON.stringify(good)}};
+      let ledger=previewRecovery(undefined,{profile:'demo',expectedRevision:0,operation:'first-save',
+        change:{kind:'record',attempt:first,key:${JSON.stringify(pair('0.15','0.15'))}}}).next;
+      let revision=1, active=true, generation=0;
+      globalThis.app={
+        notes:[], subjects:[{name:'Chemistry',id:'chem'}],getTaskWorkspaceEpoch:()=>1,
+        readPipPractice:()=>({revision,ledger}),
+        async commitPipPractice(op,{turn,token}) {
+          turn.check();
+          const plan=previewRecovery(ledger,op);
+          const grant=turn.consume(token);
+          if(plan.diff!==grant.diff || revision!==op.expectedRevision) throw Error();
+          ledger=plan.next;
+          return ++revision;
+        }
+      };
+      globalThis.entries=()=>ledger.entries;
+      globalThis.exclude=()=>{active=false};
+      const root=createRoot(document.getElementById('root'));
+      const tutor=createTutor();
+      tutor.assistance.markAssisted(source.ref,false);
+      globalThis.mount=()=>{
+        active=true;
+        root.render(<RateTutor key={++generation} profile="demo" source={source}
+          assistance={tutor.assistance} notes files={false} read={()=>active?source:undefined} canSave />);
+      };
+      mount();
+    ` },
+    bundle: true, write: false, jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [{ name: 'synthetic-app', setup(b) {
+      b.onResolve({ filter: /context\/AppContext$/ }, args => ({ path: args.path, namespace: 'mock' }));
+      b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export function useApp() {return globalThis.app}' }));
+    } }],
+  });
+  const browser = await chromium.launch({ executablePath: process.env.PIP_CHROMIUM });
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+    await page.goto('https://study.test/');
+    await page.addScriptTag({ content: view.outputFiles[0].text });
+    const button = name => page.getByRole('button', {name,exact:true});
+    const press = name => button(name).press('Enter');
+    const entries=()=>page.evaluate(()=>globalThis.entries());
+    const choose=async()=>{
+      await page.getByLabel('Practice subject').selectOption('chem');
+      assert.equal(await button('Open attempt 1').count(),1);
+      await press('Open attempt 1');
+    };
+    await page.getByText(/Assisted practice does not count/).waitFor();
+    await choose();
+    await press('Review challenge');
+    await press('Confirm practice change');
+    await page.getByText(/Disputed\. This attempt/).waitFor();
+    assert.equal((await entries())[0].disputed,true);
+    await page.evaluate(()=>globalThis.mount());
+    await choose();
+    await page.getByLabel('Confirmed corrected normalized key').fill('0.075');
+    await press('Review correction');
+    await press('Confirm practice change');
+    await page.getByText(/Score 2\/2/).waitFor();
+    const [corrected]=await entries();
+    assert.deepEqual(corrected.submission,good);
+    assert.equal(corrected.history.length,2);
+    assert.equal(corrected.disputed,false);
+    assert.equal(corrected.assisted,false);
+    await press('Review erasure');
+    await press('Cancel');
+    assert.deepEqual(await entries(),[corrected]);
+    await press('Review erasure');
+    await page.evaluate(()=>globalThis.exclude());
+    await press('Confirm practice change');
+    assert.deepEqual(await entries(),[corrected]);
+    await page.evaluate(()=>globalThis.mount());
+    await choose();
+    await press('Review erasure');
+    await press('Confirm practice change');
+    await page.getByText(/Practice erased/).waitFor();
+    assert.deepEqual(await entries(),[]);
+    await page.getByLabel('Disappearance of A', { exact: true }).fill('0.15');
+    await page.getByLabel('Normalized reaction rate', { exact: true }).fill('0.075');
+    await page.getByRole('checkbox').check();
+    await press('Check my steps');
+    await press('Review attempt');
+    await press('Confirm practice change');
+    await page.getByText(/Practice saved at/).waitFor();
+    const [saved] = await entries();
+    assert.equal(saved.assisted,true);
+    assert.deepEqual(saved.submission,good);
   } finally { await browser.close(); }
 });

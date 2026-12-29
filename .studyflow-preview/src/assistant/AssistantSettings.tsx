@@ -1,3 +1,4 @@
+import { WorkspaceContext } from './intelligence/memory/WorkspaceContext';
 import { GeminiActivity, useUsageClock } from './GeminiActivity';
 import { CustomizePip } from './portrait/ProfileEditor';
 import { PetFace } from './components/PipChatPrimitives';
@@ -629,6 +630,10 @@ export function AssistantSettings({privacyPanel}:{privacyPanel?:React.ReactNode}
           />
         </button>
 
+        <div className="flex flex-wrap items-center gap-3">
+          <WorkspaceContext />
+          <span className="text-xs">Review sources, subject preferences and resume points</span>
+        </div>
         {memoryExpanded && (
           <div className="pt-1 space-y-3">
             <SettingsSwitch label="Use saved memory"

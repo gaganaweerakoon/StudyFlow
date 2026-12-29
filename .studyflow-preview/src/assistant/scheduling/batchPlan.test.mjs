@@ -378,11 +378,11 @@ test('X06 real practice challenge invalidates a scheduled review, including its 
 });
 
 test(
-  'Mounted planner narrows a dependency group, cancels and saves once across the writer revision change',
+  'Mounted Study Tools with a synthetic desktop workspace',
   {
     skip: !process.env.PIP_DRIVER || !process.env.PIP_CHROMIUM,
   },
-  async () => {
+  async (suite) => {
     const { chromium } = await import(process.env.PIP_DRIVER + '/index.mjs');
     const ui = await build({
       stdin: {
@@ -392,7 +392,38 @@ test(
     import {createRoot} from 'react-dom/client'
     import {AppProvider} from '../../context/AppContext'
     import {snapshotWriter} from '../../desktop/storage'
+    import StudyTools from '../learning/StudyTools'
     import {CatchUp} from './CatchUp'
+    import {readPlanner} from './chat'
+    import {choice, identity, selectEvidence} from '../intelligence/evidence'
+    window.setPins=(allowed)=>{
+      const profile='desktop.synthetic'
+      const materials=['A','B'].map(id=>({id,title:'Notebook '+id,updatedAt:'r1',content:id+': REVOCABLE '+id}))
+      const review={
+        documents:allowed?materials.map(choice):[],mode:'source',
+        pins:allowed?materials.map(({id})=>identity({id,profile,kind:'note',pageIndex:0,revision:'r1'})):[]
+      }
+      window.mockAssistant={
+        learningPolicy:{study:true,memory:true,history:true,notes:true,files:true},
+        evidence:{materials,review,reviewPassages:q=>selectEvidence(profile,materials,review,q,()=>{})}
+      }
+      window.mount()
+    }
+    import {startTurn} from '../intelligence/controller'
+    window.askPlanner=(prompt)=>{
+      const x=window.calendar
+      const profile='desktop.synthetic',revision=x.revision
+      const turn=startTurn({
+        scope:()=>({profile,workspaceRevision:revision,epoch:1,retention:'normal',
+          turn:'chat',transport:'local',expiresAt:Date.now()+60000}),
+        signal:new AbortController().signal,now:Date.now,
+        permittedSources:()=>({study:true,history:true,notes:false,memory:false,files:false}),
+        current:()=>({prompt,language:'en',mode:'source',selection:{
+          live:[{id:'chem',subject:'chem',profile,revision}],preferences:[],documents:[]}}),
+        page:()=>undefined,reviewed:()=>false
+      })
+      try{return readPlanner(turn,()=>x)}finally{turn.stop()}
+    }
     const root=createRoot(document.getElementById('root'))
     const disk=window.disk={revision:4,data:{
       subjects:[{id:'chem',name:'Chemistry',chapters:[]}],
@@ -400,7 +431,7 @@ test(
         priority:'medium',subtasks:[],description:'',dueDate:'2027-01-04',dueLabel:'Today',prerequisiteIds:i?['First']:[]})),
       sessions:[],focusHistory:[],goals:[],exams:[],preferences:{},notes:[],flashcards:[]
     }}
-    window.mount=()=>{
+    window.mount=(chat=false)=>{
       const writer=snapshotWriter('workspace',disk.revision,{
         load:async()=>structuredClone(disk),
         save:async(_,rev,data)=>{
@@ -409,8 +440,8 @@ test(
           return ++disk.revision
         }
       })
-      root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
-        <CatchUp/>
+      root.render(<AppProvider key={disk.revision+(chat?'-chat':'-study')} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
+        {chat?<CatchUp onCalendar={x=>window.calendar=x}/>:<StudyTools close={()=>root.render(null)}/>}
       </AppProvider>)
     }
     window.mount()
@@ -419,20 +450,23 @@ test(
       bundle: true,
       write: false,
       jsx: 'automatic',
-      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+      loader: { '.css': 'empty' },
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', 'import.meta.url': '"http://localhost/"' },
       plugins: [
         {
           name: 'synthetic-conversation',
           setup(b) {
             b.onResolve({ filter: /^\.\.\/AssistantContext$/ }, (args) =>
-              args.importer.replaceAll('\\', '/').includes('/scheduling/')
+              /\/(scheduling|learning)\//.test(args.importer.replaceAll('\\', '/'))
                 ? { path: 'conversation', namespace: 'synthetic' }
                 : undefined,
             );
             b.onLoad({ filter: /.*/, namespace: 'synthetic' }, () => ({
               contents: `
-      export const useAssistant=()=>({active:{id:'study',temporary:false},learningScope:'desktop.synthetic',
-        learningPolicy:{study:true,history:true,notes:false,memory:false,files:false}})
+      export const useAssistant=()=>({active:{id:'study',temporary:!!window.temporary,messages:[]},
+        configured:[],usage:[],settings:{},evidence:{reviewPassages:()=>({pins:[]})},learningScope:'desktop.synthetic',
+        learningPolicy:{study:true,history:!window.temporary,notes:false,memory:false,files:false},
+        ...window.mockAssistant})
     `,
             }));
           },
@@ -448,36 +482,174 @@ test(
       await page.clock.setFixedTime(new Date('2027-01-04T08:00:00+05:30'));
       await page.addScriptTag({ content: ui.outputFiles[0].text });
       const button = (name) => page.getByRole('button', { name, exact: true });
-      const open = () => page.getByText('Catch up across subjects').press('Enter');
-      await open();
-      for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^' + name + ' ·')).check();
-      for (const field of await page.getByLabel('Minutes with buffer').all()) await field.fill('30');
-      await button('Add window').click();
-      await button('Compare schedules').click();
-      await button('Fewest moves').click();
-      for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^Add · ' + name)).check();
-      await button('Review selected blocks').press('Enter');
-      const dialog = page.getByRole('dialog');
-      await dialog.getByText(/2 selected/).waitFor();
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      assert.equal(await page.evaluate(() => window.disk.data.sessions.length), 0);
-      await button('Review selected blocks').press('Enter');
-      await dialog.getByRole('checkbox').nth(1).uncheck();
-      await dialog.getByText(/1 selected/).waitFor();
-      await button('Apply selected').press('Enter');
-      await page.getByText(/Saved in Planner/).waitFor();
-      const saved = await page.evaluate(() => window.disk.data);
-      assert.deepEqual(
-        saved.sessions.map((s) => [s.linkedTaskId, s.status]),
-        [['First', 'upcoming']],
-      );
-      assert.deepEqual(saved.focusHistory, []);
-      assert.equal(Object.keys(saved.pipWriteReceipts).length, 1);
-      await page.evaluate(() => window.mount());
-      await page.getByText(/Saved in Planner/).waitFor({ state: 'hidden' });
-      await open();
-      assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+      const tools = page.getByRole('dialog', { name: 'Study Tools' });
+      await suite.test('Planner narrows a dependency group, cancels and saves once across the writer revision change', async () => {
+        const open = async () => {
+          await button('Review & plan').press('Enter');
+          await page.getByText('Catch up across subjects').press('Enter');
+        };
+        await open();
+        for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^' + name + ' ·')).check();
+        for (const field of await page.getByLabel('Minutes with buffer').all()) await field.fill('30');
+        await button('Add window').click();
+        await button('Compare schedules').click();
+        await button('Fewest moves').click();
+        for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^Add · ' + name)).check();
+        await button('Review selected blocks').press('Enter');
+        const dialog = page.getByRole('dialog', { name: 'Review changes' });
+        await dialog.getByText(/2 selected/).waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        assert.ok(await tools.isVisible(), 'Escape in block review must keep Study Tools open');
+        assert.equal(await button('Fewest moves').getAttribute('aria-pressed'), 'true');
+        assert.ok(await page.getByLabel(/^Add · Second/).isChecked());
+        assert.equal(await page.evaluate(() => window.disk.data.sessions.length), 0);
+        await button('Review selected blocks').press('Enter');
+        await dialog.getByRole('checkbox').nth(1).uncheck();
+        await dialog.getByText(/1 selected/).waitFor();
+        await button('Apply selected').press('Enter');
+        await page.getByText(/Saved in Planner/).waitFor();
+        const saved = await page.evaluate(() => window.disk.data);
+        assert.deepEqual(
+          saved.sessions.map((s) => [s.linkedTaskId, s.status]),
+          [['First', 'upcoming']],
+        );
+        assert.deepEqual(saved.focusHistory, []);
+        assert.equal(Object.keys(saved.pipWriteReceipts).length, 1);
+        await page.evaluate(() => window.mount());
+        await page.getByText(/Saved in Planner/).waitFor({ state: 'hidden' });
+        await open();
+        assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+        await page.keyboard.press('Escape');
+        await tools.waitFor({ state: 'hidden' });
+      });
+      await suite.test('Temporary review and mock exams leave no saved history, materials or blocks', async () => {
+        const saved = await page.evaluate(() => window.disk.data);
+        await page.evaluate(() => {
+          window.temporary = true;
+          const key = 'studyflow.pip.learning.v1.desktop.synthetic';
+          localStorage.setItem(key, JSON.stringify({ goal: 'PRIVATE GOAL' }));
+          sessionStorage.setItem(key + '.session', JSON.stringify({
+            title: 'PRIVATE LESSON', steps: ['A', 'B'].map(term => ({ term, definition: 'definition' })),
+          }));
+          window.disk.data.quizzes = [{ id: 'quiz', subjectId: 'chem', title: 'PRIVATE ATTEMPT', lastScore: 99 }];
+          window.disk.data.decks = [{ id: 'deck', subjectId: 'chem', title: 'Chemistry' }];
+          window.disk.data.flashcards = [{ id: 'card', deckId: 'deck', front: 'Ion', back: 'Charge', dueToday: true }];
+          window.mount();
+        });
+        await button('Review & plan').click();
+        assert.equal(await page.getByText('Catch up across subjects').count(), 0);
+        await button('Flip card').click();
+        await button('Preview schedule').click();
+        await page.getByText('5 of 5 days selected', { exact: false }).waitFor();
+        const blocked = [await button('good').count(), await button('Add selected blocks').count()];
+        const historyExposed = await tools.getByText(/PRIVATE ATTEMPT/).count();
+        await button('Learn').click();
+        assert.equal(await tools.getByText(/PRIVATE LESSON/).count(), 0);
+        assert.equal(await page.getByLabel('Learning goal').inputValue(), '');
+        assert.equal(await button('Remember preferences').count(), 0);
+        await page.getByLabel('Study material', { exact: true }).fill('Cation: Positive ion\nAnion: Negative ion');
+        await button('Build offline lesson').click();
+        await button('Start exam').click();
+        await button('Grade exam').click();
+        blocked.push(await button('Save study pack').count(), historyExposed);
+        assert.deepEqual(blocked, [0, 0, 0, 0]);
+        assert.equal(await page.evaluate(() => window.disk.data.quizzes[0].lastScore), 99);
+        assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+      });
+      await suite.test('Local chat sees current inputs and confirmation changes for a recording backlog', async () => {
+        // The same comparison is available to local chat, including confirmed
+        // replays. Editing a constraint must retire the entire projection.
+        await page.evaluate(() => {
+          window.temporary = false;
+          window.disk.data.tasks = [{ ...window.disk.data.tasks[0], id: 'Replay', title: 'Replay' }];
+          window.disk.data.sessions = [8.5, 11].map((startHour, i) => ({
+            id: 'live' + i, title: 'Live class', subjectId: 'chem', date: '2027-01-04',
+            dayIndex: 0, startHour, durationHours: 0.5, status: 'upcoming', blockType: 'study',
+          }));
+          window.mount(true);
+        });
+        await page.getByText('Catch up across subjects').press('Enter');
+        await page.getByLabel(/^Replay ·/).check();
+        await page.getByLabel('Activity').selectOption('recording');
+        await page.getByLabel('Minutes with buffer').fill('30');
+        await page.getByLabel('I confirmed access').check();
+        await page.getByLabel('Recordings on class days').fill('2');
+        await button('Add window').click();
+        await button('Compare schedules').click();
+        await button('Estimate live return').waitFor();
+        assert.ok(await page.evaluate(() => window.calendar), 'Publish current comparison to chat');
+        const ask = () => page.evaluate(() => window.askPlanner('When can I rejoin live classes?'));
+        assert.match((await ask()).message, /Return unconfirmed/);
+        await page.getByText('Confirmed replays for classes you might miss').press('Enter');
+        await page.getByLabel('Replay access confirmed').first().check();
+        await page.getByLabel('Replay ID').fill('class-replay');
+        await page.getByLabel('Release').fill('2027-01-04T09:30');
+        await page.getByLabel('Full minutes').fill('30');
+        await button('Estimate live return').click();
+        await page.getByText(/Projected return 2027-01-04/).waitFor();
+        assert.match((await ask()).message, /Projected live return 2027-01-04/);
+        await page.getByLabel('Replay access confirmed').first().uncheck();
+        assert.match((await ask()).message, /Return unconfirmed/);
+        await page.getByLabel('Minutes with buffer').fill('45');
+        assert.equal(await page.evaluate(() => window.calendar), undefined);
+      });
+      await suite.test('Stopping a lesson drops delayed output and excludes the canceled checkpoint', async () => {
+        await page.evaluate(() => {
+          const key = 'studyflow.pip.learning.v1.desktop.synthetic';
+          localStorage.removeItem(key);
+          sessionStorage.removeItem(key + '.session');
+          window.mockAssistant = {
+            configured: ['gemini'], online: true,
+            learningPolicy: { study: true, memory: true, history: true, files: false, notes: false },
+            generateLesson: (_prompt, _context, _model, _level, progress) => new Promise((resolve) => {
+              const lesson = { steps: ['A', 'B'].map(term => ({ term, definition: 'LATE RESULT' })) };
+              progress(JSON.stringify(lesson));
+              window.late = () => {
+                progress(JSON.stringify(lesson));
+                resolve(lesson);
+              };
+            }),
+            stop: () => { window.stopped = true; },
+          };
+          window.mount();
+        });
+        await page.getByLabel('Topic', { exact: true }).fill('Ions');
+        await page.getByLabel(/Keep completed Gemini steps/).check();
+        await button('Preview Gemini request').click();
+        await button('Send to Gemini').click();
+        const checkpoint = () => page.evaluate(() =>
+          sessionStorage.getItem('studyflow.pip.learning.v1.desktop.synthetic.session'),
+        );
+        assert.match(await checkpoint(), /LATE RESULT/);
+        await button('Stop generation').click();
+        assert.ok(await page.evaluate(() => window.stopped));
+        await page.evaluate(() => window.late());
+        await button('Stop generation').waitFor({ state: 'hidden' });
+        assert.equal(await tools.getByText(/LATE RESULT/).count(), 0);
+        assert.equal(await checkpoint(), null);
+        // A subsequent, independently approved request can still complete and
+        // reopen a checkpoint under the same source and conversation binding.
+        await button('Send to Gemini').click();
+        await page.evaluate(() => window.late());
+        await button('Save study pack').waitFor();
+        assert.match(await checkpoint(), /LATE RESULT/);
+        await page.evaluate(() => { window.disk.revision++; window.mount(); });
+        await button('Restore steps').click();
+        assert.ok(await tools.getByText(/LATE RESULT/).count());
+      });
+      await suite.test('A removed passage retires its offline lesson and pack preview', async () => {
+        await page.evaluate(() => { window.disk.revision++; window.setPins(true); });
+        await page.getByText(/2 pinned/).waitFor();
+        assert.equal(await button('Restore steps').count(), 0);
+        await button('Build offline lesson').click();
+        await button('Save study pack').waitFor();
+        assert.ok(await tools.getByText(/REVOCABLE/).count());
+        await page.evaluate(() => window.setPins(false));
+        await page.getByText(/0 pinned/).waitFor({ timeout: 2000 });
+        assert.equal(await tools.getByText(/REVOCABLE/).count(), 0);
+        assert.equal(await button('Save study pack').count(), 0);
+      });
     } finally {
       await browser.close();
     }

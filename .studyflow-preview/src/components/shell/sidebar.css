@@ -44,3 +44,19 @@
 .nav-profile:hover .profile-gear,.nav-profile[aria-current] .profile-gear{color:var(--accent)}
 .nav-profile[data-update]::after{content:"";position:absolute;top:5px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg-surface)}
 @media(max-height:760px){.study-nav .nav-week{display:none}}
+
+/* Commit the rail width once. Ease the icons between compact and regular
+   emphasis, and introduce only the labels that have just appeared. */
+.study-nav .sf-primary-nav button > span:first-child > svg {
+  transition: scale var(--sf-motion-enter) var(--sf-ease-out),
+              color var(--sf-motion-fast) var(--sf-ease-standard);
+}
+.study-nav[data-compact=true] .sf-primary-nav button > span:first-child > svg {
+  scale: 1.06;
+}
+.study-nav .sf-primary-nav .truncate, .study-nav .nav-week {
+  transition: opacity var(--sf-motion-fast) var(--sf-ease-out);
+}
+@starting-style {
+  .study-nav .sf-primary-nav .truncate, .study-nav .nav-week { opacity: .55; }
+}

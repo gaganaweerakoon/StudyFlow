@@ -1,3 +1,4 @@
+import { canonicalJsonSha256 } from '../../domain/canonicalJson';
 import ActionReview from '../intelligence/actions/ActionReview';
 import { useMemo, useRef, useState, useLayoutEffect } from 'react';
 import RateTutor from '../intelligence/practice/RateTutor';
@@ -29,6 +30,7 @@ import {
 } from './lesson';
 import './tools.css';
 
+type LessonRequest = { stop: () => void; checkpoint?: string };
 const tabs = ['Learn', 'Graph & code', 'Review & plan'];
 export default function StudyTools({ close, replyId }: { close: () => void; replyId?: string }) {
   const pip = useAssistant();
@@ -54,6 +56,19 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const [references, setReferences] = useState<Source[]>([]);
   const [history, setHistory] = useState(false);
   const { evidence } = pip;
+  const result = evidence.reviewPassages(topic);
+  const binding = canonicalJsonSha256([
+    pip.learningScope, pip.active.id, !!pip.active.temporary, replyId ?? null,
+    result.pins.map(({ ref, text }) => [ref, text.slice(0, 3000)]),
+  ]);
+  // A reload creates a new blank chat and drops transient file handles.
+  // Only explicitly opted-in, standalone steps can resume there. Never
+  // reconstruct the file, a quote, a chat reference or permission to send.
+  const standalone = !replyId && !pip.active.messages?.length && policy.files && !history &&
+    result.pins.every(page=>page.key.id.startsWith('local-') && !app.notes.some(n=>n.id===page.key.id));
+  const resumeScope = canonicalJsonSha256([pip.learningScope,policy,'standalone-steps-v1']);
+  const previousBinding = useRef(binding);
+  const pending = useRef<LessonRequest | undefined>(undefined);
   const [lesson, setLesson] = useState<Lesson>();
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -66,7 +81,8 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     if (!remember || !policy.history) return;
     try {
       const parsed = JSON.parse(sessionStorage.getItem(recoveryKey) ?? 'null');
-      if (typeof parsed?.title !== 'string') return;
+      const reload = standalone && !result.pins.length && parsed?.resumeScope===resumeScope;
+      if (typeof parsed?.title !== 'string' || (parsed.binding !== binding && !reload)) return;
       // Only plain step data is restored. Never restore provider instructions or grant write authority.
       const steps = readSteps(parsed, []);
       if (steps.length >= 2) return { title: parsed.title.slice(0, 180), steps };
@@ -86,7 +102,6 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   const top = useRef<HTMLDivElement>(null);
   const now = useUsageClock();
   const model = chooseModel(prefs, pip.usage, pip.settings.geminiLimits, now);
-  const result = evidence.reviewPassages(topic);
   const prior = useMemo(
     () =>
       history && policy.history
@@ -108,8 +123,37 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    return () => el.close();
+    return () => {
+      pending.current = undefined;
+      el.close();
+    };
   }, []);
+  function stopLesson() {
+    const request = pending.current;
+    if (!request) return;
+    pending.current = undefined;
+    request.stop();
+    setRunning(false);
+    setNotice('Generation stopped.');
+    if (request.checkpoint) {
+      setCached(undefined);
+      try {
+        if (sessionStorage.getItem(recoveryKey) === request.checkpoint)
+          sessionStorage.removeItem(recoveryKey);
+      } catch {
+        setNotice('Unable to remove this session checkpoint.');
+      }
+    }
+  }
+  useLayoutEffect(() => {
+    if (previousBinding.current === binding) return;
+    previousBinding.current = binding;
+    stopLesson();
+    setPreview(false);
+    setLesson(undefined);
+    setCached(undefined);
+    if (lesson || running || preview) setNotice('Source selection changed. Review the current material again.');
+  }, [binding]);
   function dismiss() {
     if (running || loading) {
       setNotice('Wait for the current operation or stop generation first.');
@@ -124,6 +168,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
   }
   function addPages(name: string, pages: { text: string; unreliableText?: boolean; fontFamily?: string }[],
     labels: (string | null)[] = []) {
+    if (!dialog.current?.isConnected) return;
     setPreview(false);
     pip.evidence.openEvidenceFile({
       id: 'local-' + crypto.randomUUID(), updatedAt: new Date().toISOString(), title: name,
@@ -171,7 +216,9 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     top.current?.scrollTo(0, 0);
   }
   async function generate() {
-    if (!model || !ready || running) return;
+    if (!model || !ready || running || pending.current) return;
+    const request: LessonRequest = { stop: pip.stop };
+    pending.current = request;
     setRunning(true);
     top.current?.scrollTo(0, 0);
     setProgress(0);
@@ -186,6 +233,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
         model.id,
         levels[prefs.depth],
         (chunk) => {
+          if (pending.current !== request) return;
           body = chunk;
           setProgress(body.length);
           if (remember && policy.history && checkpoint && !storageFailed && chunk.includes('}')) {
@@ -193,7 +241,9 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
             if (steps.length >= 2 && steps.length > completed) {
               const save = { title, steps: steps.map(({ quote, source, ...step }) => step) };
               try {
-                sessionStorage.setItem(recoveryKey, JSON.stringify(save));
+                const encoded = JSON.stringify({ ...save, binding, resumeScope: standalone ? resumeScope : undefined });
+                sessionStorage.setItem(recoveryKey, encoded);
+                request.checkpoint = encoded;
                 setCached({ title, steps: readSteps(save, []) });
                 completed = steps.length;
               } catch {
@@ -204,8 +254,9 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           }
         },
       );
-      show(readSteps(result, draft.excerpts));
+      if (pending.current === request) show(readSteps(result, draft.excerpts));
     } catch (e) {
+      if (pending.current !== request || (e instanceof Error && e.name === 'AbortError')) return;
       const steps = partialSteps(body, draft.excerpts);
       if (steps.length >= 2) show(steps);
       setNotice(
@@ -213,7 +264,10 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           (e instanceof Error ? e.message : 'Generation interrupted.'),
       );
     } finally {
-      setRunning(false);
+      if (pending.current === request) {
+        pending.current = undefined;
+        setRunning(false);
+      }
     }
   }
   return (
@@ -222,6 +276,8 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       className="pip-study"
       aria-label="Study Tools"
       onCancel={(e) => {
+        // React propagates cancel from nested review dialogs to this handler.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         dismiss();
       }}
@@ -253,7 +309,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
           {running && (
             <div className="st-line">
               <span role="status">Generating · {progress} characters received</span>
-              <button onClick={pip.stop}>Stop generation</button>
+              <button onClick={stopLesson}>Stop generation</button>
             </div>
           )}
           {notice && <p role="status">{notice}</p>}
@@ -461,7 +517,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   setPreview(false);
                   evidence.change(next);
                 }} />
-                {result.pins.length === 1 && <RateTutor
+                {result.pins.length === 1 && <RateTutor assistance={pip.rateAssistance}
                   key={JSON.stringify([pip.learningScope, pip.active.id, pip.active.temporary,
                     policy.study, policy.notes, policy.files, result.pins[0].ref])}
                   source={result.pins[0]} profile={pip.learningScope}

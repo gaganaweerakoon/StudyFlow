@@ -1,11 +1,14 @@
 import { CatchUp } from '../scheduling/CatchUp';
 import { useState } from 'react';
+import { useAssistant } from '../AssistantContext';
 import { useApp } from '../../context/AppContext';
 import { localDay, formatHourLabel } from '../../domain/dateTime';
 import { plan, free, weaknesses } from './planning';
 import { download, table } from './download';
 export default function Review() {
   const app = useApp();
+  const { active, learningPolicy } = useAssistant();
+  const canSave = learningPolicy.study && !active.temporary;
   const subjects = app.subjects.filter((s) => !s.archived);
   const [subject, setSubject] = useState(subjects[0]?.id || '');
   const [hour, setHour] = useState(17),
@@ -14,7 +17,8 @@ export default function Review() {
   const [message, setMessage] = useState('');
   const [epoch] = useState(app.getTaskWorkspaceEpoch);
   const [revealed, reveal] = useState('');
-  const quizzes = app.quizzes.filter((q) => q.subjectId === subject);
+  const quizzes =
+    learningPolicy.history && !active.temporary ? app.quizzes.filter((q) => q.subjectId === subject) : [];
   const weak = weaknesses(quizzes);
   const decks = app.decks.filter((d) => d.subjectId === subject);
   const due = app.flashcards.filter(
@@ -32,12 +36,13 @@ export default function Review() {
     ]),
   ].slice(0, 5);
   const valid = () =>
-    epoch !== undefined && app.getTaskWorkspaceEpoch() === epoch && subjects.some((s) => s.id === subject);
+    canSave && epoch !== undefined && app.getTaskWorkspaceEpoch() === epoch && subjects.some((s) => s.id === subject);
   const scores = quizzes.flatMap((q) => (q.attempts ?? []).map((a) => [q.title, a.at, String(a.score)]));
   if (!subjects.length) return <p>Create a subject in StudyFlow to start a review plan.</p>;
   return (
     <div className="st-stack">
       <CatchUp />
+      {active.temporary && <p>Temporary chat · review and preview only. Nothing is saved.</p>}
       <label>
         Subject
         <select
@@ -66,7 +71,7 @@ export default function Review() {
               {revealed === card.id ? (
                 <>
                   <p>{card.back}</p>
-                  <div className="st-line">
+                  {canSave && <div className="st-line">
                     {(['again', 'hard', 'good', 'easy'] as const).map((r) => (
                       <button
                         key={r}
@@ -83,7 +88,7 @@ export default function Review() {
                         {r}
                       </button>
                     ))}
-                  </div>
+                  </div>}
                 </>
               ) : (
                 <button onClick={() => reveal(card.id)}>Flip card</button>
@@ -93,7 +98,7 @@ export default function Review() {
             <p>Your due cards will appear here.</p>
           )}
         </section>
-        <section>
+        {learningPolicy.history && !active.temporary && <section>
           <h3>Practice · {scores.length} attempts</h3>
           {quizzes
             .filter((q) => q.lastScore != null)
@@ -122,7 +127,7 @@ export default function Review() {
               Results CSV
             </button>
           )}
-        </section>
+        </section>}
       </div>
       <section>
         <h3>Five-day plan</h3>
@@ -192,7 +197,7 @@ export default function Review() {
               </p>
             ))}
             <small>{preview.length} of 5 days selected. Busy days are skipped.</small>
-            <button
+            {canSave && <button
               disabled={!preview.length}
               onClick={() => {
                 if (!valid() || preview.some((r) => !free(r, app.readPlanCalendarOccupancy, new Date()))) {
@@ -206,7 +211,7 @@ export default function Review() {
               }}
             >
               Add selected blocks
-            </button>
+            </button>}
           </>
         )}
       </section>
