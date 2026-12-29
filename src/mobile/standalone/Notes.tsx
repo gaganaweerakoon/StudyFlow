@@ -8,6 +8,7 @@ import math from 'remark-math';
 import katex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { allowed, MAX_ATTACHMENT_BYTES } from './storage';
+import { removeAttachment } from './files';
 import { id, put, type Note, type Stroke, type Asset } from './model';
 import { usePhone, List, SubjectName, SubjectSelect, Search } from './shared';
 import type { PdfDocument } from '../../notes/pdf';
@@ -500,7 +501,7 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
             visible={visible}
             key={a.id}
             a={a}
-            edit={(v) => patch({ assets: v ? put(n.assets, v) : n.assets.filter((x) => x !== a) })}
+            edit={(v) => patch(v ? { assets: put(n.assets, v) } : removeAttachment(n, a))}
           />
         ))}
         <button
