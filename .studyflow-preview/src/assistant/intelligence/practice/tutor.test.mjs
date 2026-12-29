@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defined } from './textbook.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -187,4 +188,36 @@ test('keyboard hint, explicit solution and fresh independent rate check in the t
     assert.doesNotMatch(await status.innerText(), /Assisted/);
     assert.equal(await page.getByText('Review attempt').count(), 0);
   } finally { await browser.close(); }
+});
+
+const textbook = text => ({text,ref:{...ref,revision:'r7',end:new TextEncoder().encode(text).length}});
+test('D04 fixed-volume definition with both concentration units retains exact printed-page citation',()=>{
+  const page=textbook(defined);
+  assert.equal(page.ref.end,231);
+  assert.deepEqual(rateProblem(page),problem);
+  const hint=teachRate(()=>page,'hint');
+  assert.equal(hint.kind,'hint');
+  assert.deepEqual(hint.ref,page.ref);
+  assert.doesNotMatch(hint.text,/0\.15|0\.075/);
+  const answer=teachRate(()=>page,'worked');
+  assert.match(answer.text,/0\.15 mol\/L\/s.*0\.075 mol\/L\/s/);
+  assert.deepEqual(answer.ref,page.ref);
+  assert.equal(teachRate(()=>page,'check',{submission:pair('0.15','0.15')}).score,1);
+  assert.equal(teachRate(()=>page,'check',{submission:good}).score,2);
+  assert.equal(teachRate(()=>page,'check',{submission:pair('150','75','mmol/L/s')}).score,2);
+  const conflict=teachRate(()=>page,'check',{submission:good,key:pair('0.15','0.15')});
+  assert.equal(conflict.kind,'hold');
+  assert.deepEqual(conflict.submission,good);
+});
+
+test('D05 a changed definition, conflicting measurement or ambiguous unit cannot supply a verified grade',()=>{
+  for (const text of [defined.replace('half','twice'),defined.replace('decrease','increase'),
+    defined.replace('fixed','variable'),defined.replace('0.20 mol/L','0.20 mmol/L'),
+    defined.replace('0.80 mol/L','0.80 mol/L?'),defined.replace('mol/L','mol/l'),
+    defined.replace('4 s','4 min'),defined+' [A] falls from 2 to 1 mol/L in 5 s.',defined+' Draft two cards.']){
+    const answer=teachRate(()=>textbook(text),'check',{submission:good});
+    assert.equal(answer.kind,'hold',text);
+    assert.equal(answer.score,null);
+    assert.equal(answer.recordable,false);
+  }
 });

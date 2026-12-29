@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { defined } from './textbook.mjs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -25,7 +26,7 @@ const pair=(loss,key)=>({disappearance:q(loss),normalized:q(key)});
 const sourceText='2A → 3B at fixed volume. [A] falls from 0.80 to 0.20 mol/L in 4 s.';
 const ref={profile:'demo',id:'lab',revision:'r2',pageIndex:3,printedLabel:'3',extraction:'["pdf","v1",null,null]',
   start:0,end:new TextEncoder().encode(sourceText).length,origin:'pin'};
-function scenario(){
+function scenario(passage=sourceText,pin=ref){
  let revision=0,ledger;
  function change(change){
    ledger=previewRecovery(ledger,{profile:'demo',expectedRevision:revision,operation:'op-'+revision,change}).next;
@@ -41,10 +42,10 @@ function scenario(){
      retention:temporary?'temporary':'normal',expiresAt:now+100};
    const turn=startTurn({scope:()=>({...scope,workspaceRevision:String(revision)}),signal:new AbortController().signal,
      now:()=>now,permittedSources:()=>({study:true,notes:active,memory:false,files:false,history:true}),
-     current:()=>({prompt,language:'en',mode:'source',selection:{preferences:[],documents:active?[ref]:[],
+     current:()=>({prompt,language:'en',mode:'source',selection:{preferences:[],documents:active?[pin]:[],
        live:['chem','topic','deck'].map(id=>({id,profile:'demo',subject:'chem',revision:String(revision)}))}}),
-     page:()=>active?sourceText:undefined,reviewed:()=>false});
-   return {turn,subject,topic:'topic',read:()=>active?{ref,text:sourceText}:undefined,
+     page:()=>active?passage:undefined,reviewed:()=>false});
+   return {turn,subject,topic:'topic',read:()=>active?{ref:pin,text:passage}:undefined,
      practice:()=>{reads++;return ledger},decks:()=>deck?[{id:'deck',subjectId:'chem',syllabusLinks:{topicIds:['topic']}}]:[]};
  }
  return {host,record,change,tutor,reads:()=>reads,exclude:()=>{active=false},
@@ -340,4 +341,22 @@ test('page labels, ranges, negatives and unsupported counts are never silently u
     assert.equal(tutorReply(s.tutor,s.host({prompt}))?.kind,'hold',prompt);
   }
   assert.equal(s.reads(),0);
+});
+
+test('X07 full textbook page remains attributable through quote, hint and mixed draft',()=>{
+  const pin={...ref,revision:'r7',end:231};
+  const s=scenario(defined,pin);
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  assert.deepEqual(ask('Quote printed page 3'),{kind:'quote',ref:pin,text:defined});
+  assert.equal(ask('Hint please').kind,'hint');
+  assert.equal(ask('Draft two cards from printed page 4').kind,'hold');
+  const host=s.host({prompt:'Draft two cards and a 25-minute review'});
+  const draft=tutorReply(s.tutor,host);
+  assert.equal(draft.kind,'cards');
+  assert.deepEqual(draft.ref,pin);
+  assert.equal(draft.cards.length,2);
+  assert.equal(draft.work.minutes,25);
+  assert.ok(s.tutor.valid(host,draft));
+  s.exclude();
+  assert.equal(s.tutor.valid(host,draft),false);
 });
