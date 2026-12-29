@@ -61,6 +61,12 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     pip.learningScope, pip.active.id, !!pip.active.temporary, replyId ?? null,
     result.pins.map(({ ref, text }) => [ref, text.slice(0, 3000)]),
   ]);
+  // A reload creates a new blank chat and drops transient file handles.
+  // Only explicitly opted-in, standalone steps can resume there. Never
+  // reconstruct the file, a quote, a chat reference or permission to send.
+  const standalone = !replyId && !pip.active.messages?.length && policy.files && !history &&
+    result.pins.every(page=>page.key.id.startsWith('local-') && !app.notes.some(n=>n.id===page.key.id));
+  const resumeScope = canonicalJsonSha256([pip.learningScope,policy,'standalone-steps-v1']);
   const previousBinding = useRef(binding);
   const pending = useRef<LessonRequest | undefined>(undefined);
   const [lesson, setLesson] = useState<Lesson>();
@@ -75,7 +81,8 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
     if (!remember || !policy.history) return;
     try {
       const parsed = JSON.parse(sessionStorage.getItem(recoveryKey) ?? 'null');
-      if (typeof parsed?.title !== 'string' || parsed.binding !== binding) return;
+      const reload = standalone && !result.pins.length && parsed?.resumeScope===resumeScope;
+      if (typeof parsed?.title !== 'string' || (parsed.binding !== binding && !reload)) return;
       // Only plain step data is restored. Never restore provider instructions or grant write authority.
       const steps = readSteps(parsed, []);
       if (steps.length >= 2) return { title: parsed.title.slice(0, 180), steps };
@@ -234,7 +241,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
             if (steps.length >= 2 && steps.length > completed) {
               const save = { title, steps: steps.map(({ quote, source, ...step }) => step) };
               try {
-                const encoded = JSON.stringify({ ...save, binding });
+                const encoded = JSON.stringify({ ...save, binding, resumeScope: standalone ? resumeScope : undefined });
                 sessionStorage.setItem(recoveryKey, encoded);
                 request.checkpoint = encoded;
                 setCached({ title, steps: readSteps(save, []) });

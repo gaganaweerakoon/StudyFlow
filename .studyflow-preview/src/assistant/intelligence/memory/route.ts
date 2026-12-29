@@ -127,7 +127,8 @@ export function localSession() {
     if (action.kind==='unsupported' && /^(?:please )?(?:move|reschedule).*\btask\b|^(?:please )?(?:add|create|make) (?:a |one )?flashcard\b|^(?:save|create|add) (?:a )?note.*["“]|^schedule .*minute .*block/iu.test(prompt))
       return {text:action.message};
 
-    const plan = readPlanner(turn,()=>calendar && Math.ceil(Date.parse(calendar.now)/60000)===Math.ceil(Date.now()/60000) ? calendar : undefined);
+    const plan = readPlanner(turn,()=>calendar && Math.ceil(Date.parse(calendar.now)/60000)===Math.ceil(Date.now()/60000) ? calendar : undefined,
+      (kind,id)=>kind==='subject' ? app.subjects.find(s=>!s.archived && s.id===id)?.name : app.tasks.find(t=>t.id===id)?.title);
     if (plan.kind!=='unhandled') return {planner:true,check:turn.check,
       text:plan.kind==='denied' ? 'Check study access and reopen Catch up in a regular chat.' : plan.message};
 
