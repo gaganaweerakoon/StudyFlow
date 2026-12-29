@@ -40,14 +40,19 @@ async function test() {
       await tap('My day');
       await p.locator('main[data-page=Chat]:visible').waitFor();
       await nav('Pip').click();
-      await button('Study tools').waitFor();
+      await button(/^Study tools 0 cards due$/).waitFor();
       await nav('Home').click();
+      await nav('Tasks').click();
     }
     await tap('Add task');
     await input('Task name').fill('Cellular respiration ' + 'Biochemistry'.repeat(9));
-    await input(/^Repeat/).selectOption('1');
+    if (v8) {
+      await input(/^Repeat/).click();
+      await p.getByRole('option', { name: 'Daily' }).click();
+    } else await input(/^Repeat/).selectOption('1');
     await input('Total occurrences').fill('52');
     await tap('Save task');
+    if (v8) await nav('Home').click();
     let total = 0;
     const check = async (name) => {
       if (name === 'Notes') await button('New note').waitFor();
@@ -94,19 +99,27 @@ async function test() {
     };
     for (var theme of ['light', 'dark']) {
       if (theme === 'dark') {
-        if (v8) await menu('Settings'); else {
+        if (v8) {
+          await menu('Settings');
+          await tap('Appearance');
+          await tap('Dark');
+          await input(/^Text size/).click();
+          await p.getByRole('option', { name: '150%' }).click();
+          await p.locator('.phone[data-theme=dark][data-large=true]').waitFor();
+        } else {
           await nav('More').click();
           await tap(/^Settings/);
+          await input('Settings section').selectOption('1');
+          await input(/^Theme/).selectOption('dark');
+          await input(/Text size/).selectOption('1.5');
         }
-        await input('Settings section').selectOption('1');
-        await input(/^Theme/).selectOption('dark');
-        await input(/Text size/).selectOption('1.5');
         await nav(v8 ? 'Home' : 'Today').click();
       }
       await check('today');
       if (v8) await menu('Planner'); else await nav('Plan').click();
       await check('plan');
-      await tap('Month');
+      if (v8) await p.getByRole('tab', { name: 'Month' }).click();
+      else await tap('Month');
       await check('month');
       for (const [name, add] of [
         ['Tasks', 'Add task'],
@@ -115,6 +128,7 @@ async function test() {
         ['Exams', 'Add exam'],
       ]) {
         if (v8 && name === 'Tasks') await nav(name).click();
+        else if (v8) await menu(name);
         else await tap(name);
         await check(name);
         await tap(add);
@@ -124,7 +138,8 @@ async function test() {
       }
       await tap('Focus');
       await check('focus');
-      await tap(/^Focus history/);
+      if (v8) await menu('Focus history');
+      else await tap(/^Focus history/);
       await check('history');
       if (!v8) {
         await nav('Study').click();
@@ -156,7 +171,7 @@ async function test() {
         await menu('Study lab');
         await input('Study tool').waitFor();
         await check('lab');
-        await input('Study tool').selectOption('Whiteboard');
+        await input('Study tool').getByRole('tab', { name: 'Whiteboard' }).click();
         await check('whiteboard');
       }
       await nav('More').click();
@@ -168,7 +183,7 @@ async function test() {
         else await tap(new RegExp('^' + name));
         await check(name);
         if (name === 'Settings') {
-          await input('Settings section').selectOption('5');
+          if (!v8) await input('Settings section').selectOption('5');
           await tap('Updates & About');
           await check('about');
           await tap('Back');
@@ -176,7 +191,10 @@ async function test() {
         await tap('Back');
       }
     }
-    console.log(total, 'layouts', issues.size, 'issues', Array.from(issues).slice(0, 40));
+    console.log(total, 'layouts', issues.size, 'issues', {
+      small: Array.from(issues).filter(e => e.includes(' small ')).length,
+      overflow: Array.from(issues).filter(e => e.includes(' overflow ')).length,
+    }, Array.from(issues).slice(0, 40));
     assert.equal(issues.size, 0);
   } finally {
     await browser.close();

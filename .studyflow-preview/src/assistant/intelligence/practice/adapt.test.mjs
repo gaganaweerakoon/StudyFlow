@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { defined } from './textbook.mjs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -25,7 +26,7 @@ const pair=(loss,key)=>({disappearance:q(loss),normalized:q(key)});
 const sourceText='2A → 3B at fixed volume. [A] falls from 0.80 to 0.20 mol/L in 4 s.';
 const ref={profile:'demo',id:'lab',revision:'r2',pageIndex:3,printedLabel:'3',extraction:'["pdf","v1",null,null]',
   start:0,end:new TextEncoder().encode(sourceText).length,origin:'pin'};
-function scenario(){
+function scenario(passage=sourceText,pin=ref){
  let revision=0,ledger;
  function change(change){
    ledger=previewRecovery(ledger,{profile:'demo',expectedRevision:revision,operation:'op-'+revision,change}).next;
@@ -41,10 +42,10 @@ function scenario(){
      retention:temporary?'temporary':'normal',expiresAt:now+100};
    const turn=startTurn({scope:()=>({...scope,workspaceRevision:String(revision)}),signal:new AbortController().signal,
      now:()=>now,permittedSources:()=>({study:true,notes:active,memory:false,files:false,history:true}),
-     current:()=>({prompt,language:'en',mode:'source',selection:{preferences:[],documents:active?[ref]:[],
+     current:()=>({prompt,language:'en',mode:'source',selection:{preferences:[],documents:active?[pin]:[],
        live:['chem','topic','deck'].map(id=>({id,profile:'demo',subject:'chem',revision:String(revision)}))}}),
-     page:()=>active?sourceText:undefined,reviewed:()=>false});
-   return {turn,subject,topic:'topic',read:()=>active?{ref,text:sourceText}:undefined,
+     page:()=>active?passage:undefined,reviewed:()=>false});
+   return {turn,subject,topic:'topic',read:()=>active?{ref:pin,text:passage}:undefined,
      practice:()=>{reads++;return ledger},decks:()=>deck?[{id:'deck',subjectId:'chem',syllabusLinks:{topicIds:['topic']}}]:[]};
  }
  return {host,record,change,tutor,reads:()=>reads,exclude:()=>{active=false},
@@ -289,4 +290,112 @@ test('X07 two cards and 25 minutes remain inert until exact partial review throu
   assert.equal(disk.data.sessions.length,2);
   assert.equal(disk.data.sessions.find(s=>s.id===result.receipt.batch.items.find(row=>row.row==='review').itemId).durationHours,25/60);
   assert.deepEqual(disk.data.sessions.find(s=>s.id==='finished'),{id:'finished'});
+});
+
+test('cancelling a card request retires the pending draft without reading practice or losing assistance',()=>{
+  const s=scenario();
+  const host=s.host({prompt:'Draft 2 cards'});
+  const draft=tutorReply(s.tutor,host);
+  assert.ok(s.tutor.valid(host,draft));
+  tutorReply(s.tutor,s.host({prompt:'Hint please'}));
+  const reads=s.reads();
+  for(const prompt of ['Cancel the 2 cards','Do not make two cards','Please stop drafting 1 flashcard']){
+    const out=tutorReply(s.tutor,s.host({prompt}));
+    assert.equal(out.kind,'hold',prompt);
+    assert.equal(out.cards,undefined);
+  }
+  assert.equal(s.reads(),reads);
+  assert.equal(s.tutor.valid(host,draft),false);
+  assert.equal(tutorReply(s.tutor,{...s.host({prompt:'Check both rates'}),submission:pair('0.15','0.075')}).assisted,true);
+});
+
+for(const prompt of ['Quote the 2 cards on this page','Please quote the selected page on mol/L/s',
+  'Source only: show the worked example','Quote the hint and challenge the key']){
+  test('only the current passage is returned for '+prompt,()=>{
+    const s=scenario();
+    const out=tutorReply(s.tutor,{...s.host({prompt}),submission:pair('0.15','0.075')});
+    assert.deepEqual(out,{kind:'quote',ref,text:sourceText});
+    assert.equal(s.reads(),0);
+    s.exclude();
+    assert.equal(tutorReply(s.tutor,s.host({prompt})).kind,'hold');
+  });
+}
+
+test('compound practice duration is kept in full',()=>{
+  const s=scenario();
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  assert.equal(ask('Practice for 1 hour 10 minutes').work.minutes,70);
+  assert.equal(ask('Draft 1 card and a 2-minute review').cards.length,1);
+  assert.equal(ask('Draft 2 cards and practice for 1 hour and 10 minutes').work.minutes,70);
+  assert.equal(ask('Draft two cards from the selected page').cards.length,2);
+  assert.equal(ask('cards dekak hadanna').cards.length,2);
+  assert.equal(ask('කාඩ්පත් දෙකක් හදන්න').cards.length,2);
+});
+
+test('page labels, ranges, negatives and unsupported counts are never silently used as draft quantities',()=>{
+  const s=scenario();
+  for(const prompt of ['Draft cards from page 2','Draft cards and schedule 2 minutes','Draft 1 or 2 cards',
+    'Make 1–2 cards','Draft 3 cards on page 1','Draft 1.2 cards','Make -2 cards','Practice for 1.5 hours 10 minutes',
+    'Practice for 10 to 20 minutes','Practice for -5 minutes','Practice for 1 hour or 10 minutes',
+    'Practice for 2 hours 10 minutes','Draft two cards and a 5.5-minute review']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt}))?.kind,'hold',prompt);
+  }
+  assert.equal(s.reads(),0);
+});
+
+test('X07 full textbook page remains attributable through quote, hint and mixed draft',()=>{
+  const pin={...ref,revision:'r7',end:231};
+  const s=scenario(defined,pin);
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  assert.deepEqual(ask('Quote printed page 3'),{kind:'quote',ref:pin,text:defined});
+  assert.equal(ask('Hint please').kind,'hint');
+  assert.equal(ask('Draft two cards from printed page 4').kind,'hold');
+  const host=s.host({prompt:'Draft two cards and a 25-minute review'});
+  const draft=tutorReply(s.tutor,host);
+  assert.equal(draft.kind,'cards');
+  assert.deepEqual(draft.ref,pin);
+  assert.equal(draft.cards.length,2);
+  assert.equal(draft.work.minutes,25);
+  assert.ok(s.tutor.valid(host,draft));
+  s.exclude();
+  assert.equal(s.tutor.valid(host,draft),false);
+});
+
+test('chat and Study Tools share assistance only for this exact passage and exercise',()=>{
+  const s=scenario();
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  ask('Hint please');
+  const a=s.tutor.assistance;
+  assert.ok(a.wasAssisted(ref,false));
+  assert.equal(a.wasAssisted({...ref,revision:'r3'},false),false);
+  assert.equal(a.wasAssisted(ref,true),false);
+  a.markAssisted(ref,true);
+  const checked=tutorReply(s.tutor,{...s.host({prompt:'Check both rates'}),fresh:true,submission:pair('0.10','0.05')});
+  assert.equal(checked.assisted,true);
+  s.tutor.clear();
+  assert.equal(a.wasAssisted(ref,true),false);
+});
+
+test('read-only intent keeps quoted quantities out of drafts and grading',()=>{
+  const s=scenario();
+  for(const prompt of ['Show the 2 cards on this page', 'Read the selected page on mol/L/s',
+    'What does printed page 3 say about reaction rate in mmol/L/s?']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt})).kind,'quote',prompt);
+  }
+  for(const prompt of ['Check my deadlines','Check my next appointment','Review my homework']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt})),undefined,prompt);
+  }
+  assert.equal(s.reads(),0);
+});
+
+test('quote validation detects a reused reader object changed in place',()=>{
+  const s=scenario(), host=s.host({prompt:'Quote the selected page'});
+  const page=host.read();
+  let reads=0;
+  const result=tutorReply(s.tutor,{...host,read:()=>{
+    if(++reads===2) page.text=page.text.replace('0.80','0.90');
+    return page;
+  }});
+  assert.equal(result.kind,'hold');
+  assert.doesNotMatch(result.text,/0\.90/);
 });

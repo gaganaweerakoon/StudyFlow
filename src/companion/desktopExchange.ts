@@ -210,6 +210,10 @@ async function exchangeFocus(host:()=>Host, phone:FocusMessage):Promise<FocusMes
   if(timer.discardedRun)closed.add(timer.discardedRun);
   if(phone.active && (timer.completedRunIds?.includes(phone.active.id) || timer.creditedFocusRuns?.includes(phone.active.id) ||
      current.snapshot.focusHistory.some(row=>row.id===phone.active?.id)))closed.add(phone.active.id);
+  // Reconnecting two independent offline sessions must not discard either.
+  // Continue exchanging records, but leave both clocks local until one ends.
+  if (pc && phone.active && pc.id !== phone.active.id &&
+      !closed.has(pc.id) && !closed.has(phone.active.id)) return;
   const active=chooseFocus(pc,phone.active,closed);
   if(active!==pc){
     current.applySharedFocus(active);

@@ -182,11 +182,12 @@ export function files(note: NoteItem): WireAsset[] {
     extras(note).phonePdfId ?? files.find((f) => f.file.startsWith('data:application/pdf;'))?.id;
   if (!note.pdf) return files.filter((f) => f.id !== previous);
   const id = previous ?? 'pdf-' + note.id;
+  const file = 'data:application/pdf;base64,' + note.pdf.data;
   const pdf = {
     id,
     name: note.pdf.name,
-    file: 'data:application/pdf;base64,' + note.pdf.data,
-    ink: files.find((f) => f.id === id)?.ink ?? [],
+    file,
+    ink: files.find((f) => f.id === id && f.file === file)?.ink ?? [],
   };
   return files.some((f) => f.id === id) ? files.map((f) => (f.id === id ? pdf : f)) : [...files, pdf];
 }
@@ -604,14 +605,17 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
     const assets: WireAsset[] = wire.notes.find((v: NoteItem) => v.id === n.id).assets;
     const pdf = assets.find((a) => a.file.startsWith('data:application/pdf;'));
     const data = pdf?.file.split(',')[1];
+    const previous = p && files(p).find(a => a.file.startsWith('data:application/pdf;'));
+    const samePdf = !!pdf && previous?.id === pdf.id && previous.file === pdf.file;
+    const { pdfMarks, ...meta } = metadata('note', n);
     return {
       pinned: false,
       tags: [],
       linkedResources: [],
       attachments: [],
-      pdfHighlights: [],
       ...p,
-      ...metadata('note', n),
+      pdfHighlights: samePdf ? p?.pdfHighlights ?? [] : [],
+      ...meta,
       id: n.id,
       title: n.title,
       content: n.body,
@@ -625,10 +629,10 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
       pdf:
         pdf && data
           ? {
-              ...(data === p?.pdf?.data ? p.pdf : {}),
+              ...(samePdf ? p?.pdf : {}),
               name: pdf.name,
               data,
-              marks: metadata('note', n).pdfMarks ?? (data === p?.pdf?.data ? p.pdf.marks : []),
+              marks: pdfMarks ?? (samePdf ? p?.pdf?.marks ?? [] : []),
             }
           : undefined,
     };

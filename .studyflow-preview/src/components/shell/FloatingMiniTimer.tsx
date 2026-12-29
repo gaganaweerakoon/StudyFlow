@@ -300,9 +300,9 @@ export const FloatingMiniTimer: React.FC = () => {
 
       <div className="h-0.5 w-full" style={{ backgroundColor: 'var(--bg-surface-subtle)' }}>
         <div
-          className="h-full transition-all duration-300"
+          className="sf-progress h-full origin-left"
           style={{
-            width: `${progressPct}%`,
+            transform: `scaleX(${progressPct / 100})`,
             backgroundColor: isBreak ? '#10B981' : 'var(--accent)',
           }}
         />

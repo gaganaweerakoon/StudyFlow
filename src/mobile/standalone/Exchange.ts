@@ -8,7 +8,7 @@ import {encodePhone} from './projection';
 import type {Data} from './model';
 import type {workspace} from './storage';
 import {Client,type Plan,type Choice} from './client';
-import {deletions,hasSyncHistory} from './journal';
+import {snapshotChanges,hasSyncHistory} from './journal';
 
 type Store=Awaited<ReturnType<typeof workspace>>;
 type Decision={plan:Plan;choices:Record<string,Choice>};
@@ -214,7 +214,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
           const local=await encodePhone(source.data);
           const raw=client.supportsFiles?await uploadFiles(local,reply.assets??[]):local;
           check();
-          reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,deleted:deletions(state)});
+          reply=await client.send(state.rev,state.baseline??null,{action:'snapshot',raw,...snapshotChanges(state)});
           check();
           if(reply.action==='live'&&state.baseline&&reply.baseline===state.baseline){
             await confirmMatchingSnapshot(store,state.rev,state.baseline,check);

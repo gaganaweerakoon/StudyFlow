@@ -51,3 +51,10 @@ test('A05 and X02 prior replies derived from a private source cannot be recalled
   assert.deepEqual(api.recent(rows),[rows[0]]);
   assert.deepEqual(api.recent(JSON.parse(JSON.stringify(rows))),[rows[0]]);
 });
+
+test('X02 explicit page review never falls back to the whole note after unpinning',()=>{
+  const ws={...app,notes:[{...app.notes[0],pdf:{pages:[{text:'KEEP'},{text:'DROP'}]}}]};
+  assert.doesNotMatch(api.notesForTurn(ws,'n',undefined,[{title:'page 1',text:'KEEP'}]),/SYN_PAGE|DROP/);
+  assert.match(api.notesForTurn(ws,'n',undefined,[{title:'page 1',text:'KEEP'}]),/KEEP/);
+  assert.equal(api.notesForTurn(ws,'n',[{title:'Note',text:'DROP'}],[]),'');
+});

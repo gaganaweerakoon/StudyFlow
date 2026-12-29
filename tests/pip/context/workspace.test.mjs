@@ -1,0 +1,123 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mountPip,send,waitForPip} from './mount.mjs';
+import {defined} from '../../../.studyflow-preview/src/assistant/intelligence/practice/textbook.mjs';
+
+const seed={
+  subjects:[{id:'chem',name:'Chemistry',code:'CHEM',chapters:[{id:'ch',title:'Rates',topics:[{id:'topic',title:'Rates'}]}],units:[],color:'#050505'},
+    {id:'phys',name:'Physics',code:'PHYS',chapters:[],units:[],color:'#363636'}],
+  tasks:['chem','phys'].map((subjectId,i)=>({subjectId,id:'t'+i,title:'Revision',dueDate:'2027-01-0'+(i+1),priority:'medium',status:'todo',subtasks:[],estimatedMinutes:20})),
+  notes:[{id:'lab',title:'Rates textbook',subjectId:'chem',tags:[],updatedAt:'r7',content:'',
+    pdf:{pages:[{text:'EXCLUDED'},{text:''},{text:'Introduction'},{text:defined,printedLabel:'3'}]}}],
+  preferences:{name:'Synthetic',pipMemoryEnabled:true,pipPrivacy:{confirmBeforeSend:true}},
+  decks:[{id:'deck',title:'Chem cards',subjectId:'chem',syllabusLinks:{topicIds:['topic']}}],
+  sessions:[],goals:[],flashcards:[],exams:[],quizzes:[],
+  focusHistory:[{id:'existing',subjectId:'chem',taskTitle:'Earlier practice',completedAt:'2026-10-03T12:00:00Z',durationMinutes:60}],
+};
+
+test('A01–05 / X03 composer to cited practice, partial review, restart, verified undo',{
+  skip:!process.env.PIP_DRIVER||!process.env.PIP_CHROMIUM,
+},async()=>{
+  const {chromium}=await import(process.env.PIP_DRIVER+'/index.mjs');
+  const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM});
+  const page=await browser.newPage({timezoneId:'Asia/Colombo',viewport:{width:900,height:850}});
+  const errors=[];
+  page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,600));});
+  page.on('pageerror',e=>{errors.push(e.message); console.error(e.stack);});
+  page.setDefaultTimeout(9000);
+  const panel=page.locator('dialog.pip-workspace[open]');
+  const batch=page.locator('dialog.pip-review[open]:not(.pip-workspace)');
+  const btn=(el,name)=>el.getByRole('button',{name,exact:true});
+  const done=()=>btn(panel,'Done').click();
+  const open=()=>btn(page,'Context').first().click();
+  const clickText=async s=>panel.getByText(s,{exact:true}).first().click();
+  const answer=async re=>panel.locator('.pip-local-answer').filter({hasText:re}).waitFor();
+  const apply=async()=>{
+    await btn(batch,'Apply selected').click();
+    await answer(/Verified from saved records/);
+    await done();
+  };
+  const select=async()=>panel.getByLabel('Current subject').selectOption('chem');
+  try {
+    await mountPip(page,seed,{extraImports:"import {WorkspaceContext} from './assistant/intelligence/memory/WorkspaceContext';",extraUi:'<WorkspaceContext/>'});
+    await send(page,'When is Revision due?');
+    await answer(/Chemistry.*2027-01-01/);
+    await answer(/Physics.*2027-01-02/);
+    await done();
+    await send(page,'Physics');
+    await answer(/2027-01-02/);
+    await done();
+    await send(page,'When is it due?');
+    await answer(/2027-01-02/);
+    await done();
+    await open();
+    await select();
+    await clickText('Subject preferences and resume points');
+    await panel.getByLabel('Saved language').selectOption('si');
+    await btn(panel,'Review language').click();
+    await btn(batch,'Cancel').click();
+    assert.equal(await page.evaluate(()=>window.app.preferences.pipScopedMemory),undefined);
+    await open();
+    await clickText('Subject preferences and resume points');
+    await panel.getByLabel('Saved language').selectOption('si');
+    await btn(panel,'Review language').click();
+    await apply();
+    await open();
+    await panel.getByLabel('Card destination').selectOption('topic');
+    await clickText('Review and pin pages');
+    await panel.getByLabel('Open a source').selectOption('lab');
+    await panel.getByRole('checkbox',{name:/printed 3/}).check();
+    await done();
+    await send(page,'Quote the 2 cards on this page');
+    await answer(/printed 3.*231/);
+    assert.match(await panel.locator('.pip-local-answer').innerText(),/normalized reaction rate/);
+    await done();
+    await send(page,'Give me a hint');
+    await answer(/coefficient/);
+    await done();
+    await send(page,'Show the worked solution');
+    await answer(/0\.075/);
+    await done();
+    await open();
+    await clickText('Available review window');
+    const date=new Date(Date.now()+172800000).toISOString().slice(0,10);
+    await panel.getByLabel('Review date').fill(date);
+    await panel.getByLabel('Available from').fill('09:00');
+    await panel.getByLabel('Available until').fill('11:00');
+    await btn(panel,'Use this window').click();
+    await done();
+    await send(page,'Draft two cards and a 25-minute practice review');
+    await batch.getByRole('checkbox').first().uncheck();
+    assert.equal(await batch.getByRole('checkbox').count(),3);
+    await apply();
+    const snapshot=()=>page.evaluate(()=>({
+      cards:app.flashcards.length,blocks:app.savedSessions.length,focus:app.focusHistory,
+      receipts:Object.keys(disk.workspace.data.pipWriteReceipts??{}).length,
+      items:Object.values(disk.workspace.data.pipWriteReceipts??{}).map(r=>r.batch.items.length).sort(),
+      requests:requests.length,
+    }));
+    const saved=await snapshot();
+    assert.deepEqual([saved.cards,saved.blocks,saved.receipts,saved.requests],[1,1,2,0]);
+    assert.deepEqual(saved.items,[1,2]);
+    assert.equal(saved.focus[0].durationMinutes,60);
+    await page.evaluate(()=>window.host.flush());
+    await page.reload();
+    await waitForPip(page);
+    assert.deepEqual(await snapshot(),saved);
+    await open();
+    await select();
+    await clickText('Subject preferences and resume points');
+    await panel.getByText('Sinhala',{exact:true}).filter({visible:true}).first().waitFor();
+    await btn(panel,'Check last save').click();
+    await answer(/Verified from saved records/);
+    await panel.getByRole('button',{name:/Review undo/}).click();
+    await apply();
+    const undone=await snapshot();
+    assert.deepEqual([undone.cards,undone.blocks,undone.receipts,undone.requests],[1,0,3,0]);
+    assert.deepEqual(undone.focus,saved.focus);
+    assert.deepEqual(errors,[]);
+  } catch(error) {
+    console.error(await page.evaluate(()=>[document.querySelector('dialog[open]')?.innerText,window.assistant?.notice,window.requests?.length]));
+    throw error;
+  } finally {await browser.close();}
+});

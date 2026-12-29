@@ -1,5 +1,5 @@
 import { Picker } from './Picker';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Monitor, Smartphone } from 'lucide-react';
 import reading from './pip-reading.svg';
 import logo from './welcome-mark.svg';
@@ -34,7 +34,7 @@ export function Welcome({ complete, initial }: {
     typeof window.StudyFlowLan?.request === 'function';
   const night = !['light', 'warm', 'mist'].includes(theme);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     intro.current?.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, [stage]);
@@ -42,12 +42,17 @@ export function Welcome({ complete, initial }: {
   useEffect(() => {
     function back() {
       if (saving.current) return true;
+      const picker = intro.current?.querySelector('.sf-options[role=listbox]');
+      if (picker) {
+        picker.dispatchEvent(new CustomEvent('picker-close'));
+        return true;
+      }
       if (stage === 'welcome') return false;
       setStage('welcome');
       return true;
     }
     function escape(event: KeyboardEvent) {
-      if (!event.defaultPrevented && event.key === 'Escape' && back()) event.preventDefault();
+      if (!event.defaultPrevented && !event.isComposing && event.key === 'Escape' && back()) event.preventDefault();
     }
     window.studyFlowBack = back;
     window.addEventListener('keydown', escape);

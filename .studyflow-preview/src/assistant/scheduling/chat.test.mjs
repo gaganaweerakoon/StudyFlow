@@ -108,3 +108,44 @@ test('No leakage from unselected reference rows or revoked reads', () => {
     'denied',
   );
 });
+
+test('Local planner replies use readable current names and avoid leaking internal IDs', () => {
+  const x = calendar();
+  x.work[0].id = 'task-987654';
+  x.work[1].requires = ['task-987654'];
+  const label = (kind, id) => {
+    if (kind === 'subject') return id === 'Chemistry' ? 'Lab science' : 'Mechanics';
+    return id === 'task-987654' ? 'Reaction\nrates' : undefined;
+  };
+  for (const prompt of ['Plan my backlog', 'Which recording expires soon?', 'When can I rejoin live classes?']) {
+    const answer = readPlanner(turn(prompt), () => x, label);
+    assert.equal(answer.kind, 'plan');
+    assert.match(answer.message, /Reaction rates/);
+    assert.doesNotMatch(answer.message, /987654|K2|P1|R1|Chemistry|Physics/);
+    if (prompt.includes('live')) assert.match(answer.message, /Lab science/);
+  }
+  const denied = turn('Plan my backlog', 'en', false);
+  assert.equal(readPlanner(denied, assert.fail, assert.fail).kind, 'denied');
+  const t = turn('Plan my backlog');
+  assert.equal(readPlanner(t, () => x, () => {
+    t.stop();
+    return 'No longer allowed';
+  }).kind, 'denied');
+});
+
+test('Projected replay IDs cannot be used for workspace lookups', () => {
+  const x = calendar();
+  x.work = [{ ...x.work[2], minutes: 30, release: '2027-01-04T10:00' }];
+  x.fixed = [
+    { id: 'missed', subject: 'Physics', kind: 'live', date: '2027-01-04', start: 540, end: 570,
+      replay: { id: 'unrelated-id', available: true, minutes: 30, release: '2027-01-04T10:30' } },
+    { id: 'next', subject: 'Physics', kind: 'live', date: '2027-01-06', start: 720, end: 750 },
+  ];
+  const answer = readPlanner(turn('When can I rejoin live classes?'), () => x, (kind, id) => {
+    assert.notEqual(id, 'unrelated-id');
+    return kind === 'task' ? 'Forces' : 'Mechanics';
+  });
+  assert.equal(answer.kind, 'plan');
+  assert.match(answer.message, /Replay 1 · Mechanics/);
+  assert.doesNotMatch(answer.message, /unrelated-id/);
+});
