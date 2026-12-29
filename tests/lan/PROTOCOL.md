@@ -27,11 +27,13 @@ A client supporting assets-v1 adds the capability to hello. A supporting PC echo
 - A restored PC may lose a receipt after the phone saved the transaction. On a verified hello requesting a snapshot with a different baseline, the phone keeps its data and pending operations, clears the unusable receipt and starts again without a shared ancestor. Old tombstones have no authority in that comparison.
 - Authenticated, contiguous native file chunks can span several heartbeat intervals. Retries, invalid offsets, pings, replacement generations and a gap of three seconds cannot renew a lost session. Native progress is provisional until the complete upload passes sequence and replay checks.
 
-## Shared focus on v2.2.1
+## Shared focus
 
 After the first import is acknowledged, Android includes an optional `focus` field on authenticated hello and poll requests. Windows compares the peer, session, sequence and shared baseline before accepting it. Only live, pending and snapshot responses carry timer state. Older peers can omit it. Existing transfer records can still be claimed.
 
-A running clock is a session ID, start time, accumulated active milliseconds and the wall-clock time of the latest control. Each device counts locally between messages. Pauses stop accumulation. Newer versions win, followed by the later control timestamp, then Windows on a tie. If two independent clocks start offline, the later start wins while both remain active. Keep automatic date and time enabled on both devices.
+A running clock is a session ID, start time, accumulated active milliseconds and the wall-clock time of the latest control. Each device counts locally between messages. Pauses stop accumulation. For the same run, newer versions win, followed by the later control timestamp, then Windows on a tie. Keep automatic date and time enabled on both devices.
+
+If the devices reconnect with different active run IDs, Windows omits the focus response while both runs remain open. Each clock stays local and ordinary records can still synchronize. When one run ends, the remaining run can be shared again. Android ignores a different incoming active ID unless the response also closes its current ID. Older Windows builds can still replace their own earlier start with the later phone run. Upgrade both devices before testing independent timers.
 
 A completion closes that ID even if the other copy is running. Windows saves a newly imported session and its 60 XP together. Two original completions of the same ID and start time converge on one Windows record. A retry cannot credit an existing record. Edits to previously synchronized history and overlapping entries with different IDs keep their existing conflict checks. No timer handoff or rating is required for an established pair.
 
