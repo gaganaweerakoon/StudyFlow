@@ -432,9 +432,9 @@ test(
             );
             b.onLoad({ filter: /.*/, namespace: 'synthetic' }, () => ({
               contents: `
-      export const useAssistant=()=>({active:{id:'study',temporary:false,messages:[]},
+      export const useAssistant=()=>({active:{id:'study',temporary:!!window.temporary,messages:[]},
         configured:[],usage:[],settings:{},evidence:{reviewPassages:()=>({pins:[]})},learningScope:'desktop.synthetic',
-        learningPolicy:{study:true,history:true,notes:false,memory:false,files:false}})
+        learningPolicy:{study:true,history:!window.temporary,notes:false,memory:false,files:false}})
     `,
             }));
           },
@@ -489,6 +489,38 @@ test(
       assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
       await page.keyboard.press('Escape');
       await tools.waitFor({ state: 'hidden' });
+
+      await page.evaluate(() => {
+        window.temporary = true;
+        const key = 'studyflow.pip.learning.v1.desktop.synthetic';
+        localStorage.setItem(key, JSON.stringify({ goal: 'PRIVATE GOAL' }));
+        sessionStorage.setItem(key + '.session', JSON.stringify({
+          title: 'PRIVATE LESSON', steps: ['A', 'B'].map(term => ({ term, definition: 'definition' })),
+        }));
+        window.disk.data.quizzes = [{ id: 'quiz', subjectId: 'chem', title: 'PRIVATE ATTEMPT', lastScore: 99 }];
+        window.disk.data.decks = [{ id: 'deck', subjectId: 'chem', title: 'Chemistry' }];
+        window.disk.data.flashcards = [{ id: 'card', deckId: 'deck', front: 'Ion', back: 'Charge', dueToday: true }];
+        window.mount();
+      });
+      await button('Review & plan').click();
+      assert.equal(await page.getByText('Catch up across subjects').count(), 0);
+      await button('Flip card').click();
+      await button('Preview schedule').click();
+      await page.getByText('5 of 5 days selected', { exact: false }).waitFor();
+      const blocked = [await button('good').count(), await button('Add selected blocks').count()];
+      const historyExposed = await tools.getByText(/PRIVATE ATTEMPT/).count();
+      await button('Learn').click();
+      assert.equal(await tools.getByText(/PRIVATE LESSON/).count(), 0);
+      assert.equal(await page.getByLabel('Learning goal').inputValue(), '');
+      assert.equal(await button('Remember preferences').count(), 0);
+      await page.getByLabel('Study material', { exact: true }).fill('Cation: Positive ion\nAnion: Negative ion');
+      await button('Build offline lesson').click();
+      await button('Start exam').click();
+      await button('Grade exam').click();
+      blocked.push(await button('Save study pack').count(), historyExposed);
+      assert.deepEqual(blocked, [0, 0, 0, 0]);
+      assert.equal(await page.evaluate(() => window.disk.data.quizzes[0].lastScore), 99);
+      assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
     } finally {
       await browser.close();
     }

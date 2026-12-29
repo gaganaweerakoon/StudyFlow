@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAssistant } from '../AssistantContext';
 import { useApp } from '../../context/AppContext';
 import type { PracticeAttempt, QuizQuestion } from '../../types/studyflow';
 import { grade, markdown, questions, type Lesson, type Preferences } from './lesson';
@@ -100,7 +101,9 @@ function Diagram({ lesson, index, select }: { lesson: Lesson; index: number; sel
 }
 export default function LessonView({ lesson, style }: { lesson: Lesson; style: Preferences['style'] }) {
   const app = useApp();
-  const subjects = app.subjects.filter((s) => !s.archived);
+  const { active, learningPolicy } = useAssistant();
+  const canSave = learningPolicy.study && !active.temporary;
+  const subjects = canSave ? app.subjects.filter((s) => !s.archived) : [];
   const [epoch] = useState(app.getTaskWorkspaceEpoch);
   const [subject, setSubject] = useState(subjects[0]?.id ?? '');
   const [saved, setSaved] = useState('');
@@ -115,13 +118,13 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
   const [end, setEnd] = useState(0),
     [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
-  const [items, setItems] = useState({ Notes: true, Flashcards: true, Exam: true });
+  const [items, setItems] = useState({ Notes: learningPolicy.notes, Flashcards: true, Exam: true });
   const finished = useRef(false);
   const step = lesson.steps[index];
   const result = attempts.at(-1);
   const missed = result?.review?.questions.filter((q) => !result.review!.marks[q.id].correct) ?? [];
   const valid = () =>
-    epoch !== undefined && epoch === app.getTaskWorkspaceEpoch() && subjects.some((s) => s.id === subject);
+    canSave && epoch !== undefined && epoch === app.getTaskWorkspaceEpoch() && subjects.some((s) => s.id === subject);
   function start(qs: QuizQuestion[]) {
     finished.current = false;
     setRound(qs);
@@ -149,7 +152,7 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
     };
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
-  }, [end, answers, app]);
+  }, [end, answers, app, canSave]);
   function select(i: number) {
     setIndex(i);
     setHint(0);
@@ -158,7 +161,7 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
   const { title, steps } = lesson;
   const cards = steps.map((s) => ({ front: s.term, back: s.definition, hint: s.hint }));
   function save() {
-    if (!valid() || saved) {
+    if (!valid() || saved || (items.Notes && !learningPolicy.notes)) {
       setError('Check the subject and workspace before saving.');
       return;
     }
@@ -327,7 +330,9 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
             Exam CSV
           </button>
         </div>
-        {saved ? (
+        {!canSave ? (
+          <p>Saving study packs requires study access in a regular chat.</p>
+        ) : saved ? (
           <p role="status">
             Added selected materials to StudyFlow.{items.Exam && ' Future scores here will update Practice.'}
           </p>
@@ -348,6 +353,7 @@ export default function LessonView({ lesson, style }: { lesson: Lesson; style: P
                 <label key={k}>
                   <input
                     type="checkbox"
+                    disabled={k === 'Notes' && !learningPolicy.notes}
                     checked={items[k]}
                     onChange={() => setItems({ ...items, [k]: !items[k] })}
                   />
