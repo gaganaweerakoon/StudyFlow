@@ -148,6 +148,61 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       assert.ok(messages.every(m=>!m.pendingEdits&&!m.commandReview&&!m.edit));
     });
 
+    await t.test('A07 a workspace revision during staging invalidates the request and recovery',async()=>{
+      await restart();
+      await page.evaluate(()=>{
+        window.onStage=()=>new Promise(resolve=>{window.release=resolve;});
+      });
+      await send(page,prompt);
+      await approve();
+      await page.waitForFunction(()=>!!window.release);
+      const revision=await page.evaluate(()=>window.app.companionRevision());
+      await page.evaluate(()=>window.app.updatePreferences({name:'Changed in another view'}));
+      await page.waitForFunction(()=>app.preferences.name==='Changed in another view');
+      await page.evaluate(()=>window.app.saveWorkspace());
+      assert.ok(await page.evaluate(()=>window.app.companionRevision())>revision);
+      await page.evaluate(()=>window.release());
+      await finish();
+      assert.equal(await page.evaluate(()=>window.requests.length),0);
+      assert.deepEqual(await page.evaluate(()=>window.assistant.failedAttempts),[]);
+    });
+
+    await t.test('A07 late provider text is discarded when records change after dispatch',async()=>{
+      await restart();
+      await page.evaluate(()=>{
+        window.provider=({events})=>new Promise(resolve=>{
+          window.release=()=>{
+            events.onmessage({type:'text',text:'STALE_WORKSPACE_ANSWER'});
+            events.onmessage({type:'done'});
+            resolve();
+          };
+        });
+      });
+      await send(page,prompt);
+      await approve();
+      await page.waitForFunction(()=>!!window.release);
+      await page.evaluate(()=>window.app.updatePreferences({name:'Changed after dispatch'}));
+      await page.waitForFunction(()=>app.preferences.name==='Changed after dispatch');
+      await page.evaluate(()=>window.app.saveWorkspace());
+      await page.evaluate(()=>window.release());
+      await finish();
+      assert.equal(await page.evaluate(()=>window.requests.length),1);
+      assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([assistant.conversations,disk])),/STALE_WORKSPACE_ANSWER/);
+      assert.deepEqual(await page.evaluate(()=>window.assistant.failedAttempts),[]);
+    });
+    await t.test('X02 revoking a different channel never widens a page restriction',async()=>{
+      await restart();
+      await openPages();
+      await page.evaluate(()=>assistant.updatePipPrivacy({memory:false}));
+      await page.waitForFunction(()=>!assistant.pipPrivacy.memory);
+      await send(page,prompt);
+      assert.doesNotMatch(await review.textContent(),/OMIT_PAGE|NOTE_MARKER|PREFERENCE_MARKER/);
+      await review.getByRole('button',{name:'Cancel'}).click();
+      await finish();
+      await page.evaluate(()=>assistant.updatePipPrivacy({memory:true}));
+      await page.waitForFunction(()=>assistant.pipPrivacy.memory);
+      await page.evaluate(()=>app.saveWorkspace());
+    });
     await t.test('A07 revoke in Settings between native staging and physical send',async()=>{
       await restart();
       await page.evaluate(()=>{

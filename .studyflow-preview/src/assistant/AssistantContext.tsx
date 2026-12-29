@@ -627,6 +627,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const selectionEpoch = useRef(0);
   // Admission is per mounted session. Rehydrated rows are never assumed safe.
   const visibleTurns = useRef(new Map<string,string>());
+  const reviewGuards = useRef(new WeakMap<object, () => void>());
   const reviewedRequests = useRef(new WeakMap<object, string>());
   const forgetDerived = () => {
     selectionEpoch.current++;
@@ -900,6 +901,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     function check() {
       signal.throwIfAborted();
       requireRemote();
+      reviewGuards.current.get(input)?.();
       if (selection !== selectionEpoch.current || scopeEpochRef.current !== epoch || JSON.stringify(payload) !== body)
         throw new Error('Review the changed request again.');
     }
@@ -927,8 +929,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     setChatTopic(undefined);
     setEvidenceFile(undefined);
     setEvidenceReview(emptyReview());
-    setPageReview(false);
   }, [lifetime, evidencePolicy.notes, evidencePolicy.files]);
+  // Once pages are restricted, revocation or a settings change must never
+  // widen that choice back to the full note.
+  useLayoutEffect(() => { setPageReview(false); }, [active.id]);
   const materials: Material[] = [
     ...(evidencePolicy.notes ? app.notes : []),
     ...(evidencePolicy.files && evidenceFile ? [evidenceFile] : []),
@@ -963,6 +967,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const workspaceContextPanel = useWorkspaceContext({
     app, profile:browserScope, conversation:active.id, temporary:!!active.temporary, policy:evidencePolicy,
     review:evidenceReview, reviewed:pageReview, signal:lifetime.controller.signal,
+    clearSources:()=>changeEvidence(emptyReview()),
     epoch:selectionEpoch.current, current:currentTurn, invalidate:forgetDerived, reset:active.scopeClearBoundary,
   });
   const cooldownUntil = cooldowns.current[settings.provider] ?? 0;
@@ -1606,11 +1611,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   ) {
     try { checkIdentity(); } catch { setNotice('This turn is no longer available.'); return; }
     const typed = (overridePrompt ?? draft).trim();
+    if (overridePrompt === undefined && /^\/context$/i.test(typed) && !generateImage && !busy) {
+      workspaceContextPanel.clearFollowUp();
+      workspaceContextPanel.show(true);
+      setDraft('');
+      setNotice('');
+      return;
+    }
     if (/^\/evidence(?:\s|$)/i.test(typed)) {
       if (options?.turnContext || attachments.length || options?.overrideAttachments?.length) {
         setNotice('Remove attachments and open the desired source in the evidence review.');
         return;
       }
+      workspaceContextPanel.clearFollowUp();
       setChatTopic(typed.slice('/evidence'.length).trim());
       setNotice('');
       return;
@@ -1619,6 +1632,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (editionCaps.pipTodayBrief) {
       const localToday = todayIntent(typed);
       if (localToday) {
+        workspaceContextPanel.clearFollowUp();
         setTodayView(localToday);
         if (overridePrompt === undefined) setDraft('');
         return;
@@ -1810,7 +1824,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (answered && currentTurn() && liveDraftRef.current === draft) setDraft('');
         return;
       }
-    }
+    } else workspaceContextPanel.clearFollowUp();
     let seriesSubject: SeriesSubjectApproved | undefined;
     if (!command && !generateImage && !options?.readOnly && !isHistoricalSnapshot &&
         couldBeSeriesSubjectRequest(typed)) {
@@ -2179,7 +2193,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const reviewedPages = pageReview && notesAllowed ? reviewPassages(typed) : undefined;
     const pins = reviewedPages?.pins.flatMap(page => {
       const note = localWorkspace.notes.find(row => row.id === page.ref.id && row.updatedAt === page.ref.revision);
-      if (!note || note.id === evidenceFile?.id || (explicitSourceId && explicitSourceId !== note.id) ||
+      if (!note || (workspaceContextPanel.subject && note.subjectId!==workspaceContextPanel.subject) ||
+          note.id === evidenceFile?.id || (explicitSourceId && explicitSourceId !== note.id) ||
           (selection && !commandSources([note], selection, explicitSourceId).used.length)) return [];
       return [{id: note.id, title: reviewedPages.label(page.key), text: page.text, pages: 1, partial: true}];
     });
@@ -2284,6 +2299,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
     const control = new AbortController();
+    const reviewRevision = currentApp.current.companionRevision?.();
+    let staleReview = false;
     activeRequest.current = control;
     setBusy(true);
     setNotice('');
@@ -3735,6 +3752,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           : [responsePreferences({}), command && tutorInstructions[command.name],
             'Only use the selected material. No workspace actions.'].filter(Boolean).join(' '),
       });
+      // Bind to the workspace that supplied this preview. Recheck at every
+      // physical send (including after staging) and for every streamed event.
+      const usesWorkspace = !!(accepted.study && reviewedSnap.study || accepted.notes && reviewedSnap.notes ||
+        accepted.memory && reviewedSnap.memory);
+      if (usesWorkspace) reviewGuards.current.set(request, () => {
+        try {
+          if (reviewRevision !== currentApp.current.companionRevision?.()) throw Error();
+          if (accepted.memory) scoped?.check();
+        } catch {
+          staleReview = true;
+          control.abort();
+          throw Error('Workspace changed. Review the request again.');
+        }
+      });
       if (imageOnly || activePrivacy.confirmBeforeSend || continuation) reviewedRequests.current.set(request,JSON.stringify(request));
     }
     const regenerate = options?.regenerating;
@@ -4444,7 +4475,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             : 'Could not reach the assistant. Check your connection and try again.';
       }
     } finally {
-      if (!currentTurn() || dispatchEpoch !== selectionEpoch.current || policyVersion !== policyStamp.current) {
+      if (staleReview || !currentTurn() || dispatchEpoch !== selectionEpoch.current || policyVersion !== policyStamp.current) {
+        if (staleReview && currentTurn()) setNotice('Workspace changed. Review the request again.');
         rollbackOptimisticBubbles();
         if (activeRequest.current === control) { activeRequest.current = null; setBusy(false); }
         return;

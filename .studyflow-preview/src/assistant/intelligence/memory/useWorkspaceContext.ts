@@ -10,6 +10,7 @@ import { group, localSession, type Response } from './route';
 
 type Input = Omit<LocalInput,'zone'|'subject'|'topic'|'session'> & {
   invalidate(): void;
+  clearSources(): void;
   reset?: unknown;
 };
 type Result = Response & { receipt?: RecoveryResult };
@@ -43,23 +44,28 @@ export function useWorkspaceContext(input:Input) {
   }
   useLayoutEffect(()=>{
     retire();
+    return () => {engine.clear();engine.tutor.clear();};
+  },[engine]);
+  // Topic and page changes retire the proposal, but do not erase explicit
+  // session choices. Subject, permission and conversation boundaries do.
+  useLayoutEffect(()=>{
     setCalendar(undefined);
     setSlot(undefined);
     setSession(undefined);
-    if (!policy.study || temporary || reset) {setSubject('');setTopic('');}
-    return () => {engine.clear();engine.tutor.clear();};
-  },[engine]);
+    if (!policy.study || temporary) {setSubject('');setTopic('');}
+  },[subject,signal,policy.study,temporary,reset]);
   useLayoutEffect(()=>{
     show(false);
     setSubject('');
     setTopic('');
     submitted.current=undefined;
-  },[conversation,profile]);
+  },[conversation,profile,reset]);
   useLayoutEffect(()=>{
     if (!subject || input.app.subjects.some(s=>!s.archived && s.id===subject)) return;
     setSubject('');
     setTopic('');
-    input.invalidate();
+    if (input.reviewed) input.clearSources();
+    else input.invalidate();
   },[input.app.subjects,subject]);
   useEffect(()=>{
     if (!result?.check && !result?.group) return;
@@ -166,7 +172,13 @@ export function useWorkspaceContext(input:Input) {
   return {
     open,show,close,result,question,subject,topic,slot,session,edit,checkSaved,undo,preferences,handle,read,
     setCalendar,assistance:engine.tutor.assistance,
-    changeSubject(id:string) {input.invalidate();setSubject(id);setTopic('');},
+    clearFollowUp:engine.clear,
+    changeSubject(id:string) {
+      if (subject===id) return;
+      if (input.reviewed) input.clearSources();
+      else input.invalidate();
+      setSubject(id);setTopic('');
+    },
     changeTopic(id:string) {input.invalidate();setTopic(id);},
     changeSession(value?:Language) {input.invalidate();retire();setSession(value);},
     changeSlot(value?:Window) {input.invalidate();retire();setSlot(value);},

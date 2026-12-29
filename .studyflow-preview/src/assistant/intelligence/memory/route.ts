@@ -1,4 +1,4 @@
-import { localClock } from '../../../study/intervals';
+import { localClock, validDay } from '../../../study/intervals';
 import { readPlanner } from '../../scheduling/chat';
 import { day, type Calendar, type Window } from '../../scheduling/calendar';
 import { readCalendar } from '../../scheduling/workspace';
@@ -55,17 +55,31 @@ function placement(binding: Binding, slot: Window, work: Calendar['work'][number
   },title);
 }
 
+function deadline(value: string, zone:string) {
+  if (!value || !validDay(value)) return 'No deadline';
+  const delta = day(value)-day(localClock(zone)(Date.now()).slice(0,10));
+  return value+(delta===1440 ? ' · tomorrow' : delta===0 ? ' · today' : '');
+}
+
+// Treat a subject prefix as a qualifier only if an exact live task agrees.
+// A collision with a literal title must still go through disambiguation.
+function matchesTitle(title:string, row:{subjectName:string;title:string}) {
+  const key=(text:string)=>text.normalize('NFC').trim().toLowerCase();
+  return key(title)===key(row.title) || key(title)===key(row.subjectName+' '+row.title);
+}
+
 export function localSession() {
   const actions = createActionResolver();
   const tasks = createTaskReader();
   const tutor = createTutor();
   let previous: string | undefined;
-  let choices: readonly {id:string;subjectName:string}[] | undefined;
+  let lastTask: string | undefined;
+  let choices: {rows:readonly {id:string;subjectName:string}[]; check:()=>void; revision:string} | undefined;
   let fresh = false;
   function clear() {
     tasks.clear();
     actions.clear();
-    previous = choices = undefined;
+    lastTask = previous = choices = undefined;
     fresh = false;
   }
   function route(read: () => LocalInput, prompt: string, slot?: Window, calendar?: Calendar): Response | undefined {
@@ -73,30 +87,41 @@ export function localSession() {
     const {app,subject,topic,profile,conversation,epoch,zone} = input;
     const prior = previous;
     const options = choices;
-    previous = choices = undefined;
+    const taskTurn = lastTask;
+    lastTask = previous = choices = undefined;
     const title = /^(?:when (?:is|are)|what(?:'s| is) the (?:due date|deadline) (?:of|for)) (?:the )?(?:task )?["“]?(.+?)["”]?(?: due)?[?!.]*$/iu.exec(prompt)?.[1];
     const follow = /^(?:when is (?:it|that) due|(?:what about )?(?:its |the )?(?:deadline|due date|status)|is it done)[?!.]*$/iu.test(prompt);
-    const pick = options?.filter((row,i)=>row.subjectName.toLowerCase()===prompt.toLowerCase() || String(i+1)===prompt);
+    const pick = options?.rows.filter((row,i)=>row.subjectName.toLowerCase()===prompt.toLowerCase() || String(i+1)===prompt);
     if (follow || (title && /\bdue\b|deadline/i.test(prompt)) || pick?.length===1) {
       actions.clear();
       if (!input.policy.study) return {text:'Enable study data to look up tasks.'};
-      if (follow && !prior) return {text:'Which task? Give its exact title.'};
+      if (follow && !taskTurn) return {text:'Which task? Give its exact title.'};
       const {turn} = bindLocal(read,prompt,true);
-      const query:TaskQuery = {subjectId:subject || undefined,...(pick?.length===1 ? {selectedId:pick[0].id} : follow ? {} : {title})};
-      const result = tasks.read(turn, {workspace:profile,conversation,topicEpoch:epoch},query,()=>
-        app.tasks.flatMap(t=> {
-          const s = app.subjects.find(row=>!row.archived && row.id===t.subjectId);
-          return s ? [{...t,profile,revision:turn.scope.workspaceRevision,subjectName:s.name}] : [];
-        }),Date.now(),prior);
+      if (pick?.length===1) {
+        options?.check();
+        if (!turn.allowed.history || options?.revision!==turn.scope.workspaceRevision) {
+          return {text:'Ask again using the current task title and subject.'};
+        }
+      }
+      const rows=app.tasks.flatMap(t=> {
+        const s = app.subjects.find(row=>!row.archived && row.id===t.subjectId);
+        return s && (!subject || s.id===subject) ? [{...t,profile,revision:turn.scope.workspaceRevision,subjectName:s.name}] : [];
+      });
+      const matches = title && !follow ? rows.filter(row=>matchesTitle(title,row)) : [];
+      const chosen = pick?.length===1 ? pick[0] : matches.length===1 ? matches[0] : undefined;
+      if (matches.length>1 && new Set(matches.map(row=>row.title)).size>1)
+        return {text:'Choose the subject in Context, then ask for the exact task title.'};
+      const query:TaskQuery = {subjectId:subject || undefined,...(chosen ? {selectedId:chosen.id} : follow ? {} : {title:matches[0]?.title??title})};
+      const result = tasks.read(turn, {workspace:profile,conversation,topicEpoch:epoch},query,()=>rows,Date.now(),taskTurn);
       if (result.kind==='clarify') {
-        choices = result.choices;
-        return {text:'Which task? Reply with its number or subject.',choices:choices.map((c,i)=>
-          (i+1)+' · '+c.subjectName+' · '+result.choices[i].title+' · '+(result.choices[i].dueDate || 'No deadline'))};
+        if (turn.allowed.history) choices = {rows:result.choices,check:turn.check,revision:turn.scope.workspaceRevision};
+        return {check:turn.check,text:turn.allowed.history ? 'Which task? Reply with its number or subject.' : 'Select the subject in Context and ask again.',choices:result.choices.map((c,i)=>
+          (i+1)+' · '+c.subjectName+' · '+result.choices[i].title+' · '+deadline(c.dueDate,zone))};
       }
       if (result.kind !== 'resolved') return {text:'Check the current task title and subject before asking again.'};
-      previous = turn.scope.turn;
+      if(turn.allowed.history) lastTask = turn.scope.turn;
       const row = result.fact;
-      return {text:row.title+' · '+row.subjectName+' · '+(row.dueDate || 'No deadline')+' · '+row.status,check:turn.check};
+      return {text:row.title+' · '+row.subjectName+' · '+deadline(row.dueDate,zone)+' · '+row.status,check:turn.check};
     }
     tasks.clear();
     const binding = bindLocal(read,prompt);
@@ -106,6 +131,10 @@ export function localSession() {
       subjectId:subject || undefined,topicId:/flashcard|note|කාඩ්|සටහන/iu.test(prompt) ? topic || undefined : undefined});
     if (action.kind==='read' && action.cancelled) { clear(); return {text:'Cancelled. No changes requested.'}; }
     if (action.kind==='clarify') {
+      if (!turn.allowed.history) {
+        actions.clear();
+        return {text:'Choose the exact destination in Context and ask again.'};
+      }
       previous = turn.scope.turn;
       return {text:action.message,choices:action.choices,check:turn.check};
     }
@@ -134,7 +163,7 @@ export function localSession() {
 
     const selected = () => pages(current(),prompt);
     const pins = selected().pins;
-    const explicit = /\b(?:quote|source only|selected page|printed page|essay|cancel .*cards?|mol\s*\/\s*l|grade (?:my|this))\b|උපුට/iu.test(prompt);
+    const explicit = /\b(?:quote|source only|selected page|printed page|essay|(?:cancel|draft|make|create) .*cards?|practice for|(?:grade|mark|score) (?:my|this)|mol\s*\/\s*l)\b|උපුට/iu.test(prompt);
     if (!pins.length && !explicit && !input.reviewed) return;
     const host:TutorHost = {turn,subject,topic,fresh,
       read:()=>{const live=selected().pins;return live.length===1 ? {text:live[0].text,ref:live[0].ref} : undefined;},
@@ -144,6 +173,8 @@ export function localSession() {
     const cite = (page:typeof pins[number]) => selected().label(page.key)+' · revision '+page.ref.revision+
       ' · bytes ['+page.ref.start+', '+page.ref.end+')';
     if (!answer) {
+      if (/\b(?:grade|mark|score) (?:my|this)\b/iu.test(prompt))
+        return {text:'I can’t verify a grade from this message. Open a supported exercise in Study Tools to check your answer.'};
       if (!input.reviewed || !/\b(?:explain|derive|calculate|according to|force|source)\b/iu.test(prompt)) return;
       const result = explain(pins,input.review.mode,prompt);
       return {text:[...result.claims.map(c=>c.text+'\n'+c.pages.map(cite).join('\n')),...result.gaps].join('\n'),check:turn.check};

@@ -24,7 +24,11 @@ const time=(minutes:number)=>[Math.floor(minutes/60),minutes%60].map(n=>String(n
 
 function memory(value:ScopedEntry | {unavailable:true}) {
   if ('unavailable' in value) return 'Saved entry · details hidden';
-  const {rule}=value;
+  const expiry=value.expiresAt ? ' · expires '+new Date(value.expiresAt).toLocaleString() : ' · no expiry';
+  const source=value.source.kind==='user' ? '' : ' · '+value.source.edition+' · revision '+value.source.revision;
+  return describeRule(value.rule)+source+expiry;
+}
+function describeRule(rule:ScopedEntry['rule']) {
   switch (rule.kind) {
     case 'language': return 'Reply in '+({en:'English',si:'Sinhala',singlish:'Singlish'})[rule.language];
     case 'hints': return 'Give hints first';
