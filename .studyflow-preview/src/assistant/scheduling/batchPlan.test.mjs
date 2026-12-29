@@ -393,6 +393,23 @@ test(
     import {AppProvider} from '../../context/AppContext'
     import {snapshotWriter} from '../../desktop/storage'
     import StudyTools from '../learning/StudyTools'
+    import {CatchUp} from './CatchUp'
+    import {readPlanner} from './chat'
+    import {startTurn} from '../intelligence/controller'
+    window.askPlanner=(prompt)=>{
+      const x=window.calendar
+      const profile='desktop.synthetic',revision=x.revision
+      const turn=startTurn({
+        scope:()=>({profile,workspaceRevision:revision,epoch:1,retention:'normal',
+          turn:'chat',transport:'local',expiresAt:Date.now()+60000}),
+        signal:new AbortController().signal,now:Date.now,
+        permittedSources:()=>({study:true,history:true,notes:false,memory:false,files:false}),
+        current:()=>({prompt,language:'en',mode:'source',selection:{
+          live:[{id:'chem',subject:'chem',profile,revision}],preferences:[],documents:[]}}),
+        page:()=>undefined,reviewed:()=>false
+      })
+      try{return readPlanner(turn,()=>x)}finally{turn.stop()}
+    }
     const root=createRoot(document.getElementById('root'))
     const disk=window.disk={revision:4,data:{
       subjects:[{id:'chem',name:'Chemistry',chapters:[]}],
@@ -400,7 +417,7 @@ test(
         priority:'medium',subtasks:[],description:'',dueDate:'2027-01-04',dueLabel:'Today',prerequisiteIds:i?['First']:[]})),
       sessions:[],focusHistory:[],goals:[],exams:[],preferences:{},notes:[],flashcards:[]
     }}
-    window.mount=()=>{
+    window.mount=(chat=false)=>{
       const writer=snapshotWriter('workspace',disk.revision,{
         load:async()=>structuredClone(disk),
         save:async(_,rev,data)=>{
@@ -409,8 +426,8 @@ test(
           return ++disk.revision
         }
       })
-      root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
-        <StudyTools close={()=>root.render(null)}/>
+      root.render(<AppProvider key={disk.revision+(chat?'-chat':'-study')} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
+        {chat?<CatchUp onCalendar={x=>window.calendar=x}/>:<StudyTools close={()=>root.render(null)}/>}
       </AppProvider>)
     }
     window.mount()
@@ -521,6 +538,42 @@ test(
       assert.deepEqual(blocked, [0, 0, 0, 0]);
       assert.equal(await page.evaluate(() => window.disk.data.quizzes[0].lastScore), 99);
       assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+
+      // The same comparison is available to local chat, including confirmed
+      // replays. Editing a constraint must retire the entire projection.
+      await page.evaluate(() => {
+        window.temporary = false;
+        window.disk.data.tasks = [{ ...window.disk.data.tasks[0], id: 'Replay', title: 'Replay' }];
+        window.disk.data.sessions = [8.5, 11].map((startHour, i) => ({
+          id: 'live' + i, title: 'Live class', subjectId: 'chem', date: '2027-01-04',
+          dayIndex: 0, startHour, durationHours: 0.5, status: 'upcoming', blockType: 'study',
+        }));
+        window.mount(true);
+      });
+      await page.getByText('Catch up across subjects').press('Enter');
+      await page.getByLabel(/^Replay ·/).check();
+      await page.getByLabel('Activity').selectOption('recording');
+      await page.getByLabel('Minutes with buffer').fill('30');
+      await page.getByLabel('I confirmed access').check();
+      await page.getByLabel('Recordings on class days').fill('2');
+      await button('Add window').click();
+      await button('Compare schedules').click();
+      await button('Estimate live return').waitFor();
+      assert.ok(await page.evaluate(() => window.calendar), 'Publish current comparison to chat');
+      const ask = () => page.evaluate(() => window.askPlanner('When can I rejoin live classes?'));
+      assert.match((await ask()).message, /Return unconfirmed/);
+      await page.getByText('Confirmed replays for classes you might miss').press('Enter');
+      await page.getByLabel('Replay access confirmed').first().check();
+      await page.getByLabel('Replay ID').fill('class-replay');
+      await page.getByLabel('Release').fill('2027-01-04T09:30');
+      await page.getByLabel('Full minutes').fill('30');
+      await button('Estimate live return').click();
+      await page.getByText(/Projected return 2027-01-04/).waitFor();
+      assert.match((await ask()).message, /Projected live return 2027-01-04/);
+      await page.getByLabel('Replay access confirmed').first().uncheck();
+      assert.match((await ask()).message, /Return unconfirmed/);
+      await page.getByLabel('Minutes with buffer').fill('45');
+      assert.equal(await page.evaluate(() => window.calendar), undefined);
     } finally {
       await browser.close();
     }

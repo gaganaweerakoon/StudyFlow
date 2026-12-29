@@ -10,6 +10,8 @@ Use workspaceRevision as the calendar revision. Include a live reference for eac
 
 For the shared example "Plan without practice" yields kind plan, intent pause, 480 minutes and three recordings. Render message as text. Missing windows yield clarify. Unrelated requests return unhandled. Exclusions, revocation and stale references return denied. Never treat a chat result as a durable draft.
 
+For the chat context panel, mount `<CatchUp onCalendar={setCalendar} />` with a stable callback, for example the setter from `useState<Calendar>()`. Keep the component mounted while using the comparison. It supplies a local snapshot only after comparison and includes current replay confirmations. Clear on `undefined` (inputs changed, access revoked, plan closed or unmounted). Check the current minute, scope, permission and revision before use. This snapshot is for `readPlanner` only and never authorizes a write or an outbound request.
+
 ## Reviewed task blocks
 
 Flush ordinary saves, then bind a fresh normal local turn. Rebuild readCalendar from the current AppContext and replace its epoch revision with String(app.companionRevision()). Do not continue on a missing revision or a changed preview. Use pip.learningScope for both profile and workspace. Select one subject and the exact task and session live references. Use a fresh operation for each selection.

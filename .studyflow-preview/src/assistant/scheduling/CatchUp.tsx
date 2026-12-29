@@ -28,13 +28,15 @@ const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
 const initial = { subjects: 2, classDay: 1, otherDay: 2 };
 const modes = ['earliest', 'repair'] as const;
 const label = { earliest: 'Earliest finish', repair: 'Fewest moves' };
-export function CatchUp() {
+type Props = { onCalendar?: (current?: Calendar) => void };
+export function CatchUp({ onCalendar }: Props) {
   const pip = useAssistant(),
     app = useApp();
   if (!pip.learningPolicy.study || pip.active.temporary || !pip.learningScope.startsWith('desktop.'))
     return null;
   return (
     <Planner
+      onCalendar={onCalendar}
       key={JSON.stringify([
         pip.learningScope,
         pip.active.id,
@@ -44,7 +46,7 @@ export function CatchUp() {
     />
   );
 }
-function Planner() {
+function Planner({ onCalendar }: Props) {
   const app = useApp();
   const { learningPolicy, learningScope } = useAssistant();
   const { zone, clock } = useCalendarZone();
@@ -531,7 +533,13 @@ function Planner() {
                       setSubmitted(handle);
                     }}
                   />
-                  <Returns key={mode + last.key} calendar={last.calendar} mode={mode} subject={subject} />
+                  <Returns
+                    key={mode + last.key}
+                    calendar={last.calendar}
+                    mode={mode}
+                    subject={subject}
+                    onCalendar={onCalendar}
+                  />
                   {!!plan.blocks.length && !last.calendar.retain?.length && (
                     <button
                       onClick={() => {
