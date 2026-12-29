@@ -44,10 +44,11 @@ export const titles = {
 };
 export type Route = keyof typeof titles;
 export type Entry = { page: Route; id?: string; parent?: string };
+export type CommitChange = [patch: Partial<Data>, restore?: false] | [snapshot: Data, restore: true];
 interface Context {
   exchange: ReturnType<typeof import('./Exchange').useLanExchange>;
   data: Data;
-  commit: (source: Data, patch: Partial<Data>, restore?: boolean) => Promise<boolean>;
+  commit: (source: Data, ...change: CommitChange) => Promise<boolean>;
   save: (patch: Partial<Data>, restore?: boolean) => void;
   go: (page: Route, id?: string, parent?: string) => void;
   back: () => void;
