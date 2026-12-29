@@ -22,7 +22,13 @@ async function capture(p, name) {
   await p.evaluate(()=>document.fonts.ready);
   await p.screenshot({path:process.env.SHOTS+'/'+name+'.png',omitBackground:true});
 }
-async function surfaceColor(panel) {
+async function surfaceColor(panel, expectedOpacity) {
+  // The timer clock is paused. Wait for the real CSS transition to settle.
+  await panel.evaluate(async el => {
+    getComputedStyle(el).opacity;
+    await Promise.all(el.getAnimations().filter(a=>a.transitionProperty==='opacity').map(a=>a.finished));
+  });
+  assert.equal(await panel.evaluate(el=>Number(getComputedStyle(el).opacity)),expectedOpacity);
   return panel.evaluate(el=>{
     const context=document.createElement('canvas').getContext('2d');
     const css=getComputedStyle(el);
@@ -37,16 +43,16 @@ async function surfaceColor(panel) {
 }
 async function checkHover(p,panel) {
   await p.mouse.move(0,0);
-  const idle=await surfaceColor(panel);
-  assert.ok(Math.abs(idle.actual[3]-217)<=1);
+  const idle=await surfaceColor(panel,.25);
+  assert.deepEqual(idle.actual,idle.theme);
   await panel.hover();
-  const hovered=await surfaceColor(panel);
+  const hovered=await surfaceColor(panel,1);
   assert.deepEqual(hovered.actual,hovered.theme);
   if (process.env.SHOTS && await panel.evaluate(el=>el.classList.contains('focus-widget'))) {
     await p.screenshot({path:process.env.SHOTS+'/hover.png',omitBackground:true});
   }
   await p.mouse.move(0,0);
-  assert.deepEqual((await surfaceColor(panel)).actual,idle.actual);
+  assert.deepEqual((await surfaceColor(panel,.25)).actual,idle.actual);
 }
 async function widget(browser) {
   const p=await browser.newPage({viewport:{width:296,height:68},deviceScaleFactor:2});
@@ -82,7 +88,7 @@ async function widget(browser) {
   await button(p,'Show time remaining').click();
   await read(timer,'01:28:03');
   await button(p,'Show elapsed time').press('Enter');
-  const focused=await surfaceColor(p.locator('.focus-widget'));
+  const focused=await surfaceColor(p.locator('.focus-widget'),1);
   assert.deepEqual(focused.actual,focused.theme);
   await button(p,'Expand timer details').click();
   await button(p,'Collapse timer details').waitFor();
@@ -116,7 +122,7 @@ async function mini(browser) {
   await p.clock.setFixedTime(new Date(epoch));
   await p.goto(url);
   await button(p,/Focus Timer/).first().click();
-  await button(p,/Start Focus/).first().click();
+  await button(p,/^Start focus$/i).first().click();
   await p.clock.setFixedTime(new Date(epoch+42000));
   await button(p,'Pause').click();
   await button(p,/Study Planner/).click();
