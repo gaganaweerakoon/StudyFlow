@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Bell, Monitor, Moon, Timer, CalendarDays, Inbox, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -330,10 +330,18 @@ const feedback = {
 export function WindowsNotificationTest({ enabled, sound }: { enabled: boolean; sound: boolean }) {
   const [status, setStatus] = useState<keyof typeof feedback | {code: string}>();
   const pending = status === 'pending';
+  const request = useRef<AbortController | null>(null);
+  // A slow permission check must not submit a toast after opt-out or
+  // a sound preference change. Windows owns alerts already submitted.
+  useLayoutEffect(() => () => request.current?.abort(), [enabled, sound]);
   async function test() {
-    if (pending || !enabled) return;
+    if (request.current || !enabled) return;
+    const controller = new AbortController();
+    request.current = controller;
     setStatus('pending');
-    setStatus(await testWindowsAlert(enabled, sound));
+    const result = await testWindowsAlert(enabled, sound, controller.signal);
+    request.current = null;
+    setStatus(controller.signal.aborted ? undefined : result);
   }
   return (
     <Card className="pref-block" data-pref="notification-test">

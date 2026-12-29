@@ -72,6 +72,14 @@ try {
     'reminder_enabled','show_study_reminder','reminder_enabled','show_study_reminder']);
   assert.deepEqual(calls.filter(c => c.command === 'show_study_reminder').map(c => [c.args.id, c.args.silent]),
     [['pc:test', true], ['pc:test', false]]);
+  // A delayed permission result must not outlive an explicit opt-out.
+  await button.click();
+  await status.getByText(/Sending/).waitFor();
+  await page.evaluate(() => window.mount(false, false, true));
+  await page.getByText(/Turn on Desktop notifications/).waitFor();
+  await page.evaluate(() => window.allow(true));
+  assert.equal(await page.evaluate(() =>
+    window.calls.filter(c => c.command === 'show_study_reminder').length), 2);
   console.log('PASS Windows delivery controls, suppressed repeat, error redaction, offline and refreshed Android links');
 } finally {
   await browser.close();

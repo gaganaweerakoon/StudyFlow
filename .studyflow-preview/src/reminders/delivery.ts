@@ -22,11 +22,12 @@ export async function sendAlert(item: Pick<NotificationItem, 'id' | 'title' | 'd
 
 // Intentionally bypass the inbox and schedule. Testing must never mark a
 // real reminder delivered, enable alerts or expose workspace content.
-export async function testWindowsAlert(enabled: boolean, sound: boolean):
+export async function testWindowsAlert(enabled: boolean, sound: boolean, signal?: AbortSignal):
   Promise<'off' | 'blocked' | 'sent' | 'failed' | {code: string}> {
   if (!enabled || !isTauri()) return 'off';
   try {
     if (!(await invoke<boolean>('reminder_enabled'))) return 'blocked';
+    if (signal?.aborted) return 'off';
     await sendAlert({
       id: 'pc:test',
       title: 'StudyFlow test notification',
