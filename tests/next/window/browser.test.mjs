@@ -119,6 +119,12 @@ function syntheticDesktop(instance) {
           args.events.onmessage({ type: 'text', text });
           args.events.onmessage({ type: 'done' });
           return;
+        case 'focus_main_window':
+          if (qa.holdFocus)
+            await new Promise((resolve) => {
+              qa.restore = resolve;
+            });
+          return;
         case 'pip_view':
           if (!args.view?.alive) qa.view = args.view;
           bus.postMessage({ event: 'pip-view', payload: args.view });
@@ -425,6 +431,24 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     assert.equal(await calls(main), 0);
   });
 
+  it('discards a send if the chat changes while the owner is being restored', async (t) => {
+    const { main, pip } = await open(t);
+    await main.evaluate(() => {
+      qa.holdFocus = true;
+    });
+    await composer(pip).fill('Pending synthetic question');
+    await composer(pip).press('Enter');
+    await main.waitForFunction(() => !!qa.restore);
+    await button(main, /Temporary chat/).click();
+    await pip.getByText('Temporary chat', { exact: true }).waitFor();
+    await main.evaluate(() => qa.restore());
+    await composer(pip).fill('Replacement draft');
+    await main.waitForFunction(() => qa.view?.draft === 'Replacement draft');
+    assert.equal(await calls(main), 0);
+    assert.deepEqual(await main.evaluate(() => qa.view.messages), []);
+    assert.equal(await main.locator('dialog[open]').count(), 0);
+  });
+
   it('reopens with the current draft and drops the preview when the owner goes away', async (t) => {
     const { main, launch, pip } = await open(t);
     await composer(pip).fill('Restored draft');
@@ -440,7 +464,19 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await composer(reopened).waitFor({ state: 'hidden', timeout: 15000 });
     assert.equal(await reopened.locator('img[src^="data:image/"]').count(), 0);
     assert.doesNotMatch(await reopened.locator('body').innerText(), /Restored draft|Screenshot\.png/);
+    // A fresh synthetic profile must not inherit the prior preview or draft,
+    // even when both workspaces start with the same default conversation ID.
+    await main.addInitScript(() => {
+      const snapshot = JSON.parse(localStorage.workspace);
+      snapshot.data.preferences.googleAccount = {
+        id: 'synthetic-second-profile',
+        email: 'qa@example.invalid',
+      };
+      snapshot.data.preferences.pipProfile = { name: 'Nova', icon: 'pip', custom: [] };
+      localStorage.workspace = JSON.stringify(snapshot);
+    });
     await main.goto(origin + '/index.html');
+    await reopened.getByText('Nova', { exact: true }).waitFor();
     await composer(reopened).waitFor();
     assert.equal(await composer(reopened).inputValue(), '');
     assert.equal(await reopened.locator('img[src^="data:image/"]').count(), 0);

@@ -91,8 +91,15 @@ function useThumbnail(image: Assistant['attachments'][number] | undefined, sessi
 const focusMain = () => void invoke('focus_main_window').catch(() => {});
 const publish = (view: unknown) => void invoke('pip_view', { view }).catch(() => {});
 
+function requiresReview(a: Assistant) {
+  return (
+    !!a.pipPrivacy.confirmBeforeSend ||
+    (!a.draft.trim() && a.attachments.length === 1 && !!a.attachments[0].image)
+  );
+}
+
 export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
-  const [owner] = useState(() => crypto.randomUUID());
+  const [owner] = useState(() => (desktopPip() ? crypto.randomUUID() : ''));
   const [link] = useState(() => new WindowLink());
   const [support, setSupport] = useState<Support>({ supported: false, shortcut: false });
   const [connected, refresh] = useState(0);
@@ -102,7 +109,7 @@ export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
   const policy = JSON.stringify(a.pipPrivacy);
   // The keyed AssistantProvider also unmounts this bridge on account/workspace reset.
   const session = useMemo(
-    () => crypto.randomUUID(),
+    () => (desktopPip() ? crypto.randomUUID() : ''),
     [a.activeId, a.active.temporary, policy, a.includeContext],
   );
   const token = useMemo(
@@ -256,16 +263,38 @@ export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
           if (
             a.cooldown ||
             (a.attachments.length && !a.pipPrivacy.files) ||
+            a.attachments.some(
+              (f) => f.image && !current.current?.files.some((sent) => sent.id === f.id && sent.preview),
+            ) ||
             (!a.draft.trim() && !a.attachments.length) ||
             action.text !== a.draft ||
             JSON.stringify(action.files) !== JSON.stringify(a.attachments.map((f) => f.id))
           )
             return;
-          if (a.pipPrivacy.confirmBeforeSend) {
-            a.setPipTab('study');
-            focusMain();
-          }
-          void a.send();
+          // Even without the optional preview, legacy online turns can open a
+          // confirmation synchronously. Restore the owner before entering send.
+          const expected = latest.current.token;
+          a.setPipTab('study');
+          void invoke('focus_main_window').then(
+            () => {
+              const now = latest.current;
+              if (
+                !live ||
+                link.client !== action.client ||
+                link.seq !== action.seq ||
+                expected !== now.token ||
+                captureToken.current ||
+                now.a.busy
+              )
+                return;
+              void now.a.send();
+            },
+            () => {
+              if (live && latest.current.token === expected) {
+                setFeedback('Open StudyFlow to review and send your question.');
+              }
+            },
+          );
       }
     }
     window.addEventListener('studyflow-pip-snip', capture);
@@ -310,7 +339,7 @@ export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
       owner,
       reduced,
       client: link.client,
-      revision: ++link.revision,
+      revision: link.revision,
       seq: link.seq,
       session,
       name,
@@ -322,7 +351,7 @@ export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
       notice: locked ? 'Continue your long draft in StudyFlow.' : feedback || notice,
       ...support,
       temporary: !!a.active.temporary,
-      review: !!a.pipPrivacy.confirmBeforeSend,
+      review: requiresReview(a),
       filesAllowed,
       messages,
       openReply: !a.busy && last?.role === 'assistant' && !messages.some((m) => m.id === last.id),
@@ -335,6 +364,10 @@ export function usePipDesktop(a: Assistant, name: string, reduced: boolean) {
           }))
         : [],
     };
+    // The controller rebuilds windowMessages on unrelated workspace ticks.
+    // Do not invalidate in-flight edits unless visible state actually changes.
+    if (current.current && JSON.stringify(current.current) === JSON.stringify(view)) return;
+    view.revision = ++link.revision;
     current.current = view;
     publish(view);
   }, [

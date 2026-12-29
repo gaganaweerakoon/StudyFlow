@@ -79,7 +79,9 @@ export function PipWindow() {
           if (!live || !v || v.client !== client) return;
           if ('reset' in v) return disconnect();
           if ('alive' in v) {
-            heard = Date.now();
+            // A lost intent must not freeze the composer forever. Reconnect to
+            // the owner's draft on timeout without replaying the lost action.
+            if (outgoing.current === current.current?.seq) heard = Date.now();
             return;
           }
           const prev = current.current;

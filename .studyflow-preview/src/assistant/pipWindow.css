@@ -98,7 +98,8 @@
   max-height: 60vh;
   overflow: auto;
 }
-.quick-pip footer:focus-within {
+.quick-pip footer:has(textarea:focus-visible) {
+  box-shadow: 0 0 0 1px var(--accent);
   border-color: var(--accent);
 }
 .quick-file {
@@ -115,7 +116,7 @@
 .quick-pip textarea {
   width: 100%;
   padding: 6px;
-  resize: vertical;
+  resize: none;
   outline: 0;
   color: inherit;
   background: transparent;
@@ -160,7 +161,7 @@
 .quick-pip header button {
   padding: 0;
 }
-.quick-pip :is(button, textarea, .quick-thread):focus-visible {
+.quick-pip :is(button, .quick-thread):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
