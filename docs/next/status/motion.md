@@ -39,3 +39,18 @@ Reduced motion sets all durations to zero for the OS, desktop workspace
 Next steps include keyboard-safe overlays, sidebar layout, route feedback,
 matched measurements, visual sequences and device verification. Push SHAs
 and check results are recorded on #151.
+
+## Phone checkpoint
+
+The standalone bundle now uses the shared stylesheet for visible routes,
+opaque sheets, pickers, onboarding, presses and status feedback. Android
+Back closes the onboarding picker first. Reopening More resets its scroll
+offset and landscape backdrop taps dismiss the sheet. PhoneApp, storage
+and timer behavior remain with #153. No shared-file edits were needed.
+
+Chromium passed the Android motion regression, both focus-saver scenarios
+and 20 route/sheet cycles per OS mode. Updating the layout driver for
+current accessible names, tabs and pickers allowed all 270 layouts to run.
+The zero-issue assertion still fails. The original bundle showed 1,031
+small-control reports plus 5 overflow reports, the candidate 1,030 plus
+the same 5. See #149 for the target-size decision. No assertion was relaxed.

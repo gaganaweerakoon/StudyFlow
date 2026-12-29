@@ -1,6 +1,6 @@
 import { Button } from '../../components/ui/button';
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useRef, type ComponentType } from 'react';
+import { useLayoutEffect, useRef, type ComponentType } from 'react';
 import {
   Award,
   Calculator,
@@ -86,11 +86,14 @@ export function PhoneNavigation({
   const sheet = useRef<HTMLDialogElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const selected = parents[page] ?? page;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = sheet.current;
     if (!dialog) return;
-    if (menuOpen && !dialog.open) dialog.showModal();
-    else if (!menuOpen && dialog.open) {
+    if (menuOpen && !dialog.open) {
+      dialog.showModal();
+      // A retained scroll offset can leave Search behind the sticky header.
+      dialog.scrollTop = 0;
+    } else if (!menuOpen && dialog.open) {
       dialog.close();
       more.current?.focus({ preventScroll: true });
     }
@@ -141,10 +144,9 @@ export function PhoneNavigation({
           setMenuOpen(false);
         }}
         onClick={(event) => {
-          if (
-            event.target === event.currentTarget &&
-            event.clientY < event.currentTarget.getBoundingClientRect().top
-          )
+          if (event.target !== event.currentTarget) return;
+          const { top, right, bottom, left } = event.currentTarget.getBoundingClientRect();
+          if (event.clientY < top || event.clientY > bottom || event.clientX < left || event.clientX > right)
             setMenuOpen(false);
         }}
       >

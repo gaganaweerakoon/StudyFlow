@@ -122,10 +122,10 @@
   width: 100%;
   height: auto;
   border-radius: 24px;
-  animation: arrive 180ms ease-out;
+  animation: arrive var(--sf-motion-enter) var(--sf-ease-out);
 }
 @keyframes arrive {
-  from { opacity: .65; transform: translateY(5px); }
+  from { opacity: .8; transform: translateY(4px); }
 }
 #intro button.option {
   display: grid;
@@ -202,19 +202,11 @@
   color: var(--violet);
   background: var(--tint);
 }
-#intro[data-motion=true] .art {
-  animation: none;
-}
 @media (max-height: 680px) {
   #intro :is(article, form) {
     gap: 11px;
   }
   #intro button.option {
     padding-block: 14px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #intro .art {
-    animation: none;
   }
 }
