@@ -15,6 +15,7 @@ mod focus_window;
 #[cfg(feature = "offline")]
 mod reminders;
 mod updater;
+mod android_catalog;
 
 use serde_json::Value;
 use std::path::PathBuf;
@@ -304,6 +305,7 @@ fn main() {
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
         updater::check_for_app_update,
+        android_catalog::latest_standard_android,
         updater::download_app_update,
         updater::prepare_for_update_install,
         updater::install_and_relaunch_update,
@@ -333,6 +335,7 @@ fn main() {
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
         updater::check_for_app_update,
+        android_catalog::latest_standard_android,
         updater::download_app_update,
         updater::prepare_for_update_install,
         updater::install_and_relaunch_update,
