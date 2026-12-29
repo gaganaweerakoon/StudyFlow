@@ -1,3 +1,5 @@
+import { useWorkspaceContext, languages } from './intelligence/memory/useWorkspaceContext';
+import { WorkspaceDialog } from './intelligence/memory/WorkspaceContext';
 import { EvidenceDialog } from './intelligence/evidence/EvidencePanel';
 import { emptyReview, choice, identity, type Material, type Review } from './intelligence/evidence';
 import type { startTurn } from './intelligence/controller/index.ts';
@@ -955,6 +957,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
   const evidence = { materials, review: evidenceReview, change: changeEvidence, openEvidenceFile, reviewPassages };
 
+  const workspaceContextPanel = useWorkspaceContext({
+    app, profile:browserScope, conversation:active.id, temporary:!!active.temporary, policy:evidencePolicy,
+    review:evidenceReview, reviewed:pageReview, signal:lifetime.controller.signal,
+    epoch:selectionEpoch.current, current:currentTurn, invalidate:forgetDerived, reset:active.scopeClearBoundary,
+  });
   const cooldownUntil = cooldowns.current[settings.provider] ?? 0;
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - cooldownTick) / 1000));
   useEffect(() => {
@@ -1789,6 +1796,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       !dismissedChannelsRef.current.includes('focus') &&
       activeIdRef.current === outboundScopeIdentity.chatId && scopeEpochRef.current === outboundScopeIdentity.epoch &&
       accountScopeRef.current === outboundScopeIdentity.account && workspaceScopeRef.current === outboundScopeIdentity.workspace;
+    // Only a fresh message typed by the learner can enter the local action
+    // resolver. Never interpret an excerpt, tool reply, replay or attachment.
+    if (!command && !focusIntent && !generateImage && typed && !busy && !activeRequest.current &&
+        overridePrompt === undefined && !options?.sourceNoteId && !isHistoricalSnapshot && !options?.readOnly &&
+        !matchingDurableContinuation && !pendingNote.current && !currentAttachments.length && !rawExcluded.length &&
+        !inline.unitToken && !inline.chapter && !inline.subjectToken && !activeSkipScope &&
+        (editionCaps.pipContextReview || localOnly)) {
+      const answered = await workspaceContextPanel.handle(typed);
+      if (answered || !currentTurn() || dispatchEpoch !== selectionEpoch.current) {
+        if (answered && currentTurn() && liveDraftRef.current === draft) setDraft('');
+        return;
+      }
+    }
     let seriesSubject: SeriesSubjectApproved | undefined;
     if (!command && !generateImage && !options?.readOnly && !isHistoricalSnapshot &&
         couldBeSeriesSubjectRequest(typed)) {
@@ -3557,6 +3577,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ? (isolatedA04Destination.subject.units ?? []).find((u) => u.id === isolatedA04Destination.unitId)?.title
           : undefined
       : undefined;
+    const scoped = activePrivacy.memory && includeWorkspace && !activeSkipScope &&
+      (!turnScope.scope?.subjectId || turnScope.scope.subjectId===workspaceContextPanel.subject)
+      ? workspaceContextPanel.preferences(typed || prompt) : undefined;
+    const replySettings = !activePrivacy.memory ? {} : scoped && scoped.view.origin !== 'default'
+      ? {...settings,language:languages[scoped.view.language]} : settings;
     const clientContextParts = seriesSubject
       ? ['Propose one update_event call for the exact recurring series occurrence ID and new subject ID in context, with scope series. Do not include any other fields or claim a change.']
       : taskDate
@@ -3564,7 +3589,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       : boundTaskPayload
       ? [
           `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
-          responsePreferences(settings, {
+          responsePreferences(replySettings, {
             resource: false,
             title: boundTaskPayload.languageTitle,
           }),
@@ -3575,7 +3600,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? [
             buildIsolatedPdfNoteClientContext({
               clockLabel: clock.label,
-              responsePrefsLine: responsePreferences(settings, {
+              responsePrefsLine: responsePreferences(replySettings, {
                 resource: true,
                 title: isolatedA04Destination.subject.name,
               }),
@@ -3585,7 +3610,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ]
       : [
           `Current local date and time: ${clock.label}. Resolve relative dates and times using this clock.`,
-          responsePreferences(settings, {
+          responsePreferences(replySettings, {
             resource: Boolean(sourceNote || selectedSources?.used.length || attachedDocuments.length || attachedImage),
             title: scopedSubject?.name,
           }),
@@ -3644,7 +3669,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: split.prompt,
         study: activePrivacy.study ? [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n') : '',
         notes: notesAllowed ? [!pageReview && split.excerpt, !isolated && selectedNotes].filter(Boolean).join('\n') : '',
-        memory: activePrivacy.memory && includeWorkspace && !isolated ? savedPreferences(localWorkspace, settings, typed || prompt) : '',
+        memory: activePrivacy.memory && includeWorkspace && !isolated ? [
+          savedPreferences(localWorkspace, {...settings,...replySettings}, typed || prompt),
+          scoped?.view.rules.some(r => r.rule.kind==='hints') && 'Give hints first.',
+        ].filter(Boolean).join('\n') : '',
         history: !activePrivacy.history || isolated || generateImage || activeExcluded.length || !includeWorkspace ? [] : recent(baseMsgs),
         priorPrompt: activePrivacy.history ? durablePdfContinuation?.originalPrompt ?? clarification?.prompt : undefined,
         files: currentAttachments,
@@ -3668,6 +3696,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const accepted =
         requested &&
         (Object.fromEntries(groups.map((key) => [key, requested[key] && persistentChoice[key]])) as Choice);
+      if (accepted?.memory && scoped) {
+        try { scoped.check(); } catch { control.abort(); }
+      }
       if (!accepted || dispatchEpoch !== selectionEpoch.current || !currentTurn() || control.signal.aborted || activeRequest.current !== control ||
           (continuation && (!stillMounted() || !groups.every(group => accepted[group]) ||
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
@@ -5864,14 +5895,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   async function generateStructured<T>(kind: StudyGenerationKind, prompt: string, source: string, image?: ChatRequest["image"],
     lesson?: { model: string; level: NonNullable<ChatRequest["thinkingLevel"]>; progress: (body: string) => void }): Promise<T> {
-    requireRemote();
+    const selected = selectionEpoch.current;
+    function checkSource() {
+      requireRemote();
+      if (selectionEpoch.current !== selected || (image && !evidencePolicy.files))
+        throw new Error('Review the current sources again.');
+    }
+    checkSource();
     const provider = settings.provider;
     const key = keys.current[provider];
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
-      if (!stillMounted()) throw new Error("Workspace changed.");
+      checkSource();
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -5895,6 +5932,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     if (!source.trim()) throw new Error('Provide text or upload a file first.');
     if (lesson && (provider !== 'gemini' || !online || !stillMounted())) throw new Error('Gemini is unavailable.');
+    checkSource();
     const trimmedSource = source;
     let body = '';
     let complete = false;
@@ -5925,6 +5963,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             throw new Error('Review the lesson again after changing chat or privacy settings.');
         } } : undefined,
       )) {
+        checkSource();
+        control.signal.throwIfAborted();
         if (event.type === 'text') {
           body += event.text;
           lesson?.progress(body);
@@ -5932,6 +5972,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (event.type === 'error') throw providerFailure(provider, event);
         if (event.type === 'done') complete = !event.truncated;
       }
+      checkSource();
+      control.signal.throwIfAborted();
       if (!complete) throw new Error('Incomplete provider response. Try a shorter document.');
       let parsed: unknown;
       try {
@@ -6197,7 +6239,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   return {
-    evidence, chatTopic, setChatTopic,
+    evidence, chatTopic, setChatTopic, workspaceContextPanel, rateAssistance:workspaceContextPanel.assistance,
     saveWorkspaceFromView: () => currentApp.current.saveWorkspace(),
     async retryWorkspaceSave(id: string) {
       if (retrySaveLockRef.current || sendEntryLockRef.current || busy || activeRequest.current) return;
@@ -6794,6 +6836,7 @@ function MountedAssistantProvider({ children, desktopUsage, desktopHistory, brow
   const { evidence, chatTopic, setChatTopic } = assistant;
   return <AssistantContext.Provider value={assistant}>
     {children}
+    <WorkspaceDialog />
     {chatTopic !== undefined && <EvidenceDialog {...evidence} topic={chatTopic}
       result={evidence.reviewPassages(chatTopic)} edit={setChatTopic} close={() => setChatTopic(undefined)} />}
   </AssistantContext.Provider>;

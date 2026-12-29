@@ -55,6 +55,7 @@ export async function mountPip(page, initial, { revision=7, extraImports='', ext
   });
   await page.addInitScript(({initial,revision})=>{
     window.isTauri=true;
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
     window.disk=JSON.parse(localStorage.syntheticDisk??'null')??{workspace:{data:initial,revision}};
     window.stages=[];
     window.requests=[];

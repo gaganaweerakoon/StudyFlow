@@ -510,7 +510,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   setPreview(false);
                   evidence.change(next);
                 }} />
-                {result.pins.length === 1 && <RateTutor
+                {result.pins.length === 1 && <RateTutor assistance={pip.rateAssistance}
                   key={JSON.stringify([pip.learningScope, pip.active.id, pip.active.temporary,
                     policy.study, policy.notes, policy.files, result.pins[0].ref])}
                   source={result.pins[0]} profile={pip.learningScope}
