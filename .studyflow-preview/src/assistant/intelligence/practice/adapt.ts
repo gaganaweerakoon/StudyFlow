@@ -3,7 +3,7 @@ import type { BatchRow } from '../actions/batch';
 import type { startTurn } from '../controller';
 import { project, type Recovery } from '../recovery';
 import type { Rates } from './index';
-import { rateProblem, teachRate, type ReadRate } from './tutor';
+import { rateProblem, teachRate, type ReadRate, type RateSource } from './tutor';
 
 type Criterion = keyof Rates;
 type Suggestion = {
@@ -78,27 +78,39 @@ const hold = (text: string) => ({ kind: 'hold', text } as const);
 const stale = () => hold('Reopen the current selection before continuing.');
 const draft = (request: Request) => request.kind === 'cards' || request.kind === 'time';
 
+export interface RateAssistance {
+  wasAssisted(ref: RateSource['ref'], fresh: boolean): boolean;
+  markAssisted(ref: RateSource['ref'], fresh: boolean): void;
+}
+
 export function createTutor() {
   let dismissed: string | undefined;
-  const assistance = new Set<string>();
+  const hinted = new Set<string>();
+  const assistance: RateAssistance = {
+    wasAssisted: (ref, fresh) => hinted.has(hash([ref, fresh])),
+    markAssisted: (ref, fresh) => { hinted.add(hash([ref, fresh])); },
+  };
   let dispute: string | undefined;
   // Only object identity and a digest survive until the next turn. No excerpts or approval rights.
   let pending = new WeakMap<object, { request: Request; digest: string }>();
 
+  function cancelDrafts() {
+    pending = new WeakMap();
+  }
   function clear() {
     dismissed = undefined;
-    assistance.clear();
+    hinted.clear();
     dispute = undefined;
-    pending = new WeakMap();
+    cancelDrafts();
   }
   function challenge(host: TutorHost) {
     const { scope } = host.turn.context();
     dispute = hash([scope.profile, scope.workspaceRevision, host.subject]);
-    pending = new WeakMap();
+    cancelDrafts();
   }
   function dismiss(value: Suggestion) {
     dismissed = hash(value);
-    pending = new WeakMap();
+    cancelDrafts();
   }
 
   function resolve(host: TutorHost, request: Request) {
@@ -128,20 +140,19 @@ export function createTutor() {
       host.turn.check();
     };
     if (request.kind === 'hint' || request.kind === 'worked' || request.kind === 'check') {
-      const lineage = hash([scope.profile, ref, !!host.fresh]);
       if (request.kind === 'check' && dispute === hash([scope.profile, scope.workspaceRevision, host.subject]))
         return hold('This mark is disputed. Review the selected attempt first.');
       const response = teachRate(() => source, request.kind, {
-        submission: host.submission, key: host.key, fresh: host.fresh, assisted: host.assisted || assistance.has(lineage),
+        submission: host.submission, key: host.key, fresh: host.fresh, assisted: host.assisted || assistance.wasAssisted(ref, !!host.fresh),
       });
       recheck();
-      if (response.kind === 'hint' || response.kind === 'worked') assistance.add(lineage);
+      if (response.kind === 'hint' || response.kind === 'worked') assistance.markAssisted(ref, !!host.fresh);
       return response;
     }
     if (request.kind === 'fresh') {
       const next = rateProblem(source, true)!;
       recheck();
-      return { kind: 'fresh', ref, assisted: false, text: 'New practice · At fixed volume, 2A → 3B. [A] falls from ' +
+      return { kind: 'fresh', ref, assisted: assistance.wasAssisted(ref, true), text: 'New practice · At fixed volume, 2A → 3B. [A] falls from ' +
         next.initial.value + ' to ' + next.final.value + ' mol/L in ' + next.elapsed.value +
         ' s. Find the disappearance rate of A and the normalized reaction rate.' } as const;
     }
@@ -222,5 +233,5 @@ export function createTutor() {
     pending.delete(candidate);
     return false;
   }
-  return { read, valid, clear, dismiss, challenge };
+  return { read, valid, clear, cancelDrafts, dismiss, challenge, assistance };
 }

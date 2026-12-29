@@ -35,7 +35,7 @@ const response=z.discriminatedUnion('action',[
 type Action=
   | {action:'hello';receipt?:string;history?:true}
   | {action:'poll'}
-  | {action:'snapshot';raw:string;deleted:string[]}
+  | {action:'snapshot';raw:string;deleted:string[];pending?:string[]}
   | {action:'decide';planId:string;pcRev:number;choices:Record<string,Choice>}
   | {action:'ready'|'ack'|'cancel';tx:string};
 

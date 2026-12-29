@@ -57,6 +57,30 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     });
     p.setDefaultTimeout(60000);
   }
+  // Optional end-to-end timing. Observe the actual local commits without
+  // forcing a flush, triggering exchange or changing either polling interval.
+  const samples = Number(process.env.LAN_DURABLE_SAMPLES || 0);
+  assert.ok(Number.isInteger(samples) && samples >= 0 && samples <= 100);
+  const persisted = { pc: new Map(), phone: new Map() };
+  const stamp = (side, title) => {
+    if (title?.startsWith('Latency ') && !persisted[side].has(title))
+      persisted[side].set(title, performance.now());
+  };
+  if (samples) {
+    await phone.exposeFunction('phoneCommit', title => stamp('phone', title));
+    await phone.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        const result = put.apply(this, args);
+        const [row, key] = args;
+        if (typeof key === 'string' && key.startsWith('part:["tasks",') && row?.title?.startsWith('Latency ')) {
+          const title = row.title;
+          this.transaction.addEventListener('complete', () => window.phoneCommit(title), { once: true });
+        }
+        return result;
+      };
+    });
+  }
   await pc.exposeFunction('transport', (message) => {
     const { action, events } = message;
     if (action === 'receive') return paired ? { peer: 'pair', generation, packet } : null;
@@ -73,6 +97,10 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
         assert.equal(binding.peer, 'pair');
         assert.equal(binding.generation, generation);
       }
+      if (samples && action === 'save_snapshot') return sql(message).then(result => {
+        for (const task of message.data.tasks) stamp('pc', task.title);
+        return result;
+      });
       return sql(message);
     }
     return action === 'focus_commands' ? [] : null;
@@ -318,6 +346,35 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       () => fixture.tasks.some((t) => t.title === 'Phone task') && reviews.read().state === 'live',
     );
     assert.equal(backup, initialBackups);
+    if (samples) {
+      const times = { pc: [], phone: [] };
+      for (let i = 0; i < samples; i++) {
+        const pcTitle = 'Latency desktop ' + i, phoneTitle = 'Latency mobile ' + i;
+        for (const [side, title] of [['pc', pcTitle], ['phone', phoneTitle]]) {
+          const remote = side === 'pc' ? 'phone' : 'pc';
+          if (side === 'pc') await pc.evaluate(({id, title}) => fixture.updateTask(id, {title}), {id, title});
+          else await edit(pcTitle, title);
+          const deadline = performance.now() + 15000;
+          while (!persisted[remote].has(title) || !persisted[side].has(title)) {
+            assert.ok(performance.now() < deadline, 'Missing durable commit for ' + title);
+            await phone.waitForTimeout(25);
+          }
+          const latency = persisted[remote].get(title) - persisted[side].get(title);
+          assert.ok(latency >= 0);
+          times[side].push(latency);
+          await live();
+          assert.equal((await read()).tasks.find(t => t.id === id).title, title);
+          assert.equal((await sql({ action:'load_snapshot' })).data.tasks.find(t => t.id === id).title, title);
+        }
+      }
+      for (const [side, values] of Object.entries(times)) {
+        const sorted = values.toSorted((a,b) => a-b);
+        console.log('Mounted commits from', side, 'n', samples, 'p95 ms', Math.round(sorted[Math.ceil(samples*.95)-1]));
+      }
+      await edit('Latency mobile ' + (samples-1), 'Phone task');
+      await pc.waitForFunction(() => fixture.tasks.some(t => t.title === 'Phone task') && reviews.read().state === 'live');
+      assert.equal(backup, initialBackups);
+    }
     console.log('Verified automatic task edits both ways');
     await connection(false);
     await pc.evaluate((id) => fixture.updateTask(id, { title: 'Windows edit' }), id);

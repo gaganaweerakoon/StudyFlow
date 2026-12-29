@@ -18,7 +18,7 @@ export async function firstNavigation() {
   const notes = await measure(() =>
     [...document.querySelectorAll('dialog.phone-sheet button')].find(b => b.innerText === 'Notes').click(),
     'main[data-page=Notes] input[type=search]');
-  await measure(() => document.querySelector('nav [data-route=Today]').click(), '.home-day button');
+  await measure(() => document.querySelector('nav [data-route=Today]').click(), 'main[data-page=Today] button');
   return { tasks, notes };
 }
 

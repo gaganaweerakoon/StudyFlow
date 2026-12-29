@@ -1,3 +1,5 @@
+import { WorkspaceContext } from './window/ContextMount';
+import { DesktopActions } from './window/DesktopActions';
 import { ChatBubble, BubbleHeader, ScheduleReply } from './ChatBubble';
 import { SquareSlash } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/popover';
@@ -34,6 +36,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -137,6 +140,34 @@ const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
 const StudyTools = lazy(() => import('./learning/StudyTools'));
 
+// Keep the image tied to the live attachment. Removing or revoking it also
+// unmounts the modal, even if the user is inspecting the enlarged image.
+function ImagePreview({ item }: { item: PipAttachment }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!item.image) return null;
+  const src = `data:${item.image.mime};base64,${item.image.base64}`;
+  return (
+    <>
+      <button type="button" className="pip-preview-trigger" aria-haspopup="dialog"
+        aria-label={`Preview ${item.name}`} title="Preview image"
+        onClick={() => dialog.current?.showModal()}>
+        <img alt="" src={src} className="pip-attachment-thumb" />
+        <Maximize2 size={14} aria-hidden />
+      </button>
+      <dialog ref={dialog} className="pip-image-preview" aria-label="Image preview"
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
+        <header>
+          <strong>{item.name}</strong>
+          <button type="button" className="pip-icon" aria-label="Close preview" onClick={() => dialog.current?.close()}>
+            <X size={17} />
+          </button>
+        </header>
+        <img src={src} alt={item.name} />
+      </dialog>
+    </>
+  );
+}
+
 export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const floating = !!onClose;
   const [studyOpen, setStudyOpen] = useState<{ chat: string; reply?: string }>();
@@ -172,6 +203,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   );
 
   const picker = useRef<HTMLInputElement>(null);
+  const chatContent = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -190,9 +222,14 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const editionCaps = getEditionCapabilities();
   const [pipStatus, pipGuidance] = pipState(assistant, configured);
   const processing = Boolean(processingLabel);
-  const hasAttachments = assistant.attachments.length > 0;
-  const hasDocuments = assistant.attachments.some((item) => item.kind !== 'image');
-  const hasImage = assistant.attachments.some((item) => item.kind === 'image');
+  const filesAllowed = assistant.pipPrivacy.files;
+  const canAttach = filesAllowed && configured && !assistant.busy && assistant.available;
+  const hasAttachments = filesAllowed && assistant.attachments.length > 0;
+  const hasDocuments = filesAllowed && assistant.attachments.some((item) => item.kind !== 'image');
+  const imageId = assistant.attachments.find((item) => item.kind === 'image')?.id;
+  const hasImage = filesAllowed && !!imageId;
+  const currentImageId = useRef(imageId);
+  useLayoutEffect(() => { currentImageId.current = imageId; }, [imageId]);
 
   const userPhotoUrl = useMemo(
     () =>
@@ -338,12 +375,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     setEditingMessageId(null);
     setShowScrollBottom(false);
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-    fileRequest.current++;
+  }, [assistant.activeId, assistant.pipTab]);
+
+  // Invalidate slow decoders before stale results can repopulate the composer.
+  useLayoutEffect(() => {
     setProcessingLabel('');
-    return () => {
-      fileRequest.current++;
-    };
-  }, [assistant.activeId]);
+    dragDepth.current = 0;
+    setDragging(false);
+    return () => { fileRequest.current++; };
+  }, [assistant.activeId, assistant.pipTab, canAttach, user?.uid, assistant.settings.provider]);
 
   useEffect(() => {
     if (!copied) return;
@@ -357,37 +397,58 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     return () => window.clearTimeout(timer);
   }, [savedNoteMsgId]);
 
-  // Auto-resize composer textarea cleanly
-  useEffect(() => {
+  // A split pane or a zoom change can reflow the draft without a keystroke.
+  useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, floating ? 120 : 168)}px`;
-  }, [assistant.draft, floating]);
+    let width = -1;
+    function resize() {
+      if (!el || width === el.clientWidth) return;
+      width = el.clientWidth;
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, floating ? 120 : 168)}px`;
+    }
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [assistant.draft, assistant.pipTab, floating, hasDocuments, hasImage]);
+
+  function closeOverlayHistory() {
+    if (!chatContent.current?.clientWidth) {
+      setHistoryOpen(false);
+      requestAnimationFrame(() => input.current?.focus());
+    }
+  }
 
   function scrollToBottom() {
     follow.current = true;
     setShowScrollBottom(false);
     scroller.current?.scrollTo({
       top: scroller.current.scrollHeight,
-      behavior: app.preferences.reducedMotion ? 'auto' : 'smooth',
+      behavior: app.preferences.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   }
 
   async function attachFiles(fileList?: FileList | File[] | null) {
-    if (!fileList || assistant.busy || !configured || !assistant.available) return;
+    if (!fileList || !canAttach) return;
     const files = Array.from(fileList).filter(Boolean);
     if (!files.length) return;
 
     const request = ++fileRequest.current;
     assistant.setNotice('');
 
+    let selectedImage = false;
     let existingDocs = assistant.attachments.filter((item) => item.kind !== 'image').length;
     const errors: string[] = [];
 
     for (const file of files) {
       if (request !== fileRequest.current) return;
       const isImg = file.type.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(file.name);
+      if (isImg && selectedImage) {
+        errors.push('Only one image can be attached at a time. Kept the first image.');
+        continue;
+      }
       if (!isImg && existingDocs >= CHAT_LIMITS.maxDocuments) {
         errors.push(`You can attach up to ${CHAT_LIMITS.maxDocuments} documents per message.`);
         break;
@@ -398,8 +459,13 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           if (request === fileRequest.current) setProcessingLabel(status);
         });
         if (request !== fileRequest.current) return;
+        if (prepared.kind === 'image' && currentImageId.current !== imageId) {
+          errors.push('The attached image changed. Review the current image before sending.');
+          continue;
+        }
         assistant.addAttachment(prepared);
-        if (prepared.kind !== 'image') existingDocs++;
+        if (prepared.kind === 'image') selectedImage = true;
+        else existingDocs++;
       } catch (error) {
         errors.push(error instanceof Error ? error.message : `Could not attach "${file.name}".`);
       }
@@ -413,18 +479,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   }
 
   function handleDragEnter(event: DragEvent) {
-    if (!configured || assistant.busy || !assistant.available) return;
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
+    if (!canAttach) return;
     dragDepth.current++;
     setDragging(true);
   }
 
   function handleDragOver(event: DragEvent) {
-    if (!configured || assistant.busy || !assistant.available) return;
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
+    event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
   }
 
   function handleDragLeave(event: DragEvent) {
@@ -438,7 +503,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
-    if (!configured || assistant.busy || !assistant.available) return;
     void attachFiles(event.dataTransfer.files);
   }
 
@@ -544,7 +608,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     !assistant.draftMentions.dismissedChannels.includes('notes');
   const availableSources = canChooseSource && draftScope ? app.notes.filter(note =>
     matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
-  const sendDraft = () => assistant.send(false, undefined, canChooseSource && sourceId ? { sourceNoteId: sourceId } : undefined);
+  const sendDisabled = assistant.busy || processing || (!assistant.draft.trim() && !hasAttachments) ||
+    (!filesAllowed && assistant.attachments.length > 0) ||
+    (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
+      !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
+      draftCommand?.name !== 'save' && (!assistant.available || assistant.cooldown > 0));
+
+  function sendDraft() {
+    if (sendDisabled) return;
+    follow.current = true;
+    void assistant.send(false, undefined, canChooseSource && sourceId ? { sourceNoteId: sourceId } : undefined);
+  }
 
   const contextChips = (() => {
     const isLocalRead = Boolean(draftCommand && commands[draftCommand.name].kind === 'read');
@@ -893,8 +967,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    follow.current = true;
-    if (!processing) void sendDraft();
+    sendDraft();
   }
 
   function starterIconForKind(kind: StarterKind) {
@@ -917,7 +990,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
   function handleStarterClick(item: ActivityStarterItem) {
     if (item.kind === 'file') {
-      picker.current?.click();
+      if (canAttach) picker.current?.click();
       return;
     }
     if (!item.prompt.trim()) return;
@@ -1032,6 +1105,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         <div className="pip-actions">
           {!isCompanionTab && (
             <>
+              <WorkspaceContext />
+              <DesktopActions />
               <button
                 type="button"
                 aria-label="Workspace access" aria-pressed={assistant.includeContext}
@@ -1067,7 +1142,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               <button
                 type="button"
                 className="pip-icon"
-                onClick={assistant.newChat}
+                onClick={() => { assistant.newChat(); closeOverlayHistory(); }}
                 disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
                 aria-label="New chat"
                 title="New chat"
@@ -1076,7 +1151,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               </button>
               {!assistant.active.temporary ? (
                 <button type="button" className="pip-toggle-btn" disabled={assistant.busy}
-                  onClick={assistant.newTemporaryChat} title="Temporary chat stays out of saved history">
+                  onClick={() => { assistant.newTemporaryChat(); closeOverlayHistory(); }} title="Temporary chat stays out of saved history">
                   <span className="pip-temp-label">Temporary chat</span>
                 </button>
               ) : <span className="pip-muted">Temporary · History off</span>}
@@ -1129,10 +1204,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               <button
                 type="button"
                 className="pip-new-thread-btn"
-                disabled={assistant.busy || !assistant.active.messages.length}
+                disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
                 onClick={() => {
                   assistant.newChat();
-                  if (floating) setHistoryOpen(false);
+                  closeOverlayHistory();
                 }}
               >
                 <Plus size={14} />
@@ -1150,7 +1225,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               )}
             </div>
 
-            {assistant.conversations.length > 3 && (
+            {(assistant.conversations.length > 3 || historyQuery) && (
               <div className="pip-history-search">
                 <Search size={13} className="text-[var(--text-muted)] shrink-0" />
                 <input
@@ -1164,6 +1239,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             )}
 
             <ul className="pip-history-list">
+              {!filteredConversations.length && historyQuery && (
+                <li role="status" className="pip-muted">No matching conversations</li>
+              )}
               {filteredConversations.map((chat) => (
                 <li key={chat.id} data-active={chat.id === assistant.activeId}>
                   {renamingId === chat.id ? (
@@ -1180,6 +1258,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         value={renameDraft}
                         onChange={(e) => setRenameDraft(e.target.value)}
                         aria-label="Rename conversation"
+                        onKeyDown={event => {
+                          if (event.key !== 'Escape' || isImeComposingEvent(event)) return;
+                          event.stopPropagation();
+                          setRenamingId(null);
+                        }}
                         autoFocus
                         className="min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-1.5 py-0.5 text-[12px] text-[var(--text-primary)] outline-none"
                       />
@@ -1227,8 +1310,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         disabled={assistant.busy}
                         title={displayTitle(chat)}
                         onClick={() => {
-                          assistant.switchChat(chat.id);
-                          if (floating) setHistoryOpen(false);
+                          if (chat.id !== assistant.activeId) assistant.switchChat(chat.id);
+                          closeOverlayHistory();
                         }}
                       >
                         <span className="pip-history-title">{displayTitle(chat)}</span>
@@ -1279,7 +1362,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         )}
 
         {/* Main Chat Window (Inside Mode Switcher + Study Chat or Companion Stream) */}
-        <div className="pip-chat-content">
+        <div ref={chatContent} className="pip-chat-content">
           <div className="pip-mode-strip">
             {editionCaps.pipTodayBrief && (
               <button
@@ -1375,6 +1458,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
           <>
           <div
             className="pip-messages"
+            role="region"
+            aria-label="Conversation"
+            tabIndex={0}
             ref={scroller}
             onScroll={(event) => {
               const el = event.currentTarget;
@@ -1383,6 +1469,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               setShowScrollBottom(distanceFromBottom > 140);
             }}
           >
+            <div className="sr-only" role="status">
+              {copied ? 'Reply copied' : savedNoteMsgId ? (app.durableWorkspace ? 'Note saved' : 'Note added to preview') : ''}
+            </div>
             <div className="pip-messages-inner">
               {!assistant.active.messages.length && (
                 <div className="pip-welcome">
@@ -2064,15 +2153,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
               {/* Attached Files Strip */}
               {hasAttachments && (
-                <div className="pip-attachments-strip">
+                <div className="pip-attachments-strip" role="group" aria-label="Attachments" aria-live="polite">
                   {assistant.attachments.map((item) => (
                     <div key={item.id} className="pip-attachment-tile">
                       {item.image ? (
-                        <img
-                          alt={item.name}
-                          src={`data:${item.image.mime};base64,${item.image.base64}`}
-                          className="pip-attachment-thumb"
-                        />
+                        <ImagePreview item={item} />
                       ) : (
                         <span className="pip-attachment-icon">
                           <AttachmentKindIcon kind={item.kind} className="w-4 h-4" />
@@ -2083,11 +2168,27 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           {item.name}
                         </div>
                         <div className="pip-attachment-meta">{formatAttachmentMeta(item)}</div>
+                        {item.image && (
+                          <select
+                            aria-label="Image detail"
+                            value={assistant.detail}
+                            onChange={(event) =>
+                              assistant.setDetail(event.target.value === 'high' ? 'high' : 'standard')
+                            }
+                            disabled={assistant.busy || processing}
+                          >
+                            <option value="standard">Standard detail</option>
+                            <option value="high">Fine text detail</option>
+                          </select>
+                        )}
                       </div>
                       <button
                         type="button"
                         className="pip-icon"
-                        onClick={() => assistant.removeAttachment(item.id)}
+                        onClick={() => {
+                          assistant.removeAttachment(item.id);
+                          input.current?.focus();
+                        }}
                         aria-label={`Remove ${item.name}`}
                         title="Remove attachment"
                       >
@@ -2198,6 +2299,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 <textarea
                   ref={input}
                   aria-label={`Message ${petName}`}
+                  aria-description="Enter to send. Shift + Enter for a new line."
                   aria-autocomplete="list"
                   aria-haspopup="listbox"
                   aria-controls={showPopover ? pickerListId : undefined}
@@ -2207,6 +2309,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   placeholder={
                     hasDocuments
                       ? 'Ask a question about your attached document(s), or press Enter to summarize…'
+                      : hasImage ? 'Ask a question or send the image on its own…'
                       : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
                   }
                   rows={1}
@@ -2278,15 +2381,12 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     }
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();
-                      if (!assistant.busy && !processing) {
-                        follow.current = true;
-                        void sendDraft();
-                      }
+                      if (!event.repeat) sendDraft();
                     }
                   }}
                   onPaste={(event) => {
                     const files = Array.from(event.clipboardData.files);
-                    if (files.length && configured && assistant.available && !assistant.busy) {
+                    if (files.length && canAttach) {
                       event.preventDefault();
                       void attachFiles(files);
                     }
@@ -2322,9 +2422,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <button
                       type="button"
                       className="pip-attach-btn"
-                      title={configured?'Attach a document or image':'Set up Gemini to attach a file'}
+                      title={!filesAllowed ? 'Enable Attached files in Context and privacy controls' :
+                        configured ? hasImage ? 'Attach a document or replace the image' : 'Attach a document or image' :
+                        'Set up Gemini to attach a file'}
                       aria-label="Attach PDF, document, or image"
-                      disabled={!configured || assistant.busy || processing || !assistant.available}
+                      disabled={!canAttach || processing}
                       onClick={() => picker.current?.click()}
                     >
                       <Paperclip size={15} />
@@ -2371,20 +2473,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     </button>
 
                     {editionCaps.localBackupImport && <RecoveryButton compact/>}
-                    {hasImage && (
-                      <select
-                        aria-label="Image detail"
-                        value={assistant.detail}
-                        onChange={(event) =>
-                          assistant.setDetail(event.target.value === 'high' ? 'high' : 'standard')
-                        }
-                        disabled={assistant.busy || processing}
-                      >
-                        <option value="standard">Standard detail</option>
-                        <option value="high">Fine text detail</option>
-                      </select>
-                    )}
-
                     {localComposer ? <span className="pip-local-label" role="status" title="Workspace commands run on this device">Local</span> : editionCaps.directGeminiKey ? (
                       <>
                         <span role="status"  className="pip-muted" title={pipGuidance}>
@@ -2405,9 +2493,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           : assistant.keyStorage === 'loading' || assistant.serverStatus === 'checking' ? 'Checking Gemini…' : 'Gemini needs setup'}
                       </span>
                     )}
-                    {assistant.previousAttachments.length > 0 &&
+                    {canAttach && assistant.previousAttachments.length > 0 &&
                       !hasAttachments &&
-                      !assistant.busy &&
                       !processing && (
                         <button
                           type="button"
@@ -2533,16 +2620,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       <button
                         type="submit"
                         className="pip-send"
-                        disabled={
-                          (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
-                            !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
-                            parseCommand(canonicalDraft.canonicalPrompt)?.name !== 'save' &&
-                            (!assistant.available || assistant.cooldown > 0)) ||
-                          processing ||
-                          (!assistant.draft.trim() && !hasAttachments)
-                        }
+                        disabled={sendDisabled}
                         aria-label="Send message"
-                        title="Send message"
+                        title={hasImage && !hasDocuments && !assistant.draft.trim() ? 'Send image (Enter)' : 'Send message (Enter)'}
                       >
                         <ArrowUp size={17} />
                       </button>

@@ -1,6 +1,6 @@
 import { useDateLocale } from './dateLocale';
 import { examSubjects } from './examSubjects';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
@@ -235,6 +235,12 @@ export function Plan() {
   const locale = useDateLocale();
   const { data, date, selectDate, go } = usePhone();
   const [view, set] = useState('Day');
+  const calendar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const selected = calendar.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (selected?.getClientRects().length)
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [date, view]);
   const days = useMemo(
     () => indexDays(data),
     [data.tasks, data.exams, data.subjects],
@@ -329,7 +335,7 @@ export function Plan() {
                 <strong>{timeLabel(total)}</strong>
               </div>
             )}
-            <div className={'pl-dates pl-' + view}>
+            <div ref={calendar} className={'pl-dates pl-' + view}>
               {month &&
                 ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => (
                   <small key={w}>{w}</small>

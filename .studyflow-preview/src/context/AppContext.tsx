@@ -3937,6 +3937,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     latestFocusTimerOrder.current.through === issuedFocusTimerDispatch.current &&
     !inFlightA04CommitRef.current;
   const batchWriter = practiceWriter?.fence && practiceWriter.isFenced ? practiceWriter : undefined;
+  // Bind the immutable disk snapshot before mount effects can flush an idle
+  // Focus timestamp. Never carry it across a writer or workspace replacement.
+  const batchOpening = useRef(batchWriter && initial ? {
+    writer: batchWriter, workspace, data: initial, revision: batchWriter.getRevision(),
+  } : undefined);
+  if (batchOpening.current && (batchOpening.current.writer !== batchWriter ||
+      batchOpening.current.workspace !== workspace || batchOpening.current.data !== initial ||
+      taskWorkspaceEpochRef.current !== 0)) batchOpening.current = undefined;
   const previewPipBatch = batchWriter && ((batch: Batch, host: BatchHost) => {
     host.turn.check();
     if (batchWriter !== exactWriterRef.current || batchWriter.isFenced?.() || !batchSettled() ||
@@ -3947,10 +3955,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   });
   const inspectPipBatch = batchWriter && ((lookup: Lookup, host: BatchHost) => {
     const base = latestSnapshotRef.current;
+    const epoch = taskWorkspaceEpochRef.current;
     const current = () => mountedWorkspaceRef.current && batchWriter === exactWriterRef.current &&
+      liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === epoch &&
       !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !reviewedAttempt.current &&
       batchSettled() && base === latestSnapshotRef.current && base === savedSnapshot.current;
-    return inspectBatch(batchWriter, lookup, host, current);
+    return inspectBatch(batchWriter, lookup, host, current, epoch === 0 ? batchOpening.current : undefined);
   });
   const commitPipBatch = batchWriter && ((input: Batch, host: BatchHost, token: PracticeApproval['token']) => {
     const batch = structuredClone(input);

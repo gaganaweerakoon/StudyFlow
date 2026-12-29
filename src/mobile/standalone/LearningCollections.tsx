@@ -26,7 +26,7 @@ import { Progress } from '../../components/ui/progress';
 import { Picker } from './Picker';
 import { TaskItem, timeLabel } from './TaskItem';
 import { dateAt, id, isPlannerBlock, put, today, type Check, type Data, type Task } from './model';
-import { Empty, List, putCheck, usePhone } from './shared';
+import { checkKeys, Empty, List, putCheck, usePhone } from './shared';
 
 type Subject = Data['subjects'][number];
 type Goal = Data['goals'][number];
@@ -157,6 +157,7 @@ function Syllabus({
 }) {
   const [q, search] = useState(initial);
   const term = q.trim().toLowerCase();
+  const keys = checkKeys(rows);
   const filtered = rows.filter((r) =>
     [r.unit, r.chapter, r.title].join(' ').toLowerCase().includes(term),
   );
@@ -171,7 +172,7 @@ function Syllabus({
           <Group key={unit} name={unit || 'Topics'} rows={topics} initial={!!term || !unit}>
             {groupBy(topics, 'chapter').map(([chapter, entries]) => {
               const content = entries.map((r) => (
-                <CheckRow key={r.id} row={r} toggle={() => toggle(r)} />
+                <CheckRow key={keys.get(r)} row={r} toggle={() => toggle(r)} />
               ));
               return chapter ? (
                 <Group key={chapter} name={chapter} rows={entries} initial={!!term}>
@@ -400,6 +401,7 @@ function GoalCard({ row, term }: { row: Summary; term: string }) {
   const [draft, write] = useState('');
   if ('topics' in item) return null;
 
+  const keys = checkKeys(checks);
   const update = (milestones: Check[]) =>
     save({ goals: put(data.goals, { ...item, milestones }) });
   const searching = !!term &&
@@ -467,7 +469,7 @@ function GoalCard({ row, term }: { row: Summary; term: string }) {
         <div className="lc-panel">
           <div className="lc-tree" key={term}>
             {(hits.length ? [...hits, ...checks.filter((r) => !matches(r))] : checks).map((r) => (
-              <CheckRow key={r.id} row={r} toggle={() => update(putCheck(checks, r))} />
+              <CheckRow key={keys.get(r)} row={r} toggle={() => update(putCheck(checks, r))} />
             ))}
           </div>
           <form

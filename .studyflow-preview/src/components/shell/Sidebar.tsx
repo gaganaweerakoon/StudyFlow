@@ -1,3 +1,4 @@
+import { showModal } from '../../motion/showModal';
 import { revealScroll } from '../ui/quietScroll';
 import { Button } from '../ui/button';
 import { Progress } from '../ui/progress';
@@ -65,12 +66,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
     sessions,
   } = useApp();
   const gallery = useAchievementGallery();
+  React.useLayoutEffect(() => {
+    if (!mobileNavOpen) return;
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const closeOnResize = () => { if (desktop.matches) setMobileNavOpen(false); };
+    closeOnResize();
+    desktop.addEventListener('change', closeOnResize);
+    return () => desktop.removeEventListener('change', closeOnResize);
+  }, [mobileNavOpen, setMobileNavOpen]);
 
   const { companionUnreadCount } = useAssistant();
-  const weeklyHours = studyChart('weekly', sessions, focusHistory, { creditCompletedBlocks: false }).reduce((sum, day) => sum + day.actual, 0);
-  const weeklyPlan = plannedStudyHours(sessions, 'weekly');
-  const pendingTasksCount = tasks.filter((t) => t.status !== 'done').length;
-  const dueCardsCount = flashcards.filter((c) => c.dueToday).length;
+  // Recompute at the day boundary, but not for each timer tick or menu toggle.
+  const day = new Date().toDateString();
+  const weeklyHours = React.useMemo(() =>
+    studyChart('weekly', sessions, focusHistory, { creditCompletedBlocks: false })
+      .reduce((sum, entry) => sum + entry.actual, 0), [sessions, focusHistory, day]);
+  const weeklyPlan = React.useMemo(() => plannedStudyHours(sessions, 'weekly'), [sessions, day]);
+  const pendingTasksCount = React.useMemo(() => tasks.filter(t => t.status !== 'done').length, [tasks]);
+  const dueCardsCount = React.useMemo(() => flashcards.filter(c => c.dueToday).length, [flashcards]);
   const avatarSrc = preferences.googleAccount?.photoURL || (demo ? USER_AVATAR_URL : '');
 
   const groups: { title: string; items: NavItemDef[] }[] = [
@@ -167,6 +180,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
               onClick={() => {
                 setSidebarCollapsed((c) => !c);
               }}
+              aria-expanded={!compact}
               aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
               title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
               className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
@@ -349,6 +363,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
         type="button"
         onClick={() => setMobileNavOpen(true)}
         aria-label="Open navigation menu"
+        aria-haspopup="dialog"
+        aria-expanded={mobileNavOpen}
         className="lg:hidden fixed top-3 left-3 z-40 h-9 w-9 rounded-lg flex items-center justify-center shadow-md"
         style={{
           backgroundColor: 'var(--bg-elevated)',
@@ -361,7 +377,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
 
       {/* Desktop sidebar */}
       <aside
-        className="hidden lg:block shrink-0 h-full transition-all duration-200 z-30"
+        className="hidden lg:block shrink-0 h-full z-30"
         style={{ width: sidebarCollapsed ? 60 : 232 }}
       >
         {renderSidebarInner(false)}
@@ -369,16 +385,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ updateAvailableVersion = null 
 
       {/* Mobile slide-over sidebar */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
-            onClick={() => setMobileNavOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 max-w-[80vw] h-full">
-            {renderSidebarInner(true)}
-          </aside>
-        </div>
+        <dialog
+          ref={showModal}
+          aria-label="Navigation menu"
+          className="sf-nav-drawer"
+          onCancel={event => { event.preventDefault(); setMobileNavOpen(false); }}
+          onClick={event => {
+            if (event.target === event.currentTarget) setMobileNavOpen(false);
+          }}
+        >
+          {renderSidebarInner(true)}
+        </dialog>
       )}
     </>
   );

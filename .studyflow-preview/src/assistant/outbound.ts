@@ -62,7 +62,9 @@ export function recent(messages: OutboundChatMessage[]) {
 }
 
 export function notesForTurn(app: Workspace, id?: string,
-  sources?: { title: string; text: string }[]) {
+  sources?: { title: string; text: string }[], pins?: { title: string; text: string }[]) {
+  // An explicit empty selection means no pages, even on a retry or command.
+  if (pins !== undefined) sources = pins;
   if (sources) return sources.map(({title,text}, i) =>
     JSON.stringify({ ref:'S' + (i + 1), title: clean(title), text: clean(text) })).join('\n');
   if (!id) return '';

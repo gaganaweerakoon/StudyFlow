@@ -8,6 +8,7 @@ import math from 'remark-math';
 import katex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { allowed, MAX_ATTACHMENT_BYTES } from './storage';
+import { annotateAttachment, removeAttachment } from './files';
 import { id, put, type Note, type Stroke, type Asset } from './model';
 import { usePhone, List, SubjectName, SubjectSelect, Search } from './shared';
 import type { PdfDocument } from '../../notes/pdf';
@@ -383,19 +384,15 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
           </Card>
         )}
         {!drawing && old.ink.length > 0 && <Paper ink={old.ink} />}
-        {old.assets.map((a) => (
+        {old.assets.map((a, i) => (
           <Attachment
             visible={visible}
-            key={a.id}
+            key={i + ':' + a.id}
             a={a}
             annotate={
               resume
                 ? undefined
-                : (ink) =>
-                    updateInk({
-                      ...old,
-                      assets: old.assets.map((v) => (v.id === a.id ? { ...v, ink } : v)),
-                    })
+                : (ink) => updateInk(annotateAttachment(old, a, ink))
             }
           />
         ))}
@@ -495,12 +492,12 @@ export default function Notes({ visible = true }: { visible?: boolean }) {
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        {n.assets.map((a) => (
+        {n.assets.map((a, i) => (
           <Attachment
             visible={visible}
-            key={a.id}
+            key={i + ':' + a.id}
             a={a}
-            edit={(v) => patch({ assets: v ? put(n.assets, v) : n.assets.filter((x) => x !== a) })}
+            edit={(v) => patch(v ? annotateAttachment(n, a, v.ink) : removeAttachment(n, a))}
           />
         ))}
         <button

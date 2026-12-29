@@ -37,6 +37,13 @@ The serial script needs ports 4174 (Vite), 4179 (Android web) and 8475 (Rust pee
 
 The linked test uses isolated Chromium contexts, the desktop provider and journal, temporary SQLite files, IndexedDB and the two React screens. It substitutes the IPC and network bridges. The latency script exercises pinned Rust loopback transport with synthetic stores, alternating edits in the same session. It reports nearest-rank p95 over 20 rounds. Neither test measures a device LAN.
 
+To measure normal polling in the linked browser fixture, run
+`LAN_DURABLE_SAMPLES=20 bash tests/lan/combined.sh`. Each alternating task edit
+is timed between the observed SQLite save response and IndexedDB transaction
+completion, with both stores read back before the next edit. The nearest-rank
+p95 is grouped by sender. The in-process bridge and browser callbacks affect
+these timings. Keep this result separate from the native LAN measurements.
+
 ## Native acceptance record
 
 Use the same pair on a Windows desktop and Android device on the same LAN. Record OS, WebView, app versions, exact revisions and network conditions. Do not run a release workflow.

@@ -10,6 +10,8 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
   const ui = await build({
     stdin:{resolveDir:fileURLToPath(new URL('.',import.meta.url)),loader:'tsx',contents:`
       import {useState} from 'react';
+      import {flushSync} from 'react-dom';
+      import {batchHandle} from './reconcile';
       import BatchReview from './BatchReview';
       import {createRoot} from 'react-dom/client';
       import {AppProvider,useApp} from '../../../context/AppContext';
@@ -37,13 +39,14 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         tasks:[],goals:[],notes:[],sessions:[],flashcards:[],focusHistory:[],preferences:{},
       }};
       window.writes = 0;
+      let launch = 0;
       window.mount = () => {
         window.app = null;
         const writer = window.writer = snapshotWriter('workspace',disk.revision,{
           load:async()=>structuredClone(disk),
           save:async(_,revision,data)=>{
             if (disk.revision!==revision) throw Error('Stale writer');
-            disk = {revision:revision+1,data:structuredClone(data)};
+            disk = {revision:revision+1,data:JSON.parse(JSON.stringify(data))};
             if (window.interrupt && data.pipWriteReceipts && Object.keys(data.pipWriteReceipts).length) {
               window.interrupt=false;
               window.writes++;
@@ -52,11 +55,13 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
             return disk.revision;
           }
         });
-        root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
+        root.render(<AppProvider key={++launch} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
           <Mounted/>
         </AppProvider>);
       };
-      window.show=async mode=>{
+      window.show=async (mode,lookup)=>{
+        // Model an ordinary shell refresh without changing any preference.
+        if (lookup) flushSync(()=>window.app.updatePreferences({}));
         await window.app.saveWorkspace();
         window.receipt=null;
         window.valid=true;
@@ -73,7 +78,7 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
           page:()=>undefined,reviewed:()=>false,
         });
         const host={turn,workspace:()=>'desk',now,zone:()=>'Asia/Colombo',calendar:()=>true,valid:()=>window.valid};
-        if (mode==='inspect') return window.app.inspectPipBatch(window.reconcile,host);
+        if (mode==='inspect') return window.app.inspectPipBatch(lookup??window.reconcile,host);
         const card={kind:'card',topicId:'topic',deckId:'deck',front:'Second card',back:'Mole'};
         const rows=mode==='undo' ? (await window.app.inspectPipBatch(window.handle,host)).inverses : [
           {id:'first',requires:[],change:{...card,front:'First card'}},
@@ -85,6 +90,7 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         const batch={profile,workspace:'desk',subject,operation:mode,expectedRevision,expiresAt,
           selected:rows.map(r=>r.id),rows};
         window.review({batch,host});
+        return batchHandle(batch);
       };
       window.preference=async(mode)=>{
         await window.app.saveWorkspace();
@@ -147,7 +153,7 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         window.interrupt=true;
         const apply=()=>window.app.commitPipBatch(op,host,token);
         const [one,two]=await Promise.all([apply(),apply()]);
-        return {one,two,revision:disk.revision,expectedRevision,data:disk.data,writes:window.writes};
+        return {one,two,handle:batchHandle(op),revision:disk.revision,expectedRevision,data:disk.data,writes:window.writes};
       };
     `},bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
   });
@@ -180,7 +186,21 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>window.handle),undefined);
-    const {one,two,revision,expectedRevision,data,writes}=await page.evaluate(()=>window.exercise());
+    // Exit after building the exact review, before any write reaches storage.
+    const pending=await page.evaluate(()=>window.show('before-save'));
+    const opening=await page.evaluate(()=>window.writer.inspect());
+    assert.equal(pending.expectedRevision,opening.revision);
+    await mount();
+    const inspectAfterFlush=handle=>page.evaluate(h=>window.show('inspect',h),handle);
+    const result=await inspectAfterFlush(pending);
+    const flushed=await page.evaluate(()=>window.writer.inspect());
+    assert.equal(flushed.revision,opening.revision+1);
+    assert.ok(flushed.data.focusClock.at>opening.data.focusClock.at);
+    opening.data.focusClock.at=flushed.data.focusClock.at;
+    assert.deepEqual(flushed.data,opening.data);
+    assert.equal(result.kind,'absent');
+
+    const {one,two,handle,revision,expectedRevision,data,writes}=await page.evaluate(()=>window.exercise());
     assert.equal(writes,1);
     assert.deepEqual(one,two);
     assert.equal(revision,expectedRevision+1);
@@ -190,6 +210,10 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
     assert.equal(data.focusHistory.length,0);
     await mount();
     await page.getByText('1 cards / 1 sessions').waitFor();
+    const recovered=await inspectAfterFlush(handle);
+    assert.equal(recovered.kind,'verified');
+    assert.deepEqual(recovered.receipt.batch,one.batch);
+    assert.equal(await page.evaluate(()=>window.writes),1);
     assert.deepEqual(await page.evaluate(()=>Object.values(window.app.pipWriteReceipts)),[one]);
     await assert.rejects(page.evaluate(()=>window.preference('revoke')),/stale scoped memory/);
     assert.equal(await page.evaluate(()=>window.app.preferences.pipScopedMemory),undefined);

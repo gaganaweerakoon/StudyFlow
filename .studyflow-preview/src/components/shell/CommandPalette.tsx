@@ -1,3 +1,4 @@
+import { showModal } from '../../motion/showModal';
 import { useAchievementGallery } from '../shell/AchievementGallery';
 import { focusAction } from '../../utils/presentationLabels';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -71,19 +72,20 @@ export const CommandPalette: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const activeRow = useRef<HTMLButtonElement>(null);
+  const keyboardSelection = useRef(false);
 
   useEffect(() => {
-    if (commandPaletteOpen) {
+    if (!commandPaletteOpen) {
       setQuery('');
       setSelectedIndex(0);
-      window.setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [commandPaletteOpen]);
 
   const hasGallery = !!gallery;
   const focusTitle = focusAction(focusTimer).palette;
   const items = useMemo<CommandItem[]>(() => {
+    if (!commandPaletteOpen) return [];
     const close = () => setCommandPaletteOpen(false);
     const q = query.trim().toLowerCase();
 
@@ -203,6 +205,7 @@ export const CommandPalette: React.FC = () => {
 
     return [...searchHits, ...matchedQuick, ...matchedThemes];
   }, [
+    commandPaletteOpen,
     query,
     importLegacyBackup,
     subjects,
@@ -226,17 +229,28 @@ export const CommandPalette: React.FC = () => {
     setSelectedIndex(0);
   }, [query]);
 
+  React.useLayoutEffect(() => {
+    if (keyboardSelection.current) activeRow.current?.scrollIntoView({ block: 'nearest' });
+    keyboardSelection.current = false;
+  }, [selectedIndex]);
+
   if (!commandPaletteOpen) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       setCommandPaletteOpen(false);
+    } else if (!(e.target instanceof HTMLInputElement)) {
+      // Let focused buttons handle Enter and Space natively.
+      return;
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
+      keyboardSelection.current = true;
       setSelectedIndex((i) => (items.length ? (i + 1) % items.length : 0));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      keyboardSelection.current = true;
       setSelectedIndex((i) => (items.length ? (i - 1 + items.length) % items.length : 0));
     } else if (e.key === 'Enter' && items[selectedIndex]) {
       e.preventDefault();
@@ -256,17 +270,15 @@ export const CommandPalette: React.FC = () => {
   });
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={showModal}
+      className="sf-palette"
       aria-label="Global Command Palette"
+      onCancel={event => { event.preventDefault(); setCommandPaletteOpen(false); }}
+      onClick={event => {
+        if (event.target === event.currentTarget) setCommandPaletteOpen(false);
+      }}
     >
-      <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
-        onClick={() => setCommandPaletteOpen(false)}
-      />
-
       <div
         className="relative w-full max-w-xl rounded-2xl overflow-hidden"
         style={{
@@ -283,12 +295,12 @@ export const CommandPalette: React.FC = () => {
         >
           <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
           <input
-            ref={inputRef}
+            aria-label="Search workspace"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search subjects, tasks, notes, topics, or type a command..."
-            className="flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
             type="button"
@@ -303,7 +315,7 @@ export const CommandPalette: React.FC = () => {
         {/* Results list */}
         <div className="max-h-[52vh] overflow-y-auto p-2 space-y-3">
           {sections.length === 0 ? (
-            <div className="py-10 text-center text-[13px] text-[var(--text-muted)]">
+            <div className="py-10 wrap-anywhere text-center text-[13px] text-[var(--text-muted)]">
               No matching subjects, tasks, notes, or commands for &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -319,6 +331,7 @@ export const CommandPalette: React.FC = () => {
                     return (
                       <button
                         key={row.id}
+                        ref={active ? activeRow : undefined}
                         type="button"
                         onMouseEnter={() => setSelectedIndex(row.flatIndex)}
                         onClick={row.onSelect}
@@ -372,6 +385,6 @@ export const CommandPalette: React.FC = () => {
           <span>StudyFlow Command</span>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

@@ -1,3 +1,6 @@
+@import '../../../.studyflow-preview/src/motion/tokens.css';
+@import './motion/phone.css';
+
 html:has(.phone),
 body:has(.phone),
 #root:has(.phone) {
@@ -133,9 +136,6 @@ body:has(.phone),
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-}
-.phone button:active {
-  filter: brightness(0.9);
 }
 .phone button:disabled {
   opacity: 0.55;
@@ -532,11 +532,8 @@ body:has(.phone),
 .phone .phone-sheet::backdrop {
   background: rgb(17 22 48 / .46);
 }
-.phone :is(.phone-sheet, .phone-search)[open] {
-  animation: phone-overlay-enter 140ms ease-out;
-}
-@keyframes phone-overlay-enter {
-  from { opacity: .65; transform: translateY(6px); }
+.phone .ws-menu {
+  scroll-padding-top: 68px;
 }
 .phone .phone-sheet header {
   display: flex;
@@ -1146,10 +1143,6 @@ body:has(.phone),
   display: inline;
 }
 
-.phone[data-motion=true] * { animation:none!important; transition:none!important; scroll-behavior:auto!important }
-@media (prefers-reduced-motion: reduce) {
-  .phone :is(.phone-sheet, .phone-search)[open] { animation: none; }
-}
 .phone[data-contrast=true] { --text-secondary:var(--text-primary); --text-muted:var(--text-primary) }
 .phone[data-contrast=true] :focus-visible { outline:3px solid currentColor; outline-offset:2px }
 .phone[data-corners=Straight] :is(section,button,input,textarea,select) { border-radius:2px }

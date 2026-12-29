@@ -1,0 +1,5 @@
+{
+  "identifier": "pip",
+  "windows": ["pip"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

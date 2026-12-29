@@ -184,3 +184,83 @@
  .pip-chat-floating .pip-header .pip-actions{flex-wrap:wrap;gap:3px}
  .pip-chat-floating .pip-header .pip-actions .pip-icon{width:25px}
 }
+
+/* Keep privacy and desktop controls reachable beside the conversation title. */
+.pip-chat .pip-header { flex-wrap:wrap; gap:8px 12px }
+.pip-chat-page .pip-header-id { min-width:min(210px,100%) }
+/* The dashboard also uses .pip-actions for its quick links. */
+.pip-chat .pip-actions { margin:0; padding:0; justify-content:flex-start }
+.pip-chat .pip-actions .pip-icon { padding:0 }
+.pip-chat .pip-header .pip-actions { max-width:100%; flex-wrap:wrap }
+.pip-chat .pip-header .pip-actions > button { justify-content:center }
+.pip-chat :is(.pip-input,.pip-send,.pip-icon,.pip-toggle-btn,.pip-model-select,.pip-attach-btn,.pip-trigger-btn,.pip-copy-btn,.pip-user-actions) {
+  transition-duration:var(--sf-motion-fast,120ms);
+  transition-timing-function:var(--sf-ease-standard,ease);
+}
+[data-motion="reduced"] .pip-chat :is(.pip-thinking-dots span,.animate-spin,.pip-face) { animation:none }
+@media (prefers-reduced-motion:reduce) {
+  .pip-chat * { transition:none !important }
+}
+.pip-chat-floating .pip-header .pip-actions { justify-content:flex-start }
+.pip-chat-floating .pip-header .pip-actions .pip-maximize { margin-inline-start:auto }
+.pip-chat :is(button,select,input,.pip-messages):focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+.pip-chat .pip-messages:focus-visible { outline-offset:-3px }
+.pip-chat .pip-message[data-slot=card] { flex:none }
+.pip-chat .pip-message-files:has(+ .pip-user-text:empty) { margin-bottom:0 }
+.pip-chat .pip-message-file-name { max-width:min(220px,100%) }
+.pip-chat .pip-assistant-batch { max-width:100% }
+.pip-chat .pip-input-bar { flex-wrap:wrap }
+.pip-chat .pip-send-cluster { max-width:100%; margin-inline-start:auto }
+.pip-chat .pip-input-bar .pip-attach-btn:disabled { opacity:.5 }
+.pip-chat .pip-attachments-strip { overflow:auto; max-height:126px; padding:3px; overscroll-behavior:contain }
+.pip-chat .pip-attachment-tile { max-width:min(290px,100%); background:var(--bg-surface); border-radius:12px }
+.pip-chat .pip-attachment-tile:has(.pip-preview-trigger) { border-color:var(--accent-border) }
+.pip-chat .pip-attachment-meta { color:var(--text-secondary) }
+.pip-chat .pip-attachment-tile:has(.pip-preview-trigger) .pip-attachment-meta { display:inline; margin-inline-end:6px }
+.pip-chat .pip-attachment-tile select { padding:1px 4px; min-height:24px; font-size:12px }
+.pip-chat .pip-attachment-tile:has(.pip-preview-trigger) { max-width:min(370px,100%) }
+/* If wrapping leaves no room for the feed, the entire column can scroll. */
+.pip-chat .pip-chat-content { overflow-y:auto; overscroll-behavior:contain }
+.pip-chat .pip-messages { min-height:min(125px,22dvh) }
+.pip-preview-trigger {
+  position:relative;
+  flex:none;
+  border-radius:7px;
+  background:var(--pip-faint);
+  cursor:zoom-in;
+}
+.pip-preview-trigger .pip-attachment-thumb { width:62px; height:44px; object-fit:contain }
+.pip-preview-trigger svg { position:absolute; inset:auto 2px 2px auto; color:white; background:rgb(0 0 0 / .7); padding:3px; width:19px; height:19px; border-radius:5px }
+.pip-image-preview {
+  margin:auto;
+  max-width:calc(100vw - 24px);
+  max-height:calc(100dvh - 24px);
+  padding:12px;
+  border-radius:16px;
+  border:1px solid var(--border-subtle);
+  background:var(--bg-surface);
+  box-shadow:var(--shadow-floating);
+  color:var(--text-primary);
+}
+.pip-image-preview::backdrop { background:rgb(10 18 32 / 60%) }
+.pip-image-preview header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px }
+.pip-image-preview strong { padding-inline-start:4px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.pip-image-preview img { max-height:calc(100dvh - 96px); max-width:100%; object-fit:contain; margin:auto }
+@container studio (max-width:660px) {
+  .pip-chat .pip-visual-pane-head { flex-wrap:wrap }
+  .pip-chat-page .pip-history { flex-basis:100%; border-right:0 }
+  .pip-chat-page .pip-history-open .pip-chat-content { display:none }
+}
+@container pip (max-width:570px) {
+  .pip-chat .pip-model-select { max-width:125px !important }
+  .pip-chat .pip-attachments-strip { flex-wrap:nowrap }
+  .pip-chat .pip-attachment-tile { flex-shrink:0 }
+  .pip-chat .pip-input-bar > .pip-actions { row-gap:4px }
+}
+@container pip (max-width:390px) {
+  .pip-chat .pip-shortcuts { grid-template-columns:minmax(0,1fr) }
+  .pip-chat .pip-message-meta .pip-copy-btn { white-space:normal }
+  .pip-chat .pip-attachment-tile:has(.pip-preview-trigger) .pip-attachment-meta { display:none }
+  .pip-chat .pip-input textarea { min-height:34px; padding-bottom:3px }
+  .pip-chat .pip-input-bar > .pip-actions { width:100%; justify-content:space-between }
+}

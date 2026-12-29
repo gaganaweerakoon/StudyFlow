@@ -338,6 +338,32 @@ test('B07 / X04 read back the exact operation across interruption, reopen and SQ
   }
 });
 
+test('B07 idle startup proof never covers edits, timer activity, prior drift or replaced receipts',async()=>{
+  for (const [reason,change] of [
+    ['subject edit',(_,saved)=>saved.data.subjects[0].name='New subject'],
+    ['timer activation',(_,saved)=>saved.data.focusClock.timer.running=true],
+    ['running timer',(opening,saved)=>opening.data.focusClock.timer.running=saved.data.focusClock.timer.running=true],
+    ['paused timer',(opening,saved)=>opening.data.focusClock.timer.elapsedSeconds=saved.data.focusClock.timer.elapsedSeconds=60],
+    ['same clock',(opening,saved)=>saved.data.focusClock.at=opening.data.focusClock.at],
+    ['earlier clock',(opening,saved)=>saved.data.focusClock.at=opening.data.focusClock.at-1],
+    ['pre-launch edit',opening=>opening.revision++],
+    ['second revision',(_,saved)=>saved.revision++],
+    ['removed receipt',(opening,_,handle)=>opening.data.pipWriteReceipts[handle.key]={summary:'old'}],
+  ]) {
+    const f=fixture();
+    const handle=batchHandle(f.batch);
+    f.data.focusClock={at:now,timer:{phase:'focus',running:false,elapsedSeconds:0}};
+    const opening=structuredClone({revision:f.disk.revision,data:f.data});
+    f.disk.revision++;
+    f.data.focusClock.at++;
+    change(opening,f.disk,handle);
+    const {writer,host}=relaunch(f);
+    const result=await inspectBatch(writer,handle,host,()=>true,opening);
+    assert.equal(result.kind,'uncertain',reason);
+    assert.equal(f.disk.attempts,0);
+  }
+});
+
 test('B08 inverse is a new single-row approval, deletion is idempotent and keeps card and progress',async()=>{
   const f=fixture();
   await f.save(f.approve());
