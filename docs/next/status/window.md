@@ -52,3 +52,14 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow --no-defau
 4. Use a provider double. Verify zero dispatch before approval, on cancel and after revocation. Verify one isolated image after approval, no tools, no hidden history, and the expected private-reply handoff. Recheck Study Tools, context, temporary chat and reviewed changes.
 
 Rollback through review by reverting the window lane together, preserving unrelated native registrations. No workspace migration or downgrade is required. Leave #152 open for combined verification.
+
+### Automated Windows smoke for the coordinator
+
+Use a disposable interactive Windows Actions VM and the same clean synthetic Offline executable/profile setup as `offline/windows-ui.py`. Set `TEST_APP` to that executable. Allow six minutes. Run separately from any other desktop input tests.
+
+```powershell
+python -m pip install pywinauto==0.6.9
+python tests/next/window/native.py
+```
+
+The script scopes window handles to its own child, exercises repeated activation, minimize, restore, close and reopen, then cancels Alt+P with Escape. A second launch reserves Alt+P first and cancels the visible Capture fallback. It never selects a rectangle, reads pixels, submits a question or dumps UI text. Python syntax and the non-Windows guard were checked on Linux. Actual execution, tray interaction and physical mixed-DPI verification remain with Windows QA.
