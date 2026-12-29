@@ -5,6 +5,69 @@ import { type createTutor, type TutorHost } from './adapt';
 type Tutor = ReturnType<typeof createTutor>;
 const hold = (text: string) => ({ kind: 'hold', text } as const);
 
+function quote(host: TutorHost) {
+  const turn = host.turn.context();
+  const target = printedRequest(turn.prompt);
+  if (!host.turn.allowed.notes || !turn.selection.documents.length) return hold('Select an authorized passage first.');
+  const page = host.read();
+  if (!page || page.ref.origin !== 'pin' || (target && page.ref.printedLabel !== target.label) ||
+      turn.selection.documents.filter(ref => canonicalJson(ref) === canonicalJson(page.ref)).length !== 1 ||
+      page.ref.end - page.ref.start !== new TextEncoder().encode(page.text).length)
+    return hold('Pin the exact requested page and check its printed label.');
+  const gap = uncertainty(page.text);
+  if (gap) return hold(gap);
+  if (page.text.length > 3000) return hold('Select a shorter supporting passage.');
+  if (canonicalJson(host.read() ?? null) !== canonicalJson(page)) return hold('Reopen the selected passage.');
+  host.turn.check();
+  return { kind: 'quote', ref: page.ref, text: page.text } as const;
+}
+
+// Bind the count to its noun. Page labels, coefficients and durations do not
+// authorize additional cards. Ambiguous requests need a new, exact quantity.
+const cardNoun = /\b(?:flash\s*)?cards?\b|(?:ෆ්ලෑෂ්)?කාඩ්(?:පත්)?/giu;
+function cardCount(text: string) {
+  const nouns = [...text.matchAll(cardNoun)];
+  if (!nouns.length) return;
+  if (nouns.length !== 1) return 0;
+  const [noun] = nouns;
+  const before = text.slice(0, noun.index);
+  const after = text.slice(noun.index + noun[0].length);
+  const prefix = /(?:^|\s)(1|one|2|two)\s+$/iu.exec(before);
+  const suffix = /^\s+(ekak\b|dekak\b|එකක්|දෙකක්)/iu.exec(after);
+  if (prefix && suffix || /\b(?:page|p\.?|or|to)\s+(?:1|one|2|two)\s+$/iu.test(before)) return 0;
+  const count = prefix?.[1] ?? suffix?.[1];
+  if (!count) return 0;
+  return /^(?:1|one|ekak|එකක්)$/iu.test(count) ? 1 : 2;
+}
+
+// Accept a single duration, optionally with a minute remainder. Never take
+// just the last part of a range or drop an unsupported unit.
+function duration(text: string) {
+  const units = /(?<![a-z])(?:hours?|hrs?|h|min(?:ute)?s?|m|seconds?|secs?|days?)\b|විනාඩි|පැය/giu;
+  const parts = [...text.matchAll(units)];
+  if (!parts.length) return;
+  if (parts.length > 2) return null;
+  let total = 0, previousEnd = 0;
+  for (const [i, part] of parts.entries()) {
+    const hours = /^(?:h|පැය)/iu.test(part[0]);
+    const minutes = /^(?:m|විනාඩි)/iu.test(part[0]);
+    if (!hours && !minutes) return null;
+    if (parts.length === 2 && (i === 0 ? !hours : !minutes)) return null;
+    const lead = text.slice(previousEnd, part.index);
+    const quantity = /(?:^|\s)(\d{1,3})[ -]*$/u.exec(lead);
+    if (!quantity) return null;
+    const prefix = lead.slice(0, quantity.index).trim();
+    if (i === 1 ? !/^(?:and)?$/iu.test(prefix) : /(?:\b(?:or|to|between)|\d|[−–+/-])$/iu.test(prefix))
+      return null;
+    const value = Number(quantity[1]);
+    if (i === 1 && value >= 60) return null;
+    total += hours ? value * 60 : value;
+    previousEnd = part.index + part[0].length;
+  }
+  if (total < 1 || total > 120) return null;
+  return total;
+}
+
 // Only the current controller prompt selects a mode. No text-to-grade or
 // text-to-approval conversion. A numeric submission is a separate trusted input.
 export function tutorReply(tutor: Tutor, host: TutorHost) {
@@ -13,6 +76,17 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
     const text = turn.prompt.trim();
     if (!text || text.length > 2000) return;
     const ask = (request: Parameters<Tutor['read']>[1]) => tutor.read(host, request);
+    const practiceIntent = /cards?\b|කාඩ්|practice|review|පුහුණු|අභ්‍යාස|padam/iu.test(text);
+    if (/^(?:cancel|discard|අවලංගු)[.!]?$/iu.test(text) ||
+        (practiceIntent && /\b(?:cancel|stop|never|do not|don['’]t|discard|no|epa|nawathanna)\b|එපා|අවලංගු/iu.test(text))) {
+      tutor.cancelDrafts();
+      return hold('No new draft. Pending practice drafts cancelled.');
+    }
+    const target = printedRequest(text);
+    if (/\b(?:quote|source[- ]only|according to)\b|උපුට|මූලාශ්‍ර/iu.test(text))
+      return quote(host);
+    if (target && !turn.selection.documents.some(ref => ref.origin === 'pin' && ref.printedLabel === target.label))
+      return hold('Pin the exact requested page and check its printed label.');
     if (/essay|රචනා|rachana/iu.test(text)) return ask({ kind: 'essay' });
     if (/challenge|disput|contest|wrong key|key (?:is )?wrong|recheck (?:the |my )?(?:key|mark)|marking error|විරෝධ|එකඟ නැ|පිළිතුර වැර|lakunu.*waradi|ekanga n|key.*waradi/iu.test(text)) {
       tutor.challenge(host);
@@ -22,15 +96,14 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
       return ask({ kind: 'fresh' });
     if (/\bhints?\b|clue|nudge|guide me|next step|without (?:the )?answer|ඉඟි|ඉඟිය|ඊළඟ පියවර|උත්තරය නොදී|ingiya|udawwak|uththar.*(?:epa|noki)/iu.test(text))
       return ask({ kind: 'hint' });
-    const minutes = /(?:^|\s)(\d{1,3})[\s-]*(?:min(?:ute)?s?\b|විනාඩි)/iu.exec(text);
-    if (/flash\s*cards?|\bcards?\b|කාඩ්|කාඩ්පත්|cards? (?:dek|had)/iu.test(text)) {
-      const count = /\b(?:2|two)\b|දෙක|dekak/iu.test(text) ? 2 : /\b(?:1|one)\b|එකක්|ekak/iu.test(text) ? 1 : 0;
-      if (!count || /\b(?:[3-9]|\d{2,})\s*(?:flash\s*)?cards?/iu.test(text))
-        return hold('Choose one or two source cards.');
-      return ask({ kind: 'cards', count, minutes: minutes ? Number(minutes[1]) : undefined });
+    const count = cardCount(text);
+    if (count === 0) return hold('Choose one or two source cards.');
+    if (practiceIntent) {
+      const minutes = duration(text);
+      if (minutes === null) return hold('Choose one review duration from 1 to 120 whole minutes.');
+      if (count) return ask({ kind: 'cards', count, minutes });
+      if (minutes) return ask({ kind: 'time', minutes });
     }
-    if (minutes && /practice|review|පුහුණු|අභ්‍යාස|padam/iu.test(text))
-      return ask({ kind: 'time', minutes: Number(minutes[1]) });
     if (/weak (?:point|topic)|should I (?:review|retry)|practice history|දුර්වල|ayeth balanna ona/iu.test(text))
       return ask({ kind: 'coach' });
     if (/worked (?:answer|example|solution)|full (?:answer|solution)|show (?:the )?solution|විසඳුම|සම්පූර්ණ පිළිතුර|sampurna|full answer/iu.test(text))
@@ -39,20 +112,8 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
       if (!host.submission) return hold('Confirm both rate values, signs and units in Study Tools before grading.');
       return ask({ kind: 'check' });
     }
-    const target = printedRequest(text);
-    if (turn.mode !== 'source' || !(target || /quote|source only|according to|selected (?:page|passage)|උපුට|තෝරපු|මූලාශ්‍ර|pituwe|pothe|page eke/iu.test(text))) return;
-    if (!host.turn.allowed.notes || !turn.selection.documents.length) return hold('Select an authorized passage first.');
-    const page = host.read();
-    if (!page || page.ref.origin !== 'pin' || (target && page.ref.printedLabel !== target.label) ||
-        turn.selection.documents.filter(ref => canonicalJson(ref) === canonicalJson(page.ref)).length !== 1 ||
-        page.ref.end - page.ref.start !== new TextEncoder().encode(page.text).length)
-      return hold('Pin the exact requested page and check its printed label.');
-    const gap = uncertainty(page.text);
-    if (gap) return hold(gap);
-    if (page.text.length > 3000) return hold('Select a shorter supporting passage.');
-    if (canonicalJson(host.read() ?? null) !== canonicalJson(page)) return hold('Reopen the selected passage.');
-    host.turn.check();
-    return { kind: 'quote', ref: page.ref, text: page.text } as const;
+    if (turn.mode === 'source' && (target || /selected (?:page|passage)|තෝරපු|pituwe|pothe|page eke/iu.test(text)))
+      return quote(host);
   } catch {
     tutor.clear();
     return hold('Reopen the current selection.');

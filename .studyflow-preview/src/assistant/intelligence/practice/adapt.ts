@@ -85,20 +85,23 @@ export function createTutor() {
   // Only object identity and a digest survive until the next turn. No excerpts or approval rights.
   let pending = new WeakMap<object, { request: Request; digest: string }>();
 
+  function cancelDrafts() {
+    pending = new WeakMap();
+  }
   function clear() {
     dismissed = undefined;
     assistance.clear();
     dispute = undefined;
-    pending = new WeakMap();
+    cancelDrafts();
   }
   function challenge(host: TutorHost) {
     const { scope } = host.turn.context();
     dispute = hash([scope.profile, scope.workspaceRevision, host.subject]);
-    pending = new WeakMap();
+    cancelDrafts();
   }
   function dismiss(value: Suggestion) {
     dismissed = hash(value);
-    pending = new WeakMap();
+    cancelDrafts();
   }
 
   function resolve(host: TutorHost, request: Request) {
@@ -222,5 +225,5 @@ export function createTutor() {
     pending.delete(candidate);
     return false;
   }
-  return { read, valid, clear, dismiss, challenge };
+  return { read, valid, clear, cancelDrafts, dismiss, challenge };
 }

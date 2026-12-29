@@ -290,3 +290,54 @@ test('X07 two cards and 25 minutes remain inert until exact partial review throu
   assert.equal(disk.data.sessions.find(s=>s.id===result.receipt.batch.items.find(row=>row.row==='review').itemId).durationHours,25/60);
   assert.deepEqual(disk.data.sessions.find(s=>s.id==='finished'),{id:'finished'});
 });
+
+test('cancelling a card request retires the pending draft without reading practice or losing assistance',()=>{
+  const s=scenario();
+  const host=s.host({prompt:'Draft 2 cards'});
+  const draft=tutorReply(s.tutor,host);
+  assert.ok(s.tutor.valid(host,draft));
+  tutorReply(s.tutor,s.host({prompt:'Hint please'}));
+  const reads=s.reads();
+  for(const prompt of ['Cancel the 2 cards','Do not make two cards','Please stop drafting 1 flashcard']){
+    const out=tutorReply(s.tutor,s.host({prompt}));
+    assert.equal(out.kind,'hold',prompt);
+    assert.equal(out.cards,undefined);
+  }
+  assert.equal(s.reads(),reads);
+  assert.equal(s.tutor.valid(host,draft),false);
+  assert.equal(tutorReply(s.tutor,{...s.host({prompt:'Check both rates'}),submission:pair('0.15','0.075')}).assisted,true);
+});
+
+for(const prompt of ['Quote the 2 cards on this page','Please quote the selected page on mol/L/s',
+  'Source only: show the worked example','Quote the hint and challenge the key']){
+  test('only the current passage is returned for '+prompt,()=>{
+    const s=scenario();
+    const out=tutorReply(s.tutor,{...s.host({prompt}),submission:pair('0.15','0.075')});
+    assert.deepEqual(out,{kind:'quote',ref,text:sourceText});
+    assert.equal(s.reads(),0);
+    s.exclude();
+    assert.equal(tutorReply(s.tutor,s.host({prompt})).kind,'hold');
+  });
+}
+
+test('compound practice duration is kept in full',()=>{
+  const s=scenario();
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  assert.equal(ask('Practice for 1 hour 10 minutes').work.minutes,70);
+  assert.equal(ask('Draft 1 card and a 2-minute review').cards.length,1);
+  assert.equal(ask('Draft 2 cards and practice for 1 hour and 10 minutes').work.minutes,70);
+  assert.equal(ask('Draft two cards from the selected page').cards.length,2);
+  assert.equal(ask('cards dekak hadanna').cards.length,2);
+  assert.equal(ask('කාඩ්පත් දෙකක් හදන්න').cards.length,2);
+});
+
+test('page labels, ranges, negatives and unsupported counts are never silently used as draft quantities',()=>{
+  const s=scenario();
+  for(const prompt of ['Draft cards from page 2','Draft cards and schedule 2 minutes','Draft 1 or 2 cards',
+    'Make 1–2 cards','Draft 3 cards on page 1','Draft 1.2 cards','Make -2 cards','Practice for 1.5 hours 10 minutes',
+    'Practice for 10 to 20 minutes','Practice for -5 minutes','Practice for 1 hour or 10 minutes',
+    'Practice for 2 hours 10 minutes','Draft two cards and a 5.5-minute review']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt}))?.kind,'hold',prompt);
+  }
+  assert.equal(s.reads(),0);
+});
