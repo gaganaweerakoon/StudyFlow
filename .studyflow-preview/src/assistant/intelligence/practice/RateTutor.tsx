@@ -4,10 +4,10 @@ import { startTurn } from '../controller';
 import type { Proposal } from '../contracts';
 import { previewRecovery, type Operation } from '../recovery';
 import { canonicalJson } from '../../../domain/canonicalJson';
-import { coaching } from './adapt';
+import { coaching, type RateAssistance } from './adapt';
 import { rateKey, rateProblem, teachRate, type ReadRate, type RateSource } from './tutor';
 
-type Props = { source: RateSource; read: ReadRate; profile: string; canSave: boolean; notes: boolean; files: boolean };
+type Props = { assistance?: RateAssistance; source: RateSource; read: ReadRate; profile: string; canSave: boolean; notes: boolean; files: boolean };
 type Review = { turn: ReturnType<typeof startTurn>; op: Operation; proposal: Proposal };
 const empty = () => ({ loss: '', rate: '', unit: 'mol/L/s', key: '', confirmed: false });
 
@@ -16,10 +16,11 @@ export default function RateTutor(props: Props) {
   return <Exercise {...props} />;
 }
 
-function Exercise({ source, read, profile, canSave, notes, files }: Props) {
+function Exercise({ assistance, source, read, profile, canSave, notes, files }: Props) {
   const app = useApp();
   const [fresh, setFresh] = useState(false);
-  const [assisted, setAssisted] = useState(false);
+  const [localHint, setAssisted] = useState(false);
+  const assisted = localHint || !!assistance?.wasAssisted(source.ref, fresh);
   const [answer, setAnswer] = useState(empty);
   const [result, setResult] = useState<ReturnType<typeof teachRate>>();
   const [subject, setSubject] = useState('');
@@ -70,8 +71,12 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
     setNotice('');
     setReview(undefined);
     try {
-      if (mode !== 'check') setAssisted(true);
-      setResult(teachRate(current, mode, { submission, key, fresh, assisted }));
+      const response = teachRate(current, mode, { submission, key, fresh, assisted });
+      if (response.kind === 'hint' || response.kind === 'worked') {
+        assistance?.markAssisted(source.ref, fresh);
+        setAssisted(true);
+      }
+      setResult(response);
     } catch {
       setResult(undefined);
       setNotice('Reopen the current source before continuing.');
@@ -111,6 +116,8 @@ function Exercise({ source, read, profile, canSave, notes, files }: Props) {
         current: () => {
           if (app.getTaskWorkspaceEpoch() !== epoch) throw Error();
           const pinned = current();
+          if (kind === 'record' && !assisted && assistance?.wasAssisted(pinned.ref, fresh))
+            throw Error('Assistance changed. Review this attempt again.');
           return { mode: 'source', language: 'en', prompt: 'Review practice ' + kind,
             selection: { documents: notes ? [pinned.ref] : [], preferences: [], live: [{ ...target, subject }] } };
         },

@@ -360,3 +360,18 @@ test('X07 full textbook page remains attributable through quote, hint and mixed 
   s.exclude();
   assert.equal(s.tutor.valid(host,draft),false);
 });
+
+test('chat and Study Tools share assistance only for this exact passage and exercise',()=>{
+  const s=scenario();
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  ask('Hint please');
+  const a=s.tutor.assistance;
+  assert.ok(a.wasAssisted(ref,false));
+  assert.equal(a.wasAssisted({...ref,revision:'r3'},false),false);
+  assert.equal(a.wasAssisted(ref,true),false);
+  a.markAssisted(ref,true);
+  const checked=tutorReply(s.tutor,{...s.host({prompt:'Check both rates'}),fresh:true,submission:pair('0.10','0.05')});
+  assert.equal(checked.assisted,true);
+  s.tutor.clear();
+  assert.equal(a.wasAssisted(ref,true),false);
+});
