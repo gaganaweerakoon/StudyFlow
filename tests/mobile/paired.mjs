@@ -162,6 +162,8 @@ function windows(action,input=''){
     await phone.click('Tasks');
     await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Offline rename')",'deletion');
     await phone.shot('resolved');
+    const {measure}=await import('./measure-native.mjs');
+    await measure(phone,fill);
     await settings();
     console.log('Concurrent deletion and offline rename resolved after reconnect');
   }
@@ -180,7 +182,18 @@ function windows(action,input=''){
     const [savedKey,savedTasks]=copiesAfterSave.at(-1);
     assert.ok(!previousKeys.has(savedKey) && savedTasks.some(t=>t.title==='Windows test task'),
       'Manual backup must contain the Windows task');
-    await phone.click('Tasks');await phone.click('Edit Windows test task');
+    // The timing sample adds forty tasks, displayed in batches of eight.
+    const findOriginal=async()=>{
+      await phone.click('Tasks');
+      await phone.wait(`(()=>{
+        const main=document.querySelector('main[data-page="Tasks"]:not([hidden])');
+        if(main?.querySelector('button[aria-label="Edit Windows test task"]')?.offsetWidth)return true;
+        [...(main?.querySelectorAll('button.task-more')??[])].find(b=>b.offsetWidth&&!b.disabled)?.click();
+        return false;
+      })()`,'original Windows task in paginated list');
+    };
+    await findOriginal();
+    await phone.click('Edit Windows test task');
     await phone.click('Delete');
     await phone.wait("(()=>{const b=document.querySelector('dialog.editor-confirm[open] button.danger');if(!b)return false;b.click();return true})()",'confirm task deletion');
     await phone.wait("!document.body.innerText.includes('Windows test task')",'removed test task');
@@ -196,7 +209,7 @@ function windows(action,input=''){
     await phone.wait("!!document.querySelector('main[data-page=Today]:not([hidden])')",'restore committed and returned home');
     await phone.wait(hasTask,'durable task after restore');
     console.log('Verified the manual copy, durable deletion and durable restore');
-    await phone.click('Tasks');
+    await findOriginal();
     await phone.wait("document.body.innerText.includes('Windows test task')",'restored task');
     await phone.shot('restored');
     console.log('Android manual backup, deletion and recovery passed');
