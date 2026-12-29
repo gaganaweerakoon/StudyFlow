@@ -1,6 +1,6 @@
 import { progressCapability, pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
 import { sha256Utf8Sync } from '../domain/canonicalJson';
-import { canonical, differences, index, serialize, countExistingMissingLinks, type Index } from './reconciliation';
+import { canonical, differences, index, serialize, sameFocusRun, countExistingMissingLinks, type Index } from './reconciliation';
 
 export type Commit = { tx: string; raw: string; phoneRev: number; ancestor: Index; pending: string[] };
 export type PeerState = {
@@ -271,9 +271,11 @@ export class Coordinator {
     const pc = await this.read(io);
     const known = !!state.baseline && state.baseline === q.baseline;
     this.seenRev = q.phoneRev;
+    const pcRows = index(pc);
+    const phoneRows = index(q.raw);
     const diff = differences(
-      index(pc),
-      index(q.raw),
+      pcRows,
+      phoneRows,
       known ? state.ancestor : undefined,
       {
         pc: this.journal.changes.filter((c) => c.deleted).map((c) => c.key),
@@ -292,7 +294,7 @@ export class Coordinator {
         !state.ancestor ||
         state.pending?.length ||
         state.review ||
-        canonical(state.ancestor) !== canonical(index(pc))
+        canonical(state.ancestor) !== canonical(pcRows)
       )
         return this.prepare(review, {}, false, io);
       this.live = true;
@@ -301,6 +303,16 @@ export class Coordinator {
     if (known && state.ancestor && (this.live || this.canReconnectSafely)) {
       const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
       const reconnect = !this.live;
+      // An edit followed by undo can match the ancestor but still have
+      // pending phone operations. Android refuses to overwrite these on
+      // reconnect. Keep them for review instead of retrying the same batch.
+      if (reconnect) {
+        for (const key of q.pending ?? []) {
+          if (diff.auto[key] !== 'pc') continue;
+          if (key.startsWith('logs/') && sameFocusRun(pcRows[key], phoneRows[key])) continue;
+          held.add(key);
+        }
+      }
       // An older phone cannot validate an automatic write after a reconnect.
       // On reconnect, only take one-sided edits and additive daily counts. Other merges wait for a
       // live session or explicit review. Never take a row already in Review.
