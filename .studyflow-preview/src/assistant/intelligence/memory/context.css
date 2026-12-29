@@ -1,0 +1,25 @@
+.pip-context-button {
+  padding: 5px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle, #8886);
+  border-radius: 9px;
+}
+.pip-workspace section { overflow-wrap: anywhere; }
+.pip-workspace label { display: block; margin: 9px 0; }
+.pip-workspace summary { font-weight: 600; }
+.pip-workspace input:not([type=checkbox]), .pip-workspace select {
+  display: block;
+  margin: 4px 0;
+  background: var(--bg-surface, Canvas);
+  border: 1px solid var(--border-subtle, #8886);
+  color: inherit;
+  border-radius: 8px;
+  padding: 7px;
+  height: auto;
+  width: 100%;
+  min-width: 0;
+}
+.pip-workspace section button { color: var(--accent); background: var(--bg-surface-subtle); margin: 4px; }
+.pip-workspace .pip-local-answer { padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle, #8886); }

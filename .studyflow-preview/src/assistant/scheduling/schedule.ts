@@ -130,6 +130,21 @@ export function compare(x: Calendar, budget = 150000) {
   if (!Number.isSafeInteger(budget) || budget < 0) throw Error('Invalid search budget');
   if (s.work.length > 256) throw Error('Narrow the backlog to at most 256 activities.');
   const { jobs, limited } = ranking(s, previous, budget);
+  // A strict prerequisite chain can only run in this order. Moving its next
+  // recording earlier cannot block a successor: a successor must start after
+  // the original finish, and cannot use a day before that finish. The same
+  // holds for identical independent recordings by assigning slots in ID order.
+  // Restrict this dominance rule to new work with no movement objective.
+  const first = jobs[0];
+  const chronological =
+    !previous.length && !x.retain?.length &&
+    jobs.every(({ w }) => w.kind === 'recording') &&
+    (jobs.every(({ w }, i) => !i || w.requires.includes(jobs[i - 1].w.id)) ||
+      jobs.every(({ w, reason, due, release }) =>
+        !reason && !w.requires.length && w.subject === first.w.subject &&
+        w.minutes === first.w.minutes && due === first.due && release === first.release &&
+        w.priority === first.w.priority && w.preferred === first.w.preferred,
+      ));
   const all = new Map(jobs.map((j) => [j.w.id, j]));
   const chosen: Block[] = [];
   let exhausted = limited,
@@ -211,7 +226,7 @@ export function compare(x: Calendar, budget = 150000) {
         chosen.push(b);
         visit(i + 1);
         chosen.pop();
-        if (exhausted) return;
+        if (exhausted || chronological) return;
       }
     if (!lock && !x.retain?.includes(w.id)) visit(i + 1);
   }
