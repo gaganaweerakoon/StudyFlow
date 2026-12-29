@@ -375,3 +375,27 @@ test('chat and Study Tools share assistance only for this exact passage and exer
   s.tutor.clear();
   assert.equal(a.wasAssisted(ref,true),false);
 });
+
+test('read-only intent keeps quoted quantities out of drafts and grading',()=>{
+  const s=scenario();
+  for(const prompt of ['Show the 2 cards on this page', 'Read the selected page on mol/L/s',
+    'What does printed page 3 say about reaction rate in mmol/L/s?']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt})).kind,'quote',prompt);
+  }
+  for(const prompt of ['Check my deadlines','Check my next appointment','Review my homework']){
+    assert.equal(tutorReply(s.tutor,s.host({prompt})),undefined,prompt);
+  }
+  assert.equal(s.reads(),0);
+});
+
+test('quote validation detects a reused reader object changed in place',()=>{
+  const s=scenario(), host=s.host({prompt:'Quote the selected page'});
+  const page=host.read();
+  let reads=0;
+  const result=tutorReply(s.tutor,{...host,read:()=>{
+    if(++reads===2) page.text=page.text.replace('0.80','0.90');
+    return page;
+  }});
+  assert.equal(result.kind,'hold');
+  assert.doesNotMatch(result.text,/0\.90/);
+});

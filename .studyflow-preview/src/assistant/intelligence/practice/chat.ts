@@ -17,7 +17,8 @@ function quote(host: TutorHost) {
   const gap = uncertainty(page.text);
   if (gap) return hold(gap);
   if (page.text.length > 3000) return hold('Select a shorter supporting passage.');
-  if (canonicalJson(host.read() ?? null) !== canonicalJson(page)) return hold('Reopen the selected passage.');
+  const snapshot = canonicalJson(page);
+  if (canonicalJson(host.read() ?? null) !== snapshot) return hold('Reopen the selected passage.');
   host.turn.check();
   return { kind: 'quote', ref: page.ref, text: page.text } as const;
 }
@@ -83,14 +84,16 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
       return hold('No new draft. Pending practice drafts cancelled.');
     }
     const target = printedRequest(text);
-    if (/\b(?:quote|source[- ]only|according to)\b|උපුට|මූලාශ්‍ර/iu.test(text))
+    const pageQuery = target || /\b(?:this|selected|pinned) (?:page|passage|source)\b/iu.test(text);
+    if (/\b(?:quote|source[- ]only|according to)\b|උපුට|මූලාශ්‍ර/iu.test(text) ||
+        (pageQuery && /^(?:please )?(?:read|what (?:does|is|are)|show (?!.*(?:solution|worked|answer|hint)))/iu.test(text)))
       return quote(host);
     if (target && !turn.selection.documents.some(ref => ref.origin === 'pin' && ref.printedLabel === target.label))
       return hold('Pin the exact requested page and check its printed label.');
     if (/essay|රචනා|rachana/iu.test(text)) return ask({ kind: 'essay' });
     if (/challenge|disput|contest|wrong key|key (?:is )?wrong|recheck (?:the |my )?(?:key|mark)|marking error|විරෝධ|එකඟ නැ|පිළිතුර වැර|lakunu.*waradi|ekanga n|key.*waradi/iu.test(text)) {
       tutor.challenge(host);
-      return { kind: 'challenge', text: 'Mark on hold. Review the selected attempt in Study Tools to challenge its key. Your original answer is retained.' } as const;
+      return { kind: 'challenge', text: 'Grading paused here. Open a saved attempt in Study Tools to review a challenge.' } as const;
     }
     if (/another (?:one|problem|example|question)|fresh (?:one|problem|question)|try.*(?:alone|again|independent)|without (?:help|hints)|තනියම|තවත් (?:ගැටලු|ප්‍රශ්න)|තව එක|thaniyama|tawa ek|thawa ek|wena (?:prashna|ganak)/iu.test(text))
       return ask({ kind: 'fresh' });
@@ -108,7 +111,7 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
       return ask({ kind: 'coach' });
     if (/worked (?:answer|example|solution)|full (?:answer|solution)|show (?:the )?solution|විසඳුම|සම්පූර්ණ පිළිතුර|sampurna|full answer/iu.test(text))
       return ask({ kind: 'worked' });
-    if (/mmol|mol\s*\/\s*L|check (?:my|both|these)|rate.*(?:right|correct|neda)|හරිද|පරීක්ෂා|harida|check kar/iu.test(text)) {
+    if (/mmol|mol\s*\/\s*L|check (?:my|both|these) (?:rates?|answers?|steps?|calculations?|results?)\b|rate.*(?:right|correct|neda)|හරිද|පරීක්ෂා|harida|check kar/iu.test(text)) {
       if (!host.submission) return hold('Confirm both rate values, signs and units in Study Tools before grading.');
       return ask({ kind: 'check' });
     }
