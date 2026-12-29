@@ -1,14 +1,20 @@
-# Resolve Windows notification, Android download and reliability defects
+# Reliability handoff · #153
 
-[Start here](../bugs.md) · [Assigned issue #153](https://github.com/gaganaweerakoon/StudyFlow/issues/153) · [Team board](../README.md)
+**In progress** · chakablast812 · `work/bug-fixes` → `integration/next` via draft #154.
+Base 975cd925796168396db85a97f3f39ca2d49444b0. Reproduction baseline 50e7bf1566d7d0f3d8c993a7b611914c5483227a.
+See [#153](https://github.com/gaganaweerakoon/StudyFlow/issues/153) for pushed revisions and [verification](../verification.md) for release gates.
 
-**Ready for implementation** · chakablast812 · `work/bug-fixes` → `integration/next`
+## Defects in priority order
 
-Initial integration commit 975cd92 includes Pip ab257ee. Follow [the verification guide](../verification.md). Record the pushed SHA on the issue and update this file with new evidence on each handoff.
+| Severity and platform | Synthetic reproduction and cause | Fix and evidence | Remaining risk |
+| --- | --- | --- | --- |
+| P1 Android privacy | Seed a synced profile with email and 500 XP. Erase or restore an older backup without progress. Reload shows prior fields because replacement merged omitted properties. | Reported to #149. Replacement and export checks in progress. | Verify after restart before promotion. |
+| P1 Windows and Android | Start unrelated offline timers at 1 and 2 seconds. Pause Android for a break at 10, reconnect at 20. Start-time comparison discarded the earlier run without recording it. | 9bd8be5 keeps both local until one closes. tests/next/bugs/focus.test.mjs exercises both orderings, older desktop reply and successor. | Both peers need the fix to protect both clocks. Test actual handoff on devices. |
+| P1 Windows and Android | Daily reviews 10 → 11 and 12. Lose the commit reply, edit another phone task and reconnect. Merging against the old baseline counted phone reviews twice, saving 15 instead of 13. | 87c8040 records phone contributions with the Windows commit until acknowledged. tests/lan/exchange.test.ts repeats loss with fresh edits. | Check actual process death and restored journals on a paired build. |
+| P2 Windows download | Released v2.2.7 links to Android 10. Current bundled links use published 11. The old regression expects unpublished Gradle build 12. Static cards cannot discover future releases. | Catalog work pending. Native registration and QR dependency requested on #152. | Never use Recovery as the standard upgrade. |
 
-- [ ] Validate the isolated notification changes from #131 without duplicating #134.
-- [ ] Fix the stale standard Android download and QR, with a tested offline fallback.
-- [ ] Recheck #136, #117, #123, #111 and #112. Reproduce current defects before changing sync or recovery.
-- [ ] Run paired and restart checks with synthetic data, recording remaining device gaps.
+## Checks through 9bd8be5
 
-A coordinator ported only the notification commits to a771ab3, 5ce9a03 and 8884f04. The resulting checkout passed 21 dashboard/reminder and 46 Android/LAN tests. Reuse the coordinator's draft PR for this branch. Native Windows revalidation and Android upgrade checks remain open.
+Linux, Node 24, disposable synthetic data. 46/46 focused Node cases passed including focus, model, reminders, exchange and stale approvals. Both Chromium screensaver cases passed with a simulated bridge. The isolated #131 reminder changes passed the 21 dashboard/reminder cases. Shared breaks remain from #134.
+
+No installed Windows or Android pair here. Native notifications, physical keyguard, OS kills and real LAN measurements remain open. Roll back individual changes by reverting their commits on this branch. Preserve current data and verified safety copies. Reverting does not repair already lost sessions or previously inflated counts.
