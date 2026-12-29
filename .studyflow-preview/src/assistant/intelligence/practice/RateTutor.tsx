@@ -2,17 +2,18 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { startTurn } from '../controller';
 import type { Proposal } from '../contracts';
-import { previewRecovery, type Operation } from '../recovery';
+import { previewRecovery, type Operation, type Recovery } from '../recovery';
 import { canonicalJson } from '../../../domain/canonicalJson';
 import { coaching, type RateAssistance } from './adapt';
 import { rateKey, rateProblem, teachRate, type ReadRate, type RateSource } from './tutor';
 
 type Props = { assistance?: RateAssistance; source: RateSource; read: ReadRate; profile: string; canSave: boolean; notes: boolean; files: boolean };
-type Review = { turn: ReturnType<typeof startTurn>; op: Operation; proposal: Proposal };
+type Attempt = Recovery['entries'][number];
+type Review = { erasedCount: number; turn: ReturnType<typeof startTurn>; op: Operation; proposal: Proposal };
 const empty = () => ({ loss: '', rate: '', unit: 'mol/L/s', key: '', confirmed: false });
 
 export default function RateTutor(props: Props) {
-  if (!rateProblem(props.source)) return null;
+  if (props.source.ref.profile !== props.profile || !(props.notes || props.files) || !rateProblem(props.source)) return null;
   return <Exercise {...props} />;
 }
 
@@ -25,8 +26,6 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
   const [result, setResult] = useState<ReturnType<typeof teachRate>>();
   const [subject, setSubject] = useState('');
   const [saved, setSaved] = useState('');
-  const [challenged, setChallenged] = useState(false);
-  const [corrected, setCorrected] = useState(false);
   const [correction, setCorrection] = useState('');
   const [review, setReview] = useState<Review>();
   const [dismissed, setDismissed] = useState('');
@@ -34,6 +33,8 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const lifetime = useRef(new AbortController());
+  const liveReader = useRef(read);
+  useLayoutEffect(() => { liveReader.current = read; }, [read]);
   useLayoutEffect(() => {
     const control = new AbortController();
     lifetime.current = control;
@@ -47,21 +48,46 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
   function progressNow() {
     if (!writable || !selected || !app.readPipPractice) return;
     try {
-      const { ledger } = app.readPipPractice();
-      return coaching(ledger, profile, selected.id);
+      const { ledger, revision } = app.readPipPractice();
+      const progress = coaching(ledger, profile, selected.id);
+      // A stored v1 attempt has no source identifier. Only offer it for the
+      // same subject and exact verified measurements, never by title alone.
+      const expected = canonicalJson(problem);
+      const attempts = ledger?.entries.filter(entry => entry.subject === selected.id &&
+        canonicalJson(entry.problem) === expected) ?? [];
+      return { ...progress, attempts, revision };
     } catch {
       return undefined;
     }
   }
   const progress = progressNow();
   const suggestion = progress?.suggestion;
+  const entry = progress?.attempts.find(attempt => attempt.id === saved);
+  const challenged = entry?.disputed;
+  const latest = entry?.history.at(-1)?.decision;
+  const savedScore = latest?.status === 'checked' ? latest.score : null;
   const token = (value: string, unit = answer.unit) => ({ value, unit, confirmed: answer.confirmed });
   const submission = { disappearance: token(answer.loss), normalized: token(answer.rate) };
   const key = answer.key ? rateKey(problem, answer.key, answer.confirmed) : undefined;
   const canRecord = answer.confirmed && result?.recordable === true;
 
+  useLayoutEffect(() => {
+    if (!review || writing.current) return;
+    const expire = () => {
+      if (writing.current) return;
+      review.turn.stop();
+      setReview(undefined);
+      setNotice('Practice review expired. Check the current source and preview again.');
+    };
+    if (progress?.revision !== review.op.expectedRevision || selected?.id !== review.proposal.subject)
+      return expire();
+    try { review.turn.check(); } catch { return expire(); }
+    const timer = window.setTimeout(expire, Math.max(0, review.proposal.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [review, progress?.revision, selected?.id, read, assisted]);
+
   function current() {
-    const page = read();
+    const page = liveReader.current();
     if (!page || lifetime.current.signal.aborted || page.text !== source.text ||
         canonicalJson(page.ref) !== canonicalJson(source.ref)) throw Error('Reopen the selected source.');
     return page;
@@ -83,20 +109,34 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
     }
   }
 
-  function preview(kind: 'record' | 'challenge' | 'correct') {
+  function openAttempt(attempt?: Attempt) {
+    if (attempt) {
+      // Inspecting a prior solution helps the same exercise, but never
+      // changes the assistance recorded on the original submission.
+      assistance?.markAssisted(source.ref, fresh);
+      setAssisted(true);
+    }
+    setSaved(attempt?.id ?? '');
+    setCorrection('');
+    setNotice('');
+  }
+
+  function preview(kind: Operation['change']['kind']) {
     setNotice('');
     try {
-      if (!writable || !selected || !app.readPipPractice || !answer.confirmed) throw Error();
+      if (!writable || !selected || !app.readPipPractice || review || writing.current) throw Error();
       const page = current();
       const epoch = app.getTaskWorkspaceEpoch();
       if (epoch === undefined) throw Error();
       const { revision, ledger, rollback } = app.readPipPractice();
       const id = kind === 'record' ? crypto.randomUUID() : saved;
+      if (kind !== 'record' && (!entry ||
+          canonicalJson(ledger?.entries.find(row => row.id === saved) ?? null) !== canonicalJson(entry))) throw Error();
       let change: Operation['change'];
       if (kind === 'record') {
         if (!canRecord || saved) throw Error();
         change = { kind, key: key ?? null, attempt: { id, subject, parents: [], problem, submission, assisted, places: null } };
-      } else if (kind === 'challenge') {
+      } else if (kind === 'challenge' || kind === 'erase') {
         change = { kind, id };
       } else {
         const correctedKey = rateKey(problem, correction, true);
@@ -124,7 +164,8 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
         page: ref => canonicalJson(ref) === canonicalJson(page.ref) ? current().text : undefined,
         reviewed: () => false,
       });
-      setReview({ turn, op, proposal: { target, operation: op.operation, subject, expiresAt, diff: plan.diff } });
+      const erasedCount = kind === 'erase' && ledger ? ledger.entries.length - plan.next.entries.length : 0;
+      setReview({ erasedCount, turn, op, proposal: { target, operation: op.operation, subject, expiresAt, diff: plan.diff } });
     } catch {
       setNotice('Check the key and current selection. Preview the change again.');
     }
@@ -142,16 +183,22 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
       const grant = turn.approve(proposal, proposal.expiresAt);
       const revision = await app.commitPipPractice(op, { turn, token: grant });
       if (lifetime.current.signal.aborted) return;
-      setSaved(proposal.target.id);
-      setChallenged(op.change.kind === 'challenge');
-      if (op.change.kind === 'correct') {
-        setCorrected(true);
-        setResult(teachRate(current, 'check', { submission, key: op.change.key, assisted, fresh }));
+      if (op.change.kind === 'erase') {
+        openAttempt();
+        setNotice('Practice erased at workspace revision ' + revision + '.');
+      } else {
+        setSaved(proposal.target.id);
+        setCorrection('');
+        if (op.change.kind === 'record') {
+          setAnswer(empty());
+          setResult(undefined);
+        }
+        setNotice('Practice saved at workspace revision ' + revision + '.');
       }
-      setNotice('Practice saved at workspace revision ' + revision + '.');
     } catch {
       setNotice('Save could not be verified. Check practice history before retrying.');
     } finally {
+      turn.stop();
       writing.current = false;
       setBusy(false);
       setReview(undefined);
@@ -169,7 +216,7 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
     <p>{fresh ? 'New exercise using the selected reaction. ' : 'From your pinned passage. '}
       2A → 3B at fixed volume. [A] falls from {problem.initial.value} to {problem.final.value} mol/L
       in {problem.elapsed.value} s.</p>
-    <fieldset disabled={!!review || busy || !!saved} className="st-stack">
+    {!saved && <fieldset disabled={!!review || busy} className="st-stack">
       <legend>Your attempt</legend>
       <label>Disappearance of A<input maxLength={48} value={answer.loss}
         onChange={e => edit({ loss: e.target.value })} /></label>
@@ -187,11 +234,25 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
         <button type="button" onClick={() => teach('check')}>Check my steps</button>
         <button type="button" onClick={() => teach('worked')}>Show worked answer</button>
       </div>
-    </fieldset>
+    </fieldset>}
+    {entry && <section aria-label="Saved attempt">
+      <h4>Saved attempt · {selected?.name}</h4>
+      <p>Disappearance of A {entry.submission.disappearance.value} {entry.submission.disappearance.unit}
+        {' · '}Normalized reaction rate {entry.submission.normalized.value} {entry.submission.normalized.unit}</p>
+      <details>
+        <summary>Decision history ({entry.history.length})</summary>
+        <ol>{entry.history.map(({ key, decision }, i) => <li key={i}>
+          {key ? 'Normalized key ' + key.normalized.value + ' ' + key.normalized.unit : 'Calculated key'}
+          {' · '}{decision.status === 'checked' ? decision.score + '/2' : 'Held'}
+        </li>)}</ol>
+      </details>
+    </section>}
     <div role="status">
       {challenged ? <p>Disputed. This attempt is excluded from coaching until resolved.</p>
+        : entry ? <p>{savedScore === null ? 'Mark on hold. Check the saved answer key.' : 'Score ' + savedScore + '/2.'}</p>
+        : saved ? <p>Saved attempt unavailable. Check the current workspace.</p>
         : result && <p>{result.text} {result.kind === 'checked' && 'Score ' + result.score + '/2.'}</p>}
-      {assisted && <small>Assisted practice does not count toward independent mastery.</small>}
+      {(saved ? entry?.assisted : assisted) && <small>Assisted practice does not count toward independent mastery.</small>}
       {notice && <p>{notice}</p>}
     </div>
     {writable && !review && !busy && <>
@@ -202,6 +263,13 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
       {progress && <aside aria-label="Rate practice history">
         <p>{progress.independent} independent · {progress.assisted} assisted · {progress.disputed} disputed
           {' · '}{progress.corrected} corrected</p>
+        {!saved && progress.attempts.length > 0 && <div className="st-stack">
+          <p>Saved attempts for this problem</p>
+          {progress.attempts.map((attempt, index) => <div className="st-line" key={attempt.id}>
+            <button type="button" onClick={() => openAttempt(attempt)}>Open attempt {index + 1}</button>
+            <small>{attempt.disputed ? 'Disputed' : attempt.assisted ? 'Assisted' : 'Independent'}</small>
+          </div>)}
+        </div>}
         {suggestion && dismissed !== suggestion.practiceRevision && <>
           <p>{suggestion.reason}</p>
           <details><summary>Why this suggestion?</summary>
@@ -214,20 +282,26 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
       </aside>}
       {!saved && canRecord &&
         <button type="button" disabled={!selected} onClick={() => preview('record')}>Review attempt</button>}
-      {saved && !challenged && !corrected &&
+      {entry && !challenged &&
         <button type="button" onClick={() => preview('challenge')}>Review challenge</button>}
       {saved && challenged && <>
         <label>Confirmed corrected normalized key in mol/L/s<input maxLength={48} value={correction}
           onChange={e => setCorrection(e.target.value)} /></label>
         <button type="button" disabled={!correction.trim()} onClick={() => preview('correct')}>Review correction</button>
       </>}
+      {entry && <button type="button" onClick={() => preview('erase')}>Review erasure</button>}
+      {saved && <button type="button" onClick={() => openAttempt()}>Back to practice</button>}
     </>}
     {review && <section className="st-stack" aria-label="Review practice change">
       <h4>Review {review.op.change.kind} · {selected?.name}</h4>
-      <p>Attempt {review.proposal.target.id} · {assisted ? 'Assisted' : 'Independent'}</p>
-      <p>Answers {answer.loss} and {answer.rate} {answer.unit}.
-        {review.op.change.kind === 'correct' && ' New normalized key ' + correction + ' mol/L/s.'}
-        {review.op.change.kind === 'challenge' && ' Exclude this attempt from coaching.'}</p>
+      <p>Attempt {review.proposal.target.id} · {(entry?.assisted ?? assisted) ? 'Assisted' : 'Independent'}</p>
+      {review.op.change.kind === 'record' && <p>Answers {answer.loss} and {answer.rate} {answer.unit}.
+        {answer.key && ' Normalized key ' + answer.key + ' mol/L/s.'}</p>}
+      {review.op.change.kind === 'correct' && <p>New normalized key {correction} mol/L/s.</p>}
+      {review.op.change.kind === 'challenge' && <p>Exclude this attempt from coaching.</p>}
+      {review.op.change.kind === 'erase' && <p>Erase this attempt
+        {review.erasedCount > 1 && ' and ' + (review.erasedCount - 1) + ' dependent attempt(s)'}
+        {' '}from the workspace and its local rollback copy. Separate backups are unchanged.</p>}
       <details><summary>Exact change</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {review.proposal.diff}</pre></details>
       <button type="button" disabled={busy} onClick={confirm}>Confirm practice change</button>
@@ -235,7 +309,7 @@ function Exercise({ assistance, source, read, profile, canSave, notes, files }: 
     </section>}
     {!fresh && !review && !busy && !challenged && <button type="button" onClick={() => {
       setFresh(true); setAssisted(false); setAnswer(empty()); setResult(undefined);
-      setSaved(''); setCorrected(false); setCorrection(''); setNotice('');
+      openAttempt();
     }}>Try a fresh problem</button>}
   </section>;
 }
