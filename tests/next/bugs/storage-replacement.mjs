@@ -26,7 +26,21 @@ for (const action of ['erase', 'restore']) {
     const current = await page.evaluate(readPhone);
     assert.equal(current.theme, action === 'erase' ? 'light' : 'ocean');
     assert.deepEqual(current.lanClaims, ['claimed'], 'device handoff claims survive workspace replacement');
-    for (const field of ['progress', 'earnedMedals', 'pcPins', 'removedOccurrences', 'discardedRun'])
+    await click(page.getByRole('dialog'), 'Settings');
+    await click(page, 'Data & Backup');
+    await page.evaluate(() => {
+      window.PhoneFiles = { exportBackup(json) { window.backupJson = json; } };
+    });
+    await click(page, 'Export backup');
+    const raw = await (await page.waitForFunction(() => window.backupJson)).jsonValue();
+    const exported = JSON.parse(raw);
+    assert.equal(exported.theme, current.theme);
+    assert.deepEqual(exported.tasks, action === 'erase' ? [] : previous.tasks);
+    assert.equal(exported.lanClaims, undefined);
+    assert.ok(!raw.includes(previous.progress.profile.email));
+    for (const field of ['progress', 'earnedMedals', 'pcPins', 'removedOccurrences', 'discardedRun']) {
       assert.equal(current[field], undefined, field + ' should be absent after replacement');
+      assert.equal(exported[field], undefined, field + ' should be absent from the next export');
+    }
   });
 }
