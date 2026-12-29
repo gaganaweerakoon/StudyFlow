@@ -253,7 +253,10 @@ export const allowed = /^(image\/(png|jpeg|webp)|application\/pdf|text\/plain)$/
 export function restore(raw: string) {
   const json = JSON.parse(raw);
   for (const note of [...json.notes, ...(json.draft ? [json.draft] : [])]) {
+    const ids = new Set<string>();
     for (const asset of note.assets) {
+      if (ids.has(asset.id)) throw Error('Duplicate attachment identity.');
+      ids.add(asset.id);
       const match = /^data:([^;]+);base64,([a-zA-Z0-9+/=]*)$/.exec(asset.file);
       if (!match || !allowed.test(match[1])) throw Error('Unsupported file');
       const encoded = match[2];

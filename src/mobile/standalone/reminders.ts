@@ -87,6 +87,7 @@ export function extraAlerts(exams:Data['exams'],prefs:Data['preferences'],now:nu
 }
 export function usePhoneReminders({ notifications, timer, breakMinutes, tasks, exams, preferences }: Data) {
   const prior = useRef<string | undefined>(undefined);
+  const [attempt, retry] = useState(0);
   const allowed = useNotificationPermission();
   useEffect(() => {
     const bridge = window.StudyFlowAlarms;
@@ -98,10 +99,21 @@ export function usePhoneReminders({ notifications, timer, breakMinutes, tasks, e
     // Clear a pre-existing native schedule on launch if an opt-out was
     // committed just before Android stopped the previous process.
     if (prior.current === json) return;
+    // Android replaces the previous schedule before reporting how many
+    // alarms were accepted. A partial result invalidates both schedules.
+    prior.current = undefined;
     try {
-      if (bridge.replace(json) >= 0) prior.current = json;
+      if (bridge.replace(json) === entries.length) {
+        prior.current = json;
+        return;
+      }
     } catch {
       // Platform bridge failure must not block offline data or focus actions.
     }
-  }, [notifications, allowed, timer, breakMinutes, tasks, exams, preferences]);
+    // Android emits this on resume even when permission hasn't changed.
+    // Recompute from committed data so expired or cancelled alarms stay off.
+    const refresh = () => retry(n => n + 1);
+    window.addEventListener('studyflow-reminders-refresh', refresh);
+    return () => window.removeEventListener('studyflow-reminders-refresh', refresh);
+  }, [notifications, allowed, timer, breakMinutes, tasks, exams, preferences, attempt]);
 }

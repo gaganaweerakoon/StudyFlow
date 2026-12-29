@@ -82,8 +82,8 @@ export function desktopFocus(t:FocusTimerState):Command|null {
     version:t.liveVersion??0};
 }
 
-// On divergent offline controls use causal order first, then wall time. For
-// simultaneous independent starts only one clock survives. Never total ticks.
+// Resolve shared controls by causal order, then wall time. The desktop
+// exchange excludes simultaneous independent runs before choosing a clock.
 export function chooseFocus(pc:Command|null,phone:Command|null,closed:Set<string>){
   if(pc&&closed.has(pc.id))pc=null;
   if(phone&&closed.has(phone.id))phone=null;
@@ -131,6 +131,8 @@ export function onPhone(data:Data, reply:FocusMessage, offset=0):Timer|null {
   const c=reply.active,t=data.timer;
   if(!c)return t&&reply.closed.includes(t.id)?null:t;
   if(data.logs.some(l=>l.id===c.id)||data.discardedRun===c.id)return t;
+  // Older desktops can return a different live run without closing ours.
+  if(t && t.id!==c.id && !reply.closed.includes(t.id))return t;
   const shift = t?.id===c.id && t.pcStart===c.start ? c.start-t.start : offset;
   const local:Timer = shift ? {...c, pcStart:c.start, start:c.start-shift, since:c.since-shift} : c;
   const sameAnchor=t?.id===c.id && t.start===local.start && t.since===local.since &&
