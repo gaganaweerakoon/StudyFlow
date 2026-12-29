@@ -242,6 +242,11 @@ export function Editor({
     </form>
   );
 }
+// Restored topics and milestones can share an ID. Keep each row distinct
+// across filtering and grouping without changing IDs used by a paired PC.
+export function checkKeys(rows: Check[]) {
+  return new Map(rows.map((row, index) => [row, index + ':' + row.id]));
+}
 export function Checklist({
   name,
   rows,
@@ -254,6 +259,7 @@ export function Checklist({
   const [text, set] = useState('');
   const [query, search] = useState('');
   const [editing, edit] = useState('');
+  const keys = checkKeys(rows);
   const matches = rows.filter((r) =>
     [r.title, r.unit, r.chapter].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -298,10 +304,11 @@ export function Checklist({
       {query && !matches.length && <small>No matching items.</small>}
       <div className="ws-items">
         {matches.map((r) => {
+          const key = keys.get(r)!;
           const patch = (partial: Partial<Check>) =>
-            change(rows.map((row) => (row.id === r.id ? { ...row, ...partial } : row)));
+            change(rows.map((row) => (row === r ? { ...row, ...partial } : row)));
           return (
-            <div key={r.id}>
+            <div key={key}>
               <div className="ws-line">
                 <button type="button" aria-pressed={r.done} onClick={() => change(putCheck(rows, r))}>
                   <span>{r.done && <Tick />}</span>
@@ -311,8 +318,8 @@ export function Checklist({
                   <Button
                     type="button"
                     aria-label={'Organize ' + r.title}
-                    aria-expanded={editing === r.id}
-                    onClick={() => edit(editing === r.id ? '' : r.id)}
+                    aria-expanded={editing === key}
+                    onClick={() => edit(editing === key ? '' : key)}
                   >
                     <ChevronRight />
                   </Button>
@@ -320,12 +327,15 @@ export function Checklist({
                 <Button
                   type="button"
                   aria-label={'Remove ' + r.title}
-                  onClick={() => change(rows.filter((v) => v.id !== r.id))}
+                  onClick={() => {
+                    edit('');
+                    change(rows.filter((v) => v !== r));
+                  }}
                 >
                   <Trash2 />
                 </Button>
               </div>
-              {editing === r.id && (
+              {editing === key && (
                 <div className="ws-fields">
                   {(['unit', 'chapter'] as const).map((k) => (
                     <label key={k}>
@@ -354,7 +364,7 @@ export function Checklist({
   );
 }
 export function putCheck(rows: Check[], r: Check) {
-  return rows.map((v) => (v.id === r.id ? { ...v, done: !v.done } : v));
+  return rows.map((v) => (v === r ? { ...v, done: !v.done } : v));
 }
 export function Search({ value, set, label = 'Search' }: { label?: string; value: string; set: (value: string) => void }) {
   return (
