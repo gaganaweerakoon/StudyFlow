@@ -1,4 +1,7 @@
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Real offline IPC client, writer, controller, Settings and composer. Only
@@ -53,6 +56,13 @@ export async function mountPip(page, initial, { revision=7, extraImports='', ext
     if (url===origin+'/app.css') return route.fulfill({contentType:'text/css',body:css});
     return route.abort();
   });
+  const bridge=process.env.PIP_STORAGE_BRIDGE;
+  if(bridge){
+    const file=join(mkdtempSync(join(dirname(bridge),'synthetic-pip-')),'workspace.sqlite');
+    const ipc=args=>JSON.parse(execFileSync(bridge,[file],{input:JSON.stringify(args),encoding:'utf8'}));
+    revision=ipc({document:'workspace',revision:0,data:initial});
+    await page.exposeFunction('storageRequest',ipc);
+  }
   await page.addInitScript(({initial,revision})=>{
     window.isTauri=true;
     window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
@@ -66,10 +76,13 @@ export async function mountPip(page, initial, { revision=7, extraImports='', ext
       transformCallback:()=>1,unregisterCallback:()=>{},
       invoke:async (name,args={})=>{
         const key=args.document;
-        if (name==='load_snapshot') return structuredClone(window.disk[key]??null);
+        if (name==='load_snapshot') {
+          if(window.storageRequest) window.disk[key]=await window.storageRequest({document:key});
+          return structuredClone(window.disk[key]??null);
+        }
         if (name==='save_snapshot') {
           if ((window.disk[key]?.revision??0)!==args.revision) throw Error('Stale synthetic snapshot');
-          const revision=args.revision+1;
+          const revision=window.storageRequest ? await window.storageRequest(args) : args.revision+1;
           window.disk[key]={revision,data:JSON.parse(JSON.stringify(args.data))};
           localStorage.syntheticDisk=JSON.stringify(window.disk);
           window.writes.push(key);

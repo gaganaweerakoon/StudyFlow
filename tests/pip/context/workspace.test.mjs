@@ -93,12 +93,12 @@ test('A01–05 / X03 composer to cited practice, partial review, restart, verifi
     const snapshot=()=>page.evaluate(()=>({
       cards:app.flashcards.length,blocks:app.savedSessions.length,focus:app.focusHistory,
       receipts:Object.keys(disk.workspace.data.pipWriteReceipts??{}).length,
-      items:Object.values(disk.workspace.data.pipWriteReceipts??{}).map(r=>r.batch.items.length),
+      items:Object.values(disk.workspace.data.pipWriteReceipts??{}).map(r=>r.batch.items.length).sort(),
       requests:requests.length,
     }));
     const saved=await snapshot();
     assert.deepEqual([saved.cards,saved.blocks,saved.receipts,saved.requests],[1,1,2,0]);
-    assert.deepEqual(saved.items.sort(),[1,2]);
+    assert.deepEqual(saved.items,[1,2]);
     assert.equal(saved.focus[0].durationMinutes,60);
     await page.evaluate(()=>window.host.flush());
     await page.reload();
