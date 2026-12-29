@@ -74,7 +74,13 @@ export function useWorkspaceContext(input:Input) {
         result.check?.();
         result.group?.host.turn.check();
         if (input.app.companionRevision?.()!==revision) throw Error();
-      } catch {setResult({text:'The workspace or selection changed. Review again.'});}
+      } catch {
+        // A save advances the revision. Its old review can still have a tick
+        // queued when a fresh lookup has already published the receipt.
+        setResult(current => current === result
+          ? {text:'The workspace or selection changed. Review again.'}
+          : current);
+      }
     };
     const timer = setInterval(tick,500);
     return ()=>clearInterval(timer);

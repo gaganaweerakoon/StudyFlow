@@ -162,8 +162,35 @@ for (const [passage, request, keep, minutes] of [
     await panel.getByText('Sinhala',{exact:true}).filter({visible:true}).first().waitFor();
     await btn(panel,'Check last save').click();
     await answer(/Verified from saved records/);
+    // Capture the review's validation ticks, as if a callback was already
+    // queued when the receipt replaced the review. Keep normal timers running.
+    await page.evaluate(()=>{
+      const schedule=window.setInterval;
+      window.queuedChecks=[];
+      window.setInterval=(fn,ms,...args)=>{
+        if(ms===500) window.queuedChecks.push(()=>fn(...args));
+        return schedule.call(window,fn,ms,...args);
+      };
+      window.restoreSchedule=()=>{window.setInterval=schedule};
+    });
     await panel.getByRole('button',{name:/Review undo/}).click();
-    await apply();
+    await batch.waitFor();
+    await page.waitForFunction(()=>window.queuedChecks.length>=2);
+    await page.evaluate(()=>window.restoreSchedule());
+    await btn(batch,'Apply selected').click();
+    await answer(/Verified from saved records/);
+    const durable=()=>page.evaluate(async()=>{
+      const data=(window.storageRequest ? await window.storageRequest({document:'workspace'}) : disk.workspace).data;
+      return [data.flashcards.length,data.sessions.length,Object.keys(data.pipWriteReceipts).length];
+    });
+    assert.deepEqual(await durable(),[1,0,3]);
+    await page.evaluate(async()=>{
+      for(const check of window.queuedChecks) check();
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    });
+    assert.deepEqual(await durable(),[1,0,3]);
+    assert.match(await panel.locator('.pip-local-answer').innerText(),/Verified from saved records/);
+    await done();
     const undone=await snapshot();
     assert.deepEqual([undone.cards,undone.blocks,undone.receipts,undone.requests],[1,0,3,0]);
     assert.deepEqual(undone.focus,saved.focus);
