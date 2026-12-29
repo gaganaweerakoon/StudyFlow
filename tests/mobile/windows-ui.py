@@ -120,8 +120,38 @@ elif action=='timing-task':
     title=sys.stdin.readline().strip()
     assert re.fullmatch(r'ProbeA[0-9]{2}', title)
     click('New task')
-    send_keys(title,with_spaces=True)
+    # Restoring focus to a new task modal may lag on a busy emulator host.
+    # Verify the synthetic title before submitting exactly once.
+    def title_field():
+        return next((c for c in window.descendants(control_type='Edit')
+                     if c.window_text().strip() == 'Task title'
+                     or c.element_info.automation_id == 'work-taskTitle'), None)
+    for _ in range(35):
+        field = title_field()
+        if field and field.is_enabled() and field.is_visible():
+            break
+        time.sleep(.2)
+    else:
+        raise RuntimeError('Task title field did not become editable')
+    for _ in range(3):
+        field.click_input()
+        if not field.has_keyboard_focus():
+            time.sleep(.3)
+            continue
+        send_keys('^a')
+        send_keys(title, pause=.09, with_spaces=True)
+        time.sleep(.2)
+        if field.has_keyboard_focus() and field.get_value() == title:
+            break
+    else:
+        raise RuntimeError('Synthetic task input mismatch before submission')
     send_keys('{ENTER}')
+    for _ in range(40):
+        if title_field() is None:
+            break
+        time.sleep(.2)
+    else:
+        raise RuntimeError('Task modal still open after submission')
 elif action=='desktop-task':
     from pywinauto.keyboard import send_keys
     title=sys.stdin.readline().strip()
