@@ -222,6 +222,8 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
       className="pip-study"
       aria-label="Study Tools"
       onCancel={(e) => {
+        // React propagates cancel from nested review dialogs to this handler.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         dismiss();
       }}

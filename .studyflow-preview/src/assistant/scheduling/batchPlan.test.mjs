@@ -392,7 +392,7 @@ test(
     import {createRoot} from 'react-dom/client'
     import {AppProvider} from '../../context/AppContext'
     import {snapshotWriter} from '../../desktop/storage'
-    import {CatchUp} from './CatchUp'
+    import StudyTools from '../learning/StudyTools'
     const root=createRoot(document.getElementById('root'))
     const disk=window.disk={revision:4,data:{
       subjects:[{id:'chem',name:'Chemistry',chapters:[]}],
@@ -410,7 +410,7 @@ test(
         }
       })
       root.render(<AppProvider key={disk.revision} workspace={{initial:structuredClone(disk.data),writer,offlineAchievements:true}}>
-        <CatchUp/>
+        <StudyTools close={()=>root.render(null)}/>
       </AppProvider>)
     }
     window.mount()
@@ -419,19 +419,21 @@ test(
       bundle: true,
       write: false,
       jsx: 'automatic',
-      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+      loader: { '.css': 'empty' },
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', 'import.meta.url': '"http://localhost/"' },
       plugins: [
         {
           name: 'synthetic-conversation',
           setup(b) {
             b.onResolve({ filter: /^\.\.\/AssistantContext$/ }, (args) =>
-              args.importer.replaceAll('\\', '/').includes('/scheduling/')
+              /\/(scheduling|learning)\//.test(args.importer.replaceAll('\\', '/'))
                 ? { path: 'conversation', namespace: 'synthetic' }
                 : undefined,
             );
             b.onLoad({ filter: /.*/, namespace: 'synthetic' }, () => ({
               contents: `
-      export const useAssistant=()=>({active:{id:'study',temporary:false},learningScope:'desktop.synthetic',
+      export const useAssistant=()=>({active:{id:'study',temporary:false,messages:[]},
+        configured:[],usage:[],settings:{},evidence:{reviewPassages:()=>({pins:[]})},learningScope:'desktop.synthetic',
         learningPolicy:{study:true,history:true,notes:false,memory:false,files:false}})
     `,
             }));
@@ -448,7 +450,11 @@ test(
       await page.clock.setFixedTime(new Date('2027-01-04T08:00:00+05:30'));
       await page.addScriptTag({ content: ui.outputFiles[0].text });
       const button = (name) => page.getByRole('button', { name, exact: true });
-      const open = () => page.getByText('Catch up across subjects').press('Enter');
+      const tools = page.getByRole('dialog', { name: 'Study Tools' });
+      const open = async () => {
+        await button('Review & plan').press('Enter');
+        await page.getByText('Catch up across subjects').press('Enter');
+      };
       await open();
       for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^' + name + ' ·')).check();
       for (const field of await page.getByLabel('Minutes with buffer').all()) await field.fill('30');
@@ -457,10 +463,13 @@ test(
       await button('Fewest moves').click();
       for (const name of ['First', 'Second']) await page.getByLabel(new RegExp('^Add · ' + name)).check();
       await button('Review selected blocks').press('Enter');
-      const dialog = page.getByRole('dialog');
+      const dialog = page.getByRole('dialog', { name: 'Review changes' });
       await dialog.getByText(/2 selected/).waitFor();
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
+      assert.ok(await tools.isVisible(), 'Escape in block review must keep Study Tools open');
+      assert.equal(await button('Fewest moves').getAttribute('aria-pressed'), 'true');
+      assert.ok(await page.getByLabel(/^Add · Second/).isChecked());
       assert.equal(await page.evaluate(() => window.disk.data.sessions.length), 0);
       await button('Review selected blocks').press('Enter');
       await dialog.getByRole('checkbox').nth(1).uncheck();
@@ -478,6 +487,8 @@ test(
       await page.getByText(/Saved in Planner/).waitFor({ state: 'hidden' });
       await open();
       assert.deepEqual(await page.evaluate(() => window.disk.data.sessions), saved.sessions);
+      await page.keyboard.press('Escape');
+      await tools.waitFor({ state: 'hidden' });
     } finally {
       await browser.close();
     }
