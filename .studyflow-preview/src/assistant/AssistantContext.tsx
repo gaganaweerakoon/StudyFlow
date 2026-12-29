@@ -1231,7 +1231,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function switchChat(id: string) {
     if (busy) return;
     scopeEpochRef.current += 1;
-    if (active.temporary) forgetDerived();
+    if (active.temporary && active.id !== id) {
+      // The sidebar searches every in-memory conversation, even unsaved ones.
+      forgetDerived();
+      setConversations(items => items.filter(chat => chat.id !== active.id));
+    }
     if (pendingNote.current?.chatId !== id) pendingNote.current = null;
     setActiveId(id);
     setDraft('');
@@ -1249,7 +1253,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     scopeEpochRef.current += 1;
     const id = createId();
     setConversations((items) => retainRecentAndRecoveryChats(
-      [{ ...initial, id }, ...items],
+      [{ ...initial, id }, ...items.filter(chat => !chat.temporary)],
       historyLimit + 1,
       new Set([
         ...(desktopHistory?.pdfNoteContinuations?.filter((item) => item.expiresAt > Date.now()).map((item) => item.chatId) ?? []),
