@@ -1,3 +1,4 @@
+import readPhone from './perf/read-phone.cjs';
 import {attach,confirmReview} from './webview.mjs';
 import {focusFixtureState} from './android-confirm.mjs';
 import {durableOfflineFixture,watchTestNetwork} from './offline-fixture.mjs';
@@ -169,18 +170,32 @@ function windows(action,input=''){
   console.log('Native QR, matching code Windows approval, first import, post-import phone task and unpair verified');
   if(process.env.OFFLINE_INSTALLER){
     const backup=async()=>{await phone.click('Home');await phone.click('Settings');await phone.click('Data & Backup')};
+    const hasTask = `(${readPhone})().then(data=>data.tasks.some(t=>t.title==='Windows test task'))`;
+    await phone.wait(hasTask,'durable Windows task before backup');
     await backup();
+    const previousKeys=new Set((await recoveryCopies()).map(([key])=>key));
     await phone.click('Back up now');
     await phone.wait("document.body.innerText.includes('Saved a local recovery copy')",'backup');
+    const copiesAfterSave=await recoveryCopies();
+    const [savedKey,savedTasks]=copiesAfterSave.at(-1);
+    assert.ok(!previousKeys.has(savedKey) && savedTasks.some(t=>t.title==='Windows test task'),
+      'Manual backup must contain the Windows task');
     await phone.click('Tasks');await phone.click('Edit Windows test task');
     await phone.click('Delete');
     await phone.wait("(()=>{const b=document.querySelector('dialog.editor-confirm[open] button.danger');if(!b)return false;b.click();return true})()",'confirm task deletion');
     await phone.wait("!document.body.innerText.includes('Windows test task')",'removed test task');
+    await phone.wait('('+hasTask+').then(found=>!found)','durable deletion');
     await backup();
+    assert.equal((await recoveryCopies()).at(-1)[0],savedKey,'Newest backup changed after deletion');
     await phone.wait(`(()=>{const d=[...document.querySelectorAll('details')].find(e=>e.textContent.includes('Restore backup'));if(!d?.querySelector('button'))return false;d.open=true;d.querySelector('button').click();return true})()`,'manual copy');
     await phone.wait("document.body.innerText.includes('Review backup')",'review');
     await phone.click('Replace local data');
     await phone.click('Replace');
+    // Replacement first saves a safety copy and commits IndexedDB. On a busy
+    // guest an early route change can be overwritten by the return to Today.
+    await phone.wait("!!document.querySelector('main[data-page=Today]:not([hidden])')",'restore committed and returned home');
+    await phone.wait(hasTask,'durable task after restore');
+    console.log('Verified the manual copy, durable deletion and durable restore');
     await phone.click('Tasks');
     await phone.wait("document.body.innerText.includes('Windows test task')",'restored task');
     await phone.shot('restored');
