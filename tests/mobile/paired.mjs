@@ -162,6 +162,8 @@ function windows(action,input=''){
     await phone.click('Tasks');
     await phone.wait("document.body.innerText.includes('Windows test task')&&!document.body.innerText.includes('Offline rename')",'deletion');
     await phone.shot('resolved');
+    const {measure}=await import('./measure-native.mjs');
+    await measure(phone,fill);
     await settings();
     console.log('Concurrent deletion and offline rename resolved after reconnect');
   }

@@ -115,6 +115,13 @@ elif action in ('before-import','verify-import'):
 elif action=='verify':
     locate('Native LAN record')
     snap('windows-phone-task')
+elif action=='timing-task':
+    from pywinauto.keyboard import send_keys
+    title=sys.stdin.readline().strip()
+    assert re.fullmatch(r'ProbeA[0-9]{2}', title)
+    click('New task')
+    send_keys(title,with_spaces=True)
+    send_keys('{ENTER}')
 elif action=='desktop-task':
     from pywinauto.keyboard import send_keys
     title=sys.stdin.readline().strip()
