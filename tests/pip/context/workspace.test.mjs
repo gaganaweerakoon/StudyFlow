@@ -111,6 +111,14 @@ for (const [passage, request, keep, minutes] of [
     await answer(/printed 3.*231/);
     assert.ok((await panel.locator('.pip-local-answer').innerText()).includes(passage));
     await done();
+    if (passage===originalR7) {
+      for (const prompt of ['Is 0.15 the rate?','ප්‍රතික්‍රියා ශීඝ්‍රතාව 0.15 ද?','Rate eka 0.15 neda?']) {
+        await send(page,prompt);
+        await answer(/Study Tools/);
+        assert.doesNotMatch(await panel.locator('.pip-local-answer').innerText(),/0\.075|Score/);
+        await done();
+      }
+    }
     await send(page,'Give me a hint');
     await answer(/coefficient/);
     await done();

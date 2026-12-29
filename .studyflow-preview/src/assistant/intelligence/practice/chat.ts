@@ -111,6 +111,16 @@ export function tutorReply(tutor: Tutor, host: TutorHost) {
       return ask({ kind: 'coach' });
     if (/worked (?:answer|example|solution)|full (?:answer|solution)|show (?:the )?solution|විසඳුම|සම්පූර්ණ පිළිතුර|sampurna|full answer/iu.test(text))
       return ask({ kind: 'worked' });
+    // A single value on a pinned page is ambiguous. Never use it as a
+    // submission, or grade an earlier structured submission in its place.
+    if (turn.selection.documents.some(ref => ref.origin === 'pin')) {
+      if (/^ප්‍රතික්‍රියා ශීඝ්‍රතාව(?:ය)?\s+\d+(?:\.\d+)?\s*ද\s*\??$/u.test(text))
+        return hold('ප්‍රතික්‍රියා ශීඝ්‍රතාව පරීක්ෂා කිරීමට Study Tools තුළ ශීඝ්‍රතා දෙකේම අගයන් සහ ඒකක තහවුරු කරන්න.');
+      if (/^rate eka\s+\d+(?:\.\d+)?\s+ne(?:da|dha)\s*\??$/iu.test(text))
+        return hold('Disappearance rate ekada, reaction rate ekada? Study Tools eke values dekama units ekka confirm karanna.');
+      if (/^is \d+(?:\.\d+)? the (?:reaction )?rate\s*\??$/iu.test(text))
+        return hold('Confirm the disappearance rate and the reaction rate with their units in Study Tools before grading.');
+    }
     if (/mmol|mol\s*\/\s*L|check (?:my|both|these) (?:rates?|answers?|steps?|calculations?|results?)\b|rate.*(?:right|correct|neda)|හරිද|පරීක්ෂා|harida|check kar/iu.test(text)) {
       if (!host.submission) return hold('Confirm both rate values, signs and units in Study Tools before grading.');
       return ask({ kind: 'check' });

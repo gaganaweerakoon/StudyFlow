@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defined } from './textbook.mjs';
+import { defined, originalR7 } from './textbook.mjs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -340,6 +340,24 @@ test('page labels, ranges, negatives and unsupported counts are never silently u
     'Practice for 2 hours 10 minutes','Draft two cards and a 5.5-minute review']){
     assert.equal(tutorReply(s.tutor,s.host({prompt}))?.kind,'hold',prompt);
   }
+  assert.equal(s.reads(),0);
+});
+
+test('D03/D04 bare r7 rate questions stay local and never grade an unconfirmed number',()=>{
+  const s=scenario(originalR7,{...ref,revision:'r7',end:231});
+  const ask=prompt=>tutorReply(s.tutor,s.host({prompt}));
+  for (const prompt of ['Is 0.15 the rate?', 'ප්‍රතික්‍රියා ශීඝ්‍රතාව 0.15 ද?', 'Rate eka 0.15 neda?',
+    'Is 0.37 the reaction rate?']) {
+    const reply=ask(prompt);
+    assert.equal(reply?.kind,'hold',prompt);
+    assert.match(reply.text,/units|ඒකක/i);
+    assert.doesNotMatch(reply.text,/0\.075|0\.15/);
+    assert.equal(reply.score,undefined);
+    assert.deepEqual(tutorReply(s.tutor,{...s.host({prompt}),submission:pair('0.15','0.075')}),reply);
+  }
+  assert.equal(ask('Is 0.15 the rate? Hint only').kind,'hint');
+  assert.equal(ask('ප්‍රතික්‍රියා ශීඝ්‍රතාව 0.15 ද? සම්පූර්ණ පිළිතුර දෙන්න').kind,'worked');
+  assert.equal(ask('Is 0.15 the exchange rate?'),undefined);
   assert.equal(s.reads(),0);
 });
 
