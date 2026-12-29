@@ -1,0 +1,34 @@
+name: StudyFlow branch ownership
+on:
+  pull_request:
+    branches: [integration/next, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check PR destination and assigned paths using the base revision
+        env:
+          SOURCE: ${{ github.head_ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          TARGET: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" == main ]]; then
+            if [[ "$SOURCE_REPO" == "$GITHUB_REPOSITORY" && "$SOURCE" == integration/next ]]; then exit 0; fi
+            echo 'Only the combined integration branch targets main during this release.' >&2
+            exit 1
+          fi
+          test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
+          node --test scripts/next/ownership.test.mjs
+          node scripts/next/ownership.mjs "$SOURCE" "$BASE_SHA" "$HEAD_SHA"

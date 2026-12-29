@@ -1,15 +1,25 @@
-# StudyFlow contributor instructions
+# StudyFlow implementation instructions
 
-For each completed StudyFlow update, run the relevant checks, commit that update separately, and push the commit to GitHub before starting another update. Keep the Windows installer workflow manual and run it only when the user explicitly asks for an installer.
+[Next release board](docs/next/README.md) · [Coordinator issue #149](https://github.com/gaganaweerakoon/StudyFlow/issues/149) · [Verification](docs/next/verification.md)
 
-## Pip development cycle
+## Choose your assignment before editing
 
-Read [the development tracker](docs/pip/TRACKER.md) and [roadmap](docs/pip/ROADMAP.md) before editing. Use the versions on `work/pip-intelligence`. GitHub Issues carry current status, reservations, decisions and every handoff. Keep comments technical and omit personal names, private conversation history and credentials.
+Use your assigned branch in an isolated checkout. Read its linked PRD, startup prompt and issue including the latest handoff. Each owner is pre-authorized for their paths through implementation, tests and review. Routine technical choices belong to that owner. This stage supersedes the shared Pip queue, old reservations in #137–148, THREE-AGENTS.md and prior handoff instructions. Retain their acceptance examples and test evidence.
 
-- Use one shared remote development branch, `work/pip-intelligence`. Only the designated integration coordinator may update or merge into `main`, close integrated issues or retire the branch. Default to contributor permissions unless the owner explicitly designates you as coordinator. Shared account permissions do not enforce this rule.
-- Claim one ready issue using the tracker protocol. Confirm dependencies, current ownership and exact file scope. Hold no conflicting reservations. A blocked ticket is never self-authorizing.
-- Work in an isolated checkout. Stage only your files. Fetch the remote tip before work and before pushing. Integrate incoming changes locally and repeat affected checks. Never force-push, reset shared history, discard another change or push an unrelated workspace snapshot. For API commits, use the current branch tree as base and its SHA as expected head. On conflict re-read and rebuild.
-- Keep shared UI entry points, storage, migrations, configuration, dependency manifests, lockfiles and workflows under an explicit exclusive reservation. Stop on unexpected overlapping edits and report them in the issue.
-- Reference the issue in commits using `Refs #N`. Avoid automatic closing keywords. Post a checkpoint after every push, before interruption and at least every 30 minutes while active. Leave work in Review with verification evidence. Do not close it yourself.
-- Preserve offline use, existing data and review-before-write safeguards. Use disposable synthetic profiles. No live student data, external uploads, paid services, publication or installer jobs as part of this cycle without specific owner authorization.
-- During integration freeze, finish the current handoff and stop pushing. The coordinator verifies the exact combined revision, merges accepted work, verifies main, closes only accepted issues and retires the temporary branch after confirming no unmerged work remains.
+| Branch | Sole implementation owner | Assignment |
+|---|---|---|
+| work/pip-intelligence | leosky-404 | [#150 · Pip behavior and privacy](docs/next/pip.md) |
+| work/app-motion | pricklyDev | [#151 · Desktop and Android motion](docs/next/motion.md) |
+| work/pip-interface | weerakoonchetheka-dot | [#152 · Pip interface, window and capture](docs/next/window.md) |
+| work/bug-fixes | chakablast812 | [#153 · Reliability and current bugs](docs/next/bugs.md) |
+
+Only the repository owner and the designated integration coordinator acting for the owner can push or merge to main and integration/next. Access to the owner's credentials does not confer the coordinator role. All other sessions are contributors. Never push to another branch, change repository settings or merge your own PR. Do not release, sign, use production credentials or run installer workflows. Windows installers remain manual and require an explicit owner request.
+
+## Work independently
+
+1. Fetch the assigned tip and integration/next. Check the diff and GitHub issue. Never overwrite a dirty checkout. Resume from the latest checkpoint. Open one draft PR to integration/next after your first meaningful change.
+2. Follow the [file map](scripts/next/ownership.mjs). Keep the test and evidence for each change with its owner. For cross-owner work post a narrow request on the receiving issue with expected inputs, outputs, failure cases and a fixture. Continue on independent work. The receiving owner edits the file. Only the coordinator can extend the map.
+3. Test with disposable synthetic profiles and local provider doubles. Preserve offline behavior, consent, explicit review, data, backup compatibility and existing tests. No live personal data, uploads, paid services or automated approval.
+4. Check your diff with the ownership command in the verification guide. Commit each tested change separately with Refs #N. Push your branch normally after each completed change. Fetch before pushing and integrate any new work without force, reset or discarded changes. No direct writes to main, release tags or archive refs.
+5. Keep a rolling handoff in docs/next/status on your branch. Record the exact pushed SHA and checks on your issue after each push, before interruption and at least every 30 minutes while active. Leave the issue open and mark the PR ready once acceptance passes. If blocked, document the reproduction, owner and next independent task. Continue until done or every remaining item has a concrete blocker.
+6. During a coordinator freeze on #149, stop pushes after the handoff. Resume only for an assigned correction. The coordinator reviews the combined revision, verifies main after promotion and closes accepted issues.
