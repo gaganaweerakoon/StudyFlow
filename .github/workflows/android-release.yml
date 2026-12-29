@@ -101,3 +101,52 @@ jobs:
             out/direct/StudyFlow-Android.apk
             out/direct/*.txt
           retention-days: 7
+
+  standard-upgrade:
+    name: Upgrade the published standard APK offline
+    needs: direct
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyFlow-Android-direct
+          path: signed
+      - name: Pin the previous release and check the two APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v11/StudyFlow-Android.apk -o old.apk
+          echo "8e84c2cd8247b2825f307f9228431d964df315b9df21246a4b8c0e3b1a622193  old.apk" | sha256sum -c -
+          (cd signed && sha256sum -c SHA256SUMS.txt)
+          for apk in old.apk signed/StudyFlow-Android.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          done
+          code=$(awk '$1 == "versionCode" {print $3}' android/app/build.gradle)
+          [[ "$code" =~ ^[1-9][0-9]+$ ]]
+          echo "CANDIDATE_CODE=$code" >> "$GITHUB_ENV"
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Compare complete offline exports after an in-place update and two restarts
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-port: 5554
+          disable-animations: true
+          script: |
+            adb shell wm size 480x960
+            adb shell wm density 200
+            python3 -u tests/android-upgrade/verify.py "$CANDIDATE_CODE"
