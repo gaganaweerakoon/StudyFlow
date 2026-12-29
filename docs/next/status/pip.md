@@ -24,3 +24,14 @@ Base 975cd925796168396db85a97f3f39ca2d49444b0, assigned tip 07fb1d2. Baseline on
 - c974f94 closes the unpinned-page fallback and discards derived retry material. Controller and memory 44/44. The failing test included both KEEP and DROP before the fix.
 
 These are focused checks with synthetic Linux IPC. Exact r7 text requested on #147. Remaining work includes the integrated composer, receipt lookup, settings, browser restart and combined Windows verification. Roll back in reverse order on a reviewed branch and preserve the newer database and backups separately.
+
+## Desktop composer checkpoint
+
+e99700f908d255905de7d5849ce26a6247b56b6c joins the provider, Settings and local adapters. The named WorkspaceContext export is ready for #152. Context opens the subject and topic selector, optional language, checkpoints, pinned evidence, confirmed review window, planner and last save. The controller displays transient results outside durable history. The writer stores only the selected changes and receipt. A local pending fingerprint supports interrupted verification.
+
+- 1de3713 and tests/pip/context/privacy.test.mjs passed 6/6 on the assembled branch. A06, A07, A08, X01 and X02 cover sidebar purge, temporary disk equality, cancellation before classification, 503 retry, manual retry, embedded commands, revocation during staging and a profile round trip.
+- tests/pip/context/workspace.test.mjs passed 1/1 with real AssistantChat, Settings and a separate test mount of the Context button. The test covers task disambiguation and immediate follow-up, canceled and approved language, synthetic 231-byte page citation, hint, worked answer, card two plus one review block, reload, receipt inspection and reviewed undo. Prior 60 minutes remain unchanged. IPC and durable snapshots are simulated, external requests blocked.
+- e6586f0, 07b1c9e, 9cef930 and c4b85d0 add the fixed-volume template, shared assistance and remountable practice challenges. Practice, evidence, recovery and search passed 73/73. The synthetic page is labelled in textbook.mjs. The original page is missing from the referenced comment.
+- 481feb0, 7959b00 and c3ace89 share current confirmed planner inputs, retire stale lessons and handle longer sequential recording queues. Focused scheduling passed 66/66. Linux locked Cargo tests passed 31 with one ignored subprocess helper.
+
+The mounted test uses the requested button contract without changing AssistantChat. The next handoff covers image-only dispatch, window filtering, stale approvals and full combined checks. No native Windows or paired-device qualification here.
