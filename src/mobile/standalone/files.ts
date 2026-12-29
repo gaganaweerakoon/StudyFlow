@@ -1,6 +1,12 @@
 import {allowed,MAX_ATTACHMENT_BYTES} from './storage';
 import type {Asset,Data,Note} from './model';
 
+// Older local copies can have duplicate IDs. Edit the selected attachment
+// without replacing another file or copying the ink to a different PDF.
+export function annotateAttachment(note: Note, asset: Asset, ink: Asset['ink']): Note {
+  return { ...note, assets: note.assets.map(item => item === asset ? { ...item, ink } : item) };
+}
+
 // Desktop PDF marks live on the note and describe its first PDF only.
 // Other attachments retain their own strokes, even for identical filenames.
 export function removeAttachment(note:Note, asset:Asset):Note {
