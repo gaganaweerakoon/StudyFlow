@@ -4,7 +4,27 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import readPhone from './perf/read-phone.cjs';
+// Read only the ordered task index and task rows, never attachments or journals.
+export function taskProbes(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('studyflow-standalone',1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('phone'),store=tx.objectStore('phone');
+      const ids=store.get('part:["tasks"]');
+      const rows=store.getAll(IDBKeyRange.bound('part:["tasks",','part:["tasks"-',false,true));
+      tx.onabort=()=>{db.close();reject(tx.error)};
+      tx.oncomplete=()=>{
+        db.close();
+        const byId=new Map(rows.result.map(t=>[t.id,t.title]));
+        if(!Array.isArray(ids.result)||ids.result.some(id=>!byId.has(id))){
+          reject(Error('Incomplete task index'));return;
+        }
+        resolve(ids.result.map(id=>byId.get(id)).filter(t=>/^Probe[AB][0-9]{2}$/.test(t)));
+      };
+    };
+  });
+}
 export async function measure(phone,fill) {
   assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
   const db=spawn('python',['-u','-c',String.raw`
@@ -30,11 +50,14 @@ with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
   const lines=createInterface({input:db.stdout});
   lines.on('line',line=>record(pc,JSON.parse(line)));
   let stop=false;
+  const readTimes=[];
   const sample=async()=>{
     while(!stop){
-      const keys=await phone.run(`(${readPhone})().then(d=>d.tasks.map(t=>t.title).filter(t=>/^Probe[AB][0-9]{2}$/.test(t)))`);
+      const start=performance.now();
+      const keys=await phone.run(`(${taskProbes})()`);
+      readTimes.push(Math.round(performance.now()-start));
       record(mobile,keys);
-      await sleep(70);
+      await sleep(125);
     }
   };
   const monitor=sample().catch(e=>{failure=e});
@@ -64,6 +87,7 @@ with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
       }
       console.log('Native durable edits from',direction==='A'?'PC':'Android','n',samples.length,'p95 ms',samples.toSorted((a,b)=>a-b)[18],'samples',JSON.stringify(samples));
     }
+    console.log('Android task read p95 ms',readTimes.toSorted((a,b)=>a-b)[Math.ceil(readTimes.length*.95)-1]);
     assert.equal(pc.size,40);assert.equal(mobile.size,40);
     if(failure)throw failure;
   }finally{stop=true;db.kill();await monitor}
