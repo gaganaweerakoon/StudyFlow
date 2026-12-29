@@ -68,10 +68,21 @@ export function Settings() {
   const tab = sections.find((s) => s.id === entry.id)?.id;
   const [ask, confirmation] = useSettingsConfirm();
   const reviewPanel = useRef<HTMLElement>(null);
-  const [status, report] = useState(''),
-    [pending, review] = useState<Data>();
+  const [status, report] = useState('');
+  const [preview, setPreview] = useState<{ snapshot: Data; source: string; original: Data }>();
   const [exporting, setExporting] = useState(false);
-  const [source, setSource] = useState('Phone backup');
+  // The backup screen stays mounted while other screens edit the workspace.
+  // Bind the review to the snapshot used when the file was selected.
+  function review(snapshot?: Data, source = 'Phone backup (JSON)') {
+    setPreview(snapshot && { snapshot, source, original: data });
+  }
+  const pending = preview?.original === data ? preview.snapshot : undefined;
+  useEffect(() => {
+    if (preview && preview.original !== data) {
+      setPreview(undefined);
+      report('Workspace changed. Review the backup again.');
+    }
+  }, [preview, data]);
   useEffect(() => {
     if (pending && tab === 'backup') {
       reviewPanel.current?.focus({ preventScroll: true });
@@ -212,14 +223,8 @@ export function Settings() {
               </button>
             </p>
           )}
-          <Recovery
-            review={(snapshot, label) => {
-              setSource(label);
-              review(snapshot);
-            }}
-            report={report}
-          />
-          {pending && (
+          <Recovery review={review} report={report} />
+          {preview && pending && (
             <section
               className="backup-review"
               ref={reviewPanel}
@@ -227,7 +232,7 @@ export function Settings() {
               aria-label="Review backup"
             >
               <h3>Review backup</h3>
-              <strong>{source}</strong>
+              <strong>{preview.source}</strong>
               <p>
                 {workspaceCounts(pending)
                   .map(([count, label]) => count + ' ' + label)
@@ -240,7 +245,7 @@ export function Settings() {
                   if (
                     await ask(
                       'Replace local data?',
-                      source === 'Phone database (SQLite)'
+                      preview.source === 'Phone database (SQLite)'
                         ? 'This replaces study records and attachments. A recovery copy will be saved first.'
                         : 'This backup will replace all phone data and any running timer. A recovery copy will be saved first.',
                       'Replace',
@@ -303,7 +308,6 @@ export function Settings() {
                   review(undefined);
                   if (file)
                     try {
-                      setSource('Phone backup (JSON)');
                       review(restore(await file.text()));
                     } catch {
                       report('Cannot read this phone backup. Your data was left intact.');
