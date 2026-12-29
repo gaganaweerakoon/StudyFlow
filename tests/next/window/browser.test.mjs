@@ -267,8 +267,16 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
       [340, 390],
       [460, 660],
       [720, 520],
+      [270, 310],
+      [900, 780],
     ]) {
       await pip.setViewportSize({ width, height });
+      // Chromium can return the previous viewport's layout on the resize tick.
+      // Sample after paint at the requested size, including when shrinking.
+      await pip.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
+      await pip.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
       assert.ok(await pip.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const box = await input.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, 'Composer fits in the window');
