@@ -1,13 +1,41 @@
-# Add accessible motion across the desktop and Android app
+# Accessible desktop and Android motion
 
-[Start here](../motion.md) · [Assigned issue #151](https://github.com/gaganaweerakoon/StudyFlow/issues/151) · [Team board](../README.md)
+[Assignment](../motion.md) · [Issue #151](https://github.com/gaganaweerakoon/StudyFlow/issues/151) · [Verification](../verification.md)
 
-**Ready for implementation** · pricklyDev · `work/app-motion` → `integration/next`
+**In progress** · pricklyDev · `work/app-motion` → `integration/next` (975cd92)
 
-Initial integration commit 975cd92 includes Pip ab257ee. Follow [the verification guide](../verification.md). Record the pushed SHA on the issue and update this file with new evidence on each handoff.
+## Baseline
 
-- [ ] Baseline app navigation, dialogs and controls on desktop and Android.
-- [ ] Implement shared motion tokens, keyboard-safe transitions and immediate reduced motion.
-- [ ] Verify interrupted navigation, timers, focus, long lists and #122 with before/after timings.
+Both production web bundles built from 4f2e392 using Node 24 and Bun 1.4.5.
+In disposable Chromium, the desktop palette lost opener focus on all 20
+dismissals in the empty profile. Shift+Tab escaped the overlay. The sidebar
+changed width 4–7 times per toggle in a 300-task profile. The Android
+transition test timed out on retired markup (`.home-day`). The replacement
+waits for a visible Home button and exercises 20 cycles in each OS mode.
+The layout suite initially timed out looking for Study tools after returning to Pip.
 
-Start with an unchanged timing run. Share motion variables and reduced-motion defaults on #151. Preserve the pre-existing shell transition where it works.
+## Shared contract for #152
+
+Use the tokens in `.studyflow-preview/src/motion/tokens.css` for both bundles.
+Fast feedback takes 120ms, entry 180ms and exit 140ms. Use exit timing only
+for elements that remain mounted. Dismiss and restore focus immediately.
+
+```css
+.pip-control {
+  transition: background-color var(--sf-motion-fast, 120ms) var(--sf-ease-standard, ease);
+}
+.pip-panel {
+  transition: opacity var(--sf-motion-enter, 180ms) var(--sf-ease-out, ease-out);
+}
+@starting-style { .pip-panel { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) {
+  .pip-panel, .pip-control { transition: none; }
+}
+```
+
+Reduced motion sets all durations to zero for the OS, desktop workspace
+(including body portals), phone and welcome screen. Test with
+`node tests/next/motion/tokens.mjs` using the verification guide's environment.
+Next steps include keyboard-safe overlays, sidebar layout, route feedback,
+matched measurements, visual sequences and device verification. Push SHAs
+and check results are recorded on #151.

@@ -1,4 +1,5 @@
 @import "../../src/companion/sync-ui.css";
+@import "./motion/tokens.css";
 @import "tailwindcss";
 @source "./";
 @source "../../src/companion/Review.tsx";

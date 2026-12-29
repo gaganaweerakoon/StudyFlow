@@ -1,0 +1,26 @@
+/* Shared by the Offline shell and the standalone phone bundle. */
+:root {
+  --sf-motion-fast: 120ms;
+  --sf-motion-enter: 180ms;
+  --sf-motion-exit: 140ms;
+  --sf-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --sf-ease-in: cubic-bezier(.4, 0, 1, 1);
+  --sf-ease-standard: cubic-bezier(.2, 0, 0, 1);
+}
+
+/* Include the root for desktop portals mounted outside the workspace. */
+:root:has(.sf-workspace[data-motion="reduced"]),
+.sf-workspace[data-motion="reduced"],
+:is(.phone, #intro)[data-motion="true"] {
+  --sf-motion-fast: 0ms;
+  --sf-motion-enter: 0ms;
+  --sf-motion-exit: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sf-motion-fast: 0ms;
+    --sf-motion-enter: 0ms;
+    --sf-motion-exit: 0ms;
+  }
+}
