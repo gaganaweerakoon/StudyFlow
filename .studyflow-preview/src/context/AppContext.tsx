@@ -2,6 +2,8 @@ import { onDesktop, type Command } from '../../../src/companion/liveFocus';
 import { pairedFocus } from '../../../src/companion/pairedFocus';
 import {acceptHandoff, persistHandoff} from '../../../src/companion/handoff';
 import {publishRows} from '../../../src/companion/coordinator';
+import { inspectBatch, type Lookup } from '../assistant/intelligence/actions/reconcile';
+import { commitBatch, previewBatch, type Batch, type BatchHost } from '../assistant/intelligence/actions/batch';
 import { commitAction, feedback, previewAction, type StudyAction } from '../assistant/intelligence/actions';
 import { commitRecovery, project as projectPractice, readRecovery,
   type Approval as PracticeApproval, type Operation as PracticeOperation } from '../assistant/intelligence/recovery';
@@ -223,6 +225,9 @@ interface AppContextValue {
     rollback: WorkspaceSnapshot['pipRecovery'];
     progress: ReturnType<typeof projectPractice>;
   };
+  previewPipBatch?: (batch: Batch, host: BatchHost) => ReturnType<typeof previewBatch>;
+  inspectPipBatch?: (lookup: Lookup, host: BatchHost) => ReturnType<typeof inspectBatch>;
+  commitPipBatch?: (batch: Batch, host: BatchHost, token: PracticeApproval['token']) => Promise<PipWriteReceipt>;
   previewPipAction?: (input: StudyAction, turn: PracticeApproval['turn'], expiresAt: number) => ReturnType<typeof previewAction>;
   commitPipAction?: (input: StudyAction, approval: PracticeApproval) => Promise<PipWriteReceipt>;
   pipFeedback?: (subject: string, turn: PracticeApproval['turn']) => ReturnType<typeof feedback>;
@@ -3924,6 +3929,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
   });
 
+  // A single controller approval spans the exact selected rows. Keep this on
+  // the same exclusive lane as study actions, practice, restore and sign-out.
+  const batchSettled = () => !goalLinkWritesPendingNow() &&
+    issuedCalendarWrites.current === latestSettledCalendarWrites.current &&
+    issuedFlashcardUpdates.current === latestFlashcardReview.current.settled &&
+    latestFocusTimerOrder.current.through === issuedFocusTimerDispatch.current &&
+    !inFlightA04CommitRef.current;
+  const batchWriter = practiceWriter?.fence && practiceWriter.isFenced ? practiceWriter : undefined;
+  const previewPipBatch = batchWriter && ((batch: Batch, host: BatchHost) => {
+    host.turn.check();
+    if (batchWriter !== exactWriterRef.current || batchWriter.isFenced?.() || !batchSettled() ||
+        workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current ||
+        batchWriter.hasPending() || batchWriter.isBusy() || batchWriter.getRevision() !== batch.expectedRevision ||
+        savedSnapshot.current !== latestSnapshotRef.current) throw Error('Wait for workspace changes and review again.');
+    return previewBatch(latestSnapshotRef.current, batch, host);
+  });
+  const inspectPipBatch = batchWriter && ((lookup: Lookup, host: BatchHost) => {
+    const base = latestSnapshotRef.current;
+    const current = () => mountedWorkspaceRef.current && batchWriter === exactWriterRef.current &&
+      !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !reviewedAttempt.current &&
+      batchSettled() && base === latestSnapshotRef.current && base === savedSnapshot.current;
+    return inspectBatch(batchWriter, lookup, host, current);
+  });
+  const commitPipBatch = batchWriter && ((input: Batch, host: BatchHost, token: PracticeApproval['token']) => {
+    const batch = structuredClone(input);
+    const turn = host.turn;
+    return reviewedWrite(batchWriter, {turn,token}, async current => {
+      const valid = () => current() && batchSettled() && turn === host.turn;
+      const result = await commitBatch(batchWriter, batch, host, token, valid);
+      if (result.kind === 'duplicate') return result.receipt;
+      if (result.kind !== 'committed') throw Error(result.message);
+      try {
+        if (!valid()) throw Error('Workspace changed during save.');
+        const saved = result.snapshot;
+        const routes = new Set(result.receipt.batch!.items.map(item => item.route));
+        flushSync(() => {
+          if (routes.has('tasks')) setTasks(saved.tasks);
+          if (routes.has('planner')) setSessions(saved.sessions);
+          if (routes.has('notes')) setNotes(saved.notes);
+          if (routes.has('flashcards')) setFlashcards(saved.flashcards);
+          if (routes.has('settings')) setPreferences(saved.preferences);
+          setPipWriteReceipts(saved.pipWriteReceipts!);
+        });
+        const after = latestSnapshotRef.current;
+        if (after.pipWriteReceipts !== saved.pipWriteReceipts ||
+            (routes.has('tasks') && after.tasks !== saved.tasks) ||
+            (routes.has('planner') && after.sessions !== saved.sessions) ||
+            (routes.has('notes') && after.notes !== saved.notes) ||
+            (routes.has('flashcards') && after.flashcards !== saved.flashcards) ||
+            (routes.has('settings') && after.preferences !== saved.preferences))
+          throw Error('Reload to verify saved changes.');
+        savedSnapshot.current = canonicalJsonSha256(after) === canonicalJsonSha256(saved) ? after : saved;
+        return result.receipt;
+      } catch (error) {
+        batchWriter.fence?.('Reload before editing the saved workspace.');
+        throw error;
+      }
+    });
+  });
+
   const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
     queueExclusiveWorkspaceWrite(async () => {
       readRecovery(next.pipRecovery);
@@ -4545,6 +4610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         readPipPractice, commitPipPractice, previewPipAction, commitPipAction, pipFeedback,
+        previewPipBatch, commitPipBatch, inspectPipBatch,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         companionWorkspace:snapshot,

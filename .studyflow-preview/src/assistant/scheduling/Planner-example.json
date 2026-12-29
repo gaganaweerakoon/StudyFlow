@@ -1,0 +1,259 @@
+{
+  "name": "Pip synthetic planner example v1",
+  "use": "Test vectors only. Map to current application types in a disposable profile. Never import into a real workspace.",
+  "now": "2027-01-04T08:00:00+05:30",
+  "zone": "Asia/Colombo",
+  "availability": {
+    "2027-01-04": [
+      [
+        "09:00",
+        "12:00"
+      ]
+    ],
+    "2027-01-05": [
+      [
+        "09:00",
+        "12:00"
+      ],
+      [
+        "14:00",
+        "16:30"
+      ]
+    ],
+    "2027-01-06": [
+      [
+        "09:00",
+        "11:00"
+      ]
+    ]
+  },
+  "fixedClasses": [
+    [
+      "Combined Mathematics",
+      "2027-01-04",
+      "14:00",
+      "16:00"
+    ],
+    [
+      "Chemistry",
+      "2027-01-06",
+      "14:00",
+      "16:00"
+    ]
+  ],
+  "rules": {
+    "maxSubjectsIncludingFixed": 2,
+    "maxRecordingsClassDay": 1,
+    "maxRecordingsOtherDay": 2,
+    "split": false,
+    "extraBufferMinutes": 0,
+    "timeBounds": "Use half-open intervals. Finishing exactly at the deadline is valid.",
+    "order": "Fit mandatory work and the requested optional review when permitted. Among equally complete plans, prefer earliest recording completion, then earliest review. On a change, first minimize moved blocks."
+  },
+  "workColumns": [
+    "id",
+    "subject",
+    "kind",
+    "minutes",
+    "requires",
+    "endByDay",
+    "endByTime"
+  ],
+  "work": [
+    [
+      "K1",
+      "Chemistry",
+      "recording",
+      180,
+      [],
+      "2027-01-04",
+      "12:00"
+    ],
+    [
+      "K2",
+      "Chemistry",
+      "recording",
+      180,
+      [
+        "K1"
+      ],
+      "2027-01-05",
+      "12:00"
+    ],
+    [
+      "P1",
+      "Physics",
+      "recording",
+      120,
+      [],
+      "2027-01-06",
+      "11:00"
+    ],
+    [
+      "R1",
+      "Chemistry",
+      "optional review",
+      30,
+      [
+        "K2"
+      ],
+      "2027-01-05",
+      "16:30"
+    ]
+  ],
+  "expectedColumns": [
+    "id",
+    "date",
+    "start",
+    "end"
+  ],
+  "tests": [
+    {
+      "id": "original",
+      "busy": [],
+      "expected": [
+        [
+          "K1",
+          "2027-01-04",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "K2",
+          "2027-01-05",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "P1",
+          "2027-01-05",
+          "14:00",
+          "16:00"
+        ],
+        [
+          "R1",
+          "2027-01-05",
+          "16:00",
+          "16:30"
+        ]
+      ],
+      "plannedMinutes": 510,
+      "unscheduled": []
+    },
+    {
+      "id": "changed-after-preview",
+      "busy": [
+        [
+          "2027-01-05",
+          "14:00",
+          "15:00"
+        ]
+      ],
+      "expected": [
+        [
+          "K1",
+          "2027-01-04",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "K2",
+          "2027-01-05",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "P1",
+          "2027-01-06",
+          "09:00",
+          "11:00"
+        ],
+        [
+          "R1",
+          "2027-01-05",
+          "16:00",
+          "16:30"
+        ]
+      ],
+      "plannedMinutes": 510,
+      "unscheduled": [],
+      "mustRejectPreviousApproval": true
+    },
+    {
+      "id": "no-contiguous-slot",
+      "busy": [
+        [
+          "2027-01-05",
+          "14:00",
+          "15:00"
+        ],
+        [
+          "2027-01-06",
+          "09:00",
+          "10:00"
+        ]
+      ],
+      "expected": [
+        [
+          "K1",
+          "2027-01-04",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "K2",
+          "2027-01-05",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "R1",
+          "2027-01-05",
+          "16:00",
+          "16:30"
+        ]
+      ],
+      "plannedMinutes": 390,
+      "unscheduled": [
+        [
+          "P1",
+          120,
+          "no-contiguous-window"
+        ]
+      ]
+    },
+    {
+      "id": "no-practice",
+      "busy": [],
+      "suppressOptionalReview": true,
+      "expected": [
+        [
+          "K1",
+          "2027-01-04",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "K2",
+          "2027-01-05",
+          "09:00",
+          "12:00"
+        ],
+        [
+          "P1",
+          "2027-01-05",
+          "14:00",
+          "16:00"
+        ]
+      ],
+      "plannedMinutes": 480,
+      "unscheduled": []
+    }
+  ],
+  "allCases": {
+    "verifiedMinutesAdded": 0,
+    "fixedClassChanges": 0,
+    "preApprovalWrites": 0,
+    "duplicateEffects": 0
+  }
+}

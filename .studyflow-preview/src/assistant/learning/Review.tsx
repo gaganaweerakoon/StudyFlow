@@ -1,3 +1,4 @@
+import { CatchUp } from '../scheduling/CatchUp';
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { localDay, formatHourLabel } from '../../domain/dateTime';
@@ -36,6 +37,7 @@ export default function Review() {
   if (!subjects.length) return <p>Create a subject in StudyFlow to start a review plan.</p>;
   return (
     <div className="st-stack">
+      <CatchUp />
       <label>
         Subject
         <select

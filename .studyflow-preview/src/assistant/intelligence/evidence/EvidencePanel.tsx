@@ -15,7 +15,9 @@ export function EvidencePanel({ materials, review, change, topic, result }: Prop
   const answer = explain(pins, review.mode, topic);
   const gaps = [...result.gaps, ...answer.gaps];
   const pages = [...pins, ...suggestions, ...others];
-  const target = (page: typeof pages[number]) => prefix + '-' + pages.indexOf(page);
+  const targets = new Map(pages.map((page, index) => [identity(page.key), prefix + '-' + index] as const));
+  const target = (page: typeof pages[number]) => targets.get(identity(page.key))!;
+  const citations = answer.claims.flatMap(claim => claim.pages);
   const selected = new Set(review.documents.map(d => d.id));
 
   return <section aria-label="Passage review" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
@@ -46,6 +48,8 @@ export function EvidencePanel({ materials, review, change, topic, result }: Prop
       {pages.map(page => {
         const id = identity(page.key);
         const pinned = page.ref.origin === 'pin';
+        const citation = citations.find(p => identity(p.key) === id);
+        const offset = citation && citation.text !== page.text ? page.text.indexOf(citation.text) : -1;
         return <div key={id} style={{ minWidth: 0 }}>
           <label>
             <input type="checkbox" checked={pinned} disabled={!pinned && pins.length >= 5}
@@ -57,7 +61,9 @@ export function EvidencePanel({ materials, review, change, topic, result }: Prop
           <details id={target(page)} tabIndex={-1}>
             <summary>View passage · {page.key.id} · revision {page.key.revision}</summary>
             <small>UTF-8 bytes [{page.ref.start}, {page.ref.end}) · {page.extractionVersion}</small>
-            <p style={{ whiteSpace: 'pre-wrap' }}>{page.text}</p>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{citation && offset >= 0
+              ? <>{page.text.slice(0, offset)}<mark>{citation.text}</mark>{page.text.slice(offset + citation.text.length)}</>
+              : page.text}</p>
           </details>
         </div>;
       })}
@@ -67,17 +73,24 @@ export function EvidencePanel({ materials, review, change, topic, result }: Prop
         <ul>{gaps.map((gap, i) => <li key={i}>{gap}</li>)}</ul></>}
     </div>
     {review.mode === 'broader' && <aside><strong>Background · outside the sources</strong>
-      <p>{/\bforce\b|බලය/iu.test(topic)
+      <p>{/\b(?:force|balaya)\b|බලය/iu.test(topic)
         ? 'Net force describes how motion changes. Compare the directions of the forces before adding them.'
         : 'Compare the author, edition and units of each passage before drawing a conclusion.'}</p>
     </aside>}
     {answer.claims.map((claim, i) => <div key={i}>
-      <blockquote style={{ marginInline: 0, whiteSpace: 'pre-wrap' }}>{claim.text}</blockquote>
+      {claim.pages.length > 1
+        ? <p><strong>Checked derivation</strong> · {claim.text}</p>
+        : <><strong>Source quotation</strong>
+          <blockquote style={{ marginInline: 0, whiteSpace: 'pre-wrap' }}>{claim.text}</blockquote></>}
       {claim.pages.map(page => <button type="button" key={identity(page.key)}
         aria-controls={target(page)} onClick={() => {
           const el = document.getElementById(target(page)) as HTMLDetailsElement | null;
-          if (el) { el.open = true; el.focus(); el.scrollIntoView({ block: 'nearest' }); }
-        }}>Inspect {label(page.key)}</button>)}
+          if (el) {
+            el.open = true;
+            el.focus();
+            (el.querySelector('mark') ?? el).scrollIntoView({ block: 'nearest' });
+          }
+        }}>Inspect {label(page.key)} · UTF-8 bytes [{page.ref.start}, {page.ref.end})</button>)}
     </div>)}
   </section>;
 }

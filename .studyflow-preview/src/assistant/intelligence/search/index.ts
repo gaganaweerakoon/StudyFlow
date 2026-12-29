@@ -15,13 +15,17 @@ export interface MemoryDatabase {
 }
 
 export interface Options {
-  method: 'exact' | 'bm25' | 'aliases';
+  method: 'exact' | 'bm25' | 'aliases' | 'lexical';
+  // Only an exact printed-label lookup may suggest a page without a text match.
+  printedLabel?: string;
   // A new private, in-memory SQLite connection per invocation. Never a workspace DB.
   open?: () => MemoryDatabase;
 }
 
 // Reviewed development vocabulary only. No automatic translation of identifiers.
 const synonyms = new Map([
+  ['thwaranaya', 'acceleration'], ['thvaranaya', 'acceleration'], ['twaranaya', 'acceleration'],
+  ['balaya', 'force'], ['skandhaya', 'mass'], ['niyamaya', 'rule'], ['නියමය', 'rule'],
   ['මණ්ඩලයේ', 'board'], ['වත්මන්', 'current'], ['dan', 'current'],
   ['භෞතික', 'physics'], ['සමත්', 'pass'], ['ලකුණ', 'mark'],
   ['කරත්තයේ', 'cart'], ['ස්කන්ධය', 'mass'], ['ත්වරණය', 'acceleration'],
@@ -63,6 +67,14 @@ const negatives = new Set(['not', 'no', 'never', 'without', 'නැත', 'නො
 const units = new Set(['kg', 'g', 'mg', 'm', 'cm', 's', 's²', 'mol', 'L', 'mmol']);
 const protectedTerm = (word: string) => negatives.has(word) || units.has(word) || /\d|^[A-Z]{1,2}$|^[A-Z][a-z]$/.test(word);
 
+// Lexical matches can focus an exact quotation, never verify a derivation.
+export function passageScore(text: string, query: string) {
+  const words = new Set(tokens(text, true));
+  const terms = [...new Set(tokens(query, true))];
+  if (terms.some(term => protectedTerm(term) && !words.has(term))) return -1;
+  return terms.filter(term => words.has(term)).length;
+}
+
 function identity(page: Page) {
   const { id, revision, pageIndex, extraction } = page.ref;
   return JSON.stringify([id, revision, pageIndex, extraction]);
@@ -91,7 +103,7 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   gate.check();
   const pins = [...pages.values()].filter(p => p.ref.origin === 'pin');
   const candidates = [...pages.values()].filter(p => p.ref.origin === 'suggestion');
-  const aliases = options.method === 'aliases';
+  const aliases = options.method === 'aliases' || options.method === 'lexical';
   const terms = [...new Set(tokens(query, aliases))];
   const required = terms.filter(protectedTerm);
   const quantities = terms.length ? tokens(query, aliases).flatMap((value, i, all) =>
@@ -103,7 +115,7 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   });
   let scores = exact;
   let fallback = false;
-  if (options.method !== 'exact' && terms.length && rows.length) {
+  if ((options.method === 'aliases' || options.method === 'bm25') && terms.length && rows.length) {
     try {
       if (!options.open) throw Error('FTS5 unavailable');
       scores = bm25(options.open, rows, terms);
@@ -113,7 +125,8 @@ export function search(gate: Gate, library: Pick<Library, 'read'>, keys: readonl
   }
   const ranked = candidates.flatMap((page, i) => {
     const words = rows[i];
-    if (!(scores[i] > 0) || !required.every(t => words.includes(t))
+    if (options.printedLabel && page.ref.printedLabel !== options.printedLabel) return [];
+    if ((!(scores[i] > 0) && !options.printedLabel) || !required.every(t => words.includes(t))
       || !quantities.every(([value, unit]) => words.some((word, j) => word === value && words[j + 1] === unit))
       || words.some(w => negatives.has(w) && !terms.includes(w))) return [];
     return [{ page, score: scores[i], id: identity(page) }];
