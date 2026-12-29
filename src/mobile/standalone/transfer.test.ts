@@ -70,3 +70,19 @@ test('reject ambiguous review keys and non-receipt acknowledgement replies',asyn
   await receipt.send(1,'tx',{action:'hello'});
   await assert.rejects(receipt.send(1,'tx',{action:'ack',tx:'tx'}),/Windows receipt/);
 });
+
+import {decodeBytes,encodeBytes} from '../../companion/base64';
+
+test('packet and attachment bytes match the prior wire format on modern and older WebViews',()=>{
+  for (const size of [0,1,2,3,255,8191,8192,8193,280000]) {
+    const bytes=Uint8Array.from({length:size},(_,i)=>i%256);
+    const expected=Buffer.from(bytes).toString('base64');
+    assert.equal(encodeBytes(bytes),expected);
+    Object.defineProperty(bytes,'toBase64',{value:undefined});
+    assert.equal(encodeBytes(bytes),expected);
+    assert.deepEqual(decodeBytes(expected),new Uint8Array(bytes));
+  }
+  assert.equal(pack('පන්ති → 📖'),Buffer.from('පන්ති → 📖').toString('base64'));
+  assert.throws(()=>unpack('a==='));
+  assert.throws(()=>unpack('/w==')); // Valid bytes, invalid UTF-8.
+});

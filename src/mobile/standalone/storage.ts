@@ -1,3 +1,4 @@
+import { decodeBytes } from '../../companion/base64';
 import {collection} from './medals';
 import { load, persist } from './records';
 import {freshJournal,recordChanges,type Journal} from './journal';
@@ -263,7 +264,7 @@ export function restore(raw: string) {
       const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
       if (Math.floor(encoded.length * 3 / 4) - padding > MAX_ATTACHMENT_BYTES)
         throw Error('Attachment exceeds the 20 MiB limit');
-      asset.file = new Blob([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], {
+      asset.file = new Blob([decodeBytes(encoded)], {
         type: match[1],
       });
     }

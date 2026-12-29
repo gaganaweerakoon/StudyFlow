@@ -1,3 +1,4 @@
+import { decodeBytes, encodeBytes } from './base64';
 import { empty, schema, type Data } from '../mobile/standalone/model';
 import { backup, restore } from '../mobile/standalone/storage';
 import { categories } from './reconciliation';
@@ -107,13 +108,8 @@ export async function reconcile(
   return { result: pick(schema.parse({ ...empty(), ...result })), conflicts };
 }
 export function pack(text: string) {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+  return encodeBytes(new TextEncoder().encode(text));
 }
 export function unpack(text: string) {
-  return new TextDecoder('utf-8', { fatal: true }).decode(
-    Uint8Array.from(atob(text), (c) => c.charCodeAt(0)),
-  );
+  return new TextDecoder('utf-8', { fatal: true }).decode(decodeBytes(text));
 }
