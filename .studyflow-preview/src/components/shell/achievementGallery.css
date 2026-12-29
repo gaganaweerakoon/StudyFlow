@@ -267,19 +267,19 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .ac[data-motion='on'] .ac-medal:hover:enabled img {
-    transform: translateY(-3px);
+    transform: translateY(-1px);
   }
   .ac[data-motion='on'] img {
-    transition: transform 0.18s;
+    transition: transform var(--sf-motion-fast) var(--sf-ease-standard);
   }
   .ac-toast[data-motion='on'] img {
-    animation: ac-reveal 0.35s ease-out;
+    animation: ac-reveal var(--sf-motion-enter) var(--sf-ease-out);
   }
 }
 @keyframes ac-reveal {
   from {
     opacity: 0;
-    transform: scale(0.8) translateY(5px);
+    transform: scale(.98) translateY(3px);
   }
 }
 

@@ -54,3 +54,23 @@ current accessible names, tabs and pickers allowed all 270 layouts to run.
 The zero-issue assertion still fails. The original bundle showed 1,031
 small-control reports plus 5 overflow reports, the candidate 1,030 plus
 the same 5. See #149 for the target-size decision. No assertion was relaxed.
+
+## Desktop checkpoint
+
+The Offline shell now fades in the current route without a blank first
+frame or a transformed containing block. The sidebar commits width once.
+The palette and navigation drawer use native modal focus and synchronous
+cleanup. Pickers focus before paint. Live reduced motion cancels running
+transitions, including portal content. Progress uses transforms and no
+timer text changes depend on animation. The motion CSS uses starting styles,
+so older engines can render the final state immediately.
+
+On the production bundle, `tests/next/motion/desktop.mjs` passed with an
+in-memory host. It checked four rail toggles, Ctrl+K, Shift+Tab, Escape,
+one task save with paused animation playback, rapid navigation, app and OS
+changes, picker focus, Planner, resizing the drawer, and a simulated 90s
+suspension, pause and completion with an active timer. The first benchmark
+restored focus 20/20 on each profile vs 0/20 before. Host variability requires
+interleaved runs before reporting latency. The coordinator assigned #151
+the 48px CSS follow-up. #153 has the request to reveal the selected date on
+Planner view changes in the narrow stacked layout.
