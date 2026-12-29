@@ -25,34 +25,52 @@ export function taskProbes(){
     };
   });
 }
-// Disposable WebView only. Attribute matched native replies and read/write
-// transaction durations. Never retain a request, reply, row or identity.
+// Disposable WebView only. Keep elapsed times and counts. Never retain
+// payloads, IDs, hostnames or diagnostic text.
 export function startCounters() {
   const add = window.addEventListener, remove = window.removeEventListener;
   const begin = IDBDatabase.prototype.transaction;
-  const pending = new WeakMap();
-  const keys = ['put','get','pending','ping','other','write','aborted'];
+  const pending = new Map();
+  const keys = ['put','get','pending','ping','other','write','aborted','cancelled',
+    'wirePut','wireGet','wirePending','wirePing','wireOther','waitForReply'];
   const bins = keys.map(() => []);
-  let phase = 4;
-  function record(i, start) {
-    if (bins[i].length < 20000) bins[i].push(Math.round(performance.now() - start));
+  let waiting;
+  function record(i, ms) {
+    if (bins[i].length < 20000) bins[i].push(Math.round(ms));
   }
-  function classify(event) {
-    const d = event.detail;
-    phase = d?.accepted ? 0 : typeof d?.chunk === 'string' ? 1 :
-      d?.connected && !d?.pairId ? 2 : d?.connected ? 3 : 4;
-  }
-  add.call(window,'studyflow-workspace',classify,true);
-  // The bridge registers one callback immediately before a request and
-  // removes that specific callback when the matching reply arrives.
+  // Lan.native registers once per request and removes its own handler
+  // synchronously on the matching reply, or separately on cancel/timeout.
   window.addEventListener = function(type,fn,...args) {
-    if (type === 'studyflow-workspace' && typeof fn === 'function') pending.set(fn,performance.now());
-    return add.call(this,type,fn,...args);
+    if (type !== 'studyflow-workspace' || typeof fn !== 'function' || this !== window)
+      return add.call(this,type,fn,...args);
+    const existing=pending.get(fn);
+    if (existing) return add.call(this,type,existing.listener,...args);
+    const entry={start:performance.now(),args,phase:7};
+    entry.listener=function(event) {
+      const d=event.detail;
+      entry.phase=d?.accepted ? 0 : typeof d?.chunk === 'string' ? 1 :
+        d?.connected && !d?.pairId ? 2 : d?.connected ? 3 : 4;
+      const elapsed=typeof d?.diagnostic === 'string' && /(?:^|\s)(\d{1,7}) ms$/u.exec(d.diagnostic);
+      entry.wire=elapsed ? Number(elapsed[1]) : undefined;
+      try { return fn.call(this,event); }
+      finally { entry.phase=7; entry.wire=undefined; }
+    };
+    pending.set(fn,entry);
+    return add.call(this,type,entry.listener,...args);
   };
   window.removeEventListener = function(type,fn,...args) {
-    if (type === 'studyflow-workspace' && pending.has(fn)) {
-      record(phase,pending.get(fn));
+    if (type === 'studyflow-workspace' && this===window && pending.has(fn)) {
+      const {listener,start,phase,wire}=pending.get(fn);
+      const now=performance.now();
+      record(phase,now-start);
+      if (wire!==undefined && phase<=4) record(8+phase,wire);
+      // The ordered transfer loop reads only after the last upload. Time
+      // through the first chunk includes pending polls and the retry delays.
+      if (phase===0) waiting=now;
+      if (phase===1 && waiting!==undefined) record(13,now-waiting);
+      if (phase===1 || phase===7) waiting=undefined;
       pending.delete(fn);
+      return remove.call(this,type,listener,...args);
     }
     return remove.call(this,type,fn,...args);
   };
@@ -60,8 +78,8 @@ export function startCounters() {
     const start = performance.now();
     const tx = begin.apply(this,args);
     if (this.name === 'studyflow-standalone' && tx.mode === 'readwrite') {
-      tx.addEventListener('complete',()=>record(5,start),{once:true});
-      tx.addEventListener('abort',()=>record(6,start),{once:true});
+      tx.addEventListener('complete',()=>record(5,performance.now()-start),{once:true});
+      tx.addEventListener('abort',()=>record(6,performance.now()-start),{once:true});
     }
     return tx;
   };
@@ -69,7 +87,11 @@ export function startCounters() {
     if (stop) {
       window.addEventListener = add;
       window.removeEventListener = remove;
-      remove.call(window,'studyflow-workspace',classify,true);
+      for (const [fn,{listener,args}] of pending) {
+        remove.call(window,'studyflow-workspace',listener,...args);
+        add.call(window,'studyflow-workspace',fn,...args);
+      }
+      pending.clear();
       IDBDatabase.prototype.transaction = begin;
       delete window.__qaCounters;
     }
