@@ -164,3 +164,51 @@ test('A quiet-window lock keeps the accepted placement under either objective', 
   x.locked = ['P1'];
   assert.deepEqual(compare(x).earliest.blocks, x.previous);
 });
+
+function backlog(ordered, count) {
+  const x = calendar();
+  x.fixed = [];
+  x.windows = Array.from({ length: 7 }, (_, i) => ({
+    date: '2027-01-' + String(4 + i).padStart(2, '0'), start: 540, end: 720,
+  }));
+  x.horizon = x.windows.at(-1).date;
+  x.work = Array.from({ length: count }, (_, i) => ({
+    id: 'L' + i, subject: 'Chemistry', kind: 'recording', minutes: 60,
+    requires: i && ordered ? ['L' + (i - 1)] : [],
+    deadline: x.horizon + 'T12:00', available: true,
+  }));
+  return x;
+}
+
+for (const ordered of [true, false]) {
+  test('A week of ' + (ordered ? 'sequential' : 'interchangeable') + ' recordings fits the bounded search', () => {
+    const x = backlog(ordered, 8);
+    x.work.reverse();
+    x.windows.reverse();
+    for (const plan of Object.values(compare(x))) {
+      assert.equal(plan.status, 'resolved');
+      assert.equal(plan.minutes, 480);
+      assert.deepEqual(plan.blocks.map(b => b.id), ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7']);
+      assert.equal(plan.blocks.at(-1).date, '2027-01-07');
+      assert.equal(plan.blocks.at(-1).end, 660);
+      validate(x, plan.blocks);
+    }
+    const small = backlog(ordered, 4);
+    small.windows = small.windows.slice(0, 2);
+    small.fixed = [{ id: 'meeting', subject: 'Physics', kind: 'live', date: '2027-01-04', start: 570, end: 600 }];
+    const oracle = exhaustive(small);
+    const plan = compare(small).earliest;
+    assert.equal(plan.blocks.length, oracle.best);
+    validate(small, plan.blocks);
+  });
+}
+
+test('Different durations still require searching alternative recording orders', () => {
+  const x = backlog(false, 2);
+  x.windows = [{ date: '2027-01-04', start: 540, end: 630 }];
+  x.work[0].minutes = 60;
+  x.work[1].minutes = 30;
+  const plan = compare(x).earliest;
+  assert.deepEqual(plan.blocks.map(b => b.id), ['L1', 'L0']);
+  validate(x, plan.blocks);
+});
