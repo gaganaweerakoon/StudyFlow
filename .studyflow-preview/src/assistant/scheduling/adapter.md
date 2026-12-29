@@ -4,7 +4,7 @@ Use a current controller turn. The planner never approves, writes, looks up unre
 
 ## Chat
 
-Call `readPlanner(turn, read)` from chat.ts. The synchronous reader returns a fresh authorized Calendar or undefined. Use the local window and cutoff forms in Planner-example.json via fixtures.mjs as a synthetic example. Use ISO instants for now, inclusive local dates for day deadlines, local YYYY-MM-DDTHH:mm for precise cutoffs and half-open local minutes for slots. Supply learner-confirmed windows only. Never invent a recording duration, replay, deadline or availability.
+Call `readPlanner(turn, read, display)` from chat.ts. For user-facing text, provide a synchronous `display(kind, id)` that returns the authorized current task title or subject name, or undefined for an unavailable label. Internal IDs still identify the plan rows. The synchronous reader returns a fresh authorized Calendar or undefined. Use the local window and cutoff forms in Planner-example.json via fixtures.mjs as a synthetic example. Use ISO instants for now, inclusive local dates for day deadlines, local YYYY-MM-DDTHH:mm for precise cutoffs and half-open local minutes for slots. Supply learner-confirmed windows only. Never invent a recording duration, replay, deadline or availability.
 
 Use workspaceRevision as the calendar revision. Include a live reference for each selected subject with id and subject equal to the subject ID, the current profile, and the same revision. Supply authorized fixed occupancy for day limits. Omit excluded history, preferences and evidence. Apply withProtectedHours to the checked subject preference hosts when enabled. Supply only permitted work and reference blocks. Remove stale results and stop the turn when the context changes.
 
