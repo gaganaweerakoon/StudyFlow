@@ -1,23 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mountPip,send,waitForPip} from './mount.mjs';
-import {defined} from '../../../.studyflow-preview/src/assistant/intelligence/practice/textbook.mjs';
+import {defined,originalR7} from '../../../.studyflow-preview/src/assistant/intelligence/practice/textbook.mjs';
 
-const seed={
+const makeSeed=passage=>({
   subjects:[{id:'chem',name:'Chemistry',code:'CHEM',chapters:[{id:'ch',title:'Rates',topics:[{id:'topic',title:'Rates'}]}],units:[],color:'#050505'},
     {id:'phys',name:'Physics',code:'PHYS',chapters:[],units:[],color:'#363636'}],
   tasks:['chem','phys'].map((subjectId,i)=>({subjectId,id:'t'+i,title:'Revision',dueDate:'2027-01-0'+(i+1),priority:'medium',status:'todo',subtasks:[],estimatedMinutes:20})),
   notes:[{id:'lab',title:'Rates textbook',subjectId:'chem',tags:[],updatedAt:'r7',content:'',
-    pdf:{pages:[{text:'EXCLUDED'},{text:''},{text:'Introduction'},{text:defined,printedLabel:'3'}]}}],
+    pdf:{pages:[{text:'EXCLUDED'},{text:''},{text:'Introduction'},{text:passage,printedLabel:'3'}]}}],
   preferences:{name:'Synthetic',pipMemoryEnabled:true,pipPrivacy:{confirmBeforeSend:true}},
   decks:[{id:'deck',title:'Chem cards',subjectId:'chem',syllabusLinks:{topicIds:['topic']}}],
   sessions:[],goals:[],flashcards:[],exams:[],quizzes:[],
   focusHistory:[{id:'existing',subjectId:'chem',taskTitle:'Earlier practice',completedAt:'2026-10-03T12:00:00Z',durationMinutes:60}],
-};
+});
 
-test('A01–05 / X03 composer to cited practice, partial review, restart, verified undo',{
+for (const [passage, request, keep, minutes] of [
+  [defined,'Draft two cards and a 25-minute practice review',1,25],
+  [originalR7,'Make two cards and find a 30-minute slot after my lesson.',0,30],
+]) test(`A01–05 / X03 composer to cited practice, card ${keep+1}, ${minutes} minutes, restart, verified undo`,{
   skip:!process.env.PIP_DRIVER||!process.env.PIP_CHROMIUM,
 },async()=>{
+  const seed=makeSeed(passage);
   const {chromium}=await import(process.env.PIP_DRIVER+'/index.mjs');
   const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM});
   const page=await browser.newPage({timezoneId:'Asia/Colombo',viewport:{width:900,height:850}});
@@ -105,7 +109,7 @@ test('A01–05 / X03 composer to cited practice, partial review, restart, verifi
     await preview('Describe the reaction mechanism',/Singlish/);
     await send(page,'Quote the 2 cards on this page');
     await answer(/printed 3.*231/);
-    assert.match(await panel.locator('.pip-local-answer').innerText(),/normalized reaction rate/);
+    assert.ok((await panel.locator('.pip-local-answer').innerText()).includes(passage));
     await done();
     await send(page,'Give me a hint');
     await answer(/coefficient/);
@@ -121,7 +125,7 @@ test('A01–05 / X03 composer to cited practice, partial review, restart, verifi
     await panel.getByLabel('Available until').fill('11:00');
     await btn(panel,'Use this window').click();
     await done();
-    await send(page,'Draft two cards and a 25-minute practice review');
+    await send(page,request);
     await batch.waitFor();
     await page.evaluate(()=>assistant.evidence.change({...assistant.evidence.review,pins:[]}));
     await batch.waitFor({state:'hidden'});
@@ -129,12 +133,13 @@ test('A01–05 / X03 composer to cited practice, partial review, restart, verifi
     await clickText('Review and pin pages');
     await panel.getByRole('checkbox',{name:/printed 3/}).check();
     await done();
-    await send(page,'Draft two cards and a 25-minute practice review');
-    await batch.getByRole('checkbox').first().uncheck();
+    await send(page,request);
+    await batch.getByRole('checkbox').nth(1-keep).uncheck();
     assert.equal(await batch.getByRole('checkbox').count(),3);
     await apply();
     const snapshot=()=>page.evaluate(()=>({
       cards:app.flashcards.length,blocks:app.savedSessions.length,focus:app.focusHistory,
+      minutes:app.savedSessions[0]?.durationHours*60,tasks:app.tasks.length,
       receipts:Object.keys(disk.workspace.data.pipWriteReceipts??{}).length,
       items:Object.values(disk.workspace.data.pipWriteReceipts??{}).map(r=>r.batch.items.length).sort(),
       requests:requests.length,
@@ -142,7 +147,10 @@ test('A01–05 / X03 composer to cited practice, partial review, restart, verifi
     const saved=await snapshot();
     assert.deepEqual([saved.cards,saved.blocks,saved.receipts,saved.requests],[1,1,2,0]);
     assert.deepEqual(saved.items,[1,2]);
-    assert.equal(await page.evaluate(()=>app.flashcards[0].front),'How does [A] change during the measurement?');
+    assert.equal(saved.minutes,minutes);
+    assert.equal(saved.tasks,seed.tasks.length);
+    assert.equal(await page.evaluate(()=>app.flashcards[0].front),
+      ['Which reaction and volume condition are given?','How does [A] change during the measurement?'][keep]);
     assert.equal(saved.focus[0].durationMinutes,60);
     await page.evaluate(()=>window.host.flush());
     await page.reload();

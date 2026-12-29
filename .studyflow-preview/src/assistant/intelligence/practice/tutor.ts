@@ -11,20 +11,26 @@ const quantity = (value: string, unit: string): Quantity => ({ value, unit, conf
 // Match complete textbook sentences. The numeric tokens are case-sensitive,
 // including the species and unit symbols. Whitespace normalization is for
 // parsing only. The citation always addresses the unmodified source bytes.
-const disappearance = /^(?:[Tt]he )?(?:[Dd]isappearance rate of A|[Rr]ate of disappearance of A) is the (?:decrease|fall) in (?:\[A\]|the concentration of A|its concentration) (?:per unit time|divided by the elapsed time)\.$/u;
+const disappearance = /^(?:[Tt]he )?(?:[Dd]isappearance rate of A|[Rr]ate of disappearance of A) is (?:the (?:decrease|fall) in (?:\[A\]|the concentration of A|its concentration)|its concentration decrease) (?:per unit time|divided by (?:the )?elapsed time)\.$/u;
+const linkedReaction = /^[Tt]he reaction rate is half this disappearance rate\.$/u;
 const reaction = /^(?:[Tt]he )?(?:resulting )?(?:[Nn]ormali[sz]ed )?[Rr]eaction rate is (?:(?:one )?half (?:the )?(?:disappearance rate of A|rate of disappearance of A)|the (?:disappearance rate of A|rate of disappearance of A) divided by (?:2|two|its stoichiometric coefficient))\.$/u;
 const measurement = /^(?:[Tt]he )?(?:[Cc]oncentration of A|\[A\]) (?:falls|decreases) from (\d+(?:\.\d+)?)(?: mol\/L)? to (\d+(?:\.\d+)?) mol\/L in (\d+(?:\.\d+)?) s\.?$/u;
 
 function measurements(text: string) {
   const passage = text.trim().replace(/\s+/gu, ' ');
-  const equation = /^(?:(?:For )?2A *→ *3B at fixed volume|[Aa]t fixed volume, (?:for )?2A *→ *3B)[.,] */u.exec(passage);
+  const equation = /^(?:(?:For )?2A *→ *3B at fixed volume|(?:[Aa]t fixed volume, (?:for )?|For a fixed volume and )2A *→ *3B)[.,] */u.exec(passage);
   if (!equation) return;
   let loss = false, rate = false, values: RegExpExecArray | null = null;
   for (const sentence of passage.slice(equation[0].length).split(/(?<=\.) /u)) {
     if (!loss && disappearance.test(sentence)) loss = true;
-    else if (!rate && reaction.test(sentence)) rate = true;
-    else if (!values && measurement.test(sentence)) values = measurement.exec(sentence);
-    else return; // Includes contradictory definitions and additional problems.
+    // “This disappearance rate” needs the definition directly before it.
+    else if (!rate && (reaction.test(sentence) || (loss && !values && linkedReaction.test(sentence)))) rate = true;
+    else {
+      if (values) return; // Reject a second problem or extra instructions.
+      const example = loss && rate ? sentence.replace(/^In this example /u, '') : sentence;
+      values = measurement.exec(example);
+      if (!values) return;
+    }
   }
   return values;
 }

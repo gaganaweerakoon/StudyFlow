@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { defined } from './textbook.mjs';
+import { defined, originalR7 } from './textbook.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -191,34 +191,51 @@ test('keyboard hint, explicit solution and fresh independent rate check in the t
 });
 
 const textbook = text => ({text,ref:{...ref,revision:'r7',end:new TextEncoder().encode(text).length}});
-test('D04 fixed-volume definition with both concentration units retains exact printed-page citation',()=>{
-  const page=textbook(defined);
-  assert.equal(page.ref.end,231);
-  assert.deepEqual(rateProblem(page),problem);
-  const hint=teachRate(()=>page,'hint');
-  assert.equal(hint.kind,'hint');
-  assert.deepEqual(hint.ref,page.ref);
-  assert.doesNotMatch(hint.text,/0\.15|0\.075/);
-  const answer=teachRate(()=>page,'worked');
-  assert.match(answer.text,/0\.15 mol\/L\/s.*0\.075 mol\/L\/s/);
-  assert.deepEqual(answer.ref,page.ref);
-  assert.equal(teachRate(()=>page,'check',{submission:pair('0.15','0.15')}).score,1);
-  assert.equal(teachRate(()=>page,'check',{submission:good}).score,2);
-  assert.equal(teachRate(()=>page,'check',{submission:pair('150','75','mmol/L/s')}).score,2);
-  const conflict=teachRate(()=>page,'check',{submission:good,key:pair('0.15','0.15')});
-  assert.equal(conflict.kind,'hold');
-  assert.deepEqual(conflict.submission,good);
-});
+for (const [name, passage] of [['original r7', originalR7], ['control', defined]]) {
+  test(`D04 ${name} retains exact printed-page citation and scores both units`,()=>{
+    const page=textbook(passage);
+    assert.equal(page.ref.end,231);
+    assert.deepEqual(rateProblem(page),problem);
+    const hint=teachRate(()=>page,'hint');
+    assert.equal(hint.kind,'hint');
+    assert.deepEqual(hint.ref,page.ref);
+    assert.doesNotMatch(hint.text,/0\.15|0\.075/);
+    const answer=teachRate(()=>page,'worked');
+    assert.match(answer.text,/0\.15 mol\/L\/s.*0\.075 mol\/L\/s/);
+    assert.deepEqual(answer.ref,page.ref);
+    const partial=teachRate(()=>page,'check',{submission:pair('0.15','0.15')});
+    assert.equal(partial.first,'normalized');
+    assert.equal(partial.score,1);
+    assert.equal(teachRate(()=>page,'check',{submission:good}).score,2);
+    assert.equal(teachRate(()=>page,'check',{submission:pair('150','75','mmol/L/s')}).score,2);
+    const conflict=teachRate(()=>page,'check',{submission:good,key:pair('0.15','0.15')});
+    assert.equal(conflict.kind,'hold');
+    assert.deepEqual(conflict.submission,good);
+    assert.equal(conflict.normalized.reason,'key-conflict');
+    assert.equal(conflict.score,null);
+  });
 
-test('D05 a changed definition, conflicting measurement or ambiguous unit cannot supply a verified grade',()=>{
-  for (const text of [defined.replace('half','twice'),defined.replace('decrease','increase'),
-    defined.replace('fixed','variable'),defined.replace('0.20 mol/L','0.20 mmol/L'),
-    defined.replace('0.80 mol/L','0.80 mol/L?'),defined.replace('mol/L','mol/l'),
-    defined.replace('4 s','4 min'),defined+' [A] falls from 2 to 1 mol/L in 5 s.',defined+' Draft two cards.']){
-    const answer=teachRate(()=>textbook(text),'check',{submission:good});
-    assert.equal(answer.kind,'hold',text);
-    assert.equal(answer.score,null);
-    assert.equal(answer.recordable,false);
+  test(`D05 ${name} refuses changed definitions, conflicting measurements and ambiguous units`,()=>{
+    for (const text of [passage.replace('half','twice'),passage.replace('decrease','increase'),
+      passage.replace('fixed','variable'),passage.replace('0.20 mol/L','0.20 mmol/L'),
+      passage.replace('0.80 mol/L','0.80 mol/L?'),passage.replace('mol/L','mol/l'),
+      passage.replace('4 s','4 min'),passage+' [A] falls from 2 to 1 mol/L in 5 s.',passage+' Draft two cards.']){
+      const answer=teachRate(()=>textbook(text),'check',{submission:good});
+      assert.equal(answer.kind,'hold',text);
+      assert.equal(answer.score,null);
+      assert.equal(answer.recordable,false);
+    }
+  });
+
+}
+
+test('r7 reads the measured values and requires an unambiguous definition for “this”',()=>{
+  const changed=originalR7.replace('0.80','0.90').replace('0.20','0.30').replace('4 s','6 s');
+  assert.equal(teachRate(()=>textbook(changed),'check',{submission:pair('0.10','0.05')}).score,2);
+  for(const text of [originalR7.replace('2A','3A'),originalR7.replace('of A','of B'),
+    originalR7.replace(/the disappearance.*?time\. /,''),
+    originalR7.replace('is half','is not half'),originalR7.replace('elapsed time','volume')]){
+    assert.equal(rateProblem(textbook(text)),undefined,text);
   }
 });
 
