@@ -362,13 +362,9 @@ export function Plan() {
                     }
                     onClick={() => selectDate(d)}
                   >
-                    {!month && (
-                      <small>
-                        {dateAt(d).toLocaleDateString(locale, {
-                          weekday: 'short',
-                        })}
-                      </small>
-                    )}
+                    <small className={month ? 'pl-weekday' : undefined}>
+                      {dateAt(d).toLocaleDateString(locale, { weekday: 'short' })}
+                    </small>
                     <strong>{Number(d.slice(-2))}</strong>
                     {week && (
                       <>

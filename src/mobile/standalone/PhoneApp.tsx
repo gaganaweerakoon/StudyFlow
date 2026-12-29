@@ -41,6 +41,7 @@ import './achievements.css';
 import './record.css';
 import './settings.css';
 import './study.css';
+import './touch-targets.css';
 import { sections } from './SettingsUI';
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
