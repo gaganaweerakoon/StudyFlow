@@ -67,7 +67,7 @@ async function mount(context,profile) {
   await p.goto(fixture+'?account='+profile);
   try { await button(p,'Fixture settings').click(); }
   catch (error) { throw new Error('Portable fixture did not mount: ' + pageErrors.join('; '), { cause:error }); }
-  await button(p,'Data & Backup').click();
+  await button(p,'Data & Backup SQLite import, export & recovery').click();
   await backup(p).waitFor();
   return p;
 }
@@ -264,7 +264,7 @@ function graph(data,label) {
     graph((await observe(fresh,'target')).workspace.data,'Source');
     await assertGraphOnScreens(fresh,'Source');
     await button(fresh,'Fixture settings').click();
-    await button(fresh,'Data & Backup').click();
+    await button(fresh,'Data & Backup SQLite import, export & recovery').click();
     await button(fresh,'Fixture select imported Focus scope').click();
     await waitFor(()=>observe(fresh,'target'),r=>r.workspace.data.focusClock.timer.calendarSessionId==='Source-session','selected imported session persisted');
     await button(checkpoint(fresh),'Review undo').click();

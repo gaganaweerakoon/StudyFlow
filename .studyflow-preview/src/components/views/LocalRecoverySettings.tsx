@@ -54,6 +54,15 @@ export function LocalRecoverySettings({ controls, portable, portableOnly = false
     return () => { current = false; };
   }, [status]);
 
+  const restored = controls?.restored;
+  useEffect(() => {
+    if (!restored) return;
+    if (restored.source === 'checkpoint') {
+      setMessage('Study records restored. The previous records can be restored from this screen.');
+    }
+    restored.acknowledge();
+  }, [restored]);
+
   useEffect(() => {
     const modal = dialog.current;
     if (preview && modal && !modal.open) modal.showModal();
@@ -78,7 +87,7 @@ export function LocalRecoverySettings({ controls, portable, portableOnly = false
 
   return (
     <>
-    {portable && <PortableStudyBackupSettings controls={portable} onRestored={view => {
+    {portable && <PortableStudyBackupSettings controls={portable} restored={restored?.source === 'file'} onRestored={view => {
       setView(view);
       setPreview(undefined);
       setError('');

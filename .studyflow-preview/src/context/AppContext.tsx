@@ -4246,6 +4246,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   type FileReview = { json: string; revision: number; rendererRevision: number; workspace: WorkspacePersistence };
   const portableReviewRef = useRef(new WeakMap<PortableRestorePreview, FileReview>());
+  // Restoring replaces the workspace and remounts the assistant and its children.
+  // Carry only a one-shot result across that boundary, never the prior preview.
+  const [restored, setRestored] = useState<{ epoch: number, source: 'file' | 'checkpoint' }>();
+  useEffect(() => {
+    if (route !== 'settings') setRestored(undefined);
+  }, [route, restored]);
+
   const runLocalRecovery = (preview?: LocalRecoveryPreview, file?: FileReview) => queueExclusiveWorkspaceWrite(async () => {
     // Cancel and stale confirmation must not create a checkpoint, change the current
     // workspace, or authorize a new preview against a different baseline.
@@ -4334,6 +4341,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       workspaceReplacementRef.current = reloadRequired;
       if (replacing) localReplacementWriting.current = reloadRequired;
       if (replacing) taskWorkspaceReplacingRef.current = reloadRequired;
+      // The assistant is keyed by the epoch, which is unavailable during replacement.
+      if (adoptedRestore) setRestored({ epoch: taskWorkspaceEpochRef.current, source: file ? 'file' : 'checkpoint' });
       if (!reloadRequired && !adoptedRestore && mountedWorkspaceRef.current && latestSnapshotRef.current !== baseline) {
         void saveLatestOrdinaryWorkspace().catch(() => {});
       }
@@ -4348,6 +4357,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const localRecovery: LocalRecoveryControls | undefined = localRecoveryPort ? {
+    restored: restored && route === 'settings' && restored.epoch === taskWorkspaceEpochRef.current ? {
+      source: restored.source,
+      acknowledge: () => setRestored(current => current === restored ? undefined : current),
+    } : undefined,
     status: readLocalRecovery,
     capture: () => runLocalRecovery(),
     prepareRestore: prepareLocalRecoveryRestore,

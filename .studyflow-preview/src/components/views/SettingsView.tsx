@@ -221,9 +221,13 @@ export const SettingsView: React.FC = () => {
     window.addEventListener('hashchange',onHash);
     return ()=>window.removeEventListener('hashchange',onHash);
   },[]);
+  // A local restore remounts Settings. Only a user action should restart the
+  // Google status request when the backup tab reopens automatically.
+  const [deferGoogleStatus, setDeferGoogleStatus] = useState(() => Boolean(localRecovery?.restored));
   const [section, setSection] = useState<SettingsSection>(() => {
     const requested = reminderSection();
     if (requested) return requested;
+    if (localRecovery?.restored) return 'backup';
     if (settingsRequested) return 'assistant';
     if (update.availableUpdate) return 'updates';
     return 'general';
@@ -407,7 +411,10 @@ export const SettingsView: React.FC = () => {
                   )}
                   {!desktopSession && integrationsMode && (
                     <div className="[&>section]:border-t-0 [&>section]:pt-0">
-                      <GoogleWorkspaceSettingsCard mode={integrationsMode} />
+                      {deferGoogleStatus ? (
+                        <button type="button" className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm"
+                          onClick={() => setDeferGoogleStatus(false)}>Check Google Workspace status</button>
+                      ) : <GoogleWorkspaceSettingsCard mode={integrationsMode} />}
                     </div>
                   )}
                 </>
