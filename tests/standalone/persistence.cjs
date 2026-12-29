@@ -25,7 +25,15 @@ async function test() {
           window.permission = true;
           window.dispatchEvent(new Event('studyflow-reminders-refresh'));
         },
-        replace: (value) => window.alarms.push(JSON.parse(value)),
+        replace: value => {
+          const entries = JSON.parse(value);
+          window.alarms.push(entries);
+          if (entries.length && !window.refused) {
+            window.refused = true;
+            return 0; // AlarmManager scheduled none of the requested reminders.
+          }
+          return entries.length;
+        },
       };
     });
     const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -38,26 +46,37 @@ async function test() {
     await page.waitForFunction(() => window.alarms.at(-1)?.length === 0);
     assert.deepEqual(await page.evaluate(() => window.alarms), [[]]);
 
-    await button(page, 'More').click();
-    await button(page, /^Settings/).click();
-    await page.getByLabel('Settings section').selectOption('2');
+    await button(page, 'Notifications').click();
+    // A slow second renderer must not let the idle saver cover either tab.
+    await page.getByLabel(/Show after 15 seconds of inactivity/).uncheck();
     await page.getByRole('checkbox', { name: 'Study, focus and break reminders' }).check();
+    await page.getByLabel('Sound alerts and focus chimes').uncheck();
     await button(page, 'Allow Android notifications').click();
     await page.getByText('Android notifications: allowed').waitFor();
 
     await button(page, 'Focus').click();
+    await button(page, /^Session setup/).click();
     await page.getByLabel('Session name').fill('Private focus title never shown in Android alerts');
+    await button(page, 'Apply').click();
     await button(page, 'Start focus').click();
     await page.waitForFunction(() => window.alarms.at(-1)?.[0]?.title === 'Focus target reached');
     assert.equal((await db(page)).timer.mode, 'focus');
     const first = (await page.evaluate(() => window.alarms.at(-1)))[0];
     assert.equal(first.exact, false);
+    assert.equal(first.silent, true);
+    assert.ok(!JSON.stringify(first).includes('Private focus'));
+    // Android emits this event on resume even when permission is unchanged.
+    await page.evaluate(() => window.dispatchEvent(new Event('studyflow-reminders-refresh')));
+    await page.waitForFunction(() => window.alarms.filter(entries => entries.length).length === 2, null, {timeout: 5000});
+    assert.deepEqual(await page.evaluate(() => window.alarms.at(-1)), [first]);
+    await page.evaluate(() => window.dispatchEvent(new Event('studyflow-reminders-refresh')));
     assert.equal(first.time, (await db(page)).timer.since + (await db(page)).timer.target);
 
     await button(page, 'Pause').click();
     await page.waitForFunction(() => window.alarms.at(-1)?.length === 0);
+    assert.equal(await page.evaluate(() => window.alarms.filter(entries => entries.length).length), 2);
     assert.equal((await db(page)).timer.mode, 'paused');
-    await button(page, /^Take .* break/).click();
+    await button(page, '5 min break').click();
     await page.waitForFunction(() => window.alarms.at(-1)?.[0]?.title === 'Your break has ended');
     assert.equal((await db(page)).timer.mode, 'break');
     await button(page, 'End break').click();
@@ -66,12 +85,11 @@ async function test() {
     // Second tab starts on the same revision, then tries to overwrite a newer change.
     const stale = await context.newPage();
     await stale.goto(url);
-    await button(stale, 'More').click();
-    await button(stale, /^Settings/).click();
+    await button(stale, 'Settings').click();
+    await button(stale, 'Appearance').click();
     await button(page, 'Pause').click();
     await page.waitForFunction(() => window.alarms.at(-1)?.length === 0);
-    await stale.getByLabel('Settings section').selectOption('1');
-    await stale.getByLabel('Theme').selectOption('midnight');
+    await button(stale, 'Midnight').click();
     await stale.getByText('Not saved. Check storage or another open window.').waitFor();
     assert.equal((await db(page)).theme, 'light');
     assert.equal((await db(page)).timer.mode, 'paused');

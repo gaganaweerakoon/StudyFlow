@@ -228,6 +228,7 @@ export function differences(
   versions: Pick<Plan, 'pcRev' | 'phoneRev'>,
   id: string,
   mergeReviews = false,
+  countedReviews?: Record<string, number>,
 ) {
   const rows: Row[] = [];
   const auto: Choices = {};
@@ -255,9 +256,14 @@ export function differences(
     // ancestor. Even equal counts may be two independent offline reviews.
     // The merged count becomes the next ancestor in the existing receipt.
     if (mergeReviews && ancestor && key.startsWith('reviews/') && a && b) {
-      const old = Number(base?.count ?? 0), left = Number(a.count), right = Number(b.count);
-      const count = left + right - old;
-      if (left > old && right > old && [old,left,right,count].every(Number.isSafeInteger)) {
+      const counted = countedReviews?.[key];
+      const old = counted ?? Number(base?.count ?? 0), left = Number(a.count), right = Number(b.count);
+      const count = left + (right - old);
+      // A retry can also need to finish sending the already merged total
+      // to Android when it has not made any more reviews since staging.
+      const additive = counted === undefined ? left > old && right > old
+        : left >= old && right >= old && (left > old || right > old);
+      if (additive && [old,left,right,count].every(Number.isSafeInteger)) {
         merges[key] = { id:a.id, count };
         auto[key] = 'merge';
         rows.push({id:key,key,kind:'edit',pc:a,phone:b,options:['merge'],source:'merge'});

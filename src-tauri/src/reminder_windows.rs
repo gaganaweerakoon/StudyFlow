@@ -3,8 +3,11 @@ use windows::{
     core::{w, HSTRING, PCWSTR},
     Data::Xml::Dom::XmlDocument,
     Foundation::TypedEventHandler,
-    Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::*},
-    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    Win32::{
+        Foundation::ERROR_FILE_NOT_FOUND,
+        System::{Registry::*, WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED}},
+    },
+    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier},
 };
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -66,12 +69,52 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+// Tauri can dispatch commands on a thread without a Windows Runtime apartment.
+// Initialize each blocking worker once and balance it on that same thread at exit.
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() };
+    }
+}
+
+thread_local! {
+    static APARTMENT: windows::core::Result<Apartment> =
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map(|_| Apartment);
+}
+
+pub async fn run<T: Send + 'static>(
+    action: impl FnOnce() -> windows::core::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        APARTMENT.with(|apartment| {
+            if let Err(e) = apartment {
+                return Err(format!("WinRT initialization 0x{:08X}", e.code().0));
+            }
+            action().map_err(|e| format!("Windows notification 0x{:08X}", e.code().0))
+        })
+    })
+    .await
+    .map_err(|_| "Windows notification worker unavailable".to_string())?
+}
+
 // Keep the event sources alive while Windows holds the visible notifications.
 static RECENT: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
 
+fn can_submit(notifier: &ToastNotifier) -> windows::core::Result<bool> {
+    match notifier.Setting() {
+        Ok(setting) => Ok(setting == NotificationSetting::Enabled),
+        // A newly registered sender may have no per-app preference yet.
+        // Let Windows evaluate the first Show. Never change an OS preference
+        // or ignore an explicit block, access error or failed submission.
+        Err(e) if e.code().0 as u32 == 0x80070490 => Ok(true), // HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
+        Err(e) => Err(e),
+    }
+}
+
 pub fn enabled(app_id: &str) -> windows::core::Result<bool> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
-    Ok(notifier.Setting()? == NotificationSetting::Enabled)
+    can_submit(&notifier)
 }
 
 pub fn notify(
@@ -82,7 +125,7 @@ pub fn notify(
     open: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
-    if notifier.Setting()? != NotificationSetting::Enabled {
+    if !can_submit(&notifier)? {
         return Err(windows::core::Error::new(
             windows::Win32::Foundation::E_ACCESSDENIED,
             "Windows notifications are disabled.",

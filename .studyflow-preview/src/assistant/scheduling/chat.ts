@@ -47,7 +47,11 @@ const fmt = (n: number) => [Math.floor(n / 60), n % 60].map((t) => String(t).pad
 const denied = { kind: 'denied' } as const;
 // The chat host supplies an already filtered calendar for this exact turn.
 // No general workspace or source text is searched here.
-export function readPlanner(turn: Turn, read: () => Calendar | undefined) {
+export function readPlanner(
+  turn: Turn,
+  read: () => Calendar | undefined,
+  display?: (kind: 'task' | 'subject', id: string) => string | undefined,
+) {
   try {
     const { prompt, language, selection, scope } = turn.context();
     const intent = route(prompt);
@@ -115,11 +119,30 @@ export function readPlanner(turn: Turn, read: () => Calendar | undefined) {
           'Ithuru tasks monawada?',
         ),
       );
+    // Only look up names after checking the active rows. A replay ID is
+    // learner input, not authority to look up an unrelated workspace task.
+    const subjectIds = [...new Set(x.work.map((w) => w.subject))];
+    function label(kind: 'task' | 'subject', id: string, index: number) {
+      if (!display) return id;
+      turn.check();
+      const title = display(kind, id)?.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, ' ').trim().slice(0, 120);
+      turn.check();
+      const fallback = kind === 'task' ? say('Task', 'කාර්යය', 'Task') : say('Subject', 'විෂය', 'Subject');
+      return title || fallback + ' ' + (index + 1);
+    }
+    const subjectLabel = (id: string) => label('subject', id, subjectIds.indexOf(id));
+    const taskLabel = (id: string) => {
+      if (!display) return id;
+      const index = x.work.findIndex((w) => w.id === id);
+      if (index < 0) throw Error('Unknown task.');
+      const name = label('task', id, index);
+      return subjectIds.length > 1 ? name + ' · ' + subjectLabel(x.work[index].subject) : name;
+    };
     if (intent === 'expiry') {
       const due = x.work
         .filter((w) => w.kind === 'recording' && w.deadline)
         .sort((a, b) => boundary(a.deadline!, true) - boundary(b.deadline!, true) || a.id.localeCompare(b.id))
-        .map((w) => w.id + ' · ' + w.deadline);
+        .map((w) => taskLabel(w.id) + ' · ' + w.deadline);
       turn.check();
       if (!due.length)
         return clarify(
@@ -182,13 +205,21 @@ export function readPlanner(turn: Turn, read: () => Calendar | undefined) {
       plan.minutes +
       ' min · ' +
       calendar.zone;
-    const rows = plan.blocks.map((b) => b.date + ' ' + fmt(b.start) + '–' + fmt(b.end) + ' · ' + b.id);
+    const activity = (id: string) => {
+      const replay = projection?.appended.findIndex((w) => w.id === id) ?? -1;
+      if (!display || replay < 0 || !projection) return taskLabel(id);
+      return (
+        say('Replay', 'පටිගත කිරීම', 'Replay') + ' ' + (replay + 1) + ' · ' +
+        subjectLabel(projection.appended[replay].subject)
+      );
+    };
+    const rows = plan.blocks.map((b) => b.date + ' ' + fmt(b.start) + '–' + fmt(b.end) + ' · ' + activity(b.id));
     const missing = plan.missing.map(
-      (m) => m.id + ' · ' + (m.minutes ? m.minutes + ' min · ' : '') + m.reason.replaceAll('-', ' '),
+      (m) => activity(m.id) + ' · ' + (m.minutes ? m.minutes + ' min · ' : '') + m.reason.replaceAll('-', ' '),
     );
     const returns = Object.entries(projection?.returns ?? {}).map(
       ([subject, d]) =>
-        subject +
+        subjectLabel(subject) +
         ' · ' +
         (d
           ? say('Projected live return ', 'සජීවී පන්තියට යා හැකි දිනය ', 'Live class yanna puluwan date eka ') + d

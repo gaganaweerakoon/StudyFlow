@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { localClock } from '../../study/intervals';
 import { time } from '../recovery/plan';
 import type { Calendar } from './calendar';
@@ -6,13 +6,29 @@ import { project } from './projection';
 
 type Meeting = Calendar['fixed'][number];
 type Replay = NonNullable<Meeting['replay']>;
-type Props = { calendar: Calendar; mode: 'earliest' | 'repair'; subject: (id: string) => string | undefined };
+type Props = {
+  calendar: Calendar;
+  mode: 'earliest' | 'repair';
+  subject: (id: string) => string | undefined;
+  onCalendar?: (current?: Calendar) => void;
+};
 const blank: Replay = { id: '', available: false };
 
-export function Returns({ calendar, mode, subject }: Props) {
+export function Returns({ calendar, mode, subject, onCalendar }: Props) {
   const [details, setDetails] = useState(new Map<string, Replay>());
   const [result, setResult] = useState<ReturnType<typeof project>>();
   const [error, setError] = useState('');
+  const projection = useMemo(() => ({
+    ...calendar,
+    fixed: calendar.fixed.map((m) => ({ ...m, replay: details.get(m.id) ?? m.replay })),
+  }), [calendar, details]);
+  // This component only mounts for a current comparison. Local chat can read
+  // that same snapshot until the inputs, access or workspace changes.
+  useLayoutEffect(() => {
+    if (!onCalendar) return;
+    onCalendar(structuredClone(projection));
+    return () => onCalendar(undefined);
+  }, [projection, onCalendar]);
   const subjects = [...new Set(calendar.work.filter((t) => t.kind === 'recording').map((t) => t.subject))];
   if (!subjects.length) return null;
   const now = localClock(calendar.zone)(Date.parse(calendar.now));
@@ -22,8 +38,7 @@ export function Returns({ calendar, mode, subject }: Props) {
   );
   function simulate() {
     try {
-      const fixed = calendar.fixed.map((m) => ({ ...m, replay: details.get(m.id) ?? m.replay }));
-      setResult(project({ ...calendar, fixed }, subjects, mode));
+      setResult(project(projection, subjects, mode));
       setError('');
     } catch {
       setResult(undefined);

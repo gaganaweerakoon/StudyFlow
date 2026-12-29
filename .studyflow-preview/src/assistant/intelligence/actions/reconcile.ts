@@ -1,4 +1,5 @@
 import { canonicalJsonSha256 as hash } from '../../../domain/canonicalJson';
+import type { StoredSnapshot } from '../../../desktop/storage';
 import type { ExactDesktopWorkspaceWriter } from '../../../domain/persistenceTypes';
 import type { PipWriteReceipt, StudySession, WorkspaceSnapshot } from '../../../domain/workspaceTypes';
 import type { CommandLink } from '../../commands';
@@ -122,8 +123,23 @@ export function verifyReceipt(data:WorkspaceSnapshot,handle:Handle,host:BatchHos
   return structuredClone({kind:'verified' as const,receipt,links,inverses});
 }
 
+// An ordinary flush after reopening can persist a fresh idle Focus timestamp.
+// Only ignore that one field, and only on the first revision after startup.
+function idleStartupFlush(opening:StoredSnapshot<WorkspaceSnapshot> | undefined,
+  saved:StoredSnapshot<WorkspaceSnapshot>, handle:Handle) {
+  if (!opening || opening.revision!==handle.expectedRevision ||
+      saved.revision!==opening.revision+1 || opening.data.pipWriteReceipts?.[handle.key]) return false;
+  const before=opening.data.focusClock, after=saved.data.focusClock;
+  const timer=before?.timer;
+  if (!before || !after || !Number.isSafeInteger(before.at) || !Number.isSafeInteger(after.at) ||
+      after.at<=before.at || timer?.running!==false || timer.phase!=='focus' || timer.elapsedSeconds!==0 ||
+      timer.startedAtMs!=null || timer.pausedFocus || timer.completionModalOpen) return false;
+  // Equality includes the entire timer and all receipts on both sides.
+  return hash({...opening.data,focusClock:{...before,at:after.at}})===hash(saved.data);
+}
+
 export async function inspectBatch(writer:ExactDesktopWorkspaceWriter,input:Lookup,host:BatchHost,
-  current:()=>boolean):Promise<RecoveryResult> {
+  current:()=>boolean, opening?:StoredSnapshot<WorkspaceSnapshot>):Promise<RecoveryResult> {
   const lookup=structuredClone(input);
   const {subject}=lookup;
   const {turn}=host;
@@ -153,8 +169,11 @@ export async function inspectBatch(writer:ExactDesktopWorkspaceWriter,input:Look
   } else {
     if (lookup.scope!==scope || !/^batch-[a-f0-9]{64}$/.test(lookup.key) ||
         !/^[a-f0-9]{64}$/.test(lookup.payload)) return uncertain;
-    if (!data.pipWriteReceipts?.[lookup.key]) return saved.revision===lookup.expectedRevision
-      ? {kind:'absent',message:'No commit at this revision. Review the changes again.'} : uncertain;
+    if (!data.pipWriteReceipts?.[lookup.key]) {
+      const absent=saved.revision===lookup.expectedRevision || idleStartupFlush(opening,saved,lookup);
+      check();
+      return absent ? {kind:'absent',message:'No commit at this revision. Review the changes again.'} : uncertain;
+    }
     handle=lookup;
   }
   const result=verifyReceipt(data,handle,host);

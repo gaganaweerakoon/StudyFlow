@@ -83,7 +83,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
     return list;
   }, [allZones, query, regionFilter, deviceZone]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!open) return;
     setNowTick(Date.now());
 
@@ -93,9 +93,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
       setOpenUpward(spaceBelow < 360 && triggerRect.top > spaceBelow);
     }
 
-    const focusTimer = window.setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 10);
+    searchInputRef.current?.focus({ preventScroll: true });
 
     const handlePointerDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) {
@@ -106,12 +104,11 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
 
     document.addEventListener('mousedown', handlePointerDown);
     return () => {
-      window.clearTimeout(focusTimer);
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [open]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!open) return;
     const selectedIdx = rows.findIndex((row) => row.value === value);
     setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
@@ -127,7 +124,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
     setOpen(false);
     setQuery('');
     if (restoreFocus) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
+      triggerRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -232,7 +229,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
 
       {open && (
         <div
-          className={`absolute left-0 right-0 z-50 rounded-xl shadow-lg overflow-hidden ${
+          className={`sf-panel absolute left-0 right-0 z-50 rounded-xl shadow-lg overflow-hidden ${
             openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           }`}
           style={{

@@ -78,9 +78,13 @@ test('stable receipts survive a replay, history removal and repeated reviews',()
 });
 test('both Windows download cards match the permanent direct Android channel release',()=>{
   const text=(path:string)=>readFileSync(path,'utf8');
-  const code=text('android/app/build.gradle').match(/versionCode = (\d+)/)![1];
+  // A prepared Gradle build can be newer than the published APK.
+  const code=11;
   for(const root of ['','.studyflow-preview/']){
-    assert.ok(text(root+'src/components/views/SettingsView.tsx').includes('/tag/android-v'+code+"'"));
+    assert.match(text(root+'src/components/views/SettingsView.tsx'), /<AndroidDownloadCard /);
+    const card=text(root+'src/updater/AndroidDownloadCard.tsx');
+    assert.equal(card,text('src/updater/AndroidDownloadCard.tsx'));
+    assert.ok(card.includes("build: "+code+", qr: '/android-download.svg'"));
     assert.ok(text(root+'public/android-download.svg').includes('https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v'+code+'/StudyFlow-Android.apk'));
   }
 });

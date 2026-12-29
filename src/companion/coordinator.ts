@@ -1,6 +1,6 @@
 import { progressCapability, pcInitial, safeReconnect, validateDecision, type Choices, type Plan, type Request, type Result } from './protocol';
 import { sha256Utf8Sync } from '../domain/canonicalJson';
-import { canonical, differences, index, serialize, countExistingMissingLinks, type Index } from './reconciliation';
+import { canonical, differences, index, serialize, sameFocusRun, countExistingMissingLinks, type Index } from './reconciliation';
 
 export type Commit = { tx: string; raw: string; phoneRev: number; ancestor: Index; pending: string[] };
 export type PeerState = {
@@ -11,6 +11,8 @@ export type PeerState = {
   at?: number;
   review?: Plan;
   committed?: Commit;
+  // Phone increments already durable on Windows, before the phone's ack.
+  countedReviews?: Record<string, number>;
 };
 export interface Journal {
   pc: string;
@@ -31,7 +33,7 @@ export interface Boundary {
 type Diff = ReturnType<typeof differences>;
 type Review = { diff: Diff; pc: string; phone: string; baseline: string | null };
 type PcOffer = { plan: Plan; raw: string };
-type Prepared = { commit: Commit; pc: string; pcRev: number; original: string; pcImport?: true };
+type Prepared = { countedReviews?: Record<string, number>; commit: Commit; pc: string; pcRev: number; original: string; pcImport?: true };
 
 export class Coordinator {
   journal: Journal;
@@ -94,7 +96,17 @@ export class Coordinator {
     if (reviewed) await io.backup();
     io.assertActive();
     if (io.changed()) throw Error('Windows changed during preparation.');
+    // A newer phone edit can supersede an unacknowledged commit. Persist the
+    // phone contribution alongside the Windows write so retrying a merge
+    // cannot count those reviews again. Never advance the shared ancestor here.
+    const countedReviews = { ...this.journal.state.countedReviews };
+    for (const row of review.diff.plan.rows) {
+      if (!row.key.startsWith('reviews/') || !['phone', 'merge'].includes(choices[row.key])) continue;
+      if (row.phone && 'count' in row.phone && typeof row.phone.count === 'number')
+        countedReviews[row.key] = row.phone.count;
+    }
     this.prepared = {
+      countedReviews: Object.keys(countedReviews).length ? countedReviews : undefined,
       pcRev: review.diff.plan.pcRev,
       original: review.pc,
       pc: serialize(review.pc, pc),
@@ -143,9 +155,12 @@ export class Coordinator {
     // transaction as its receipt. A replay of the staging revision proves nothing.
     if (phoneRev <= commit.phoneRev) throw Error('Stale phone receipt.');
     const { tx, ancestor, pending } = commit;
-    const { phone } = this.journal.state;
+    const { phone, countedReviews } = this.journal.state;
+    const deferred = new Set(pending);
+    const retained = Object.fromEntries(Object.entries(countedReviews ?? {}).filter(([key]) => deferred.has(key)));
     await this.read(io);
-    await this.save(io, { phone, baseline: tx, at: Date.now(), ancestor, pending });
+    await this.save(io, { phone, baseline: tx, at: Date.now(), ancestor, pending,
+      ...(Object.keys(retained).length ? { countedReviews: retained } : {}) });
     this.originalBaseline = tx;
     this.prepared = undefined;
     this.live = false;
@@ -216,7 +231,7 @@ export class Coordinator {
       this.preparedAtCommit = changed ? this.journal.revision + 1 : this.journal.pcRev;
       await this.save(
         io,
-        { ...state, phone: q.phone, review: undefined, committed: p.commit },
+        { ...state, phone: q.phone, review: undefined, committed: p.commit, countedReviews: p.countedReviews },
         changed ? p.pc : undefined,
       );
       return { action: 'commit', tx: q.tx, raw: p.commit.raw };
@@ -256,9 +271,11 @@ export class Coordinator {
     const pc = await this.read(io);
     const known = !!state.baseline && state.baseline === q.baseline;
     this.seenRev = q.phoneRev;
+    const pcRows = index(pc);
+    const phoneRows = index(q.raw);
     const diff = differences(
-      index(pc),
-      index(q.raw),
+      pcRows,
+      phoneRows,
       known ? state.ancestor : undefined,
       {
         pc: this.journal.changes.filter((c) => c.deleted).map((c) => c.key),
@@ -267,6 +284,7 @@ export class Coordinator {
       { phoneRev: q.phoneRev, pcRev: this.journal.pcRev },
       crypto.randomUUID(),
       this.mergeReviews,
+      known ? state.countedReviews : undefined,
     );
     if (!state.baseline && q.baseline === null && !this.recoveryLineage) diff.plan.initial = true;
     const review = { diff, pc, phone: q.raw, baseline: q.baseline };
@@ -276,7 +294,7 @@ export class Coordinator {
         !state.ancestor ||
         state.pending?.length ||
         state.review ||
-        canonical(state.ancestor) !== canonical(index(pc))
+        canonical(state.ancestor) !== canonical(pcRows)
       )
         return this.prepare(review, {}, false, io);
       this.live = true;
@@ -285,6 +303,16 @@ export class Coordinator {
     if (known && state.ancestor && (this.live || this.canReconnectSafely)) {
       const held = new Set([...(state.pending ?? []), ...(state.review?.rows.map(row => row.id) ?? [])]);
       const reconnect = !this.live;
+      // An edit followed by undo can match the ancestor but still have
+      // pending phone operations. Android refuses to overwrite these on
+      // reconnect. Keep them for review instead of retrying the same batch.
+      if (reconnect) {
+        for (const key of q.pending ?? []) {
+          if (diff.auto[key] !== 'pc') continue;
+          if (key.startsWith('logs/') && sameFocusRun(pcRows[key], phoneRows[key])) continue;
+          held.add(key);
+        }
+      }
       // An older phone cannot validate an automatic write after a reconnect.
       // On reconnect, only take one-sided edits and additive daily counts. Other merges wait for a
       // live session or explicit review. Never take a row already in Review.

@@ -41,7 +41,7 @@ try {
   }, n);
   const cdp = await page.context().newCDPSession(page);
   await click('More');
-  await click('Notes');
+  await page.getByRole('dialog').getByRole('button', {name:'Notes', exact:true}).click();
   await click('New note');
   await page.getByLabel('Note title').fill('Vector workbook');
   await page.locator('input[type=file]').setInputFiles({

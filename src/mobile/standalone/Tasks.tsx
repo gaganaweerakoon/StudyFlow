@@ -56,7 +56,7 @@ function TaskGroup({
   const [expanded, toggle] = useState(!overdue || filtered || only);
   const [limit, setLimit] = useState(batch);
   const id = useId();
-  const shown = overdue ? rows : rows.slice(0, limit);
+  const shown = rows.slice(0, limit);
   return (
     <Card className="task-group" data-group={kind}>
       <h2>

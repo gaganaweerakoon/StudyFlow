@@ -519,3 +519,41 @@ test('bulk link pruning is transitive and cannot delete a linked target', () => 
   assert.throws(() => deletion.apply({ [taskKey]: 'pc' }), /Include linked record/);
   assert.equal(deletion.apply({ [taskKey]: 'phone' }).pc[taskKey].title, linkTask.title);
 });
+
+test('lost commit followed by a phone edit does not add the same daily reviews twice', async () => {
+  const capabilities = ['safe-reconnect-v1', 'personal-progress-v1'];
+  const day = '2026-01-01';
+  const snapshot = (count: number, ...tasks: object[]) =>
+    JSON.stringify({ ...JSON.parse(raw(...tasks)), reviews: { [day]: count } });
+  for (const [windows, android, later] of [[11, 12, 12], [10, 12, 12], [11, 12, 13]]) {
+    const f = fixture(snapshot(10), snapshot(10));
+    const first = await f.connect(capabilities);
+    assert.equal(first.action, 'prepare');
+    await f.finish(first.tx);
+    f.edit(snapshot(windows));
+    f.editPhone(snapshot(android));
+    const interrupted = await f.connect(capabilities);
+    assert.equal(interrupted.action, 'prepare');
+    assert.equal((await f.send('ready', { tx: interrupted.tx })).action, 'commit');
+    assert.equal(JSON.parse(f.saved).reviews[day], windows + android - 10);
+    // Android did not receive the reply, yet saved a task while offline.
+    f.editPhone(snapshot(later, x));
+    const retry = await f.connect(capabilities);
+    assert.equal(retry.action, 'prepare');
+    assert.equal((await f.send('ready', { tx: retry.tx })).action, 'commit');
+    assert.equal(JSON.parse(f.saved).reviews[day], windows + later - 10);
+    assert.equal(f.db.state.baseline, first.tx);
+    assert.equal(f.db.state.ancestor?.['reviews/' + day].count, 10);
+    // Interrupt again, then make one genuinely new review on each side.
+    f.edit(snapshot(windows + later - 9, x));
+    f.editPhone(snapshot(later + 1, x));
+    const last = await f.connect(capabilities);
+    assert.equal(last.action, 'prepare');
+    await f.finish(last.tx);
+    assert.equal(JSON.parse(f.saved).reviews[day], windows + later - 8);
+    assert.equal(f.db.state.countedReviews, undefined);
+    assert.deepEqual(index(f.saved), index(f.phone));
+    assert.deepEqual(index(f.saved)['tasks/x'], x);
+    assert.equal((await f.connect(capabilities)).action, 'live');
+  }
+});

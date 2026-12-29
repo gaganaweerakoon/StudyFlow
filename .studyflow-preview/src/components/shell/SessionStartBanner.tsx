@@ -23,7 +23,7 @@ export const SessionStartBanner: React.FC = () => {
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed top-4 right-4 z-50 w-[min(390px,calc(100vw-2rem))] rounded-2xl p-4 space-y-3"
+      className="sf-feedback fixed top-4 right-4 z-50 w-[min(390px,calc(100vw-2rem))] rounded-2xl p-4 space-y-3"
       style={{
         backgroundColor: 'var(--bg-elevated)',
         border: '1px solid var(--accent-border)',

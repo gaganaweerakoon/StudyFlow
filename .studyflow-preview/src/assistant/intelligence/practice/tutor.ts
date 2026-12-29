@@ -8,13 +8,34 @@ export type ReadRate = () => RateSource | undefined;
 type Input = { submission?: Rates; key?: Rates; fresh?: boolean; assisted?: boolean };
 const quantity = (value: string, unit: string): Quantity => ({ value, unit, confirmed: true });
 
+// Match complete textbook sentences. The numeric tokens are case-sensitive,
+// including the species and unit symbols. Whitespace normalization is for
+// parsing only. The citation always addresses the unmodified source bytes.
+const disappearance = /^(?:[Tt]he )?(?:[Dd]isappearance rate of A|[Rr]ate of disappearance of A) is the (?:decrease|fall) in (?:\[A\]|the concentration of A|its concentration) (?:per unit time|divided by the elapsed time)\.$/u;
+const reaction = /^(?:[Tt]he )?(?:resulting )?(?:[Nn]ormali[sz]ed )?[Rr]eaction rate is (?:(?:one )?half (?:the )?(?:disappearance rate of A|rate of disappearance of A)|the (?:disappearance rate of A|rate of disappearance of A) divided by (?:2|two|its stoichiometric coefficient))\.$/u;
+const measurement = /^(?:[Tt]he )?(?:[Cc]oncentration of A|\[A\]) (?:falls|decreases) from (\d+(?:\.\d+)?)(?: mol\/L)? to (\d+(?:\.\d+)?) mol\/L in (\d+(?:\.\d+)?) s\.?$/u;
+
+function measurements(text: string) {
+  const passage = text.trim().replace(/\s+/gu, ' ');
+  const equation = /^(?:(?:For )?2A *→ *3B at fixed volume|[Aa]t fixed volume, (?:for )?2A *→ *3B)[.,] */u.exec(passage);
+  if (!equation) return;
+  let loss = false, rate = false, values: RegExpExecArray | null = null;
+  for (const sentence of passage.slice(equation[0].length).split(/(?<=\.) /u)) {
+    if (!loss && disappearance.test(sentence)) loss = true;
+    else if (!rate && reaction.test(sentence)) rate = true;
+    else if (!values && measurement.test(sentence)) values = measurement.exec(sentence);
+    else return; // Includes contradictory definitions and additional problems.
+  }
+  return values;
+}
+
 // Only this exact lab template has a verified rubric. Reject a second problem,
 // extra assumptions, missing glyphs or instructions instead of guessing a reading.
 export function rateProblem(source: RateSource, fresh = false): Problem | undefined {
   const { ref, text } = source;
   if (ref.origin !== 'pin' || !ref.revision.trim() || !ref.extraction.trim() || text.length > 1000 ||
       ref.start < 0 || ref.end - ref.start !== new TextEncoder().encode(text).length) return;
-  const match = /^(?:2A\s*→\s*3B at fixed volume|[Aa]t fixed volume, 2A\s*→\s*3B)[.,]\s*(?:[Cc]oncentration of A|\[A\]) falls from (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) mol\/L in (\d+(?:\.\d+)?) s\.?$/.exec(text.trim());
+  const match = measurements(text);
   if (!match) return;
   const make = (start: string, end: string, seconds: string): Problem => ({
     equation: '2A → 3B', equationConfirmed: true, fixedVolume: true,

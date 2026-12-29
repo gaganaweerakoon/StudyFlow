@@ -1,0 +1,75 @@
+/* Animate one visible viewport, never each row. A route hidden by the stack
+   stops immediately. Native dialog.close() also releases input immediately. */
+.phone > main[data-page]:not([hidden]),
+.phone .st-feedback,
+.phone .update-result,
+#intro [role='status'] {
+  transition: opacity var(--sf-motion-fast) var(--sf-ease-out);
+}
+
+/* Keep panels opaque so text behind a sheet never bleeds through it. */
+.phone dialog[open],
+:is(.phone, #intro) .sf-options,
+#intro :is(form, .pairing-steps) {
+  transition: transform var(--sf-motion-enter) var(--sf-ease-out);
+}
+.phone dialog[open]::backdrop {
+  transition: opacity var(--sf-motion-fast) var(--sf-ease-out);
+}
+
+/* A starting style doesn't replay when a user turns motion back on. Older
+   WebViews without it go straight to the final state. */
+@starting-style {
+  .phone > main[data-page]:not([hidden]) {
+    opacity: .84;
+  }
+  .phone dialog[open],
+  :is(.phone, #intro) .sf-options,
+  #intro :is(form, .pairing-steps) {
+    transform: translateY(4px);
+  }
+  .phone dialog[open]::backdrop,
+  .phone .st-feedback,
+  .phone .update-result,
+  #intro [role='status'] {
+    opacity: .5;
+  }
+}
+
+/* Keep press and keyboard focus immediate. Limit generic transition-all
+   utilities to properties that do not move touch targets or relayout text. */
+:is(.phone, #intro) :is(button, summary),
+.phone .phone-nav-icon {
+  transition-property: opacity, color, background-color, border-color;
+  transition-duration: var(--sf-motion-fast);
+  transition-timing-function: var(--sf-ease-standard);
+}
+:is(.phone, #intro) :is(button:enabled, summary):active {
+  opacity: .78;
+  transition-duration: 0s;
+}
+.phone details > summary::after,
+.phone [aria-expanded] > svg,
+:is(.phone, #intro) .sf-picker > svg:last-child,
+.phone [data-slot='progress-indicator'] {
+  transition: transform var(--sf-motion-fast) var(--sf-ease-standard);
+}
+
+:is(.phone, #intro)[data-motion='true'] *,
+:is(.phone, #intro)[data-motion='true'] *::before,
+:is(.phone, #intro)[data-motion='true'] *::after,
+.phone[data-motion='true'] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.phone, #intro) *,
+  :is(.phone, #intro) *::before,
+  :is(.phone, #intro) *::after,
+  .phone dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

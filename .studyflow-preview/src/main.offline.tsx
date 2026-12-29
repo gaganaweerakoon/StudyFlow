@@ -1,9 +1,6 @@
-import { openDesktopWorkspace } from './desktop/workspaceHost';
 import { createRoot } from 'react-dom/client';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { setActiveEdition } from './domain/capabilities';
-import OfflineApp from './OfflineApp';
-import { backupOnExit } from './OfflineImport';
 import './index.css';
 
 setActiveEdition('offline');
@@ -11,6 +8,11 @@ setActiveEdition('offline');
 const root = createRoot(document.getElementById('root')!);
 
 async function start() {
+  if (getCurrentWindow().label === 'pip') {
+    const { PipWindow } = await import('./assistant/PipWindow');
+    root.render(<PipWindow />);
+    return;
+  }
   if (new URLSearchParams(window.location.search).get('window') === 'focus-timer') {
     const { FocusOverlayWindow } = await import('./components/focus/FocusOverlayWindow');
     root.render(<FocusOverlayWindow />);
@@ -23,6 +25,9 @@ async function start() {
     </p>,
   );
   try {
+    const [{ openDesktopWorkspace }, { default: OfflineApp }, { backupOnExit }] = await Promise.all([
+      import('./desktop/workspaceHost'), import('./OfflineApp'), import('./OfflineImport'),
+    ]);
     const host = await openDesktopWorkspace();
     host.workspace.offlineAchievements = true;
     host.workspace.capabilities = {
