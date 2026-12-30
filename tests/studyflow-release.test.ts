@@ -163,12 +163,20 @@ test('Focus timer reconciles wall-clock time accurately across sleep/resume and 
   assert.equal(reconciled.elapsedSeconds, 300);
   assert.equal(reconciled.running, true);
 
-  // Simulate sleeping past the end of the 25-minute countdown (into 2 minutes of overtime)
+  // A late wake-up must never count the Pomodoro break as study time.
   const tOvertime = t0 + 27 * 60_000;
-  const overtime = reconcileFocusTimer(reconciled, tOvertime);
-  assert.equal(overtime.secondsLeft, 0);
-  assert.equal(overtime.elapsedSeconds, 27 * 60);
-  assert.equal(overtime.running, true);
+  const finished = reconcileFocusTimer(reconciled, tOvertime);
+  assert.equal(finished.secondsLeft, 0);
+  assert.equal(finished.elapsedSeconds, 25 * 60);
+  assert.equal(finished.running, false);
+  assert.equal(finished.completionModalOpen, true);
+  assert.deepEqual(reconcileFocusTimer(finished, tOvertime + 60_000), finished);
+  for (const mode of ['Countdown', 'Custom'] as const) {
+    const overtime = reconcileFocusTimer({ ...reconciled, mode }, tOvertime);
+    assert.equal(overtime.secondsLeft, 0);
+    assert.equal(overtime.elapsedSeconds, 27 * 60);
+    assert.equal(overtime.running, true);
+  }
 });
 
 test('Focus break expiry restores paused focus session without silently auto-starting', () => {
@@ -565,8 +573,14 @@ test('Overlay follows the session through immediate pause, break, sleep, overtim
   assert.equal(overlayDisplay(pausedBreak, at+124000).value, '04:50');
   const resumed = stampRunningWallClock({...endFocusBreakState(pausedBreak),running:true}, at+124000);
   const afterSleep = at+124000+1962000;
-  assert.equal(overlayDisplay(resumed, afterSleep).value, '+08:24');
+  assert.equal(overlayDisplay(resumed, afterSleep).value, '00:00');
+  assert.equal(overlayDisplay(resumed, afterSleep).label, 'Completed');
   assert.equal(overlayDisplay(resumed, afterSleep).elapsed, reconcileFocusTimer(resumed,afterSleep).elapsedSeconds);
+  for (const mode of ['Countdown', 'Custom'] as const) {
+    const clock = { ...resumed, mode };
+    assert.equal(overlayDisplay(clock, afterSleep).value, '+08:24');
+    assert.equal(overlayDisplay(clock, afterSleep).elapsed, reconcileFocusTimer(clock, afterSleep).elapsedSeconds);
+  }
   assert.equal(overlayDisplay({...paused,completionModalOpen:true},afterSleep).label,'Completed');
   assert.equal(overlayDisplay({...running,mode:'Stopwatch'},at+5130000).value,'01:25:30');
 });

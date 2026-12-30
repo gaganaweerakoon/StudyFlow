@@ -13,13 +13,15 @@ export interface ReleaseChangelogEntry {
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
   {
     version: '2.3.0',
-    date: '29 December 2026',
+    date: '30 December 2026',
     title: 'Plan your catch-up with Pip',
     highlights: [
       'Compare catch-up plans in Study Tools and review selected changes before saving.',
       'Choose what Pip can use and keep saved preferences out of temporary conversations.',
       'Open Pip in a separate window. Press Alt+P to select part of the screen and review it before sending.',
       'Test Windows alerts in Settings and use reduced motion when navigating.',
+      'Set study and break lengths on the Pomodoro clock. Every fourth round earns a longer break.',
+      'See the Delete button clearly when confirming a goal removal in light mode.',
     ],
   },
   {

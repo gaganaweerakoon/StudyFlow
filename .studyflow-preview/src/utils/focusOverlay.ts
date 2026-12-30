@@ -20,12 +20,15 @@ export function overlayDisplay(clock: OverlayClock, now: number) {
   const rest = clock.phase === 'break';
   const stopwatch = !rest && clock.mode === 'Stopwatch';
   const base = anchored ? clock.phaseBaseElapsedSeconds ?? clock.elapsedSeconds : clock.elapsedSeconds;
-  const elapsed = Math.min(stopwatch ? MAX_FOCUS_SECONDS : Infinity, base + (rest ? 0 : delta));
-  const left = Math.max(0, (anchored ? clock.phaseBaseSecondsLeft ?? clock.secondsLeft : clock.secondsLeft) - delta);
-  const overtime = !rest && !stopwatch && clock.mode !== 'Pomodoro' && left === 0 && elapsed >= clock.totalSeconds;
+  const pomodoro = !rest && clock.mode === 'Pomodoro';
+  const remaining = anchored ? clock.phaseBaseSecondsLeft ?? clock.secondsLeft : clock.secondsLeft;
+  const spent = pomodoro ? Math.min(delta, remaining) : delta;
+  const elapsed = Math.min(stopwatch ? MAX_FOCUS_SECONDS : Infinity, base + (rest ? 0 : spent));
+  const left = Math.max(0, remaining - delta);
+  const overtime = !rest && !stopwatch && !pomodoro && left === 0 && elapsed >= clock.totalSeconds;
   const value = overtime ? '+' + formatTimerSeconds(elapsed - clock.totalSeconds)
     : formatTimerSeconds(stopwatch ? elapsed : left);
-  const label = clock.completionModalOpen ? 'Completed'
+  const label = clock.completionModalOpen || (pomodoro && anchored && left === 0) ? 'Completed'
     : !clock.running ? (rest ? 'Break paused' : 'Paused')
     : rest ? 'Break' : overtime ? 'Overtime' : 'Focusing';
   const progress = stopwatch ? null : Math.min(100, Math.max(0, 100 * (1 - left / Math.max(1, clock.totalSeconds))));
