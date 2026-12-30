@@ -4,7 +4,7 @@ import { X, Star, CheckCircle2 } from 'lucide-react';
 import { localDay } from '../../domain/dateTime';
 import { useApp } from '../../context/AppContext';
 import { pairedFocus } from '../../companion/pairedFocus';
-import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
+import { autoLogPomodoro, finishedPomodoro, formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
 import { isGoalDeadlineInput } from '../../utils/goalFilters';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
 import type { Priority, GoalItem, GoalMilestone } from '../../types/studyflow';
@@ -31,6 +31,7 @@ export const QuickModals: React.FC = () => {
     preferences,
     submitFocusCompletion,
     dismissFocusCompletion,
+    resetFocusTimer,
     toasts,
   } = useApp();
 
@@ -965,7 +966,7 @@ export const QuickModals: React.FC = () => {
       )}
 
       {/* Focus Session Completion Summary Modal */}
-      {completionSeconds !== undefined && !pairedFocus() && (
+      {completionSeconds !== undefined && !pairedFocus() && !autoLogPomodoro(focusTimer, preferences) && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
@@ -1025,7 +1026,7 @@ export const QuickModals: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={dismissFocusCompletion}
+                onClick={finishedPomodoro(focusTimer) ? resetFocusTimer : dismissFocusCompletion}
                 className="flex-1 py-2 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
                 style={{ border: '1px solid var(--border-subtle)' }}
               >

@@ -13,7 +13,7 @@ import { Timer, ArrowLeft, Sparkles } from 'lucide-react';
 import { PhoneNavigation as Navigation, pageIcon } from './PhoneNavigation';
 import { workspace, copies, PhoneWorkspaceChangedError } from './storage';
 import { defaults, today, id, elapsed, clock, breakLeft, change, pretty, type Data, type Task } from './model';
-import { Phone, titles, type Route, type Entry } from './shared';
+import { Phone, titles, type Route, type Entry, type CommitChange } from './shared';
 import { Today } from "./Dashboard";
 import { Exams, ExamEditor } from './Exams';
 import { Analytics } from './Analytics';
@@ -41,6 +41,7 @@ import './achievements.css';
 import './record.css';
 import './settings.css';
 import './study.css';
+import './touch-targets.css';
 import { sections } from './SettingsUI';
 import {Plus, Search, Settings as SettingsIcon, Bell} from 'lucide-react'
 
@@ -222,11 +223,12 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
   }, [store, rejectStale]);
   // Destructive changes and timer completions must be durable before the UI
   // offers the next action. Failed writes leave the current workspace usable.
-  const commit = useCallback(async (source: Data, patch: Partial<Data>, restore = false) => {
+  const commit = useCallback(async (source: Data, ...[patch, restore]: CommitChange) => {
     if (replacing.current || stale.current || latest.current !== source) return false;
     replacing.current = true;
-    const next = { ...source, ...patch };
-    if (restore) next.lanClaims = source.lanClaims;
+    // A backup or reset is a complete snapshot. Merging it can resurrect
+    // private profile fields omitted by older backups or a workspace erase.
+    const next = restore ? { ...patch, lanClaims: source.lanClaims } : { ...source, ...patch };
     const token = ++seq.current;
     setReplacementError('');
     report('Saving…');

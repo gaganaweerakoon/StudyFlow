@@ -7,6 +7,7 @@ import { workspaceContext, type WorkspaceContextOptions } from './workspaceConte
 
 export interface OutboundChatMessage extends ChatTurn {
   state?: string;
+  privateContext?: boolean;
   localCommand?: boolean;
   memoryProposal?: unknown;
   appliedActions?: unknown;
@@ -45,6 +46,7 @@ export function studyProjection(
 }
 
 export function savedPreferences(app: Workspace, settings: AssistantSettings, prompt: string) {
+  if (app.preferences.pipMemoryEnabled === false) return '';
   const relevant = relevantPreferences(prompt, enabledMemory(app.preferences));
   const fields = { ...Object.fromEntries(Object.entries(relevant).map(([name,value]) => [name,clean(value)])),
     language: settings.language && clean(settings.language), tone: settings.tone };
@@ -53,14 +55,16 @@ export function savedPreferences(app: Workspace, settings: AssistantSettings, pr
 }
 
 export function recent(messages: OutboundChatMessage[]) {
-  return replyHistory(messages.filter(m => !m.localCommand && !m.memoryProposal &&
+  return replyHistory(messages.filter(m => !m.privateContext && !m.localCommand && !m.memoryProposal &&
     !m.appliedActions && !m.commandReview && !m.pendingEdits && !m.edit && !m.recallLinks &&
     !m.commandInput && !m.pdfNoteProvenance && !m.attachments?.length &&
     !m.attachment && !m.pdfNoteQuestionId && !m.pdfNoteOperationId));
 }
 
 export function notesForTurn(app: Workspace, id?: string,
-  sources?: { title: string; text: string }[]) {
+  sources?: { title: string; text: string }[], pins?: { title: string; text: string }[]) {
+  // An explicit empty selection means no pages, even on a retry or command.
+  if (pins !== undefined) sources = pins;
   if (sources) return sources.map(({title,text}, i) =>
     JSON.stringify({ ref:'S' + (i + 1), title: clean(title), text: clean(text) })).join('\n');
   if (!id) return '';
@@ -165,4 +169,27 @@ export function outbound(data: Snapshot, flags: Choice,
   const tools = groups.every(key => flags[key]) ? allowedTools ?? [] : [];
   return { provider, model, maxOutput, generateImage, clientContext, allowedTools: [...tools],
     workspaceActions: !!workspaceActions && tools.length > 0, ...parts(data, flags) };
+}
+
+// Only user material is eligible for this fallback preview. Never stringify
+// the transport envelope, tool definitions, binary bodies or instructions.
+export function reviewSummary(input: object) {
+  const request = input as Partial<ChatRequest>;
+  const lines = ['Send this request online?'];
+  function add(label: string, value: unknown) {
+    if (typeof value !== 'string' || !value) return;
+    const text = clean(value);
+    lines.push(label + ' · ' + new TextEncoder().encode(text).length.toLocaleString() + ' bytes\n' + text);
+  }
+  if (!request.studyGeneration || request.studyGeneration === 'turn_intent') add('Question', request.prompt);
+  else lines.push('Generate study material');
+  add('Selected material',request.context);
+  for (const row of request.history ?? []) add(row.role === 'user' ? 'You' : 'Pip',row.text);
+  for (const doc of request.documents ?? []) {
+    add('Attachment',doc.name);
+    add('Extracted text',doc.text);
+    if (doc.pdfBase64) lines.push('PDF · ' + doc.pdfBase64.length + ' encoded bytes');
+  }
+  if (request.image?.base64) lines.push('Image · ' + request.image.base64.length + ' encoded bytes');
+  return lines.join('\n\n');
 }

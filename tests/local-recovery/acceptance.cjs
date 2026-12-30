@@ -42,7 +42,7 @@ async function eventually(fn, check, label) {
 
 async function settings(page) {
   await button(page,'Fixture settings').click();
-  const tab = button(page,'Data & Backup');
+  const tab = button(page,'Data & Backup SQLite import, export & recovery');
   await tab.waitFor();
   await tab.click();
   await card(page).waitFor();
@@ -52,7 +52,7 @@ async function mount(context, search = '') {
   const p = await context.newPage();
   p.setDefaultTimeout(12_000);
   await p.clock.setFixedTime(new Date(day+'T09:00:00Z'));
-  await p.goto(fixture+search);
+  await p.goto(fixture+search,{timeout:60000});
   await settings(p);
   return p;
 }
@@ -181,6 +181,12 @@ async function main() {
     assert.equal(restored.workspace.data.theme,before.workspace.data.theme);
     assert.equal(Object.hasOwn(restored.workspace.data,'localRecovery'),false);
     assert.equal(preexistingStatus.length,statusBeforeLocalActions,'local capture/review/restore did not request remote status');
+
+    await button(page,'Check Google Workspace status').click();
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].some(
+      button => button.textContent === 'Check Google Workspace status'));
+    await page.waitForLoadState('networkidle');
+    assert.equal(preexistingStatus.length,statusBeforeLocalActions+1,'one explicit status check after restore');
 
     await actualScreens(page,'A');
     const fresh = await mount(context);

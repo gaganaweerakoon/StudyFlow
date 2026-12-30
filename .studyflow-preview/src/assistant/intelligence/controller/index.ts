@@ -34,7 +34,7 @@ export function startTurn(host: ControllerHost) {
     const raw = host.permittedSources();
     const notes = raw.notes === true;
     const study = raw.study === true;
-    const memory = raw.memory === true;
+    const memory = raw.memory === true && scope.retention === 'normal';
     return Object.freeze({
       notes, study, memory, files: raw.files === true,
       history: raw.history === true && scope.retention === 'normal',
@@ -110,6 +110,12 @@ export function startTurn(host: ControllerHost) {
     return true;
   }
 
-  return Object.freeze({ scope, allowed, signal, stop, check, route, beforeDispatch, stream, saveHistory,
+  // Only the trusted host may read this detached selection. Re-check even on a retry.
+  function context() {
+    check();
+    return binding.turn;
+  }
+
+  return Object.freeze({ scope, allowed, signal, stop, check, context, route, beforeDispatch, stream, saveHistory,
     parseDecision: binding.parseDecision, approve: binding.approve, consume: binding.consume });
 }

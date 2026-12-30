@@ -20,10 +20,13 @@ import {
 } from 'lucide-react';
 import { isTauri } from '../../desktop/storage';
 import { useApp } from '../../context/AppContext';
+import { PomodoroControls } from '../focus/PomodoroControls';
 import { plannedBlocksForDay, plannedProgress, plannedStudyHours } from '../../utils/workspaceMetrics';
 import { formatHourLabel, formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
 import {
   clampBreakMinutes,
+  pomodoroBreakMinutes,
+  finishedPomodoro,
   clampFocusHoursMinutes,
   currentStudySessionRemaining,
   formatHoursMinutesCompact,
@@ -167,7 +170,7 @@ export const FocusTimerView: React.FC = () => {
     focusTimer.mode === 'Stopwatch'
       ? formatTimerSeconds(focusTimer.elapsedSeconds)
       : formatFocusCountdown(effectiveSecondsLeft, focusTimer.elapsedSeconds, effectiveTotalSeconds,
-          !showingCurrentSessionOneClick && focusTimer.phase === 'focus');
+          !showingCurrentSessionOneClick && focusTimer.phase === 'focus' && focusTimer.mode !== 'Pomodoro');
 
   const progressRatio =
     !showingCurrentSessionOneClick &&
@@ -189,9 +192,23 @@ export const FocusTimerView: React.FC = () => {
   const arcHeadX = 150 + Math.cos(arcHeadAngle) * dialRadius;
   const arcHeadY = 150 + Math.sin(arcHeadAngle) * dialRadius;
 
-  const canTakeMidBreak =
+  const readyToReview = finishedPomodoro(focusTimer);
+  const canTakeMidBreak = !readyToReview &&
     focusTimer.phase === 'focus' && (focusTimer.running || focusTimer.elapsedSeconds > 0);
   const isBreakPhase = focusTimer.phase === 'break';
+  const completedRounds = focusTimer.pomodoroCount ?? 0;
+  const round = completedRounds % 4 + 1;
+  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+  const pomodoroControls = <PomodoroControls
+    study={preferences.pomodoroFocusMin || 25} rest={rest}
+    round={round} longBreak={pomodoroBreakMinutes(rest, 4)}
+    enabled={preferences.breaksEnabled !== false} automatic={!!preferences.autoStartBreaks}
+    change={(study, pause) => {
+      updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause});
+      setFocusMode('Pomodoro', study);
+    }}
+    setAutomatic={autoStartBreaks => updatePreferences({autoStartBreaks, breaksEnabled: true})}
+  />;
   const hasPausedSession = Boolean(focusTimer.pausedFocus);
   const activeStrokeColor = isBreakPhase ? '#10B981' : activeSubject?.color ?? 'var(--accent)';
 
@@ -273,7 +290,7 @@ export const FocusTimerView: React.FC = () => {
 
   const confirmStartBreak = (minutes: number) => {
     const clean = clampBreakMinutes(minutes);
-    updatePreferences({ pomodoroBreakMin: clean });
+    if (focusTimer.mode !== 'Pomodoro') updatePreferences({ pomodoroBreakMin: clean });
     setBreakPopupOpen(false);
     takeFocusBreak(clean);
   };
@@ -329,7 +346,7 @@ export const FocusTimerView: React.FC = () => {
     color: 'var(--text-primary)',
   };
 
-  const primaryButtonLabel = isBreakPhase
+  const primaryButtonLabel = readyToReview ? 'Review session' : isBreakPhase
     ? focusTimer.running
       ? 'Pause Break'
       : hasStarted || focusTimer.secondsLeft < focusTimer.totalSeconds
@@ -549,6 +566,10 @@ export const FocusTimerView: React.FC = () => {
         </div>
       )}
 
+      {isIdle && visibleIdleMode === 'Pomodoro' && <div className="mb-6 w-full">{pomodoroControls}</div>}
+      {!isIdle && focusTimer.mode === 'Pomodoro' && <div className="mb-3 text-sm text-[var(--text-secondary)]">
+        {isBreakPhase && !hasPausedSession ? 'Next up · ' : ''}Round {round} of 4
+      </div>}
       {/* Custom duration presets + Hr : Min inline controls */}
       {isIdle && visibleIdleMode === 'Custom' && (
         <div className="mb-6 flex flex-wrap items-center justify-center gap-2.5 w-full">

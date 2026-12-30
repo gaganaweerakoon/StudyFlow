@@ -71,6 +71,7 @@ export interface BrowserLocalRecovery {
 }
 
 export interface LocalRecoveryControls {
+  restored?: { source: 'file' | 'checkpoint', acknowledge: () => void };
   status: () => Promise<LocalRecoveryView>;
   capture: () => Promise<LocalRecoveryView>;
   prepareRestore: () => Promise<LocalRecoveryPreview>;

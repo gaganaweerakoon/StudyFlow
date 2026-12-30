@@ -172,6 +172,18 @@ jobs:
             "Android debug APK SHA-256: $((Get-FileHash phone/StudyFlow-Mobile-debug.apk).Hash)"
             'Android 35 Google APIs x86_64 emulator on the same Windows runner.'
           ) | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Verify Pip activation and shortcut conflict on an isolated Windows desktop
+        if: inputs.mode == 'windows-offline'
+        timeout-minutes: 7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable Windows runner required' }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
+          $env:TEST_APP = "$PWD/pc/studyflow.exe"
+          python -m pip install pywinauto==0.6.9
+          python tests/next/window/native.py
       - name: Exercise pairing and offline recovery with the existing native harness
         shell: pwsh
         env:

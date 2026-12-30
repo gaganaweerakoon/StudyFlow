@@ -319,7 +319,7 @@ export const TopBar: React.FC = () => {
                       type="button"
                       onClick={() => setAccentColor(a.hex)}
                       aria-label={`Set accent color ${a.name}`}
-                      className="w-6 h-6 rounded-full flex items-center justify-center transition-transform hover:scale-110"
+                      className="w-6 h-6 rounded-full flex items-center justify-center transition-opacity hover:opacity-80"
                       style={{ backgroundColor: a.hex }}
                     >
                       {accentColor.toLowerCase() === a.hex.toLowerCase() && (

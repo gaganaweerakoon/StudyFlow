@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "preferences": {
+    "name": "සිංහල",
+    "field": "",
+    "email": "",
+    "language": "English (US)",
+    "automatic": false,
+    "reopen": false,
+    "motion": false,
+    "contrast": false,
+    "accent": "",
+    "smart": false,
+    "font": "StudyFlow default",
+    "mono": "JetBrains Mono",
+    "corners": "Standard",
+    "density": "Compact",
+    "streak": false,
+    "muted": false,
+    "before": false,
+    "after": false,
+    "recap": false,
+    "sounds": true,
+    "autoUpdate": false,
+    "sessions": true,
+    "exams": false,
+    "weekly": false,
+    "tone": "Balanced"
+  },
+  "pinnedBadge": "",
+  "theme": "light",
+  "scale": 1,
+  "breakMinutes": 5,
+  "notifications": false,
+  "subjects": [
+    {
+      "id": "course",
+      "title": "Course",
+      "color": "#123456",
+      "topics": []
+    }
+  ],
+  "goals": [],
+  "tasks": [
+    {
+      "id": "t0",
+      "title": "Synthetic task 0",
+      "subject": "course",
+      "date": "2026-12-25",
+      "time": "",
+      "minutes": 25,
+      "goal": "",
+      "done": false,
+      "series": "",
+      "details": "Practice",
+      "priority": "Normal"
+    },
+    {
+      "id": "t1",
+      "title": "Synthetic task 1",
+      "subject": "course",
+      "date": "2026-12-25",
+      "time": "",
+      "minutes": 25,
+      "goal": "",
+      "done": false,
+      "series": "",
+      "details": "Practice",
+      "priority": "Normal"
+    },
+    {
+      "id": "t2",
+      "title": "Synthetic task 2",
+      "subject": "course",
+      "date": "2026-12-25",
+      "time": "",
+      "minutes": 25,
+      "goal": "",
+      "done": false,
+      "series": "",
+      "details": "Practice",
+      "priority": "Normal"
+    },
+    {
+      "id": "t3",
+      "title": "Synthetic task 3",
+      "subject": "course",
+      "date": "2026-12-25",
+      "time": "",
+      "minutes": 25,
+      "goal": "",
+      "done": false,
+      "series": "",
+      "details": "Practice",
+      "priority": "Normal"
+    },
+    {
+      "id": "t4",
+      "title": "Synthetic task 4",
+      "subject": "course",
+      "date": "2026-12-25",
+      "time": "",
+      "minutes": 25,
+      "goal": "",
+      "done": false,
+      "series": "",
+      "details": "Practice",
+      "priority": "Normal"
+    }
+  ],
+  "exams": [],
+  "timer": {
+    "id": "timer",
+    "title": "Study",
+    "subject": "course",
+    "task": "t0",
+    "start": 1000,
+    "since": 2000,
+    "spent": 1000,
+    "mode": "paused",
+    "target": 60000
+  },
+  "logs": [
+    {
+      "id": "log0",
+      "title": "Session 0",
+      "subject": "course",
+      "date": "2026-12-25",
+      "ms": 60000,
+      "task": "t0",
+      "rating": 3
+    },
+    {
+      "id": "log1",
+      "title": "Session 1",
+      "subject": "course",
+      "date": "2026-12-25",
+      "ms": 60000,
+      "task": "t1",
+      "rating": 3
+    },
+    {
+      "id": "log2",
+      "title": "Session 2",
+      "subject": "course",
+      "date": "2026-12-25",
+      "ms": 60000,
+      "task": "t2",
+      "rating": 3
+    },
+    {
+      "id": "log3",
+      "title": "Session 3",
+      "subject": "course",
+      "date": "2026-12-25",
+      "ms": 60000,
+      "task": "t3",
+      "rating": 3
+    },
+    {
+      "id": "log4",
+      "title": "Session 4",
+      "subject": "course",
+      "date": "2026-12-25",
+      "ms": 60000,
+      "task": "t4",
+      "rating": 3
+    }
+  ],
+  "notes": [
+    {
+      "id": "n0",
+      "title": "Note 0",
+      "subject": "",
+      "body": "Native restore with attachment",
+      "folder": "",
+      "assets": [
+        {
+          "id": "attachment",
+          "name": "file.txt",
+          "file": "data:text/plain;base64,U3R1ZHlGbG93IOKAoiA1",
+          "ink": []
+        }
+      ],
+      "ink": []
+    }
+  ],
+  "draft": {
+    "id": "draft",
+    "title": "Typing",
+    "subject": "",
+    "body": "Unsent synthetic draft",
+    "folder": "",
+    "assets": [],
+    "ink": []
+  },
+  "decks": [
+    {
+      "id": "deck",
+      "title": "Deck fixture",
+      "subject": "course"
+    }
+  ],
+  "cards": [
+    {
+      "id": "card0",
+      "deckId": "deck",
+      "front": "Card 0",
+      "back": "Synthetic task 0",
+      "intervalDays": 1,
+      "easeFactor": 2.5,
+      "dueToday": true,
+      "mastery": "new"
+    },
+    {
+      "id": "card1",
+      "deckId": "deck",
+      "front": "Card 1",
+      "back": "Synthetic task 1",
+      "intervalDays": 1,
+      "easeFactor": 2.5,
+      "dueToday": true,
+      "mastery": "new"
+    },
+    {
+      "id": "card2",
+      "deckId": "deck",
+      "front": "Card 2",
+      "back": "Synthetic task 2",
+      "intervalDays": 1,
+      "easeFactor": 2.5,
+      "dueToday": true,
+      "mastery": "new"
+    },
+    {
+      "id": "card3",
+      "deckId": "deck",
+      "front": "Card 3",
+      "back": "Synthetic task 3",
+      "intervalDays": 1,
+      "easeFactor": 2.5,
+      "dueToday": true,
+      "mastery": "new"
+    },
+    {
+      "id": "card4",
+      "deckId": "deck",
+      "front": "Card 4",
+      "back": "Synthetic task 4",
+      "intervalDays": 1,
+      "easeFactor": 2.5,
+      "dueToday": true,
+      "mastery": "new"
+    }
+  ],
+  "reviews": {},
+  "quizzes": [],
+  "attempts": [],
+  "chats": []
+}

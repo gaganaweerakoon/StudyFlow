@@ -30,7 +30,7 @@ try {
         };
         requestAnimationFrame(check);
       });
-      window.home = window.ready('main[data-page="Today"] .home-day button');
+      window.home = window.ready('main[data-page=Today] button');
       // Record references only. Calculate logical payloads outside the timed section.
       window.writes = [];
       const put = IDBObjectStore.prototype.put;
@@ -77,7 +77,7 @@ try {
         const times = [];
         for (let i = 0; i < runs; i++) {
           times.push(await window.measureSave(() =>
-            document.querySelector('main[data-page="Tasks"] .task button').click()));
+            document.querySelector('main[data-page="Tasks"] [role=checkbox][aria-checked=false]').click()));
         }
         return { times, payload: window.payload() };
       }, runs);

@@ -23,14 +23,14 @@ async function launch() {
 async function open() {
   const page = await context.newPage();
   await page.goto(origin);
-  await page.waitForSelector('#intro, .home-day');
+  await page.waitForSelector('#intro, main[data-page=Today] button');
   return page;
 }
 try {
   let page = await launch();
   await page.getByRole('button', { name: 'Continue without pairing' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
-  await page.waitForSelector('.home-day');
+  await page.waitForSelector('main[data-page=Today] button');
   const first = await page.evaluate(firstNavigation);
   assert.ok(first.tasks > 0 && first.notes > 0);
   assert.deepEqual(summary([4, 1, 3, 2]), { n: 4, median: 2.5, p95: 4 });
@@ -38,7 +38,7 @@ try {
   const initial = await page.evaluate(probe);
   validate(initial);
   const check = async () => {
-    await page.waitForSelector('.home-day');
+    await page.waitForSelector('main[data-page=Today] button');
     await page.waitForFunction(() => window.schedule === '[]');
     assert.deepEqual(await page.evaluate(probe), initial);
   };
@@ -54,8 +54,11 @@ try {
   console.log({ first, populated });
   console.log('Unpaired renderer crash and reopen preserved confirmed state.');
   const click = name => page.getByRole('button', { name, exact: true }).first().click();
-  await click('More');
-  await click('Notes');
+  async function openNotes() {
+    await click('More');
+    await page.getByRole('dialog').getByRole('button', { name: 'Notes', exact: true }).click();
+  }
+  await openNotes();
   await click('Resume draft · Untitled');
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -71,16 +74,14 @@ try {
   page = await launch();
   await check();
   console.log('Interrupted draft commit showed failure. Persistent restart retained the last confirmed state.');
-  await click('More');
-  await click('Notes');
+  await openNotes();
   await click('Resume draft · Untitled');
   page.once('dialog', dialog => dialog.accept());
   await click('Discard draft');
   await page.waitForSelector('main[data-page=Notes]:visible');
   await page.waitForFunction(() => document.querySelector('.phone-save-status')?.textContent === '');
   await page.reload();
-  await click('More');
-  await click('Notes');
+  await openNotes();
   await page.getByText('New note', { exact: true }).waitFor();
   assert.equal(await page.getByText(/Resume draft/).count(), 0);
   console.log('Discard survived reload.');
@@ -94,8 +95,11 @@ try {
   await blocked.getByRole('alert').getByRole('button', { name: 'Retry' }).waitFor();
   await blocked.close();
   await page.reload();
-  await page.waitForSelector('.home-day');
-  assert.equal(await page.getByLabel('Edit Recovery task', { exact: true }).count(), 1);
+  await page.waitForSelector('main[data-page=Today] button');
+  await click('Tasks');
+  const recoveredTask = page.getByLabel('Edit Recovery task', { exact: true });
+  await recoveredTask.waitFor();
+  assert.equal(await recoveredTask.count(), 1);
   console.log('Denied storage displayed Retry and left records intact.');
 } finally {
   await context?.close();

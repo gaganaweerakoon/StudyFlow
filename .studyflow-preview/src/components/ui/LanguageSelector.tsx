@@ -87,13 +87,13 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
     return result;
   }, [options, query, emptyOption]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!open) return;
     const selectedIdx = choices.findIndex((choice) => choice.value === value);
     setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0);
   }, [open, choices, value]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!open) return;
 
     const triggerRect = triggerRef.current?.getBoundingClientRect();
@@ -102,9 +102,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
       setOpenUpward(spaceBelow < 320 && triggerRect.top > spaceBelow);
     }
 
-    const focusTimer = window.setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 10);
+    searchInputRef.current?.focus({ preventScroll: true });
 
     const handlePointerDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) {
@@ -115,7 +113,6 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
 
     document.addEventListener('mousedown', handlePointerDown);
     return () => {
-      window.clearTimeout(focusTimer);
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [open]);
@@ -130,7 +127,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
     setOpen(false);
     setQuery('');
     if (restoreFocus) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
+      triggerRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -239,7 +236,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
 
       {open && (
         <div
-          className={`absolute left-0 right-0 z-50 rounded-xl shadow-lg overflow-hidden ${
+          className={`sf-panel absolute left-0 right-0 z-50 rounded-xl shadow-lg overflow-hidden ${
             openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           }`}
           style={{

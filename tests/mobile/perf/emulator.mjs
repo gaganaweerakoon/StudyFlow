@@ -67,7 +67,7 @@ async function launches(dataset, expected) {
   for (let i = 0; i < runs; i++) {
     disconnect();
     shell('am', 'force-stop', pkg);
-    home.push(await start('.home-day button'));
+    home.push(await start('main[data-page=Today] button'));
     const result = await phone.run('(' + firstNavigation + ')()');
     tasks.push(result.tasks);
     notes.push(result.notes);
@@ -80,7 +80,7 @@ try {
   await start('#intro .option');
   await phone.click('Continue without pairing');
   await phone.click('Skip for now');
-  await phone.wait("!!document.querySelector('.home-day button')", 'independent Home');
+  await phone.wait("!!document.querySelector('main[data-page=Today] button')", 'independent Home');
   await launches('empty');
   await phone.run('(' + populate + ')(false)');
   const expected = await phone.run(probe);
@@ -105,7 +105,7 @@ try {
   const [x, y, right, bottom] = button.slice(1).map(Number);
   shell('input', 'tap', String((x + right) >> 1), String((y + bottom) >> 1));
   await sleep(500);
-  await connect('.home-day button');
+  await connect('main[data-page=Today] button');
   assert.deepEqual(await phone.run(probe), expected);
   console.log('Native renderer recovery preserved task, draft, file, timer, opt-out and journal.');
   console.log(shell('dumpsys', 'meminfo', pkg).split('\n').filter(l => /TOTAL PSS|TOTAL RSS/.test(l)));

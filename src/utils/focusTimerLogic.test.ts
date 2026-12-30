@@ -390,8 +390,19 @@ test('starter schedule and tasks anchor dynamically to today real local date', (
 
 
 
-test('all timed focus modes continue past zero and preserve planned duration', () => {
-  for (const mode of ['Custom', 'Countdown', 'Pomodoro'] as const) {
+test('Pomodoro stops at zero even when a wake-up arrives late', () => {
+  const timer = { ...BASE_TIMER, mode:'Pomodoro' as const, secondsLeft:60, totalSeconds:300, elapsedSeconds:240 };
+  const done = advanceFocusTimerState(timer, 60);
+  assert.equal(done.running, false);
+  assert.equal(done.completionModalOpen, true);
+  assert.equal(done.elapsedSeconds, 300);
+  assert.equal(done.secondsLeft, 0);
+  assert.deepEqual(advanceFocusTimerState(timer, 3600), done);
+  assert.equal(advanceFocusTimerState(done, 60), done);
+});
+
+test('custom and countdown modes continue past zero and preserve planned duration', () => {
+  for (const mode of ['Custom', 'Countdown'] as const) {
     const initial = { ...BASE_TIMER, mode, totalSeconds: 3600, secondsLeft: 3600, elapsedSeconds: 0 };
     const zero = advanceFocusTimerState(initial, 3600);
     assert.equal(zero.running, true);

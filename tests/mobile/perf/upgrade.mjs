@@ -80,13 +80,13 @@ try {
   assert.equal(await page.evaluate(() => window.interrupted), true);
   assert.deepEqual(await page.evaluate(metadata), before);
   page = await start(base);
-  await page.waitForSelector('.home-day');
+  await page.waitForSelector('main[data-page=Today] button');
   assert.deepEqual(await page.evaluate(probe), expected);
   assert.deepEqual(await page.evaluate(metadata), before);
   console.log('Interrupted upgrade rolled back. Original app reopened the confirmed profile.');
   for (let i = 0; i < 2; i++) {
     page = await start(candidate);
-    await page.waitForSelector('.home-day');
+    await page.waitForSelector('main[data-page=Today] button');
     assert.deepEqual(await page.evaluate(probe), expected);
     const after = await page.evaluate(metadata);
     assert.equal(after.format, 2);

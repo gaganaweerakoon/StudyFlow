@@ -144,7 +144,7 @@ export const PlannerView: React.FC = () => {
     setStudyOnly(false);
     clearCalendarEventToOpen();
   }, [calendarEventToOpen, clearCalendarEventToOpen]);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!railOpen || !railButton.current?.offsetWidth) return;
     rail.current?.querySelector('button')?.focus({ preventScroll: true });
     const escape = (event: KeyboardEvent) => {
@@ -193,14 +193,14 @@ export const PlannerView: React.FC = () => {
     [sessions, selectedSessionId],
   );
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const dialog = editDialogRef.current;
     if (!dialog) return;
     if (editingSession && !dialog.open) dialog.showModal();
     if (!editingSession && dialog.open) dialog.close();
   }, [editingSession]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const dialog = createDialogRef.current;
     if (!dialog) return;
     if (quickCreateDraft && !dialog.open) dialog.showModal();
@@ -337,7 +337,20 @@ export const PlannerView: React.FC = () => {
     return () => el.removeEventListener('wheel', wheel);
   }, [viewMode, fitHeight, hourHeight]);
   const sizingHint = 'Ctrl + scroll to zoom. Middle-click or press 0 to fit.';
-  const reduceMotion = preferences.reducedMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const motionQuery = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), []);
+  const [systemReduced, setSystemReduced] = useState(motionQuery.matches);
+  useEffect(() => {
+    const update = () => setSystemReduced(motionQuery.matches);
+    motionQuery.addEventListener('change', update);
+    update();
+    return () => motionQuery.removeEventListener('change', update);
+  }, [motionQuery]);
+  const reduceMotion = preferences.reducedMotion || systemReduced;
+  React.useLayoutEffect(() => {
+    // Stop a smooth jump already in flight without moving the reading position.
+    const el = gridScrollRef.current;
+    if (reduceMotion && el) el.scrollTo({ top: el.scrollTop, behavior: 'instant' });
+  }, [reduceMotion]);
   React.useLayoutEffect(()=>{
     const viewport=gridScrollRef.current
     const day=headerRef.current?.querySelector<HTMLElement>('[data-anchor="true"]')
@@ -524,7 +537,7 @@ export const PlannerView: React.FC = () => {
     if(viewMode==='agenda')setAgendaScope('week')
     setAnchorDate(todayIso);
     if (viewMode === 'week' || viewMode === 'day') {
-      window.setTimeout(scrollToNow, 30);
+      scrollToNow();
     }
   };
 
@@ -938,9 +951,9 @@ export const PlannerView: React.FC = () => {
                             style={{ backgroundColor: 'var(--border-subtle)' }}
                           >
                             <div
-                              className="h-full rounded-full transition-all"
+                              className="sf-progress h-full origin-left rounded-full"
                               style={{
-                                width: `${loadPct}%`,
+                                transform: `scaleX(${loadPct / 100})`,
                                 backgroundColor: 'var(--accent)',
                               }}
                             />
@@ -1487,7 +1500,7 @@ export const PlannerView: React.FC = () => {
       <dialog
         ref={editDialogRef}
         aria-labelledby="session-editor-title"
-        onClose={() => setEditingSessionId(null)}
+        onClose={event => { if (!event.currentTarget.open) setEditingSessionId(null); }}
         className="m-auto max-h-[90dvh] w-[min(460px,calc(100vw-2rem))] overflow-auto rounded-2xl border border-[var(--border-subtle)] p-0 text-[var(--text-primary)] backdrop:bg-black/45"
         style={{ backgroundColor: 'var(--bg-elevated)', boxShadow: 'var(--shadow-floating)' }}
       >
@@ -1723,7 +1736,7 @@ export const PlannerView: React.FC = () => {
       <dialog
         ref={createDialogRef}
         aria-labelledby="quick-create-title"
-        onClose={() => setQuickCreateDraft(null)}
+        onClose={event => { if (!event.currentTarget.open) setQuickCreateDraft(null); }}
         className="m-auto max-h-[90dvh] w-[min(460px,calc(100vw-2rem))] overflow-auto rounded-2xl border border-[var(--border-subtle)] p-0 text-[var(--text-primary)] backdrop:bg-black/45"
         style={{ backgroundColor: 'var(--bg-elevated)', boxShadow: 'var(--shadow-floating)' }}
       >

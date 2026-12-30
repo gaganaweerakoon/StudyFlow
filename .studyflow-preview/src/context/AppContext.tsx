@@ -2,6 +2,8 @@ import { onDesktop, type Command } from '../../../src/companion/liveFocus';
 import { pairedFocus } from '../../../src/companion/pairedFocus';
 import {acceptHandoff, persistHandoff} from '../../../src/companion/handoff';
 import {publishRows} from '../../../src/companion/coordinator';
+import { inspectBatch, type Lookup } from '../assistant/intelligence/actions/reconcile';
+import { commitBatch, previewBatch, type Batch, type BatchHost } from '../assistant/intelligence/actions/batch';
 import { commitAction, feedback, previewAction, type StudyAction } from '../assistant/intelligence/actions';
 import { commitRecovery, project as projectPractice, readRecovery,
   type Approval as PracticeApproval, type Operation as PracticeOperation } from '../assistant/intelligence/recovery';
@@ -168,6 +170,9 @@ import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srs
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
 import {
   advanceFocusTimerState,
+  autoLogPomodoro,
+  finishedPomodoro,
+  pomodoroBreakMinutes,
   clampBreakMinutes,
   clampFocusHoursMinutes,
   clampFocusMinutes,
@@ -223,6 +228,9 @@ interface AppContextValue {
     rollback: WorkspaceSnapshot['pipRecovery'];
     progress: ReturnType<typeof projectPractice>;
   };
+  previewPipBatch?: (batch: Batch, host: BatchHost) => ReturnType<typeof previewBatch>;
+  inspectPipBatch?: (lookup: Lookup, host: BatchHost) => ReturnType<typeof inspectBatch>;
+  commitPipBatch?: (batch: Batch, host: BatchHost, token: PracticeApproval['token']) => Promise<PipWriteReceipt>;
   previewPipAction?: (input: StudyAction, turn: PracticeApproval['turn'], expiresAt: number) => ReturnType<typeof previewAction>;
   commitPipAction?: (input: StudyAction, approval: PracticeApproval) => Promise<PipWriteReceipt>;
   pipFeedback?: (subject: string, turn: PracticeApproval['turn']) => ReturnType<typeof feedback>;
@@ -1875,7 +1883,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     };
   }, [focusTimer.running, focusTimer.startedAtMs, reconcileNow]);
 
-  const actionPhase = focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
+  // An automatic break passes through completion for one render. Chime once.
+  const actionPhase = autoLogPomodoro(focusTimer, preferences) ? 'break-running'
+    : focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
   const lastActionPhase = useRef(actionPhase);
   useEffect(() => {
     if (lastActionPhase.current !== actionPhase) {
@@ -1884,7 +1894,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   }, [actionPhase, preferences.soundAlerts]);
 
-  const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.phase === 'focus' &&
+  const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.mode !== 'Pomodoro' && focusTimer.phase === 'focus' &&
     focusTimer.secondsLeft === 0 && focusTimer.elapsedSeconds >= focusTimer.totalSeconds;
   const overtimeNotified = useRef<number | undefined>(overtimeReached ? focusTimer.startedAtMs : undefined);
   useEffect(() => {
@@ -2029,7 +2039,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const setFocusMode = useCallback((mode: FocusTimerState['mode'], customMinutes?: number) => {
     const mins =
       mode === 'Pomodoro'
-        ? clampFocusMinutes(preferences.pomodoroFocusMin || 25)
+        ? clampFocusMinutes(customMinutes ?? preferences.pomodoroFocusMin ?? 25)
         : mode === 'Countdown'
           ? clampFocusMinutes(customMinutes ?? 45)
           : mode === 'Custom'
@@ -2131,8 +2141,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer((prev) => {
       if (prev.completionModalOpen) return prev;
+      if (finishedPomodoro(prev)) return prepareFocusCompletion(prev);
       const now = Date.now();
-      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      const base = prev.running ? reconcileFocusTimer(prev, now, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60) : prev;
       if (base.completionModalOpen || base.phase !== prev.phase) return base;
       if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
@@ -2171,14 +2182,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         now,
       );
     });
-  }, [sessions]);
+  }, [sessions, preferences.pomodoroFocusMin]);
 
   const toggleFocusRunning = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
       if (prev.completionModalOpen) return prev;
       const now = Date.now();
-      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      if (finishedPomodoro(prev)) return prepareFocusCompletion(prev);
+      const base = prev.running ? reconcileFocusTimer(prev, now, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60) : prev;
       if (base.completionModalOpen || base.phase !== prev.phase) return base;
       if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
@@ -2235,7 +2247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         now,
       );
     });
-  }, [sessions]);
+  }, [sessions, preferences.pomodoroFocusMin]);
 
   const takeFocusBreak = useCallback((breakMinutes?: number) => {
     if (studyResetWriting.current || localReplacementWriting.current) {
@@ -2253,8 +2265,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       return;
     }
     setFocusTimer((prev) => endFocusBreakState(prev, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60));
-    pushToast('Returned to paused session — press Resume when ready');
-  }, [preferences.pomodoroFocusMin, pushToast]);
+    pushToast(focusTimer.pausedFocus ? 'Returned to paused session — press Resume when ready' : 'Break skipped');
+  }, [preferences.pomodoroFocusMin, focusTimer.pausedFocus, pushToast]);
 
   const [phoneSwitchHostId] = useState(() =>
     desktop && typeof globalThis.crypto?.randomUUID === 'function' ? crypto.randomUUID() : undefined);
@@ -2484,20 +2496,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const resetFocusTimer = useCallback(() => {
-    setFocusTimer((prev) => ({
-      ...prev,
-      phase: 'focus',
-      pausedFocus: undefined,
-      manualDurationOverride: prev.manualDurationOverride,
-      activeSpans: undefined, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
-      phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
-      running: false,
-      completionModalOpen: false,
-      startedAtMs: undefined, mobileRunId: undefined,
-      secondsLeft: prev.mode === 'Stopwatch' ? 0 : prev.totalSeconds,
-      elapsedSeconds: 0,
-    }));
-  }, []);
+    setFocusTimer((prev) => {
+      const totalSeconds = prev.mode === 'Pomodoro'
+        ? clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60 : prev.totalSeconds;
+      return {
+        ...prev,
+        phase: 'focus',
+        pausedFocus: undefined,
+        activeSpans: undefined, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
+        phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
+        running: false,
+        completionModalOpen: false,
+        startedAtMs: undefined, mobileRunId: undefined,
+        totalSeconds,
+        secondsLeft: prev.mode === 'Stopwatch' ? 0 : totalSeconds,
+        elapsedSeconds: 0,
+      };
+    });
+  }, [preferences.pomodoroFocusMin, setFocusTimer]);
 
   const setFocusContext = useCallback((subjectId: string, taskTitle: string, calendarSessionId?: string, taskId?: string) => {
     setFocusTimer((prev) => ({ ...prev, subjectId, taskTitle, taskId, calendarSessionId: calendarSessionId ?? null }));
@@ -2590,28 +2606,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         return;
       }
       if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || latestPlannerFocusTimer.current !== focusTimer ||
-          !Number.isInteger(rating) || rating < (pairedFocus() ? 0 : 1) || rating > 5) return;
+          !Number.isInteger(rating) || rating < (pairedFocus() || autoLogPomodoro(focusTimer, preferences) ? 0 : 1) || rating > 5) return;
       const elapsed = pendingFocusElapsedSeconds(focusTimer);
       const through = timerOrder.through;
       if (elapsed === undefined || through !== issuedFocusTimerDispatch.current) return;
-      const breaksEnabled = !pairedFocus() && preferences.breaksEnabled !== false;
-      const breakDurationMin = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+      const fullRound = finishedPomodoro(focusTimer);
+      const rounds = (focusTimer.pomodoroCount ?? 0) + (fullRound ? 1 : 0);
+      const breaksEnabled = (fullRound || !pairedFocus()) && preferences.breaksEnabled !== false;
+      const shortBreak = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+      const breakDurationMin = fullRound ? pomodoroBreakMinutes(shortBreak, rounds) : shortBreak;
       const breakSec = breakDurationMin * 60;
+      const focusSec = fullRound ? clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60 : focusTimer.totalSeconds;
       const next: FocusTimerState = {
         ...focusTimer,
         completionModalOpen: false,
         pausedFocus: undefined,
-        manualDurationOverride: false,
+        manualDurationOverride: fullRound,
+        pomodoroCount: rounds,
         cycleCount: focusTimer.cycleCount + 1,
         startedAtMs: undefined, mobileRunId: undefined,
         running: false,
         phase: breaksEnabled ? 'break' : 'focus',
         breakDurationMin,
-        totalSeconds: breaksEnabled ? breakSec : focusTimer.totalSeconds,
-        secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusTimer.totalSeconds,
+        totalSeconds: breaksEnabled ? breakSec : focusSec,
+        secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusSec,
         elapsedSeconds: 0,
       };
-      const endedAt = Date.now();
+      const now = Date.now();
+      const endedAt = fullRound ? focusTimer.activeSpans?.at(-1)?.end ?? now : now;
+      const startBreak = breaksEnabled && !handoff && focusTimer.mode === 'Pomodoro' &&
+        (rating > 0 || preferences.autoStartBreaks === true);
       const zone = preferences.calendarZone || getDeviceTimeZone();
       const entry: FocusHistoryItem = {
         id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
@@ -2662,9 +2686,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           activeSpans: undefined, completedRunIds: once.completedRunIds,
           creditedFocusRuns:[...new Set([...(focusTimer.creditedFocusRuns??[]),entry.id])],
         };
+        // Start the break under a fresh ID only after consuming this study run.
+        // Automatic breaks use the work deadline even if the app woke up late.
+        const timer = startBreak && logged
+          ? reconcileFocusTimer(stampRunningWallClock({ ...nextWithLedger, running: true },
+              rating === 0 ? endedAt : now), now, focusSec)
+          : nextWithLedger;
         return {
           ...current,
-          timer: nextWithLedger,
+          timer,
           focusHistory: once.history,
           xpPoints: once.recorded ? current.xpPoints + 60 : current.xpPoints,
           timerOrder: order,
@@ -2673,16 +2703,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (logged) void saveLatestOrdinaryWorkspace().then(
         () => pushToast('Focus session logged'), () => pushToast('Focus save failed. Retry saving before closing.'));
     },
-    [focusTimer, focusHistory, saveHandoff, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
+    [focusTimer, focusHistory, saveHandoff, timerOrder, preferences, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
 
   // In shared mode Complete is a single command. Reuse the guarded local
   // completion path so duration, history and XP are committed together.
   useEffect(()=>{
-    if(!desktop||!pairedFocus()||!focusTimer.completionModalOpen)return;
+    if (!focusTimer.completionModalOpen || (!(desktop && pairedFocus()) && !autoLogPomodoro(focusTimer, preferences))) return;
     const scheduled=window.setTimeout(()=>submitFocusCompletion(0),0);
     return ()=>window.clearTimeout(scheduled);
-  },[desktop,focusTimer,submitFocusCompletion]);
+  },[desktop,focusTimer,preferences,submitFocusCompletion]);
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
   const openFocusOverlay = useCallback(async (expanded?: boolean) => {
@@ -3924,6 +3954,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     });
   });
 
+  // A single controller approval spans the exact selected rows. Keep this on
+  // the same exclusive lane as study actions, practice, restore and sign-out.
+  const batchSettled = () => !goalLinkWritesPendingNow() &&
+    issuedCalendarWrites.current === latestSettledCalendarWrites.current &&
+    issuedFlashcardUpdates.current === latestFlashcardReview.current.settled &&
+    latestFocusTimerOrder.current.through === issuedFocusTimerDispatch.current &&
+    !inFlightA04CommitRef.current;
+  const batchWriter = practiceWriter?.fence && practiceWriter.isFenced ? practiceWriter : undefined;
+  // Bind the immutable disk snapshot before mount effects can flush an idle
+  // Focus timestamp. Never carry it across a writer or workspace replacement.
+  const batchOpening = useRef(batchWriter && initial ? {
+    writer: batchWriter, workspace, data: initial, revision: batchWriter.getRevision(),
+  } : undefined);
+  if (batchOpening.current && (batchOpening.current.writer !== batchWriter ||
+      batchOpening.current.workspace !== workspace || batchOpening.current.data !== initial ||
+      taskWorkspaceEpochRef.current !== 0)) batchOpening.current = undefined;
+  const previewPipBatch = batchWriter && ((batch: Batch, host: BatchHost) => {
+    host.turn.check();
+    if (batchWriter !== exactWriterRef.current || batchWriter.isFenced?.() || !batchSettled() ||
+        workspaceReplacementRef.current || taskWorkspaceReplacingRef.current || reviewedAttempt.current ||
+        batchWriter.hasPending() || batchWriter.isBusy() || batchWriter.getRevision() !== batch.expectedRevision ||
+        savedSnapshot.current !== latestSnapshotRef.current) throw Error('Wait for workspace changes and review again.');
+    return previewBatch(latestSnapshotRef.current, batch, host);
+  });
+  const inspectPipBatch = batchWriter && ((lookup: Lookup, host: BatchHost) => {
+    const base = latestSnapshotRef.current;
+    const epoch = taskWorkspaceEpochRef.current;
+    const current = () => mountedWorkspaceRef.current && batchWriter === exactWriterRef.current &&
+      liveFixtureWorkspace.current === workspace && taskWorkspaceEpochRef.current === epoch &&
+      !workspaceReplacementRef.current && !taskWorkspaceReplacingRef.current && !reviewedAttempt.current &&
+      batchSettled() && base === latestSnapshotRef.current && base === savedSnapshot.current;
+    return inspectBatch(batchWriter, lookup, host, current, epoch === 0 ? batchOpening.current : undefined);
+  });
+  const commitPipBatch = batchWriter && ((input: Batch, host: BatchHost, token: PracticeApproval['token']) => {
+    const batch = structuredClone(input);
+    const turn = host.turn;
+    return reviewedWrite(batchWriter, {turn,token}, async current => {
+      const valid = () => current() && batchSettled() && turn === host.turn;
+      const result = await commitBatch(batchWriter, batch, host, token, valid);
+      if (result.kind === 'duplicate') return result.receipt;
+      if (result.kind !== 'committed') throw Error(result.message);
+      try {
+        if (!valid()) throw Error('Workspace changed during save.');
+        const saved = result.snapshot;
+        const routes = new Set(result.receipt.batch!.items.map(item => item.route));
+        flushSync(() => {
+          if (routes.has('tasks')) setTasks(saved.tasks);
+          if (routes.has('planner')) setSessions(saved.sessions);
+          if (routes.has('notes')) setNotes(saved.notes);
+          if (routes.has('flashcards')) setFlashcards(saved.flashcards);
+          if (routes.has('settings')) setPreferences(saved.preferences);
+          setPipWriteReceipts(saved.pipWriteReceipts!);
+        });
+        const after = latestSnapshotRef.current;
+        if (after.pipWriteReceipts !== saved.pipWriteReceipts ||
+            (routes.has('tasks') && after.tasks !== saved.tasks) ||
+            (routes.has('planner') && after.sessions !== saved.sessions) ||
+            (routes.has('notes') && after.notes !== saved.notes) ||
+            (routes.has('flashcards') && after.flashcards !== saved.flashcards) ||
+            (routes.has('settings') && after.preferences !== saved.preferences))
+          throw Error('Reload to verify saved changes.');
+        savedSnapshot.current = canonicalJsonSha256(after) === canonicalJsonSha256(saved) ? after : saved;
+        return result.receipt;
+      } catch (error) {
+        batchWriter.fence?.('Reload before editing the saved workspace.');
+        throw error;
+      }
+    });
+  });
+
   const commitImportedWorkspace = (next: WorkspaceSnapshot, revision: number) =>
     queueExclusiveWorkspaceWrite(async () => {
       readRecovery(next.pipRecovery);
@@ -4181,6 +4281,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   type FileReview = { json: string; revision: number; rendererRevision: number; workspace: WorkspacePersistence };
   const portableReviewRef = useRef(new WeakMap<PortableRestorePreview, FileReview>());
+  // Restoring replaces the workspace and remounts the assistant and its children.
+  // Carry only a one-shot result across that boundary, never the prior preview.
+  const [restored, setRestored] = useState<{ epoch: number, source: 'file' | 'checkpoint' }>();
+  useEffect(() => {
+    if (route !== 'settings') setRestored(undefined);
+  }, [route, restored]);
+
   const runLocalRecovery = (preview?: LocalRecoveryPreview, file?: FileReview) => queueExclusiveWorkspaceWrite(async () => {
     // Cancel and stale confirmation must not create a checkpoint, change the current
     // workspace, or authorize a new preview against a different baseline.
@@ -4269,6 +4376,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       workspaceReplacementRef.current = reloadRequired;
       if (replacing) localReplacementWriting.current = reloadRequired;
       if (replacing) taskWorkspaceReplacingRef.current = reloadRequired;
+      // The assistant is keyed by the epoch, which is unavailable during replacement.
+      if (adoptedRestore) setRestored({ epoch: taskWorkspaceEpochRef.current, source: file ? 'file' : 'checkpoint' });
       if (!reloadRequired && !adoptedRestore && mountedWorkspaceRef.current && latestSnapshotRef.current !== baseline) {
         void saveLatestOrdinaryWorkspace().catch(() => {});
       }
@@ -4283,6 +4392,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const localRecovery: LocalRecoveryControls | undefined = localRecoveryPort ? {
+    restored: restored && route === 'settings' && restored.epoch === taskWorkspaceEpochRef.current ? {
+      source: restored.source,
+      acknowledge: () => setRestored(current => current === restored ? undefined : current),
+    } : undefined,
     status: readLocalRecovery,
     capture: () => runLocalRecovery(),
     prepareRestore: prepareLocalRecoveryRestore,
@@ -4545,6 +4658,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         inspectDurableReceipt,
         saveWorkspace,
         readPipPractice, commitPipPractice, previewPipAction, commitPipAction, pipFeedback,
+        previewPipBatch, commitPipBatch, inspectPipBatch,
         commitImportedWorkspace,
         saveStudyRecord: exactWriter && workspaceCaps.historyRecordEditing ? saveStudyRecord : undefined,
         companionWorkspace:snapshot,

@@ -365,7 +365,7 @@ export const DashboardView: React.FC = () => {
             : focusTimer.phase === 'focus' && focusTimer.mode === 'Stopwatch'
               ? formatTimerSeconds(focusTimer.elapsedSeconds)
               : formatFocusCountdown(focusTimer.secondsLeft, focusTimer.elapsedSeconds, focusTimer.totalSeconds,
-                  focusTimer.phase === 'focus');
+                  focusTimer.phase === 'focus' && focusTimer.mode !== 'Pomodoro');
 
         const mode=isBreak
           ? focusTimer.pausedFocus ? 'Break · '+formatTimerSeconds(focusTimer.pausedFocus.secondsLeft)+' paused' : 'Optional break'

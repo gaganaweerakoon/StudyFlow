@@ -2,7 +2,8 @@ import type { NoteItem } from '../../../types/studyflow';
 import type { Request } from '../contracts';
 import { startTurn } from '../controller';
 import { createLibrary, type PageKey } from '../library';
-import { search } from '../search';
+import { excerpt, pageLabel, printedRequest, uncertainty } from './passages';
+import { passageScore, search } from '../search';
 
 export type Material = Pick<NoteItem, 'id' | 'updatedAt' | 'content' | 'pdf' | 'title'>;
 export type Mode = Request['mode'];
@@ -38,11 +39,13 @@ export function selectEvidence(profile: string, materials: readonly Material[], 
     note.pdf?.pages?.forEach((_, i) => add('pdf', i));
     if (note.pdf && !note.pdf.pages?.length) missing.push(note.title + ' · PDF text unavailable');
   }
+  const printed = (key: PageKey) => key.kind === 'pdf'
+    ? pageLabel(selected.get(key.id)?.pdf?.pages?.[key.pageIndex]) : null;
   const library = createLibrary(key => {
     check();
     const note = selected.get(key.id);
     if (note && key.revision === note.updatedAt && key.profile === profile)
-      return { note, profile, revision: note.updatedAt, extractionVersion: 'studyflow-text-v1' };
+      return { note, profile, printedLabel: printed(key), revision: note.updatedAt, extractionVersion: 'studyflow-text-v1' };
   });
   // A synchronous, disposable read of the caller's already filtered materials.
   // Bind this exact revision set. No provider, history, preferences or live data.
@@ -61,9 +64,17 @@ export function selectEvidence(profile: string, materials: readonly Material[], 
     },
     page: () => undefined, reviewed: () => false,
   });
-  const ranked = search(gate, library, keys, topic);
+  const request = printedRequest(topic);
+  const candidates = request ? keys.filter(key => key.origin === 'pin' || printed(key) === request.label) : keys;
+  if (request && !candidates.some(key => printed(key) === request.label))
+    missing.push('Printed page ' + request.label + ' is unavailable. Check the original and choose a PDF page manually.');
+  const ranked = search(gate, library, candidates, request?.query ?? topic, {
+    method: 'lexical', printedLabel: request?.label,
+  });
   const label = (key: PageKey) => selected.get(key.id)!.title +
-    (key.kind === 'pdf' ? ' · page ' + (key.pageIndex + 1) : ' · note');
+    (key.kind === 'pdf' ? ' · page ' + (key.pageIndex + 1) +
+      (printed(key) ? ' · printed ' + printed(key) : ' · printed label unknown') +
+      ' · PDF index ' + key.pageIndex : ' · note');
   for (const key of ranked.missing) missing.push(label(key) + ' · missing or unreliable text');
   const shown = new Set([...ranked.pins, ...ranked.suggestions].map(p => identity(p.key)));
   const others = keys.flatMap(key => {
@@ -82,9 +93,31 @@ export function explain(pages: Page[], mode: Mode, topic: string) {
   const gaps: string[] = [];
   const claims: Claim[] = [];
   if (!pages.length) gaps.push('Choose at least one readable passage.');
-  const quotes = pages.map(page => ({ text: page.text, pages: [page] }));
+  const request = printedRequest(topic);
+  if (request) {
+    pages = pages.filter(page => page.ref.printedLabel === request.label);
+    if (pages.length !== 1) {
+      gaps.push('Pin exactly one passage from printed page ' + request.label + '.');
+      return { claims, gaps };
+    }
+  }
+  const quotes = pages.flatMap(page => {
+    const query = request?.query ?? topic;
+    if (mode !== 'derivation' && passageScore(page.text, query) < 0) {
+      gaps.push('Check the requested symbols and quantities against the selected passage.');
+      return [];
+    }
+    const passage = excerpt(page, query);
+    const hold = uncertainty(passage.text);
+    if (hold) {
+      gaps.push(hold);
+      return [];
+    }
+    return [{ text: passage.text, pages: [passage] }];
+  });
+  if (gaps.length) return { claims: quotes, gaps };
   if (mode !== 'derivation') return { claims: quotes, gaps };
-  if (!/\bforce\b|බලය/iu.test(topic)) {
+  if (!/\b(?:force|balaya)\b|බලය/iu.test(topic)) {
     gaps.push('No checked derivation for this topic. Inspect the selected passages.');
     return { claims: quotes, gaps };
   }
@@ -99,10 +132,12 @@ export function explain(pages: Page[], mode: Mode, topic: string) {
   }
   const mass = quantity(/^(?:cart )?mass (?:is |=[ ]?)([1-9]\d{0,5}) kg\.?$/i, 'mass in kg');
   const acceleration = quantity(/^(?:cart )?acceleration (?:is |=[ ]?)(\d{1,6}) m\/s(?:²|\^2)\.?$/i, 'acceleration in m/s²');
-  const law = pages.find(p => /^(?:Net force equals mass times acceleration|F\s*=\s*m\s*[×*]?\s*a)\.?$/i.test(p.text.trim()));
-  if (!law) gaps.push('Missing force law (F = ma).');
+  const laws = pages.filter(p => /^(?:Net force equals|F\s*=)/i.test(p.text.trim()));
+  const law = laws.length === 1 && /^(?:Net force equals mass times acceleration|F\s*=\s*m\s*[×*]?\s*a)\.?$/i.test(laws[0].text.trim())
+    ? laws[0] : undefined;
+  if (!law) gaps.push(laws.length ? 'Resolve the conflicting or unsupported force law.' : 'Missing force law (F = ma).');
   if (mass && acceleration && law) {
-    if (new Set([mass.page, acceleration.page, law].map(p => p.key.id)).size !== 1) {
+    if (new Set([mass.page, acceleration.page, law].map(p => JSON.stringify([p.key.profile, p.key.id, p.key.revision]))).size !== 1) {
       gaps.push('Choose premises from the same document.');
     } else {
       claims.push({ text: 'F = ' + mass.value + ' kg × ' + acceleration.value + ' m/s² = ' +

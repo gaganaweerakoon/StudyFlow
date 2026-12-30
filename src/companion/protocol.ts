@@ -17,7 +17,7 @@ export type Plan = { id:string; pcRev:number; phoneRev:number; initial?:boolean;
 type Header = { focus?: import('./liveFocus').FocusMessage; v:2; requestId:string; phone:string; seq:number; phoneRev:number; baseline:string|null };
 export type Request = Header & { progress?:import('./progress').ProgressRequest; pc:string|null; session:string|null } & (
   {action:'hello'; capabilities:string[]; receipt?:string; history?:true} |
-  {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]} |
+  {action:'poll'} | {action:'snapshot'; raw:string; deleted:string[]; pending?:string[]} |
   {action:'decide'; planId:string; pcRev:number; choices:Choices} |
   {action:'ready'|'ack'|'cancel'; tx:string});
 export type Result = {progress?:import('./progress').Progress;focus?: import('./liveFocus').FocusMessage} & ({action:'snapshot';assets?:string[];recovery?:true}|{action:'live'|'pending'} | {action:'review'; plan:Plan} |
@@ -45,7 +45,9 @@ export function request(value:unknown):Request {
     switch(m.action){
       case 'poll': break;
       case 'snapshot':
-        if(typeof m.raw!=='string'||!Array.isArray(m.deleted)||!m.deleted.every(k=>typeof k==='string')) throw Error('Invalid snapshot');
+        if(typeof m.raw!=='string'||!Array.isArray(m.deleted)||!m.deleted.every(k=>typeof k==='string')||
+          (m.pending!==undefined&&(!Array.isArray(m.pending)||!m.pending.every(k=>typeof k==='string'))))
+          throw Error('Invalid snapshot');
         break;
       case 'decide':
         if(!id(m.planId)||!revision(m.pcRev)||!m.choices||Array.isArray(m.choices)||typeof m.choices!=='object')throw Error('Invalid decision');

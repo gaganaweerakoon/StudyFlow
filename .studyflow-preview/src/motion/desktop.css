@@ -1,0 +1,98 @@
+/* Keep fixed and sticky descendants in their usual coordinate space.
+   No exit queue, persistent layers or per-row animation. */
+.sf-route, .sf-feedback {
+  transition: opacity var(--sf-motion-fast) var(--sf-ease-out);
+}
+
+.sf-palette, .sf-nav-drawer, .sf-schedule, .sf-summary {
+  position: fixed;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  overscroll-behavior: contain;
+}
+.sf-schedule, .sf-summary, .sf-palette {
+  width: min(36rem, 100vw - 2rem);
+  max-width: none;
+  max-height: 84dvh;
+  margin: 12dvh auto auto;
+  border-radius: 1rem;
+  box-shadow: var(--shadow-floating);
+}
+.sf-summary, .sf-schedule {
+  margin: auto;
+  max-height: 92dvh;
+  overflow-wrap: anywhere;
+}
+.sf-summary { max-width: 24rem; }
+.sf-schedule { max-width: 28rem; }
+.sf-summary::backdrop { background: rgb(0 0 0 / 50%); }
+.sf-nav-drawer {
+  width: min(16rem, 80vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+}
+.sf-schedule::backdrop, .sf-palette::backdrop { background: rgb(0 0 0 / 45%); }
+.sf-nav-drawer::backdrop { background: rgb(0 0 0 / 40%); }
+
+.sf-workspace dialog[open]::backdrop {
+  transition: opacity var(--sf-motion-fast) var(--sf-ease-out);
+}
+.sf-workspace dialog[open], .sf-panel, .sf-workspace [role="menu"],
+[data-slot="popover-content"][data-state="open"] {
+  transition: translate var(--sf-motion-enter) var(--sf-ease-out);
+}
+
+@starting-style {
+  .sf-route { opacity: .86; }
+  .sf-feedback, .sf-workspace dialog[open]::backdrop { opacity: .55; }
+  .sf-workspace dialog[open], .sf-panel, .sf-workspace [role="menu"],
+  [data-slot="popover-content"][data-state="open"] { translate: 0 4px; }
+  .sf-workspace dialog.work-drawer[open] { translate: 8px 0; }
+  .sf-workspace dialog.sf-nav-drawer[open] { translate: -8px 0; }
+}
+
+@container planner (max-width: 855px) {
+  .planner-rail[data-open="true"] {
+    transition: translate var(--sf-motion-enter) var(--sf-ease-out);
+  }
+  @starting-style {
+    .planner-rail[data-open="true"] { translate: 8px 0; }
+  }
+}
+
+/* Press feedback is synchronous. Only the release eases. */
+.sf-workspace :is([data-slot="button"], .study-nav button, [role="switch"],
+  [data-slot="tabs-trigger"], [data-slot="card"][role="button"], .dash-tool, summary, .sf-palette button) {
+  transition: color var(--sf-motion-fast) var(--sf-ease-standard),
+              background-color var(--sf-motion-fast) var(--sf-ease-standard),
+              border-color var(--sf-motion-fast) var(--sf-ease-standard),
+              opacity var(--sf-motion-exit) var(--sf-ease-out);
+}
+.sf-workspace :is(button:enabled, summary):active:not([aria-disabled="true"]) {
+  opacity: .8;
+  transition-duration: 0s;
+}
+.sf-workspace :is([role="switch"] > span, [data-slot="progress-indicator"], .sf-progress) {
+  transition: transform var(--sf-motion-fast) var(--sf-ease-standard);
+}
+
+/* Cancel in-flight transitions too. Body portals are outside .sf-workspace. */
+:root:has(.sf-workspace[data-motion="reduced"]) *,
+:root:has(.sf-workspace[data-motion="reduced"]) *::before,
+:root:has(.sf-workspace[data-motion="reduced"]) *::after,
+:root:has(.sf-workspace[data-motion="reduced"]) dialog::backdrop,
+.sf-workspace[data-motion="reduced"] * {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

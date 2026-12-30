@@ -1,6 +1,7 @@
 import {ExamSubjects,Topics,examFields} from '../views/ExamFields';
 import {GoalTaskPicker} from './GoalTaskPicker';
 import {TaskDate} from './TaskDate';
+import { showModal } from '../../motion/showModal';
 import { WorkDialog } from '../work/Controls';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
@@ -10,7 +11,7 @@ import { X, Star, CheckCircle2, Link2, ListPlus } from 'lucide-react';
 import { localDay } from '../../domain/dateTime';
 import { useApp } from '../../context/AppContext';
 import { pairedFocus } from '../../../../src/companion/pairedFocus';
-import { formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
+import { autoLogPomodoro, finishedPomodoro, formatFocusElapsedSeconds, pendingFocusElapsedSeconds } from '../../utils/focusTimerLogic';
 import { isGoalDeadlineInput } from '../../utils/goalFilters';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
 import type { Priority, GoalItem, GoalMilestone } from '../../types/studyflow';
@@ -39,6 +40,7 @@ export const QuickModals: React.FC = () => {
     preferences,
     submitFocusCompletion,
     dismissFocusCompletion,
+    resetFocusTimer,
     toasts,
   } = useApp();
 
@@ -592,7 +594,7 @@ export const QuickModals: React.FC = () => {
                         type="button"
                         onClick={() => setSubColor(c)}
                         aria-label={`Color ${c}`} aria-pressed={subColor === c}
-                        className="w-6 h-6 rounded-full transition-transform hover:scale-110"
+                        className="w-6 h-6 rounded-full transition-opacity hover:opacity-80"
                         style={{
                           backgroundColor: c,
                           outline: subColor === c ? '2px solid var(--text-primary)' : 'none',
@@ -953,14 +955,16 @@ export const QuickModals: React.FC = () => {
       )}
 
       {/* Focus Session Completion Summary Modal */}
-      {completionSeconds !== undefined && !pairedFocus() && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
+      {completionSeconds !== undefined && !pairedFocus() && !autoLogPomodoro(focusTimer, preferences) && (
+        <dialog
+          ref={showModal}
+          className="sf-summary"
           aria-label="Focus Session Summary"
+          onCancel={event => { event.preventDefault(); dismissFocusCompletion(); }}
+          onClick={event => {
+            if (event.target === event.currentTarget) dismissFocusCompletion();
+          }}
         >
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={dismissFocusCompletion} />
           <div
             className="relative w-full max-w-sm rounded-2xl p-6 text-center space-y-4"
             style={{
@@ -1013,7 +1017,7 @@ export const QuickModals: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={dismissFocusCompletion}
+                onClick={finishedPomodoro(focusTimer) ? resetFocusTimer : dismissFocusCompletion}
                 className="flex-1 py-2 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
                 style={{ border: '1px solid var(--border-subtle)' }}
               >
@@ -1029,7 +1033,7 @@ export const QuickModals: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Subtle Non-Intrusive Toast Stack */}
@@ -1041,7 +1045,7 @@ export const QuickModals: React.FC = () => {
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="px-3 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-2 tabular-nums max-w-full"
+              className="sf-feedback px-3 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-2 tabular-nums max-w-full"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 border: '1px solid var(--border-subtle)',
@@ -1071,22 +1075,18 @@ function CreateWindow({kind,children,closeModal}:{kind:string,children:React.Rea
     <div>{children}</div>
   </WorkDialog>
   return (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px]" onClick={closeModal} />
-          <div
-            className="relative w-full max-w-md rounded-2xl overflow-hidden"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              boxShadow: 'var(--shadow-floating)',
-            }}
-          >
-            {children}
-          </div>
-        </div>
-  )
+    <dialog
+      ref={showModal}
+      className="sf-schedule"
+      aria-label="Schedule Study Session"
+      onCancel={event => { event.preventDefault(); closeModal(); }}
+      onClick={event => {
+        if (event.target === event.currentTarget) closeModal();
+      }}
+    >
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+        {children}
+      </div>
+    </dialog>
+  );
 }

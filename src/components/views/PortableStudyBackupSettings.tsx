@@ -46,12 +46,16 @@ function ExactFileItems({ items }: { items: PortableReviewedItems }) {
   );
 }
 
-export function PortableStudyBackupSettings({ controls, onRestored }: {
+export function PortableStudyBackupSettings({ controls, onRestored, restored }: {
+  restored?: boolean;
   controls: PortableBackupControls;
   onRestored: (view: LocalRecoveryView) => void;
 }) {
   const [preview, setPreview] = useState<PortableRestorePreview>();
   const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (restored) setMessage('Study backup restored. The previous study records are in Same-browser recovery.');
+  }, [restored]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);

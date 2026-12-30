@@ -13,8 +13,13 @@ mod credentials;
 mod ocr;
 mod focus_window;
 #[cfg(feature = "offline")]
+mod pip_window;
+#[cfg(all(windows, feature = "offline"))]
+mod pip_snip;
+#[cfg(feature = "offline")]
 mod reminders;
 mod updater;
+mod android_catalog;
 
 use serde_json::Value;
 use std::path::PathBuf;
@@ -255,6 +260,8 @@ fn main() {
         .setup(|app| {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
+            #[cfg(all(windows, feature = "offline"))]
+            pip_window::register(app.handle().clone());
             app.manage(WorkspaceDatabase(directory.join("studyflow.sqlite")));
             Ok(())
         })
@@ -271,6 +278,13 @@ fn main() {
                 }
             }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                #[cfg(feature = "offline")]
+                {
+                    pip_window::cancel_selection();
+                    if let Some(pip) = window.app_handle().get_webview_window("pip") {
+                        let _ = pip.destroy();
+                    }
+                }
                 if let Some(overlay) = window.app_handle().get_webview_window("focus-timer") {
                     let _ = overlay.destroy();
                 }
@@ -278,8 +292,18 @@ fn main() {
         });
 
     #[cfg(feature = "offline")]
+    let builder = pip_window::GuardedIpc(builder);
+
+    #[cfg(feature = "offline")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         lan::local_companion,
+        pip_window::pip_capture_supported,
+        pip_window::cancel_pip_capture,
+        pip_window::pip_shortcut_available,
+        pip_window::open_pip_window,
+        pip_window::pip_action,
+        pip_window::pip_view,
+        pip_window::capture_for_pip,
         offline_commands::offline_copy,
         offline_commands::backup_info,
         reminders::reminder_startup,
@@ -304,6 +328,7 @@ fn main() {
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
         updater::check_for_app_update,
+        android_catalog::latest_standard_android,
         updater::download_app_update,
         updater::prepare_for_update_install,
         updater::install_and_relaunch_update,
@@ -333,6 +358,7 @@ fn main() {
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
         updater::check_for_app_update,
+        android_catalog::latest_standard_android,
         updater::download_app_update,
         updater::prepare_for_update_install,
         updater::install_and_relaunch_update,

@@ -105,6 +105,8 @@ export interface FocusTimerState {
   subjectId: string;
   taskTitle: string;
   cycleCount: number;
+  /** Full Pomodoros only. Partial sessions and other timer modes don't advance the round. */
+  pomodoroCount?: number;
   miniVisible: boolean;
   completionModalOpen: boolean;
   lastCompletedMinutes: number;
@@ -244,6 +246,7 @@ export interface UserPreferences {
   };
   pipMemoryEnabled?: boolean;
   pipMemory?: StudyPreferences;
+  pipScopedMemory?: import('../assistant/intelligence/memory/scoped').ScopedMemory;
   goalsPrefs?: GoalViewPreferences;
   autoCheckUpdates?: boolean;
   lastSeenReleaseVersion?: string;
@@ -252,6 +255,20 @@ export interface UserPreferences {
 }
 
 export interface PipWriteReceipt {
+  batch?: {
+    version: 1;
+    payload: string;
+    revision: number;
+    scope?: string;
+    items: {
+      row: string;
+      route: 'planner' | 'tasks' | 'flashcards' | 'notes' | 'settings';
+      itemId: string;
+      afterHash: string;
+      zone?: string;
+      topic?: string;
+    }[];
+  };
   summary: string;
   link?: { route: NavRoute; label: string; itemId?: string };
   noteHash?: string;

@@ -31,6 +31,7 @@ export async function populate(onboard = true) {
     await click('Continue without pairing');
     await click('Skip for now');
   }
+  await click('Tasks');
   await click('Add task');
   await input('input', 'Recovery task');
   await saved(() => click('Save task'));
