@@ -5,6 +5,7 @@ import { Card } from '../ui/card';
 import { Progress } from '../ui/progress';
 import { Dialog } from 'radix-ui';
 import { FocusOptions, MinuteInput, TimerDialog } from '../focus/FocusOptions';
+import { PomodoroControls } from '../../../../src/components/focus/PomodoroControls';
 import '../focus/timerPage.css';
 import {StudyRecordEditor} from '../focus/StudyRecordEditor';
 import { useCalendarZone } from '../../study/calendarZone';
@@ -31,6 +32,8 @@ import { plannedBlocksForDay, plannedProgress, plannedStudyHours } from '../../u
 import { formatHourLabel, formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
 import {
   clampBreakMinutes,
+  pomodoroBreakMinutes,
+  finishedPomodoro,
   clampFocusHoursMinutes,
   currentStudySessionRemaining,
   formatHoursMinutesCompact,
@@ -178,7 +181,7 @@ export const FocusTimerView: React.FC = () => {
     focusTimer.mode === 'Stopwatch'
       ? formatTimerSeconds(focusTimer.elapsedSeconds)
       : formatFocusCountdown(effectiveSecondsLeft, focusTimer.elapsedSeconds, effectiveTotalSeconds,
-          !showingCurrentSessionOneClick && focusTimer.phase === 'focus');
+          !showingCurrentSessionOneClick && focusTimer.phase === 'focus' && focusTimer.mode !== 'Pomodoro');
 
   const scheduled = showingCurrentSessionOneClick ? activeSessionInfo?.session :
     !isIdle && focusTimer.calendarSessionId ? sessions.find(s=>s.id===focusTimer.calendarSessionId) : undefined;
@@ -193,9 +196,23 @@ export const FocusTimerView: React.FC = () => {
   const arcHeadX = 150 + Math.cos(arcHeadAngle) * dialRadius;
   const arcHeadY = 150 + Math.sin(arcHeadAngle) * dialRadius;
 
-  const canTakeMidBreak =
+  const readyToReview = finishedPomodoro(focusTimer);
+  const canTakeMidBreak = !readyToReview &&
     focusTimer.phase === 'focus' && (focusTimer.running || focusTimer.elapsedSeconds > 0);
   const isBreakPhase = focusTimer.phase === 'break';
+  const completedRounds = focusTimer.pomodoroCount ?? 0;
+  const round = completedRounds % 4 + 1;
+  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+  const pomodoroControls = <PomodoroControls
+    study={preferences.pomodoroFocusMin || 25} rest={rest}
+    round={round} longBreak={pomodoroBreakMinutes(rest, 4)}
+    enabled={preferences.breaksEnabled !== false} automatic={!!preferences.autoStartBreaks}
+    change={(study, pause) => {
+      updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause});
+      setFocusMode('Pomodoro', study);
+    }}
+    setAutomatic={autoStartBreaks => updatePreferences({autoStartBreaks, breaksEnabled: true})}
+  />;
   const hasPausedSession = Boolean(focusTimer.pausedFocus);
   const activeStrokeColor = isBreakPhase ? '#10B981' : activeSubject?.color ?? 'var(--accent)';
 
@@ -277,7 +294,7 @@ export const FocusTimerView: React.FC = () => {
 
   const confirmStartBreak = (minutes: number) => {
     const clean = clampBreakMinutes(minutes);
-    updatePreferences({ pomodoroBreakMin: clean });
+    if (focusTimer.mode !== 'Pomodoro') updatePreferences({ pomodoroBreakMin: clean });
     setBreakPopupOpen(false);
     takeFocusBreak(clean);
   };
@@ -338,10 +355,12 @@ export const FocusTimerView: React.FC = () => {
     }
   }
 
-  const primaryButtonLabel = isBreakPhase
+  const primaryButtonLabel = readyToReview ? 'Review session' : isBreakPhase
     ? focusTimer.running ? 'Pause break' : hasStarted || focusTimer.secondsLeft < focusTimer.totalSeconds ? 'Resume break' : 'Start break'
     : focusTimer.running ? 'Pause' : focusTimer.elapsedSeconds > 0 || hasStarted ? 'Resume' : 'Start focus';
-  const liveLabel = isBreakPhase ? hasPausedSession ? 'Mid-session break' : 'Break'
+  const longBreak = isBreakPhase && !hasPausedSession && focusTimer.mode === 'Pomodoro' &&
+    completedRounds > 0 && completedRounds % 4 === 0 && focusTimer.breakDurationMin === pomodoroBreakMinutes(rest,4);
+  const liveLabel = readyToReview ? 'Round complete' : isBreakPhase ? hasPausedSession ? 'Mid-session break' : longBreak ? 'Long break' : 'Break'
     : stopwatch ? 'Stopwatch' : displayTime.startsWith('+') ? 'Overtime' : !isIdle && !focusTimer.running ? 'Paused'
     : isIdle ? 'Time remaining' : 'Focusing';
   const plannedEnd = (hour:number)=>formatHourLabel(hour%24);
@@ -353,6 +372,9 @@ export const FocusTimerView: React.FC = () => {
           {MODES.filter(mode=>mode!=='Scheduled'||activeSessionInfo).map(mode=>
             <TabsTrigger key={mode} value={mode}>{mode}</TabsTrigger>)}
         </TabsList>
+        {visibleIdleMode==='Pomodoro' && <TabsContent value="Pomodoro" className="ft-custom">
+          {pomodoroControls}
+        </TabsContent>}
         {visibleIdleMode==='Custom' && <TabsContent value="Custom" className="ft-custom">
           <div className="ft-presets">{CUSTOM_PRESETS.map(p=>
             <Button key={p.label} variant="outline" size="sm" aria-pressed={customHours===p.hours && customMinutes===p.minutes}
@@ -366,8 +388,10 @@ export const FocusTimerView: React.FC = () => {
         </TabsContent>}
       </Tabs> : <div className="ft-phase" role="status">
         {isBreakPhase ? <><Coffee size={16}/>{focusTimer.pausedFocus ?
-          'Focus paused with '+formatTimerSeconds(focusTimer.pausedFocus.secondsLeft)+' left' : 'Study break'}</>
+          'Focus paused with '+formatTimerSeconds(focusTimer.pausedFocus.secondsLeft)+' left' :
+            focusTimer.mode==='Pomodoro' ? 'Next up · Round '+round+' of 4' : 'Study break'}</>
           : <><Timer size={16}/>{scheduled?'Scheduled':stopwatch?'Stopwatch':visibleIdleMode}
+            {focusTimer.mode==='Pomodoro' && <span>· Round {round} of 4</span>}
             <span>·</span><span className="font-mono-num">{formatTimerSeconds(focusTimer.elapsedSeconds)} elapsed</span></>}
       </div>}
 
@@ -385,7 +409,7 @@ export const FocusTimerView: React.FC = () => {
           <div className="ft-digits">
             <span>{isBreakPhase?<Coffee size={15}/>:<Timer size={15}/>}{liveLabel}</span>
             <strong role="timer" data-testid="focus-timer-readout" data-long={displayTime.length>5}>{displayTime}</strong>
-            <span>{stopwatch?'Elapsed time':estimatedEndTimeLabel ?
+            <span>{readyToReview?'Ready to save':stopwatch?'Elapsed time':estimatedEndTimeLabel ?
               <>{!isIdle&&!focusTimer.running?'If resumed, ends':'Ends at'} <b>{estimatedEndTimeLabel}</b></>: 'Time over target'}</span>
           </div>
         </div>
@@ -404,7 +428,7 @@ export const FocusTimerView: React.FC = () => {
         {canTakeMidBreak && <Button variant="outline" size="lg" onClick={openBreakPopup}><Coffee/>Take a break</Button>}
         {isBreakPhase && <Button variant="outline" size="lg" onClick={endFocusBreak}>
           {hasPausedSession?'Return to session':'Skip break'}</Button>}
-        {!showingCurrentSessionOneClick && <Button variant="outline" size="lg" disabled={isIdle || (isBreakPhase&&!hasPausedSession)}
+        {!readyToReview && !showingCurrentSessionOneClick && <Button variant="outline" size="lg" disabled={isIdle || (isBreakPhase&&!hasPausedSession)}
           onClick={triggerCompleteFocusSession} title="Finish this session"><CheckCircle2/>Complete</Button>}
       </div>
       <div className="ft-shortcut"><kbd>Space</kbd> to start or pause</div>

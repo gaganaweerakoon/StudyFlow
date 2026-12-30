@@ -16,6 +16,19 @@ export const DEFAULT_BREAK_MINUTES = 5;
 export const MIN_BREAK_MINUTES = 1;
 export const MAX_BREAK_MINUTES = 60;
 
+export function finishedPomodoro(timer: FocusTimerState): boolean {
+  return timer.mode === 'Pomodoro' && timer.phase === 'focus' && !timer.mobileRunId &&
+    timer.secondsLeft === 0 && timer.totalSeconds > 0 && timer.elapsedSeconds === timer.totalSeconds;
+}
+
+export function pomodoroBreakMinutes(short: number, round: number): number {
+  return clampBreakMinutes(round % 4 === 0 ? short * 3 : short);
+}
+
+export function autoLogPomodoro(timer: FocusTimerState, prefs: { breaksEnabled?: boolean; autoStartBreaks: boolean }) {
+  return finishedPomodoro(timer) && timer.completionModalOpen && prefs.breaksEnabled !== false && prefs.autoStartBreaks === true;
+}
+
 export interface ClampedDuration {
   hours: number;
   minutes: number;
@@ -274,7 +287,7 @@ export function getMobileBlockFocusSeconds(
  * - During a break: decrements break countdown without touching focus `elapsedSeconds`.
  *   When a mid-session break ends (`00:00`), restores `pausedFocus` in PAUSED (`running: false`)
  *   state so focus NEVER auto-starts without explicit user action.
- * - During focus: timed sessions continue into overtime until explicitly finished.
+ * - Pomodoros stop at the work boundary. Other countdowns allow overtime.
  *   Stopwatch keeps its existing 10-hour limit.
  */
 export function advanceFocusTimerState(
@@ -312,6 +325,12 @@ export function advanceFocusTimerState(
     return { ...timer, elapsedSeconds: nextElapsed };
   }
 
+  if (timer.mode === 'Pomodoro' && !timer.mobileRunId && seconds >= timer.secondsLeft) {
+    // A late tick may span the entire break. Never credit this delay as study.
+    return prepareFocusCompletion({
+      ...timer, secondsLeft: 0, elapsedSeconds: timer.elapsedSeconds + timer.secondsLeft,
+    });
+  }
   return {
     ...timer,
     secondsLeft: Math.max(0, timer.secondsLeft - seconds),
@@ -445,6 +464,7 @@ export function takeFocusBreakState(
   if (timer.phase !== 'focus') return timer;
   // Legacy snapshots contain a run start, but no baseline for the current active segment.
   const reconciled = timer.running && timer.phaseStartedAtMs != null ? reconcileFocusTimer(timer, nowMs) : timer;
+  if (reconciled.completionModalOpen) return reconciled;
   const hasActiveSession = reconciled.running || reconciled.elapsedSeconds > 0;
   if (!hasActiveSession) return timer;
   const clampedBreakMin = clampBreakMinutes(breakMinutes);

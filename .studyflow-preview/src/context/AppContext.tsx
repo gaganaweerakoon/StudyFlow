@@ -170,6 +170,9 @@ import { validateMicroReviewBatch, type ReviewedMicroReview } from '../utils/srs
 import { plannedBlocksForDay } from '../utils/workspaceMetrics';
 import {
   advanceFocusTimerState,
+  autoLogPomodoro,
+  finishedPomodoro,
+  pomodoroBreakMinutes,
   clampBreakMinutes,
   clampFocusHoursMinutes,
   clampFocusMinutes,
@@ -1880,7 +1883,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     };
   }, [focusTimer.running, focusTimer.startedAtMs, reconcileNow]);
 
-  const actionPhase = focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
+  // An automatic break passes through completion for one render. Chime once.
+  const actionPhase = autoLogPomodoro(focusTimer, preferences) ? 'break-running'
+    : focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
   const lastActionPhase = useRef(actionPhase);
   useEffect(() => {
     if (lastActionPhase.current !== actionPhase) {
@@ -1889,7 +1894,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   }, [actionPhase, preferences.soundAlerts]);
 
-  const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.phase === 'focus' &&
+  const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.mode !== 'Pomodoro' && focusTimer.phase === 'focus' &&
     focusTimer.secondsLeft === 0 && focusTimer.elapsedSeconds >= focusTimer.totalSeconds;
   const overtimeNotified = useRef<number | undefined>(overtimeReached ? focusTimer.startedAtMs : undefined);
   useEffect(() => {
@@ -2034,7 +2039,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   const setFocusMode = useCallback((mode: FocusTimerState['mode'], customMinutes?: number) => {
     const mins =
       mode === 'Pomodoro'
-        ? clampFocusMinutes(preferences.pomodoroFocusMin || 25)
+        ? clampFocusMinutes(customMinutes ?? preferences.pomodoroFocusMin ?? 25)
         : mode === 'Countdown'
           ? clampFocusMinutes(customMinutes ?? 45)
           : mode === 'Custom'
@@ -2136,8 +2141,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer((prev) => {
       if (prev.completionModalOpen) return prev;
+      if (finishedPomodoro(prev)) return prepareFocusCompletion(prev);
       const now = Date.now();
-      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      const base = prev.running ? reconcileFocusTimer(prev, now, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60) : prev;
       if (base.completionModalOpen || base.phase !== prev.phase) return base;
       if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
@@ -2176,14 +2182,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         now,
       );
     });
-  }, [sessions]);
+  }, [sessions, preferences.pomodoroFocusMin]);
 
   const toggleFocusRunning = useCallback(() => {
     const active = currentStudySessionRemaining(sessions);
     setFocusTimer(prev => {
       if (prev.completionModalOpen) return prev;
       const now = Date.now();
-      const base = prev.running ? reconcileFocusTimer(prev, now) : prev;
+      if (finishedPomodoro(prev)) return prepareFocusCompletion(prev);
+      const base = prev.running ? reconcileFocusTimer(prev, now, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60) : prev;
       if (base.completionModalOpen || base.phase !== prev.phase) return base;
       if (base.phase === 'break' || base.startedAtMs != null) {
         return stampRunningWallClock({ ...base, running: !base.running }, now);
@@ -2240,7 +2247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         now,
       );
     });
-  }, [sessions]);
+  }, [sessions, preferences.pomodoroFocusMin]);
 
   const takeFocusBreak = useCallback((breakMinutes?: number) => {
     if (studyResetWriting.current || localReplacementWriting.current) {
@@ -2258,8 +2265,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       return;
     }
     setFocusTimer((prev) => endFocusBreakState(prev, clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60));
-    pushToast('Returned to paused session — press Resume when ready');
-  }, [preferences.pomodoroFocusMin, pushToast]);
+    pushToast(focusTimer.pausedFocus ? 'Returned to paused session — press Resume when ready' : 'Break skipped');
+  }, [preferences.pomodoroFocusMin, focusTimer.pausedFocus, pushToast]);
 
   const [phoneSwitchHostId] = useState(() =>
     desktop && typeof globalThis.crypto?.randomUUID === 'function' ? crypto.randomUUID() : undefined);
@@ -2489,20 +2496,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   };
 
   const resetFocusTimer = useCallback(() => {
-    setFocusTimer((prev) => ({
-      ...prev,
-      phase: 'focus',
-      pausedFocus: undefined,
-      manualDurationOverride: prev.manualDurationOverride,
-      activeSpans: undefined, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
-      phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
-      running: false,
-      completionModalOpen: false,
-      startedAtMs: undefined, mobileRunId: undefined,
-      secondsLeft: prev.mode === 'Stopwatch' ? 0 : prev.totalSeconds,
-      elapsedSeconds: 0,
-    }));
-  }, []);
+    setFocusTimer((prev) => {
+      const totalSeconds = prev.mode === 'Pomodoro'
+        ? clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60 : prev.totalSeconds;
+      return {
+        ...prev,
+        phase: 'focus',
+        pausedFocus: undefined,
+        activeSpans: undefined, runId: undefined, phaseStartedAtMs: undefined, phaseBaseSecondsLeft: undefined,
+        phaseBaseElapsedSeconds: undefined, lastReconciledAtMs: undefined,
+        running: false,
+        completionModalOpen: false,
+        startedAtMs: undefined, mobileRunId: undefined,
+        totalSeconds,
+        secondsLeft: prev.mode === 'Stopwatch' ? 0 : totalSeconds,
+        elapsedSeconds: 0,
+      };
+    });
+  }, [preferences.pomodoroFocusMin, setFocusTimer]);
 
   const setFocusContext = useCallback((subjectId: string, taskTitle: string, calendarSessionId?: string, taskId?: string) => {
     setFocusTimer((prev) => ({ ...prev, subjectId, taskTitle, taskId, calendarSessionId: calendarSessionId ?? null }));
@@ -2595,28 +2606,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         return;
       }
       if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || latestPlannerFocusTimer.current !== focusTimer ||
-          !Number.isInteger(rating) || rating < (pairedFocus() ? 0 : 1) || rating > 5) return;
+          !Number.isInteger(rating) || rating < (pairedFocus() || autoLogPomodoro(focusTimer, preferences) ? 0 : 1) || rating > 5) return;
       const elapsed = pendingFocusElapsedSeconds(focusTimer);
       const through = timerOrder.through;
       if (elapsed === undefined || through !== issuedFocusTimerDispatch.current) return;
-      const breaksEnabled = !pairedFocus() && preferences.breaksEnabled !== false;
-      const breakDurationMin = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+      const fullRound = finishedPomodoro(focusTimer);
+      const rounds = (focusTimer.pomodoroCount ?? 0) + (fullRound ? 1 : 0);
+      const breaksEnabled = (fullRound || !pairedFocus()) && preferences.breaksEnabled !== false;
+      const shortBreak = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+      const breakDurationMin = fullRound ? pomodoroBreakMinutes(shortBreak, rounds) : shortBreak;
       const breakSec = breakDurationMin * 60;
+      const focusSec = fullRound ? clampFocusMinutes(preferences.pomodoroFocusMin || 25) * 60 : focusTimer.totalSeconds;
       const next: FocusTimerState = {
         ...focusTimer,
         completionModalOpen: false,
         pausedFocus: undefined,
-        manualDurationOverride: false,
+        manualDurationOverride: fullRound,
+        pomodoroCount: rounds,
         cycleCount: focusTimer.cycleCount + 1,
         startedAtMs: undefined, mobileRunId: undefined,
         running: false,
         phase: breaksEnabled ? 'break' : 'focus',
         breakDurationMin,
-        totalSeconds: breaksEnabled ? breakSec : focusTimer.totalSeconds,
-        secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusTimer.totalSeconds,
+        totalSeconds: breaksEnabled ? breakSec : focusSec,
+        secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusSec,
         elapsedSeconds: 0,
       };
-      const endedAt = Date.now();
+      const now = Date.now();
+      const endedAt = fullRound ? focusTimer.activeSpans?.at(-1)?.end ?? now : now;
+      const startBreak = breaksEnabled && !handoff && focusTimer.mode === 'Pomodoro' &&
+        (rating > 0 || preferences.autoStartBreaks === true);
       const zone = preferences.calendarZone || getDeviceTimeZone();
       const entry: FocusHistoryItem = {
         id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
@@ -2667,9 +2686,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           activeSpans: undefined, completedRunIds: once.completedRunIds,
           creditedFocusRuns:[...new Set([...(focusTimer.creditedFocusRuns??[]),entry.id])],
         };
+        // Start the break under a fresh ID only after consuming this study run.
+        // Automatic breaks use the work deadline even if the app woke up late.
+        const timer = startBreak && logged
+          ? reconcileFocusTimer(stampRunningWallClock({ ...nextWithLedger, running: true },
+              rating === 0 ? endedAt : now), now, focusSec)
+          : nextWithLedger;
         return {
           ...current,
-          timer: nextWithLedger,
+          timer,
           focusHistory: once.history,
           xpPoints: once.recorded ? current.xpPoints + 60 : current.xpPoints,
           timerOrder: order,
@@ -2678,16 +2703,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if (logged) void saveLatestOrdinaryWorkspace().then(
         () => pushToast('Focus session logged'), () => pushToast('Focus save failed. Retry saving before closing.'));
     },
-    [focusTimer, focusHistory, saveHandoff, timerOrder, preferences.breaksEnabled, preferences.pomodoroBreakMin, preferences.calendarZone, pushToast, tasks, saveLatestOrdinaryWorkspace]
+    [focusTimer, focusHistory, saveHandoff, timerOrder, preferences, pushToast, tasks, saveLatestOrdinaryWorkspace]
   );
 
   // In shared mode Complete is a single command. Reuse the guarded local
   // completion path so duration, history and XP are committed together.
   useEffect(()=>{
-    if(!desktop||!pairedFocus()||!focusTimer.completionModalOpen)return;
+    if (!focusTimer.completionModalOpen || (!(desktop && pairedFocus()) && !autoLogPomodoro(focusTimer, preferences))) return;
     const scheduled=window.setTimeout(()=>submitFocusCompletion(0),0);
     return ()=>window.clearTimeout(scheduled);
-  },[desktop,focusTimer,submitFocusCompletion]);
+  },[desktop,focusTimer,preferences,submitFocusCompletion]);
 
   const [focusOverlayOpen, setFocusOverlayOpen] = useState(false);
   const openFocusOverlay = useCallback(async (expanded?: boolean) => {

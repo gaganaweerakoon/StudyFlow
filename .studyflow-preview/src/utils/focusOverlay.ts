@@ -22,7 +22,7 @@ export function overlayDisplay(clock: OverlayClock, now: number) {
   const base = anchored ? clock.phaseBaseElapsedSeconds ?? clock.elapsedSeconds : clock.elapsedSeconds;
   const elapsed = Math.min(stopwatch ? MAX_FOCUS_SECONDS : Infinity, base + (rest ? 0 : delta));
   const left = Math.max(0, (anchored ? clock.phaseBaseSecondsLeft ?? clock.secondsLeft : clock.secondsLeft) - delta);
-  const overtime = !rest && !stopwatch && left === 0 && elapsed >= clock.totalSeconds;
+  const overtime = !rest && !stopwatch && clock.mode !== 'Pomodoro' && left === 0 && elapsed >= clock.totalSeconds;
   const value = overtime ? '+' + formatTimerSeconds(elapsed - clock.totalSeconds)
     : formatTimerSeconds(stopwatch ? elapsed : left);
   const label = clock.completionModalOpen ? 'Completed'

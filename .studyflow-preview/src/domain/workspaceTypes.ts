@@ -105,6 +105,8 @@ export interface FocusTimerState {
   subjectId: string;
   taskTitle: string;
   cycleCount: number;
+  /** Full Pomodoros only. Partial sessions and other timer modes don't advance the round. */
+  pomodoroCount?: number;
   miniVisible: boolean;
   completionModalOpen: boolean;
   lastCompletedMinutes: number;
