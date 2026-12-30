@@ -53,7 +53,19 @@ $env:STUDYFLOW_QA_INITIAL_PHONE_PID=''
 $nativePassed=$false
 try {
   adb shell input keyevent 82
-  adb install phone/StudyFlow-Mobile-debug.apk
+  # Boot completion can precede package service readiness in the Windows VM.
+  $packageReady = $false
+  for ($attempt = 0; $attempt -lt 15; $attempt++) {
+    if ($emu.HasExited) { throw 'Emulator exited before package installation' }
+    $service = adb shell pm path android 2>$null
+    if ($LASTEXITCODE -eq 0 -and ($service -match '^package:')) {
+      $packageReady = $true
+      break
+    }
+    Start-Sleep -Seconds 2
+  }
+  if (-not $packageReady) { throw 'Android package service unavailable' }
+  adb install --no-streaming phone/StudyFlow-Mobile-debug.apk
   if ($LASTEXITCODE -ne 0) { throw 'Phone install failed' }
   adb shell am start -W -n io.github.gaganaweerakoon.studyflow.mobilepreview4/io.github.gaganaweerakoon.studyflow.MainActivity
   if ($LASTEXITCODE -ne 0) { throw 'Android activity did not launch' }
