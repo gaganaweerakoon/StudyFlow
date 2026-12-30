@@ -12,6 +12,10 @@
 @import "@fontsource-variable/source-code-pro/index.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-destructive: #bc2445;
+}
+
 :root {
   color-scheme: light;
   --font-display: 'Plus Jakarta Sans Variable', -apple-system, BlinkMacSystemFont, sans-serif;
