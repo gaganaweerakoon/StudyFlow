@@ -485,6 +485,9 @@ fn serve(
     config: Arc<ServerConfig>,
     state: &Mutex<Server>,
 ) -> std::io::Result<()> {
+    // Each reply sends a short length prefix followed by its payload. Avoid
+    // holding the payload until the peer acknowledges the prefix.
+    socket.set_nodelay(true)?;
     socket.set_read_timeout(Some(Duration::from_secs(3)))?;
     socket.set_write_timeout(Some(Duration::from_secs(3)))?;
     let mut stream = StreamOwned::new(

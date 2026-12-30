@@ -178,6 +178,8 @@ internal object LocalCompanion {
                     work?.attach(transport)
                     try {
                         transport.connect(InetSocketAddress(host, port), remaining(tcpTimeoutMs))
+                        // Send the request body without waiting for a delayed ACK of its length.
+                        transport.tcpNoDelay = true
                         transport.soTimeout = remaining(TLS_HANDSHAKE_TIMEOUT_MS)
                         (context.socketFactory.createSocket(transport, host, port, true) as SSLSocket).use { socket ->
                             stage = "TLS"
