@@ -165,6 +165,21 @@ def exercise(executable, conflict):
 
         if open_pip(app, main) != pip:
             raise RuntimeError("Second activation replaced Pip")
+        for state in (win32con.SW_MINIMIZE, win32con.SW_HIDE):
+            windll.user32.ShowWindowAsync(main, state)
+            wait(app, "hide main", lambda: win32gui.IsIconic(main)
+                 or not win32gui.IsWindowVisible(main))
+            with subprocess.Popen([str(executable)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL) as second:
+                try:
+                    second.wait(timeout=12)
+                finally:
+                    if second.poll() is None:
+                        second.terminate()
+            wait(app, "reactivate original main", lambda: focused(main))
+            if windows(app) != [pip]:
+                raise RuntimeError("Relaunch replaced Pip")
+        print("PASS repeated launch restores minimized and hidden main without replacing Pip")
         windll.user32.ShowWindowAsync(pip, win32con.SW_MINIMIZE)
         wait(app, "minimize", lambda: win32gui.IsIconic(pip))
         if open_pip(app, main) != pip:

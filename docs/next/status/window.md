@@ -63,3 +63,7 @@ python tests/next/window/native.py
 ```
 
 The script scopes window handles to its own child, exercises repeated activation, minimize, restore, close and reopen, then cancels Alt+P with Escape. A second launch reserves Alt+P first and cancels the visible Capture fallback. It never selects a rectangle, reads pixels, submits a question or dumps UI text. Python syntax and the non-Windows guard were checked on Linux. Actual execution, tray interaction and physical mixed-DPI verification remain with Windows QA.
+
+## Post-2.3.0 desktop work on work/pip-interface
+
+Base c2418e4. The single-instance plugin runs before workspace setup in both desktop editions. The existing main-window restore handler handles subsequent launches. Child windows stay in the first process. The Windows Actions fixture now launches again with the original main minimized and hidden, checks focus and retains the same Pip handle. Locked Cargo metadata, Python compilation and ownership unit tests passed on Linux. Running the new fixture still needs a disposable interactive Windows desktop. Revert the launch commit to roll back registration and the fixture together.
