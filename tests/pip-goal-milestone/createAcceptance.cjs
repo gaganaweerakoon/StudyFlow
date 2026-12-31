@@ -120,7 +120,7 @@ async function main() {
     if (process.env.CHECK_TEMPORARY_PREVIEW === '1') {
       const p = await launch(true);
       await button(p,'Fixture Pip').click();
-      await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+      await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
       await submit(p,temporaryPrompt);
       const approval = last(p).getByRole('region',{name:'Review and approve proposed changes'});
       await approval.waitFor();
@@ -147,7 +147,7 @@ async function main() {
     }
     let p = await launch();
     await button(p, 'Fixture Pip').click();
-    await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     const seed = await waitDisk(p, row => goal(row)?.current === 100, 'initial workspace');
     const card = () => last(p).getByRole('region', {name:'Review and approve proposed changes', exact:true});
     const uncheckSecond = async () => card().getByRole('checkbox',{name:new RegExp(stepTwo)}).uncheck();

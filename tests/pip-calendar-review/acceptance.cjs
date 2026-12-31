@@ -42,7 +42,7 @@ const prompt=bulk?'Delete the two calendar events on 2028-02-29.':'Delete the ca
     const rows=async()=>JSON.parse(await p.getByTestId('calendar-state').textContent());
     await p.goto(origin+'/tests/pip-calendar-review/fixture.html'+(discard?'?fixtureSave=discard':''));
     await p.getByTestId('calendar-state').waitFor({state:'attached'});
-    await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     await p.getByRole('textbox',{name:'Message Pip'}).fill(prompt);
     await p.getByRole('button',{name:'Send message',exact:true}).click();
     const review=p.getByRole("region",{name:/Confirm destructive action|Review and approve proposed changes/});

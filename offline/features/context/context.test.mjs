@@ -69,12 +69,16 @@ test('all 32 category selections on serialized requests, including nested exclus
 test('native mock receives identical 503 retry and safe read-only diagram repair', async () => {
   const flags = { ...defaults, notes:false, files:false, memory:false };
   const request = outbound(data,flags,config);
-  const stream = req => sendChat(req,undefined,new AbortController().signal);
+  let guards=0;
+  const stream = req => sendChat(req,undefined,new AbortController().signal,{
+    beforeDispatch(){ guards++; assert.equal(req.workspaceActions,false); },
+  });
   const seen = [];
   for await (const e of stream(request)) seen.push(e.type);
   assert.deepEqual(seen,['retry','done']);
   await repairInteractiveReply(request, stream);
   assert.equal(wire.length,3);
+  assert.equal(guards,3);
   assert.equal(wire[0],wire[1]);
   for (const body of wire) {
     assert(body.includes(markers.study));
@@ -112,17 +116,20 @@ test('redacted material and disabled memory stay out of preview and transport',(
 });
 
 test('controller enforces explicit offline context review, tool validation and native transport', () => {
-  const controller = readFileSync('src/assistant/AssistantContext.tsx', 'utf8');
-  const turn = controller.slice(
-    controller.indexOf('  async function runSend('),
-    controller.indexOf('  function dismissFailedAttempt('),
-  );
-  assert.match(turn, /if \(editionCaps\.pipContextReview\)/);
-  assert.match(turn, /await review\(/);
-  assert.match(turn, /outbound\(reviewedSnap,\s*accepted/);
-  assert.match(turn, /allowWorkspaceActions\(/);
-  assert.match(turn, /validToolArguments\(/);
-  assert.match(turn, /normalizeReviewEdits\(/);
+  for (const prefix of ['', '.studyflow-preview/']) {
+    const controller = readFileSync(prefix+'src/assistant/AssistantContext.tsx', 'utf8');
+    const turn = controller.slice(
+      controller.indexOf('  async function runSend('),
+      controller.indexOf('  function dismissFailedAttempt('),
+    );
+    if (prefix) assert.match(turn, /if \(editionCaps\.pipContextReview\)/);
+    assert.match(turn, /activePrivacy\.confirmBeforeSend/);
+    assert.match(turn, /await review\(/);
+    assert.match(turn, /outbound\(reviewedSnap,\s*accepted/);
+    assert.match(turn, /allowWorkspaceActions\(/);
+    assert.match(turn, /validToolArguments\(/);
+    assert.match(turn, /normalizeReviewEdits\(/);
+  }
   const native = readFileSync('src-tauri/assistant/src/lib.rs', 'utf8');
   assert.doesNotMatch(native, /functionResponse/);
   assert.match(native, /\.json\(&body\)/);

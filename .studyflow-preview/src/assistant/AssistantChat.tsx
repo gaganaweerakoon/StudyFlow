@@ -1,8 +1,12 @@
 import { WorkspaceContext } from './window/ContextMount';
 import { DesktopActions } from './window/DesktopActions';
-import { ChatBubble, BubbleHeader, ScheduleReply } from './ChatBubble';
-import { SquareSlash } from 'lucide-react';
-import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/popover';
+import { ScheduleReply } from './ChatBubble';
+import { type ActivityStep, ActivityList, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
+import { History } from '../components/ui/pip/History';
+import { Suggestions, Welcome } from '../components/ui/pip/Welcome';
+import { AttachmentPreview, ChatOptions } from '../components/ui/pip/Options';
+import { SquareSlash, MessageCircleDashed, SquarePen, History as HistoryIcon } from 'lucide-react';
+import { Popover, PopoverTrigger, PopoverContent, PopoverHost } from '../components/ui/pip/popover';
 import { ChartNoAxesCombined, ListChecks, CircleHelp, Settings2 as SetupIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { readProfile } from './portrait/profile';
@@ -15,7 +19,6 @@ import {
   buildComposerPopover,
   composerAllowsChildScope,
   getWorkspaceChannelDef,
-  normalizeChannelToken,
   removeMentionTokenFromText,
   resolveInlineMentions,
   type ChannelCountsSummary,
@@ -46,43 +49,25 @@ import {
 } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   ArrowDown,
   ArrowRight,
-  ArrowUp,
   AtSign,
   BookOpen,
   CalendarClock,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clipboard,
-  FileCode2,
   FilePlus2,
-  FileSpreadsheet,
-  FileText,
   Hash,
-  Image as ImageIcon,
-  Layers,
-  Loader2,
   Maximize2,
-  MessageSquare,
-  PanelLeft,
   PanelRight,
   Paperclip,
   Pencil,
-  Plus,
-  Presentation,
   RefreshCw,
   RotateCcw,
-  Search,
-  Settings2,
   ShieldCheck,
-  Sparkles,
-  Square,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -90,7 +75,6 @@ import { isImeComposingEvent } from './pipComposerLogic';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
 import { useAssistant, type ChatMessage, type Conversation } from './AssistantContext';
-import type { WorkspaceEdit } from './workspaceEdit';
 import {
   formatAttachmentMeta,
   PIP_ACCEPTED_FILE_TYPES,
@@ -108,7 +92,7 @@ import {
   writeVisualWindowAutoOpen,
   type PipVisualArtifact,
 } from './visualPanel';
-import type { ActivityStarterItem, StarterKind } from './starterSuggestions';
+import type { ActivityStarterItem } from './starterSuggestions';
 import {
   AttachmentKindIcon,
   DOC_QUICK_ACTIONS,
@@ -122,6 +106,7 @@ import {
 } from './components/PipChatPrimitives';
 import './assistant.css';
 import './chat.css';
+import '../components/ui/pip/workspace.css';
 
 export { PetFace, pipState };
 
@@ -136,54 +121,74 @@ function displayTitle(chat:Conversation) {
   return command?labels[command]??chat.title:chat.title;
 }
 
+// #150 ships these exports alongside activityFor and sentAttachment. Lazy resolution
+// lets both entry points run against the earlier controller during integration.
+type Details = {
+  TurnActivity: React.ComponentType<{steps:readonly ActivityStep[];render:(steps:readonly ActivityStep[])=>ReactNode}>;
+  SentAttachments: React.ComponentType<{message:ChatMessage}>;
+};
+function loadDetails(name: 'TurnDetails'): Promise<Details> {
+  return import(`./components/${name}.tsx`);
+}
+const TurnActivity = lazy(async()=>({default:(await loadDetails('TurnDetails')).TurnActivity}));
+const SentAttachments = lazy(async()=>({default:(await loadDetails('TurnDetails')).SentAttachments}));
+
+function Activity({steps}: {steps?:readonly ActivityStep[]}) {
+  if (!steps?.length) return null;
+  return <Suspense fallback={<ExecutionActivity steps={steps}/>}>
+    <TurnActivity steps={steps} render={items=><ActivityList steps={items}/>}/>
+  </Suspense>;
+}
+
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
 const StudyTools = lazy(() => import('./learning/StudyTools'));
 
-// Keep the image tied to the live attachment. Removing or revoking it also
-// unmounts the modal, even if the user is inspecting the enlarged image.
-function ImagePreview({ item }: { item: PipAttachment }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  if (!item.image) return null;
-  const src = `data:${item.image.mime};base64,${item.image.base64}`;
-  return (
-    <>
-      <button type="button" className="pip-preview-trigger" aria-haspopup="dialog"
-        aria-label={`Preview ${item.name}`} title="Preview image"
-        onClick={() => dialog.current?.showModal()}>
-        <img alt="" src={src} className="pip-attachment-thumb" />
-        <Maximize2 size={14} aria-hidden />
-      </button>
-      <dialog ref={dialog} className="pip-image-preview" aria-label="Image preview"
-        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-        <header>
-          <strong>{item.name}</strong>
-          <button type="button" className="pip-icon" aria-label="Close preview" onClick={() => dialog.current?.close()}>
-            <X size={17} />
-          </button>
-        </header>
-        <img src={src} alt={item.name} />
-      </dialog>
-    </>
-  );
-}
+export type AssistantChatProps = { onClose?: () => void; detached?: boolean };
 
-export function AssistantChat({ onClose }: { onClose?: () => void }) {
-  const floating = !!onClose;
+export function AssistantChat({ onClose, detached = false }: AssistantChatProps) {
+  const floating = !detached && !!onClose;
   const [studyOpen, setStudyOpen] = useState<{ chat: string; reply?: string }>();
   const app = useApp();
   const { user, cloudProfile } = useAuth();
   const assistant = useAssistant();
+  // The integration base may predate the #150 event stream.
+  const { activityFor } = assistant as typeof assistant & {
+    activityFor?: (id: string) => readonly ActivityStep[];
+  };
 
-  const [historyOpen, setHistoryOpen] = useState(() => !floating && assistant.conversations.length > 1);
+  const [surface, setSurface] = useState<HTMLElement | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [processingLabel, setProcessingLabel] = useState('');
   const [dragging, setDragging] = useState(false);
   const [copied, setCopied] = useState('');
   const [savedNoteMsgId, setSavedNoteMsgId] = useState('');
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const historyToggle = useRef<HTMLButtonElement>(null);
+  function cancelEdit() {
+    const id=editingMessageId;
+    setEditingMessageId(null);
+    requestAnimationFrame(()=>chatContent.current?.ownerDocument.getElementById(pickerListId+'-edit-'+id)?.focus());
+  }
+  const [times, setTimes] = useState<Map<string,number>>(()=>new Map());
+  const previous = useRef(assistant.active);
+  useLayoutEffect(()=>{
+    // Only timestamp turns appended while this thread is on screen, never a restored transcript.
+    const before = previous.current;
+    previous.current = assistant.active;
+    if (before.id !== assistant.active.id) {
+      setTimes(new Map());
+      return;
+    }
+    const added = assistant.active.messages.slice(before.messages.length);
+    if (!added.length) return;
+    const now = Date.now();
+    setTimes(old => {
+      const next = new Map(old);
+      for (const message of added) next.set(message.id, now);
+      return next;
+    });
+  },[assistant.active]);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageDraft, setEditingMessageDraft] = useState('');
   const [editingMessageReason, setEditingMessageReason] = useState('');
@@ -220,7 +225,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
   const configured = assistant.configured.includes(assistant.settings.provider);
   const editionCaps = getEditionCapabilities();
-  const [pipStatus, pipGuidance] = pipState(assistant, configured);
+
   const processing = Boolean(processingLabel);
   const filesAllowed = assistant.pipPrivacy.files;
   const canAttach = filesAllowed && configured && !assistant.busy && assistant.available;
@@ -397,22 +402,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     return () => window.clearTimeout(timer);
   }, [savedNoteMsgId]);
 
-  // A split pane or a zoom change can reflow the draft without a keystroke.
+  // Follow late Markdown, images and composer resizes only while reading the latest turn.
   useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    let width = -1;
-    function resize() {
-      if (!el || width === el.clientWidth) return;
-      width = el.clientWidth;
-      el.style.height = 'auto';
-      el.style.height = `${Math.min(el.scrollHeight, floating ? 120 : 168)}px`;
-    }
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(el);
+    const feed = scroller.current;
+    if (!feed || !assistant.active.messages.length) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) feed.scrollTop = feed.scrollHeight;
+    });
+    observer.observe(feed);
+    observer.observe(feed.lastElementChild!);
     return () => observer.disconnect();
-  }, [assistant.draft, assistant.pipTab, floating, hasDocuments, hasImage]);
+  }, [assistant.pipTab, assistant.active.messages.length]);
 
   function closeOverlayHistory() {
     if (!chatContent.current?.clientWidth) {
@@ -576,12 +576,19 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const showPopover = Boolean(popover && dismissedPopoverKey !== popoverKey);
   useEffect(()=>{
     if (!showPopover) return;
-    function close(e:PointerEvent){
-      if(e.target instanceof Node && !popoverRef.current?.contains(e.target) && !input.current?.contains(e.target)
-        && !(e.target instanceof Element && e.target.closest('.pip-trigger-btn'))){setDismissedPopoverKey(popoverKey);setBrowse(false)}
-    }
-    document.addEventListener('pointerdown',close);
-    return ()=>document.removeEventListener('pointerdown',close);
+    const owner = input.current?.ownerDocument;
+    const view = owner?.defaultView;
+    if (!owner || !view) return;
+    const close = (event: MouseEvent) => {
+      const path = event.composedPath();
+      if (path.some(node => node === popoverRef.current || node === input.current ||
+        (node instanceof view.Element && node.matches('.pip-trigger-btn')))) return;
+      setDismissedPopoverKey(popoverKey);
+      setBrowse(false);
+    };
+    // Dismissing on pointerdown can move the next button before its click fires.
+    owner.addEventListener('click', close);
+    return () => owner.removeEventListener('click', close);
   },[showPopover,popoverKey]);
   const activeMenuIndex =
     popover && popover.items.length > 0
@@ -608,7 +615,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     !assistant.draftMentions.dismissedChannels.includes('notes');
   const availableSources = canChooseSource && draftScope ? app.notes.filter(note =>
     matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
-  const sendDisabled = assistant.busy || processing || (!assistant.draft.trim() && !hasAttachments) ||
+  const sendDisabled = assistant.busy || processing || assistant.draft.length > CHAT_LIMITS.prompt || (!assistant.draft.trim() && !hasAttachments) ||
     (!filesAllowed && assistant.attachments.length > 0) ||
     (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
       !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
@@ -970,24 +977,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     sendDraft();
   }
 
-  function starterIconForKind(kind: StarterKind) {
-    switch (kind) {
-      case 'file':
-        return Upload;
-      case 'quiz':
-        return BookOpen;
-      case 'note':
-        return FileText;
-      case 'schedule':
-        return CalendarClock;
-      case 'chat':
-        return MessageSquare;
-      case 'plan':
-      default:
-        return Sparkles;
-    }
-  }
-
   function handleStarterClick(item: ActivityStarterItem) {
     if (item.kind === 'file') {
       if (canAttach) picker.current?.click();
@@ -1034,7 +1023,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
 
   const isCompanionTab = assistant.pipTab === 'companion';
   const localComposer = editionCaps.directGeminiKey && (!configured || !assistant.online);
-  const localStart = !floating && localComposer;
+  const empty = !assistant.active.messages.length;
   const shortcuts = [
     {icon:CalendarClock, title:"Today's agenda", command:'/agenda'},
     {icon:ListChecks, title:'Upcoming deadlines', command:'/due this week'},
@@ -1042,14 +1031,22 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
     {icon:BookOpen, title:'Browse syllabus', command:'/syllabus'},
   ];
   const canRead = assistant.includeContext && assistant.pipPrivacy.study;
+  const suggested = localComposer ? canRead ? shortcuts : [{icon:CircleHelp,title:'Explore commands',command:'/help'}]
+    : canRead ? shortcuts.slice(0,1) : [];
+  const starterItems = configured && assistant.available && assistant.online
+    ? assistant.activityStarters.filter(item => item.kind !== 'file' || canAttach) : [];
+  const title = isCompanionTab ? petName : assistant.active.temporary ? 'Temporary chat' : headerTitle;
 
 
   return (
     <InteractiveValuesContext.Provider value={sharedVisualValues}>
+    <PopoverHost.Provider value={surface?.ownerDocument.body}>
     <section
-      className={`pip-chat ${floating ? 'pip-chat-floating' : 'pip-chat-page'}${
+      ref={detached ? setSurface : undefined}
+      className={`pip-chat flow-workspace ${floating ? 'pip-chat-floating' : 'pip-chat-page'}${
         !floating && !isCompanionTab && visualPanelOpen ? ' pip-visual-open' : ''
       }`}
+      data-detached={detached}
       aria-label="StudyFlow Assistant"
       onDragEnter={isCompanionTab ? undefined : handleDragEnter}
       onDragOver={isCompanionTab ? undefined : handleDragOver}
@@ -1074,100 +1071,84 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         </div>
       )}
 
-      {/* Minimal Airy Studio Header */}
-      <header className="pip-header">
-        <div className="pip-header-id">
-          {!isCompanionTab && (
-            <button
-              type="button"
-              className={`pip-icon ${historyOpen ? 'pip-icon-active' : ''}`}
-              aria-expanded={historyOpen}
-              onClick={() => setHistoryOpen((open) => !open)}
-              aria-label="Toggle chat history"
-              title="Chat history"
-            >
-              <PanelLeft size={16} />
-            </button>
-          )}
-          <div className="min-w-0 flex items-center gap-2.5">
-            <PetFace mood={assistant.busy || assistant.companionBusy ? 'working' : 'ready'} />
-            <div className="min-w-0">
-              {!floating ? <div className="work work-header"><div className="min-w-0">
-                <h1>AI Assistant</h1><p>{isCompanionTab ? petName+' · Companion' : assistant.active.messages.length ? headerTitle : petName+' · Study coach'}</p>
-              </div></div> : <h2 className="truncate" title={isCompanionTab ? `${petName} Companion` : headerTitle}>
-                {isCompanionTab ? `${petName} Companion` : headerTitle}
-              </h2>}
-
+      <header className="pip-header flow-top">
+        <div className="flow-identity">
+          {!isCompanionTab && <button type="button" ref={historyToggle} className="pip-icon" aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen(open=>!open)} aria-label="Toggle chat history" title="Chat history">
+            <HistoryIcon size={18}/>
+          </button>}
+          <h1 title={title}>{title}</h1>
+        </div>
+          <div className="pip-mode-strip">
+            {editionCaps.pipTodayBrief && (
+              <button
+                type="button"
+                className="pip-mode-tab pip-today-toggle"
+                aria-haspopup="dialog"
+                aria-expanded={!!assistant.todayView}
+                onClick={() => assistant.setTodayView(assistant.todayView ? null : 'now')}
+              >
+                <CalendarClock size={17} aria-hidden="true" /> Today
+              </button>
+            )}
+            <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs" onKeyDown={e=>{
+              if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+                e.preventDefault();
+                const next = e.key==='Home'?0:e.key==='End'?1:isCompanionTab?0:1;
+                const el=e.currentTarget.querySelectorAll('button')[next];
+                el.focus();el.click();
+              }
+            }}>
+              <button
+                type="button"
+                role="tab"
+                tabIndex={isCompanionTab ? -1 : 0} aria-selected={!isCompanionTab}
+                onClick={() => assistant.setPipTab('study')}
+                className={`pip-mode-tab ${!isCompanionTab ? 'pip-mode-tab-active' : ''}`}
+              >
+                Study Chats
+              </button>
+              <button
+                type="button"
+                role="tab"
+                tabIndex={isCompanionTab ? 0 : -1} aria-selected={isCompanionTab}
+                onClick={() => {
+                  assistant.setPipTab('companion');
+                  assistant.markCompanionThreadRead();
+                }}
+                className={`pip-mode-tab ${isCompanionTab ? 'pip-mode-tab-active' : ''}`}
+              >
+                <span>Companion</span>
+                {assistant.companionUnreadCount > 0 && (
+                  <span
+                    aria-label={`${assistant.companionUnreadCount} unread Companion messages`}
+                    className="pip-mode-badge"
+                  >
+                    {assistant.companionUnreadCount}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
-        </div>
 
-        <div className="pip-actions">
-          {!isCompanionTab && (
-            <>
-              <WorkspaceContext />
-              <DesktopActions />
-              <button
-                type="button"
-                aria-label="Workspace access" aria-pressed={assistant.includeContext}
-                onClick={() => assistant.setIncludeContext(!assistant.includeContext)}
-                title={
-                  assistant.includeContext
-                    ? 'Workspace access enabled — Pip can read your schedule, notes, and run actions'
-                    : 'Workspace access paused — Pip only reads this conversation and attached files'
-                }
-                className={`pip-toggle-btn ${assistant.includeContext ? 'pip-toggle-active' : ''}`}
-              >
-                <Layers size={14} className="shrink-0" />
-                {!floating && <span>Workspace</span>}
-              </button>
 
-              {!floating && (
-                <button
-                  type="button"
-                  aria-pressed={visualPanelOpen}
-                  onClick={toggleVisualWindow}
-                  aria-label="Toggle visual window"
-                  title={
-                    visualPanelOpen
-                      ? 'Close side Visual Window'
-                      : `Open side Visual Window${conversationVisuals.length > 0 ? ` (${conversationVisuals.length})` : ''}`
-                  }
-                  className={`pip-icon ${visualPanelOpen ? 'pip-icon-active' : ''}`}
-                >
-                  <PanelRight size={16} />
-                </button>
-              )}
-
-              <button
-                type="button"
-                className="pip-icon"
-                onClick={() => { assistant.newChat(); closeOverlayHistory(); }}
-                disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
-                aria-label="New chat"
-                title="New chat"
-              >
-                <Plus size={16} />
-              </button>
-              {!assistant.active.temporary ? (
-                <button type="button" className="pip-toggle-btn" disabled={assistant.busy}
-                  onClick={() => { assistant.newTemporaryChat(); closeOverlayHistory(); }} title="Temporary chat stays out of saved history">
-                  <span className="pip-temp-label">Temporary chat</span>
-                </button>
-              ) : <span className="pip-muted">Temporary · History off</span>}
-            </>
-          )}
-
-          <button
-            type="button"
-            className="pip-icon"
-            onClick={assistant.openSettings}
-            aria-label="AI settings"
-            title="AI settings"
-          >
-            <Settings2 size={16} />
-          </button>
-
+        <div className="flow-utilities">
+          {!isCompanionTab && <>
+            <WorkspaceContext />
+            <DesktopActions />
+            {!assistant.active.temporary && <button type="button" className="pip-icon" disabled={assistant.busy}
+              aria-label="Temporary chat" onClick={()=>{assistant.newTemporaryChat();closeOverlayHistory();requestAnimationFrame(()=>input.current?.focus())}}
+              title="Temporary chat stays out of saved history"><MessageCircleDashed size={18}/></button>}
+            <button type="button" className="flow-new" aria-label="New chat" title="New chat"
+              disabled={assistant.busy || (empty && !assistant.active.temporary)}
+              onClick={()=>{assistant.newChat();closeOverlayHistory();requestAnimationFrame(()=>input.current?.focus())}}>
+              <SquarePen size={16}/><span>New chat</span>
+            </button>
+          </>}
+          <ChatOptions workspace={isCompanionTab?undefined:{enabled:assistant.includeContext,toggle:()=>assistant.setIncludeContext(!assistant.includeContext)}}
+            visual={floating||isCompanionTab?undefined:{enabled:visualPanelOpen,toggle:toggleVisualWindow}}
+            extra={!isCompanionTab && editionCaps.localBackupImport ? <RecoveryButton/> : undefined}
+            onSettings={detached ? undefined : assistant.openSettings}/>
           {floating && (
             <>
               <button
@@ -1199,222 +1180,17 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
       <div className={`pip-chat-body${!isCompanionTab && historyOpen ? ' pip-history-open' : ''}`}>
         {/* Threads Sidebar */}
         {!isCompanionTab && historyOpen && (
-          <aside className="pip-history" aria-label="Chat history">
-            <div className="pip-history-top">
-              <button
-                type="button"
-                className="pip-new-thread-btn"
-                disabled={assistant.busy || (!assistant.active.messages.length && !assistant.active.temporary)}
-                onClick={() => {
-                  assistant.newChat();
-                  closeOverlayHistory();
-                }}
-              >
-                <Plus size={14} />
-                <span>New conversation</span>
-              </button>
-              {floating && (
-                <button
-                  type="button"
-                  className="pip-icon"
-                  onClick={() => setHistoryOpen(false)}
-                  aria-label="Close chat history"
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-
-            {(assistant.conversations.length > 3 || historyQuery) && (
-              <div className="pip-history-search">
-                <Search size={13} className="text-[var(--text-muted)] shrink-0" />
-                <input
-                  type="search"
-                  value={historyQuery}
-                  onChange={(e) => setHistoryQuery(e.target.value)}
-                  placeholder="Search threads…"
-                  aria-label="Search conversations"
-                />
-              </div>
-            )}
-
-            <ul className="pip-history-list">
-              {!filteredConversations.length && historyQuery && (
-                <li role="status" className="pip-muted">No matching conversations</li>
-              )}
-              {filteredConversations.map((chat) => (
-                <li key={chat.id} data-active={chat.id === assistant.activeId}>
-                  {renamingId === chat.id ? (
-                    <form
-                      className="flex flex-1 items-center gap-1 px-1"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        assistant.renameChat(chat.id, renameDraft);
-                        setRenamingId(null);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        value={renameDraft}
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        aria-label="Rename conversation"
-                        onKeyDown={event => {
-                          if (event.key !== 'Escape' || isImeComposingEvent(event)) return;
-                          event.stopPropagation();
-                          setRenamingId(null);
-                        }}
-                        autoFocus
-                        className="min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-1.5 py-0.5 text-[12px] text-[var(--text-primary)] outline-none"
-                      />
-                      <button type="submit" className="pip-icon" aria-label="Save name" title="Save">
-                        <Check size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="pip-icon"
-                        onClick={() => setRenamingId(null)}
-                        aria-label="Cancel rename"
-                      >
-                        <X size={13} />
-                      </button>
-                    </form>
-                  ) : confirmDeleteId === chat.id ? (
-                    <div className="flex flex-1 items-center justify-between gap-1 px-2 text-[11.5px]">
-                      <span className="truncate text-[var(--text-secondary)]">Delete thread?</span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-[var(--bg-surface-hover)]"
-                          onClick={() => {
-                            assistant.removeChat(chat.id);
-                            setConfirmDeleteId(null);
-                          }}
-                        >
-                          Delete
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)]"
-                          onClick={() => setConfirmDeleteId(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="pip-history-thread"
-                        aria-current={chat.id === assistant.activeId ? 'true' : undefined}
-                        disabled={assistant.busy}
-                        title={displayTitle(chat)}
-                        onClick={() => {
-                          if (chat.id !== assistant.activeId) assistant.switchChat(chat.id);
-                          closeOverlayHistory();
-                        }}
-                      >
-                        <span className="pip-history-title">{displayTitle(chat)}</span>
-                        {chat.messages.length > 0 && (
-                          <span className="pip-history-count tabular-nums">
-                            {Math.ceil(chat.messages.length / 2)}{' '}
-                            {Math.ceil(chat.messages.length / 2) === 1 ? 'turn' : 'turns'}
-                          </span>
-                        )}
-                      </button>
-                      {chat.messages.length > 0 && (
-                        <div className="pip-history-row-actions">
-                          <button
-                            type="button"
-                            className="pip-icon"
-                            disabled={assistant.busy}
-                            aria-label={`Rename ${displayTitle(chat)}`}
-                            title="Rename chat"
-                            onClick={() => {
-                              setConfirmDeleteId(null);
-                              setRenamingId(chat.id);
-                              setRenameDraft(displayTitle(chat));
-                            }}
-                          >
-                            <Pencil size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="pip-icon"
-                            disabled={assistant.busy}
-                            aria-label={`Delete ${displayTitle(chat)}`}
-                            title="Delete chat"
-                            onClick={() => {
-                              setRenamingId(null);
-                              setConfirmDeleteId(chat.id);
-                            }}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </aside>
+          <History active={assistant.activeId} disabled={assistant.busy} query={historyQuery} search={setHistoryQuery}
+            threads={filteredConversations.filter(chat=>!chat.temporary).map(chat=>({
+              id:chat.id, title:displayTitle(chat), turns:chat.messages.filter(message=>message.role==='user').length,
+            }))}
+            rename={assistant.renameChat} remove={assistant.removeChat}
+            close={()=>{setHistoryOpen(false);historyToggle.current?.focus()}}
+            select={id=>{if(id!==assistant.activeId)assistant.switchChat(id); closeOverlayHistory()}}/>
         )}
 
         {/* Main Chat Window (Inside Mode Switcher + Study Chat or Companion Stream) */}
-        <div ref={chatContent} className="pip-chat-content">
-          <div className="pip-mode-strip">
-            {editionCaps.pipTodayBrief && (
-              <button
-                type="button"
-                className="pip-mode-tab pip-today-toggle"
-                aria-haspopup="dialog"
-                aria-expanded={!!assistant.todayView}
-                onClick={() => assistant.setTodayView(assistant.todayView ? null : 'now')}
-              >
-                <CalendarClock size={17} aria-hidden="true" /> Today
-              </button>
-            )}
-            <div role="tablist" aria-label="Pip inbox mode" className="pip-mode-tabs" onKeyDown={e=>{
-              if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
-                e.preventDefault();
-                const next = e.key==='Home'?0:e.key==='End'?1:isCompanionTab?0:1;
-                const el=e.currentTarget.querySelectorAll('button')[next];
-                el.focus();el.click();
-              }
-            }}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!isCompanionTab}
-                onClick={() => assistant.setPipTab('study')}
-                className={`pip-mode-tab ${!isCompanionTab ? 'pip-mode-tab-active' : ''}`}
-              >
-                Study Chats
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isCompanionTab}
-                onClick={() => {
-                  assistant.setPipTab('companion');
-                  assistant.markCompanionThreadRead();
-                }}
-                className={`pip-mode-tab ${isCompanionTab ? 'pip-mode-tab-active' : ''}`}
-              >
-                <span>Companion</span>
-                {assistant.companionUnreadCount > 0 && (
-                  <span
-                    aria-label={`${assistant.companionUnreadCount} unread Companion messages`}
-                    className="pip-mode-badge"
-                  >
-                    {assistant.companionUnreadCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
+        <div ref={chatContent} className="pip-chat-content" data-empty={!isCompanionTab && empty && !activeFailedAttempts.length}>
           {editionCaps.pipTodayBrief && assistant.todayView && (
             <TodayPanel
               app={app}
@@ -1428,7 +1204,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               }
               close={() => assistant.setTodayView(null)}
             >
-              {editionCaps.localCompanionSync && (
+              {!detached && editionCaps.localCompanionSync && (
                 <LocalAgenda
                   settings={() => {
                     assistant.setTodayView(null);
@@ -1470,122 +1246,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
             }}
           >
             <div className="sr-only" role="status">
-              {copied ? 'Reply copied' : savedNoteMsgId ? (app.durableWorkspace ? 'Note saved' : 'Note added to preview') : ''}
+              {copied ? 'Message copied' : savedNoteMsgId ? (app.durableWorkspace ? 'Note saved' : 'Note added to preview') : ''}
             </div>
             <div className="pip-messages-inner">
-              {!assistant.active.messages.length && (
-                <div className="pip-welcome">
-                  <div className="pip-welcome-head">
-                    <PetFace />
-                    <h3>{localStart ? 'What would you like to check?' : 'What are we studying today?'}</h3>
-                    <p>
-                      {localStart ? canRead ? 'These shortcuts use your study data on this device.' : 'Workspace access is paused. You can still use local commands.' : editionCaps.directGeminiKey
-                        ? assistant.geminiHealth === 'responded' &&
-                          assistant.online &&
-                          configured &&
-                          assistant.available
-                          ? 'Your workspace is local. Pip sends your questions and selected material to Gemini online.'
-                          : pipGuidance
-                        : 'Attach PDFs, Word docs, lecture slides, or screenshots — or pick a suggestion below to get started.'}
-                    </p>
-                  </div>
-
-                  {localStart ? <div className="work pip-local-start">
-                    <div className="pip-shortcuts">
-                      {(canRead ? shortcuts : [{icon:CircleHelp,title:'Explore commands',command:'/help'}]).map(({icon:Icon,title,command})=>
-                        <Button key={command} variant="outline" disabled={assistant.busy} onClick={()=>void assistant.send(false,command)}>
-                          <Icon/><span>{title}</span><ChevronRight/>
-                        </Button>)}
-                    </div>
-                    {!configured && assistant.available && assistant.keyStorage!=='loading' &&
-                      <Button variant="ghost" onClick={assistant.openSettings}><SetupIcon/>Set up Gemini for online replies</Button>}
-                  </div> : editionCaps.directGeminiKey ? (
-                    !assistant.available || assistant.keyStorage === 'loading' ? null : !configured ? (
-                      <button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>
-                        Add Gemini API key
-                      </button>
-                    ) : !assistant.online ? null : (
-                      <div className="pip-starter-wrap">
-                        <div className="pip-starter-list-head">
-                          <span>Quick actions &amp; recent activity</span>
-                        </div>
-
-                        <div className="pip-starter-list">
-                          {assistant.activityStarters.map((item) => {
-                            const Icon = starterIconForKind(item.kind);
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                className="pip-starter-row"
-                                onClick={() => handleStarterClick(item)}
-                              >
-                                <span className="pip-starter-row-main">
-                                  <Icon className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                                  <span className="pip-starter-row-title">{item.title}</span>
-                                </span>
-                                <span className="pip-starter-row-right">
-                                  {!floating && (
-                                    <span className="pip-starter-row-meta">
-                                      {item.source === 'activity' ? 'From activity' : 'Quick'}
-                                    </span>
-                                  )}
-                                  <ChevronRight size={14} className="pip-starter-row-arrow" />
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )
-                  ) : !assistant.available ? (
-                    <p className="pip-muted">
-                      Open StudyFlow at <strong>localhost</strong> to use the assistant.
-                    </p>
-                  ) : !configured ? (
-                    <button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>
-                      Configure AI provider
-                    </button>
-                  ) : (
-                    <div className="pip-starter-wrap">
-                      <div className="pip-starter-list-head">
-                        <span>Quick actions &amp; recent activity</span>
-                      </div>
-
-                      <div className="pip-starter-list">
-                        {assistant.activityStarters.map((item) => {
-                          const Icon = starterIconForKind(item.kind);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              className="pip-starter-row"
-                              onClick={() => handleStarterClick(item)}
-                            >
-                              <span className="pip-starter-row-main">
-                                <Icon className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                                <span className="pip-starter-row-title">{item.title}</span>
-                              </span>
-                              <span className="pip-starter-row-right">
-                                {!floating && (
-                                  <span className="pip-starter-row-meta">
-                                    {item.source === 'activity' ? 'From activity' : 'Quick'}
-                                  </span>
-                                )}
-                                <ChevronRight size={14} className="pip-starter-row-arrow" />
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <p className="pip-formats-note">
-                        PDF, DOCX, PPTX, Markdown, CSV, TXT, code &amp; images · Drag &amp; drop anywhere
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
+              {empty && !activeFailedAttempts.length && <Welcome face={<PetFace/>} temporary={!!assistant.active.temporary} local={localComposer}/>}
 
               {assistant.active.messages.map((message, messageIndex) => {
                 const pending = assistant.readCommandReview(message);
@@ -1600,23 +1264,24 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   return (
                     <div key={message.id} className="pip-row pip-row-user">
                       <div className="pip-user-column">
-                        <ChatBubble side="user" label={userDisplayName}>
-                          {msgAttachments.length > 0 && (
+                        <MessageBubble side="user" label={userDisplayName}>
+                          {msgAttachments.length > 0 && ('sentAttachment' in assistant ? (
+                            <Suspense fallback={<span role="status">Opening file details…</span>}>
+                              <SentAttachments message={message}/>
+                            </Suspense>
+                          ) : (
                             <div className="pip-message-files">
                               {msgAttachments.map((file, idx) => (
-                                <div key={`${file.name}-${idx}`} className="pip-message-file-card">
-                                  <AttachmentKindIcon
-                                    kind={file.kind}
-                                    className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]"
-                                  />
+                                <div key={idx} className="pip-message-file-card">
+                                  <AttachmentKindIcon kind={file.kind} className="w-4 h-4 shrink-0"/>
                                   <div className="min-w-0">
                                     <div className="pip-message-file-name">{file.name}</div>
-                                    {file.meta && <div className="pip-message-file-meta">{file.meta}</div>}
+                                    <div className="pip-message-file-meta">Preview unavailable · Reattach to inspect</div>
                                   </div>
                                 </div>
                               ))}
                             </div>
-                          )}
+                          ))}
 
                           {isEditingThisUser ? (
                             <form
@@ -1633,8 +1298,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                 autoFocus
                                 aria-label="Edit your message"
                                 onKeyDown={(e) => {
+                                  if (isImeComposingEvent(e)) return;
                                   if (e.key === 'Escape') {
-                                    setEditingMessageId(null);
+                                    e.stopPropagation(); cancelEdit();
                                   } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                                     e.preventDefault();
                                     submitHistoricalEdit(message.id);
@@ -1646,7 +1312,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                                 <button
                                   type="button"
                                   className="pip-confirm-cancel"
-                                  onClick={() => setEditingMessageId(null)}
+                                  onClick={cancelEdit}
                                 >
                                   Cancel
                                 </button>
@@ -1660,20 +1326,27 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               </div>
                             </form>
                           ) : (
-                            <p className="pip-user-text">
+                            <p className="pip-user-text" dir="auto">
                               {renderHighlightedUserText(message.text, message.sentMentions)}
                             </p>
                           )}
 
-                        </ChatBubble>
+                        </MessageBubble>
 
                         {!isEditingThisUser && !assistant.busy && (
                           <div className="pip-user-actions">
+                            <MessageTime at={times.get(message.id)}/>
+                            {message.text && <button type="button" className="pip-copy-btn" aria-label="Copy message"
+                              title="Copy message" onClick={async()=>{
+                                try {await navigator.clipboard.writeText(message.text);setCopied(message.id)}
+                                catch {assistant.setNotice('Could not copy the message. Select its text to copy it.')}
+                              }}>{copied===message.id?<Check size={14}/>:<Clipboard size={14}/>}</button>}
                             <button
                               type="button"
                               className="pip-copy-btn"
                               aria-label="Edit message"
                               title="Edit and resend message"
+                              id={pickerListId+'-edit-'+message.id}
                               onClick={() => {
                                 setEditingMessageId(message.id);
                                 setEditingMessageDraft(message.text);
@@ -1692,6 +1365,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   );
                 }
 
+                const activity = activityFor?.(message.id) ?? [];
                 const bubbles = message.state === 'complete' ? replyBubbles(message.text) : [message.text];
                 const result = message.localCommand && message.readScope?.name!=='example' ? commandResultLines(message.text, message.commandLinks ?? []) : undefined;
                 const resultLinks = result?.remaining ?? message.commandLinks ?? [];
@@ -1700,8 +1374,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     <PipChatAvatar working={message.state === 'streaming'} />
 
                     <div className="pip-assistant-batch">
-                    <ChatBubble side="assistant" label={petName}>
-                      <BubbleHeader name={petName} route={message.pipRoute} streaming={message.state==='streaming'} />
+                    <MessageBubble side="assistant" label={petName} at={times.get(message.id)}>
+                      <Activity steps={activity}/>
                       {message.readScope?.name === 'progress' ? (
                         canRead ? <ProgressCard initial={message.readScope} /> :
                           <p role="status">Study data access is paused. Enable it to see current progress.</p>
@@ -1724,7 +1398,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         </div>
                       ) : message.text ? (
                         <div className="pip-markdown">
-                          <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
+                          <Suspense fallback={<p className="flow-format">{bubbles[0]}</p>}>
                             <AssistantMarkdown
                               text={bubbles[0] ?? message.text}
                               messageId={message.id}
@@ -1743,23 +1417,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           </Suspense>
                         </div>
                       ) : (
-                        <div className="pip-thinking-row" role="status" aria-live="polite">
-                          {message.state === 'streaming' ? (
-                            <>
-                              <span
-                                className={`pip-thinking-dots${app.preferences.reducedMotion ? ' pip-thinking-dots-static' : ''}`}
-                                aria-hidden="true"
-                              >
-                                <span />
-                                <span />
-                                <span />
-                              </span>
-                              <span className="pip-muted">{petName} is thinking…</span>
-                            </>
-                          ) : (
-                            <p className="pip-muted">Reply stopped.</p>
-                          )}
-                        </div>
+                        message.state === 'streaming' ? (activity.length ? null :
+                          <span role="status" className="sr-only">Reply in progress</span>) :
+                          <p role="status">{message.errorMessage || 'Reply stopped.'}</p>
                       )}
 
                       {message.generatedImage && (
@@ -1910,7 +1570,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               <button
                                 type="button"
                                 className="pip-copy-btn"
-                                aria-label="Copy reply"
+                                aria-label={copied===message.id?'Copied reply':'Copy reply'}
                                 title="Copy reply"
                                 onClick={async () => {
                                   try {
@@ -1929,7 +1589,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                               {!message.appliedActions?.length && !message.savePending && !pending.length && <button
                                 type="button"
                                 className="pip-copy-btn"
-                                aria-label="Save reply as note"
                                 title="Save reply to StudyFlow Notes"
                                 onClick={() => saveReplyAsNote(message.id, message.text)}
                               >
@@ -1958,8 +1617,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           </button>
                         </div>
                       )}
-                    </ChatBubble>
-                    {bubbles.slice(1).map((bubble, index) => <ChatBubble key={index} side="assistant" label={petName} follow>
+                    </MessageBubble>
+                    {bubbles.slice(1).map((bubble, index) => <MessageBubble key={index} side="assistant" label={petName} follow>
                       <div className="pip-markdown">
                         <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
                           <AssistantMarkdown
@@ -1979,7 +1638,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                           />
                         </Suspense>
                       </div>
-                    </ChatBubble>)}
+                    </MessageBubble>)}
                     </div>
                   </div>
                 );
@@ -2016,7 +1675,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       <div key={item.id} className="pip-failed-card" role="alert">
                         <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                         <div className="min-w-0 flex-1">
-                          <div className="pip-failed-error">{item.errorMessage}</div>
+                          <Activity steps={(item as { activity?: ActivityStep[] }).activity}/>
+                          <div className="pip-failed-error">{item.errorMessage} <MessageTime at={item.createdAt}/></div>
                           {isInlineEditing ? (
                             <div className="pip-failed-inline-edit">
                               <textarea
@@ -2120,15 +1780,18 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 </div>
               )}
 
+              {assistant.draft.length > CHAT_LIMITS.prompt * .9 && <p role="status" className="flow-limit">
+                {assistant.draft.length.toLocaleString()} / {CHAT_LIMITS.prompt.toLocaleString()} characters
+              </p>}
               {assistant.cooldown > 0 && (
                 <p className="pip-notice" role="status">
-                  Provider cooling down — try again in {assistant.cooldown}s.
+                  Try again in {assistant.cooldown}s.
                 </p>
               )}
               {assistant.notice && (
                 <p className="pip-notice" role="status">
                   {assistant.notice}
-                  {assistant.notice.startsWith('Connect a provider')&&<button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>Pip Settings</button>}
+                  {!detached && assistant.notice.startsWith('Connect a provider')&&<button type="button" className="pip-connect-btn" onClick={assistant.openSettings}>Pip Settings</button>}
                 </p>
               )}
 
@@ -2151,13 +1814,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 </div>
               )}
 
+              {processing && <ExecutionActivity steps={[{id:'prepare',label:processingLabel,state:'running'}]}/>}
               {/* Attached Files Strip */}
               {hasAttachments && (
                 <div className="pip-attachments-strip" role="group" aria-label="Attachments" aria-live="polite">
                   {assistant.attachments.map((item) => (
                     <div key={item.id} className="pip-attachment-tile">
-                      {item.image ? (
-                        <ImagePreview item={item} />
+                      {item.image || item.document?.text ? (
+                        <AttachmentPreview name={item.name} text={item.document?.text}
+                          src={item.image?`data:${item.image.mime};base64,${item.image.base64}`:undefined} />
                       ) : (
                         <span className="pip-attachment-icon">
                           <AttachmentKindIcon kind={item.kind} className="w-4 h-4" />
@@ -2199,7 +1864,15 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                 </div>
               )}
 
-              {/* Elevated Studio Composer Card */}
+              {localComposer && !assistant.notice && assistant.draft.trim() && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
+                <div role="status" className="text-xs flex items-center justify-between gap-2">
+                  <span>Local mode · Try /agenda or /tasks. Other questions may need an online connection.</span>
+                  {!detached && <Button type="button" size="sm" variant="outline" onClick={assistant.openSettings}>Pip settings</Button>}
+                </div>}
+              {(!assistant.includeContext || assistant.active.temporary) && <div className="flow-scope">
+                {assistant.active.temporary && <span>Temporary · History off</span>}
+                {!assistant.includeContext && <button type="button" onClick={()=>assistant.setIncludeContext(true)}>Workspace paused · Resume</button>}
+              </div>}
               <div className="pip-input" role="group" aria-label="Message composer">
                 {showPopover && popover && (
                   <div
@@ -2296,8 +1969,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                   </div>
                 )}
 
-                <textarea
+                <DraftInput
                   ref={input}
+                  maxLength={CHAT_LIMITS.prompt}
                   aria-label={`Message ${petName}`}
                   aria-description="Enter to send. Shift + Enter for a new line."
                   aria-autocomplete="list"
@@ -2308,11 +1982,10 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     : undefined}
                   placeholder={
                     hasDocuments
-                      ? 'Ask a question about your attached document(s), or press Enter to summarize…'
+                      ? 'Ask about your files or press Enter to summarize…'
                       : hasImage ? 'Ask a question or send the image on its own…'
                       : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
                   }
-                  rows={1}
                   value={assistant.draft}
                   onChange={(event) => {
                     const prefix=browse && !assistant.draft && /^[a-z]/i.test(event.target.value) ? '/' : '';
@@ -2372,6 +2045,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         return;
                       }
                       if (event.key === 'Enter' && !event.shiftKey) {
+                        if(event.repeat){event.preventDefault();return;}
                         if (popover.items.length > 0) {
                           event.preventDefault();
                           insertPopoverItem(popover.items[Math.max(0, activeMenuIndex)]);
@@ -2424,7 +2098,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       className="pip-attach-btn"
                       title={!filesAllowed ? 'Enable Attached files in Context and privacy controls' :
                         configured ? hasImage ? 'Attach a document or replace the image' : 'Attach a document or image' :
-                        'Set up Gemini to attach a file'}
+                        'Enable online replies to attach a file'}
                       aria-label="Attach PDF, document, or image"
                       disabled={!canAttach || processing}
                       onClick={() => picker.current?.click()}
@@ -2472,28 +2146,9 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       <Hash size={14} />
                     </button>
 
-                    {editionCaps.localBackupImport && <RecoveryButton compact/>}
-                    {localComposer ? <span className="pip-local-label" role="status" title="Workspace commands run on this device">Local</span> : editionCaps.directGeminiKey ? (
-                      <>
-                        <span role="status"  className="pip-muted" title={pipGuidance}>
-                          {pipStatus}
-                        </span>
-                        {assistant.available &&
-                          assistant.keyStorage !== 'loading' &&
-                          (!configured || assistant.geminiHealth === 'failed') && (
-                            <button type="button" className="pip-reuse-btn" onClick={assistant.openSettings}>
-                              {configured ? 'Check settings' : 'Add key'}
-                            </button>
-                          )}
-                      </>
-                    ) : (
-                      <span role="status" className="pip-muted">
-                        {!assistant.online ? 'Device offline' : configured
-                          ? assistant.geminiHealth === 'responded' ? 'Gemini responded' : assistant.geminiHealth === 'failed' ? 'Last Gemini request failed' : 'Gemini configured'
-                          : assistant.keyStorage === 'loading' || assistant.serverStatus === 'checking' ? 'Checking Gemini…' : 'Gemini needs setup'}
-                      </span>
-                    )}
-                    {canAttach && assistant.previousAttachments.length > 0 &&
+
+
+                    {canAttach && !activeFailedAttempts.length && assistant.previousAttachments.length > 0 &&
                       !hasAttachments &&
                       !processing && (
                         <button
@@ -2508,12 +2163,6 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         </button>
                       )}
 
-                    {processing && (
-                      <span className="pip-processing" role="status">
-                        <Loader2 size={13} className="animate-spin shrink-0" />
-                        <span>{processingLabel}</span>
-                      </span>
-                    )}
                   </div>
 
                   {/* Right Cluster: Compact Model Selector beside Send/Stop */}
@@ -2526,8 +2175,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                         <strong>Context &amp; privacy</strong>
                         <p>
                           {editionCaps.pipContextReview
-                            ? 'Local commands such as /tasks stay on this PC. Control what StudyFlow shares with Gemini online; excluded groups are never sent.'
-                            : 'Control what StudyFlow shares with Gemini. Changes save automatically and never expand excluded data.'}
+                            ? 'Local commands such as /tasks stay on this PC. Choose what to share online. Excluded groups stay private.'
+                            : 'Choose what to share online. Changes save automatically.'}
                         </p>
                         <div className="pip-privacy-grid" role="group" aria-label="Shared data groups">
                           {(
@@ -2582,8 +2231,8 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                     </Popover>
                     {configured && (
                       <select
-                        aria-label="Select Gemini chat model"
-                        title="Select Gemini chat model"
+                        aria-label="Select chat model"
+                        title="Select chat model"
                         value={assistant.model}
                         disabled={assistant.busy}
                         onChange={(event) => {
@@ -2599,39 +2248,27 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
                       >
                         {GEMINI_CHAT_MODELS.map((item) => (
                           <option key={item.id} value={item.id}>
-                            {item.label}
+                            {item.label.replace(/^Gemini /i, '')}
                             {item.tier === 'paid' ? ' (Paid)' : ''}
                           </option>
                         ))}
                       </select>
                     )}
 
-                    {assistant.busy ? (
-                      <button
-                        type="button"
-                        className="pip-send"
-                        onClick={assistant.stop}
-                        aria-label="Stop reply"
-                        title="Stop reply"
-                      >
-                        <Square size={13} />
-                      </button>
-                    ) : (
-                      <button
-                        type="submit"
-                        className="pip-send"
-                        disabled={sendDisabled}
-                        aria-label="Send message"
-                        title={hasImage && !hasDocuments && !assistant.draft.trim() ? 'Send image (Enter)' : 'Send message (Enter)'}
-                      >
-                        <ArrowUp size={17} />
-                      </button>
-                    )}
+                    <SendControl busy={assistant.busy} onStop={assistant.stop} disabled={sendDisabled}
+                      title={hasImage && !hasDocuments && !assistant.draft.trim() ? 'Send image (Enter)' : 'Send message (Enter)'}/>
                   </div>
                 </div>
               </div>
             </div>
           </form>
+          {empty && !hasAttachments && !activeFailedAttempts.length && (
+            <Suggestions items={starterItems} choose={handleStarterClick} disabled={assistant.busy || processing}
+              shortcuts={suggested.map(({icon,title,command})=>({icon,title,onClick:()=>void assistant.send(false,command)}))}
+              extra={!detached && !configured && assistant.available && assistant.keyStorage!=='loading' ?
+                <Button type="button" variant="ghost" onClick={assistant.openSettings}><SetupIcon/>Set up online replies</Button>
+                : !assistant.available ? <p role="status">Online replies are unavailable.</p> : undefined}/>
+          )}
           </>
           )}
         </div>
@@ -2748,6 +2385,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
         )}
       </div>
     </section>
+    </PopoverHost.Provider>
     </InteractiveValuesContext.Provider>
   );
 }

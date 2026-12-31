@@ -54,7 +54,7 @@ async function fixture(browser, origin, name, collision = true) {
   });
   await page.goto(`${origin}/tests/pip/bound-task-fixture.html?session=${name}`);
   const box = page.getByRole('textbox',{name:'Message Pip'});
-  await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+  await page.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
   await box.waitFor({state:'visible'});
   const issue = async (prompt = PROMPT) => {
     await box.fill(prompt);

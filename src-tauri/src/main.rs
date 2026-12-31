@@ -243,7 +243,28 @@ async fn sync_replica_commit(
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    #[cfg(feature = "offline")]
+    let (context, main_config) = {
+        // Install the related-window handler before the first main navigation,
+        // including cargo runs without the offline config overlay.
+        let mut context = context;
+        let main = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+            .expect("Missing main window configuration");
+        main.create = false;
+        let config = main.clone();
+        (context, config)
+    };
     let builder = tauri::Builder::default()
+        // Register before setup creates the tray, shortcut, database or WebViews.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = focus_window::focus_main_window(app.clone());
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(ActiveChat::default())
@@ -257,12 +278,17 @@ fn main() {
         .manage(google::GoogleCalendarTokenCache::default());
 
     let builder = builder
-        .setup(|app| {
+        .setup(move |app| {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             #[cfg(all(windows, feature = "offline"))]
-            pip_window::register(app.handle().clone());
+            {
+                reminders::identify(&app.config().identifier);
+                pip_window::register(app.handle().clone());
+            }
             app.manage(WorkspaceDatabase(directory.join("studyflow.sqlite")));
+            #[cfg(feature = "offline")]
+            pip_window::create_main(app, &main_config)?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -282,6 +308,7 @@ fn main() {
                 {
                     pip_window::cancel_selection();
                     if let Some(pip) = window.app_handle().get_webview_window("pip") {
+                        pip_window::remember(&pip);
                         let _ = pip.destroy();
                     }
                 }
@@ -301,8 +328,7 @@ fn main() {
         pip_window::cancel_pip_capture,
         pip_window::pip_shortcut_available,
         pip_window::open_pip_window,
-        pip_window::pip_action,
-        pip_window::pip_view,
+        pip_window::pip_window_state,
         pip_window::capture_for_pip,
         offline_commands::offline_copy,
         offline_commands::backup_info,
@@ -378,9 +404,7 @@ fn main() {
         google::google_calendar_update_event
     ]);
 
-    builder
-        .run(tauri::generate_context!())
-        .expect("failed to start StudyFlow");
+    builder.run(context).expect("failed to start StudyFlow");
 }
 
 #[cfg(all(test, feature = "offline"))]

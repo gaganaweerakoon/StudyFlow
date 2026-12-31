@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Detached } from './host';
+import { useContext, useEffect, useState } from 'react';
 import { AppWindow, ScanLine } from 'lucide-react';
 import { useAssistant } from '../AssistantContext';
 import { desktopPip, openPip, captureSupport, requestCapture } from '../pipDesktop';
 
 export function DesktopActions() {
+  const detached = useContext(Detached);
   const assistant = useAssistant();
   const [support, setSupport] = useState({ supported: false, shortcut: false });
   useEffect(() => {
@@ -16,25 +18,31 @@ export function DesktopActions() {
     : 'Alt + P unavailable. Click to capture a screen area.';
   return (
     <>
-      <button
-        type="button"
-        className="pip-icon"
-        aria-label="Open Pip in a separate window"
-        title="Open Pip in a separate window"
-        onClick={() =>
-          void openPip()
-            .then(() => assistant.setPetOpen(false))
-            .catch(() => assistant.setNotice('Could not open the Pip window. Try again in StudyFlow.'))
-        }
-      >
-        <AppWindow size={16} />
-      </button>
+      {!detached && (
+        <button
+          type="button"
+          className="pip-icon"
+          aria-label="Open Pip in a separate window"
+          title="Open Pip in a separate window"
+          onClick={() =>
+            void openPip()
+              .then(() => assistant.setPetOpen(false))
+              .catch(() =>
+                assistant.setNotice('Could not open the Pip window. Try again in StudyFlow.'),
+              )
+          }
+        >
+          <AppWindow size={16} />
+        </button>
+      )}
       {support.supported && (
         <button
           type="button"
           className="pip-icon"
           title={label}
-          aria-label="Capture screen area"
+          aria-label={
+            detached ? (support.shortcut ? 'Capture (Alt + P)' : 'Capture') : 'Capture screen area'
+          }
           aria-keyshortcuts={support.shortcut ? 'Alt+P' : undefined}
           disabled={assistant.busy}
           onClick={requestCapture}

@@ -450,16 +450,16 @@ export function pipState(
   configured: boolean,
 ): [string, string] {
   if (!assistant.available)
-    return ['Pip unavailable', 'Restart the Windows app to reconnect Pip. Your planner is available locally.'];
+    return ['Pip unavailable', 'Restart StudyFlow to reconnect Pip. Your planner is available locally.'];
   if (assistant.keyStorage === 'loading')
-    return ['Checking key…', 'Checking this PC for a saved Gemini API key.'];
+    return ['Checking access…', 'Checking whether online replies are available.'];
   if (!configured)
-    return ['Set up Gemini', 'Your planner works offline. For online replies, add a Gemini API key in AI & Usage.'];
+    return ['Local tools available', 'Your planner works offline. Manage online replies in Settings.'];
   if (!assistant.online)
-    return ['No network', 'Your planner and notes still work. Reconnect to use Gemini.'];
+    return ['No network', 'Your planner and notes still work. Reconnect for online replies.'];
   if (assistant.geminiHealth === 'failed')
-    return ['Request failed', 'Check your connection, key and usage limits in AI & Usage, then retry.'];
+    return ['Request failed', 'Check your connection and AI settings, then retry.'];
   if (assistant.geminiHealth === 'responded')
-    return ['Gemini replied', 'Your last Gemini request succeeded.'];
-  return ['Key configured', 'Pip uses Gemini online. Attach study material or choose a suggestion below.'];
+    return ['Reply received', 'Pip finished your last request.'];
+  return ['Ready', 'Ask a question or attach study material.'];
 }

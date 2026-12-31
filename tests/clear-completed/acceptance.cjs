@@ -58,7 +58,7 @@ async function harness(root){
     await p.goto(origin+'/tests/clear-completed/fixture.html');
     await p.getByTestId('clear-tasks-state').waitFor({state:'attached'});
     await btn(p,'Fixture Pip').click();
-    await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     return p;
   };
   return {launch, main,intents,unexpected,setSuggestion:value=>{suggestion=value;},

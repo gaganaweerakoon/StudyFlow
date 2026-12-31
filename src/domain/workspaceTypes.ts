@@ -76,6 +76,8 @@ export interface PausedFocusSnapshot {
 }
 
 export interface FocusTimerState {
+  /** Continue studying acknowledges exactly this run, including across restarts. */
+  reviewedFocusRun?: string;
   creditedFocusRuns?:string[];
   liveVersion?: number;
   discardedRun?: string;

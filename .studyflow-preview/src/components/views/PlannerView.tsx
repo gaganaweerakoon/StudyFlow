@@ -301,7 +301,7 @@ export const PlannerView: React.FC = () => {
     const measure = () => {
       const heading = header.getBoundingClientRect().height;
       viewport.style.scrollPaddingTop = Math.ceil(heading) + 'px';
-      setFitHeight(Math.max(0, (viewport.clientHeight - heading) / HOURS.length));
+      setFitHeight(Math.max(24, (viewport.clientHeight - heading) / HOURS.length));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -978,6 +978,12 @@ export const PlannerView: React.FC = () => {
                 >
                   {/* Hour Labels */}
                   <div className="sticky left-0 z-[11] bg-[var(--bg-surface)] select-none">
+                    {displayedDays.some(day => day.isToday) && (
+                      <span className="absolute inset-x-0 z-10 text-center text-white rounded text-[10px] leading-4 bg-rose-600 pointer-events-none"
+                        style={{top: Math.max(0, Math.min(HOURS.length * hourHeight - 16, currentHourFloat * hourHeight - 8))}}>
+                        {formatHourLabel(currentHourFloat)}
+                      </span>
+                    )}
                     {HOURS.map((h) => (
                       <div
                         key={h}
@@ -1073,12 +1079,6 @@ export const PlannerView: React.FC = () => {
                               style={{ backgroundColor: '#E11D48' }}
                             />
                             <div className="flex-1 h-[1.5px]" style={{ backgroundColor: '#E11D48' }} />
-                            <span
-                              className="mr-1 px-1 py-px rounded text-[9.5px] font-mono-num font-semibold text-white shrink-0"
-                              style={{ backgroundColor: '#E11D48' }}
-                            >
-                              {formatHourLabel(currentHourFloat)}
-                            </span>
                           </div>
                         )}
 

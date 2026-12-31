@@ -285,7 +285,7 @@ export function executeReadCommand(
       ].join('\n') };
     }
     default:
-      return { error: 'This command requires Pip’s Gemini connection.' };
+      return { error: 'Connect Pip in AI Settings to use this command.' };
   }
 }
 

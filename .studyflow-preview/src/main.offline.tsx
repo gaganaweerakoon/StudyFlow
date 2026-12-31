@@ -8,17 +8,13 @@ setActiveEdition('offline');
 const root = createRoot(document.getElementById('root')!);
 
 async function start() {
-  if (getCurrentWindow().label === 'pip') {
-    const { PipWindow } = await import('./assistant/PipWindow');
-    root.render(<PipWindow />);
-    return;
-  }
   if (new URLSearchParams(window.location.search).get('window') === 'focus-timer') {
     const { FocusOverlayWindow } = await import('./components/focus/FocusOverlayWindow');
     root.render(<FocusOverlayWindow />);
     return;
   }
 
+  if (getCurrentWindow().label !== 'main') return;
   root.render(
     <p role="status" className="p-5">
       Opening your StudyFlow Offline workspace…

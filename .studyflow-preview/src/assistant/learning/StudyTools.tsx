@@ -390,7 +390,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   </select>
                 </label>
                 <label>
-                  Gemini model
+                  Online model
                   <select value={prefs.model} onChange={(e) => setPrefs({ ...prefs, model: e.target.value })}>
                     <option value="auto">Auto · free tier</option>
                     {GEMINI_CHAT_MODELS.filter((m) => m.tier === 'free').map((m) => (
@@ -551,7 +551,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   Build offline lesson
                 </button>
                 <button disabled={!topic.trim() && !sources.length} onClick={() => setPreview(!preview)}>
-                  Preview Gemini request
+                  Preview online request
                 </button>
               </div>
               {remember && policy.history && (
@@ -561,7 +561,7 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                     checked={checkpoint}
                     onChange={(e) => setCheckpoint(e.target.checked)}
                   />
-                  Keep completed Gemini steps in this workspace tab across reloads. Starts after two steps.
+                  Keep completed online steps in this workspace tab across reloads. Starts after two steps.
                   Answers may contain source text.
                 </label>
               )}
@@ -578,11 +578,11 @@ export default function StudyTools({ close, replyId }: { close: () => void; repl
                   <pre>{draft.prompt + '\n' + draft.context}</pre>
                   {ready ? (
                     <button className="st-primary" onClick={generate}>
-                      Send to Gemini
+                      Send online
                     </button>
                   ) : (
                     <small>
-                      Check connectivity, Gemini setup, cooldown and configured limits in Settings.
+                      Check your connection, online setup and request limits in Settings.
                     </small>
                   )}
                 </section>

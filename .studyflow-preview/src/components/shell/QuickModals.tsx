@@ -482,7 +482,7 @@ export const QuickModals: React.FC = () => {
                     <input
                       type="number"
                       min={10}
-                      max={300}
+                      max={600}
                       id="work-taskMinutes" value={taskMinutes}
                       onChange={(e) => setTaskMinutes(e.target.value)}
                       className="w-full px-2.5 py-2 rounded-lg text-[13px] font-mono-num"

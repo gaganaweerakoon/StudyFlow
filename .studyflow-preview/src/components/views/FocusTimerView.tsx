@@ -73,6 +73,7 @@ export const FocusTimerView: React.FC = () => {
   const {
     focusTimer,
     setFocusMode,
+    customDurationMinutes,
     setFocusDuration,
     startCurrentSessionFocus,
     useCurrentSessionRemainder,
@@ -98,9 +99,13 @@ export const FocusTimerView: React.FC = () => {
 
   const [editing,setEditing] = useState<{original?:typeof rawHistory[number]}>();
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
-  const initialSplit = focusTimer.mode === 'Custom' || focusTimer.mode === 'Countdown'
-    ? splitMinutesToHoursMinutes(Math.round(focusTimer.totalSeconds / 60))
-    : { hours: 1, minutes: 0 };
+  // Never adopt the remaining time of an automatic scheduled block.
+  const initialSplit = splitMinutesToHoursMinutes(
+    focusTimer.manualDurationOverride && focusTimer.phase === 'focus' &&
+      (focusTimer.mode === 'Custom' || focusTimer.mode === 'Countdown')
+      ? Math.round(focusTimer.totalSeconds / 60)
+      : customDurationMinutes ?? 60,
+  );
   const [customHours, setCustomHours] = useState(initialSplit.hours);
   const [customMinutes, setCustomMinutes] = useState(initialSplit.minutes);
   const [fullScreenMode, setFullScreenMode] = useState(false);
@@ -124,7 +129,7 @@ export const FocusTimerView: React.FC = () => {
     }
   }, [historyTarget, rightTab, focusHistory]);
   const [selectedBreakMin, setSelectedBreakMin] = useState(() =>
-    clampBreakMinutes(preferences.pomodoroBreakMin ?? 5),
+    clampBreakMinutes(preferences.pomodoroBreakMin ?? 10),
   );
 
   const [now, setNow] = useState(() => new Date());
@@ -202,15 +207,12 @@ export const FocusTimerView: React.FC = () => {
   const isBreakPhase = focusTimer.phase === 'break';
   const completedRounds = focusTimer.pomodoroCount ?? 0;
   const round = completedRounds % 4 + 1;
-  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 10);
   const pomodoroControls = <PomodoroControls
-    study={preferences.pomodoroFocusMin || 25} rest={rest}
+    study={preferences.pomodoroFocusMin || 50} rest={rest}
     round={round} longBreak={pomodoroBreakMinutes(rest, 4)}
     enabled={preferences.breaksEnabled !== false} automatic={!!preferences.autoStartBreaks}
-    change={(study, pause) => {
-      updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause});
-      setFocusMode('Pomodoro', study);
-    }}
+    change={(study, pause) => updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause})}
     setAutomatic={autoStartBreaks => updatePreferences({autoStartBreaks, breaksEnabled: true})}
   />;
   const hasPausedSession = Boolean(focusTimer.pausedFocus);
@@ -288,13 +290,12 @@ export const FocusTimerView: React.FC = () => {
   };
 
   const openBreakPopup = () => {
-    setSelectedBreakMin(clampBreakMinutes(preferences.pomodoroBreakMin ?? 5));
+    setSelectedBreakMin(clampBreakMinutes(preferences.pomodoroBreakMin ?? 10));
     setBreakPopupOpen(true);
   };
 
   const confirmStartBreak = (minutes: number) => {
     const clean = clampBreakMinutes(minutes);
-    if (focusTimer.mode !== 'Pomodoro') updatePreferences({ pomodoroBreakMin: clean });
     setBreakPopupOpen(false);
     takeFocusBreak(clean);
   };
@@ -306,14 +307,6 @@ export const FocusTimerView: React.FC = () => {
     }
     toggleFocusRunning();
   };
-
-  const [applyPomodoro,setApplyPomodoro]=useState(false);
-  useEffect(()=>{
-    if(applyPomodoro) {
-      if (isIdle && visibleIdleMode==='Pomodoro') setFocusMode('Pomodoro');
-      setApplyPomodoro(false);
-    }
-  },[applyPomodoro,isIdle,visibleIdleMode,setFocusMode]);
 
   useEffect(()=>{
     if (focusTimer.completionModalOpen) {
@@ -372,20 +365,25 @@ export const FocusTimerView: React.FC = () => {
           {MODES.filter(mode=>mode!=='Scheduled'||activeSessionInfo).map(mode=>
             <TabsTrigger key={mode} value={mode}>{mode}</TabsTrigger>)}
         </TabsList>
-        {visibleIdleMode==='Pomodoro' && <TabsContent value="Pomodoro" className="ft-custom">
-          {pomodoroControls}
-        </TabsContent>}
-        {visibleIdleMode==='Custom' && <TabsContent value="Custom" className="ft-custom">
-          <div className="ft-presets">{CUSTOM_PRESETS.map(p=>
-            <Button key={p.label} variant="outline" size="sm" aria-pressed={customHours===p.hours && customMinutes===p.minutes}
-              onClick={()=>applyHoursMinutes(p.hours,p.minutes)}>{p.label}</Button>)}</div>
-          <div className="ft-units">
-            <MinuteInput value={customHours} min={0} max={MAX_FOCUS_HOURS} label="Focus hours" id="focus-duration-hours"
-              onChange={h=>applyHoursMinutes(h,h===MAX_FOCUS_HOURS?0:customMinutes)}/> hr
-            <MinuteInput value={customMinutes} min={0} max={customHours===MAX_FOCUS_HOURS?0:59} label="Focus minutes"
-              id="focus-duration-minutes" onChange={m=>applyHoursMinutes(customHours,m)}/> min
-          </div>
-        </TabsContent>}
+        <div className="focus-mode-panels">
+          {activeSessionInfo && <TabsContent value="Scheduled" className="ft-custom ft-window">
+            Scheduled now · {formatHoursMinutesCompact(activeSessionInfo.remainingSeconds)} left in block
+          </TabsContent>}
+          <TabsContent forceMount inert={visibleIdleMode!=='Pomodoro'} value="Pomodoro" className="ft-custom">
+            {pomodoroControls}
+          </TabsContent>
+          <TabsContent forceMount inert={visibleIdleMode!=='Custom'} value="Custom" className="ft-custom">
+            <div className="ft-presets">{CUSTOM_PRESETS.map(p=>
+              <Button key={p.label} variant="outline" size="sm" aria-pressed={customHours===p.hours && customMinutes===p.minutes}
+                onClick={()=>applyHoursMinutes(p.hours,p.minutes)}>{p.label}</Button>)}</div>
+            <div className="ft-units">
+              <MinuteInput value={customHours} min={0} max={MAX_FOCUS_HOURS} label="Focus hours" id="focus-duration-hours"
+                onChange={h=>applyHoursMinutes(h,h===MAX_FOCUS_HOURS?0:customMinutes)}/> hr
+              <MinuteInput value={customMinutes} min={0} max={customHours===MAX_FOCUS_HOURS?0:59} label="Focus minutes"
+                id="focus-duration-minutes" onChange={m=>applyHoursMinutes(customHours,m)}/> min
+            </div>
+          </TabsContent>
+        </div>
       </Tabs> : <div className="ft-phase" role="status">
         {isBreakPhase ? <><Coffee size={16}/>{focusTimer.pausedFocus ?
           'Focus paused with '+formatTimerSeconds(focusTimer.pausedFocus.secondsLeft)+' left' :
@@ -408,7 +406,7 @@ export const FocusTimerView: React.FC = () => {
           </svg>
           <div className="ft-digits">
             <span>{isBreakPhase?<Coffee size={15}/>:<Timer size={15}/>}{liveLabel}</span>
-            <strong role="timer" data-testid="focus-timer-readout" data-long={displayTime.length>5}>{displayTime}</strong>
+            <strong role="timer" data-testid="focus-timer-readout" data-idle={isIdle} data-long={displayTime.length>5}>{displayTime}</strong>
             <span>{readyToReview?'Ready to save':stopwatch?'Elapsed time':estimatedEndTimeLabel ?
               <>{!isIdle&&!focusTimer.running?'If resumed, ends':'Ends at'} <b>{estimatedEndTimeLabel}</b></>: 'Time over target'}</span>
           </div>
@@ -589,8 +587,7 @@ export const FocusTimerView: React.FC = () => {
       </aside>
     </div>
     {editing && <StudyRecordEditor original={editing.original} close={()=>setEditing(undefined)}/>}
-    <FocusOptions open={timerPrefsOpen} close={()=>setTimerPrefsOpen(false)}
-      idlePomodoro={isIdle&&visibleIdleMode==='Pomodoro'} refresh={()=>setApplyPomodoro(true)}/>
+    <FocusOptions open={timerPrefsOpen} close={()=>setTimerPrefsOpen(false)}/>
     {breaks}
   </div>;
 };

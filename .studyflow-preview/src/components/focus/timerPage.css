@@ -40,7 +40,7 @@
 .ft-tools [data-slot=button]{height:35px;border-color:var(--border-subtle);box-shadow:var(--shadow-subtle)}
 .ft-layout{display:grid;grid-template-columns:minmax(0,7fr) minmax(340px,5fr);gap:var(--ft-gap);min-height:clamp(605px,calc(100dvh - var(--density-pad)*2 - 56px - var(--ft-gap)),960px)}
 .ft-instrument{display:flex;flex-direction:column;align-items:center;gap:14px;padding:clamp(18px,3vh,34px) 16px 18px;flex:1;min-width:0;container: instrument / inline-size}
-.ft-instrument [data-slot=tabs]{align-items:center;max-width:100%;gap:12px}
+.ft-instrument [data-slot=tabs]{align-items:center;width:100%;gap:10px}
 .ft-instrument [data-slot=tabs-trigger]{padding-inline:18px}
 .ft-phase{font-size:13px;min-height:37px;color:var(--text-secondary);justify-content:center;flex-wrap:wrap}
 .ft-phase svg,.ft-digits svg{color:var(--ft-tone)}
@@ -48,11 +48,11 @@
 .ft-face{width:min(95%,clamp(250px,39dvh,410px));position:relative;aspect-ratio:1;container: face / inline-size}
 .ft-face>svg{width:100%;display:block}
 .ft-digits{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4cqi}
-.ft-digits strong{font:650 18cqi/1 var(--font-mono);letter-spacing:-.065em;padding-right:.06em}
-.ft-digits strong[data-long=true]{font-size:12.6cqi}
+.ft-digits strong{font:650 15cqi/1 var(--font-mono);letter-spacing:-.065em;padding-right:.06em}
+.ft-digits strong[data-long=true]:not([data-idle=true]){font-size:12.6cqi}
 .ft-digits span{font-size:clamp(12px,4.6cqi,15px);font-weight:520;color:var(--text-secondary);gap:5px}
 .ft-digits span b{font-weight:650;color:var(--text-primary)}
-.ft-caption{max-width:96%;justify-content:center}
+.ft-caption{min-height:1.65em;max-width:96%;justify-content:center}
 .ft-caption h2{font-size:clamp(15px,2vh,18px);display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .ft-actions,.ft-custom,.ft-units,.ft-presets{justify-content:center;flex-wrap:wrap}
 .ft-actions [data-slot=button]{height:42px;font-size:14px;border-radius:10px;padding-inline:15px}
@@ -110,7 +110,8 @@
 .ft-presets [data-slot=button]{padding-inline:9px;font:540 12.5px var(--font-mono)}
 .ft-units{color:var(--text-secondary);font-size:13px}
 .ft-units input[type=number],.ft-dialog>.ft-row input[type=number]{width:60px;height:32px;margin:0;padding:0 6px}
-.ft-page:has(.ft-custom) .ft-face{width:min(92%,clamp(220px,32vh,350px))}
+.ft-instrument:has(.focus-mode-panels) .ft-center{flex:none}
+.ft-clock .ft-instrument:has(.focus-mode-panels) .ft-face{width:min(92%,clamp(220px,38dvh,410px))}
 .ft-full,.ft-shade{position:fixed;inset:0;z-index:52;background:var(--bg-canvas)}
 .ft-full{display:flex;flex-direction:column;align-items:center;overflow:auto;padding:20px}
 .ft-full>.ft-instrument{width:min(100%,800px);justify-content:center;flex:none;margin:auto}

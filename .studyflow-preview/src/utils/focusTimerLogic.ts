@@ -288,10 +288,10 @@ export function getMobileBlockFocusSeconds(
  *   When a mid-session break ends (`00:00`), restores `pausedFocus` in PAUSED (`running: false`)
  *   state so focus NEVER auto-starts without explicit user action.
  * - Pomodoros stop at the work boundary. Other countdowns allow overtime.
- *   Stopwatch keeps its existing 10-hour limit.
+ *   Stopwatch keeps its existing 10-hour limit unless the desktop can review overtime.
  */
 export function advanceFocusTimerState(
-  timer: FocusTimerState, seconds: number, configuredPomodoroFocusSeconds?: number,
+  timer: FocusTimerState, seconds: number, configuredPomodoroFocusSeconds?: number, reviewOvertime = false,
 ): FocusTimerState {
   if (!timer.running || seconds <= 0) return timer;
 
@@ -318,6 +318,7 @@ export function advanceFocusTimerState(
   }
 
   if (timer.mode === 'Stopwatch') {
+    if (reviewOvertime && !timer.mobileRunId) return { ...timer, elapsedSeconds: timer.elapsedSeconds + seconds };
     const nextElapsed = Math.min(MAX_FOCUS_SECONDS, timer.elapsedSeconds + seconds);
     if (nextElapsed >= MAX_FOCUS_SECONDS) {
       return prepareFocusCompletion({ ...timer, elapsedSeconds: MAX_FOCUS_SECONDS });
@@ -376,6 +377,7 @@ export function reconcileFocusTimer(
   timer: FocusTimerState,
   nowMs = Date.now(),
   configuredPomodoroFocusSeconds?: number,
+  reviewOvertime = false,
 ): FocusTimerState {
   if (!timer.running) return timer;
   const anchorMs = timer.phaseStartedAtMs ?? timer.lastReconciledAtMs ?? timer.startedAtMs ?? nowMs;
@@ -391,6 +393,7 @@ export function reconcileFocusTimer(
     },
     deltaSec,
     configuredPomodoroFocusSeconds,
+    reviewOvertime,
   );
 
   if (advanced !== timer && advanced.elapsedSeconds > timer.elapsedSeconds && timer.phase === 'focus' && !timer.mobileRunId) {
@@ -463,7 +466,7 @@ export function takeFocusBreakState(
 ): FocusTimerState {
   if (timer.phase !== 'focus') return timer;
   // Legacy snapshots contain a run start, but no baseline for the current active segment.
-  const reconciled = timer.running && timer.phaseStartedAtMs != null ? reconcileFocusTimer(timer, nowMs) : timer;
+  const reconciled = timer.running && timer.phaseStartedAtMs != null ? reconcileFocusTimer(timer, nowMs, undefined, !!timer.reviewedFocusRun) : timer;
   if (reconciled.completionModalOpen) return reconciled;
   const hasActiveSession = reconciled.running || reconciled.elapsedSeconds > 0;
   if (!hasActiveSession) return timer;

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { MinuteField } from '../../../../src/components/focus/PomodoroControls'
 import { Dialog } from 'radix-ui'
 import { X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
@@ -9,16 +10,7 @@ import { Checkbox } from '../ui/checkbox'
 export function MinuteInput({ value, min, max, onChange, label, id }: {
   value:number, min:number, max:number, onChange:(v:number)=>void, label:string, id:string
 }) {
-  const [draft, setDraft] = useState(String(value))
-  useEffect(()=>setDraft(String(value)),[value])
-  function commit() {
-    const next = draft === '' ? value : Math.min(max, Math.max(min, Math.round(Number(draft))))
-    if(next !== value) onChange(next)
-    setDraft(String(next))
-  }
-  return <input type="number" inputMode="numeric" aria-label={label} id={id} min={min} max={max}
-    value={draft} onFocus={e=>e.target.select()} onChange={e=>setDraft(e.currentTarget.value)}
-    onBlur={commit} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); e.currentTarget.blur()}}}/>
+  return <MinuteField minutes={value} min={min} max={max} save={onChange} aria-label={label} id={id}/>
 }
 
 export function TimerDialog({open, close, title, hint, children}:{
@@ -37,15 +29,15 @@ export function TimerDialog({open, close, title, hint, children}:{
   </Dialog.Root>
 }
 
-export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void,open:boolean,close:()=>void,idlePomodoro:boolean}){
+export function FocusOptions({open,close}:{open:boolean,close:()=>void}){
   const { preferences,updatePreferences }=useApp()
-  const [focus,setFocus]=useState(25)
-  const [rest,setRest]=useState(5)
+  const [focus,setFocus]=useState(50)
+  const [rest,setRest]=useState(10)
   const [prefs,setPrefs]=useState({breaksEnabled:true,autoStartBreaks:false,focusAlwaysOnTop:true,soundAlerts:true})
   useEffect(()=>{
     if(!open)return
-    setFocus(preferences.pomodoroFocusMin || 25)
-    setRest(preferences.pomodoroBreakMin || 5)
+    setFocus(preferences.pomodoroFocusMin || 50)
+    setRest(preferences.pomodoroBreakMin || 10)
     setPrefs({breaksEnabled:preferences.breaksEnabled!==false,autoStartBreaks:!!preferences.autoStartBreaks,
       focusAlwaysOnTop:preferences.focusAlwaysOnTop!==false,soundAlerts:preferences.soundAlerts!==false})
   },[open])
@@ -53,7 +45,6 @@ export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void
     focusAlwaysOnTop:'Keep floating window on top (desktop app)',soundAlerts:'Play focus and break chimes'}
   function save(){
     updatePreferences({...prefs,pomodoroFocusMin:focus,pomodoroBreakMin:rest})
-    if(idlePomodoro && focus!==(preferences.pomodoroFocusMin||25)) refresh()
     close()
   }
   return <TimerDialog open={open} close={close} title="Timer settings" hint="Duration changes apply to the next session.">

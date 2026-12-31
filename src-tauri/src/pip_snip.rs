@@ -8,9 +8,12 @@ use windows_sys::{
     core::w,
     Win32::{
         Foundation::*,
-        Graphics::{Dwm::DwmFlush, Gdi::*},
+        Graphics::{
+            Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK},
+            Gdi::*,
+        },
         System::LibraryLoader::GetModuleHandleW,
-        UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
 
@@ -43,6 +46,7 @@ fn rectangle(a: POINT, b: POINT) -> RECT {
 thread_local! {
     // Use MSG.pt for the actual button events. A later cursor query can
     // include pixels outside the release point, and LPARAM truncates to i16.
+    static LOST_FOCUS: Cell<bool> = const { Cell::new(false) };
     static CLOSING: Cell<bool> = const { Cell::new(false) };
     static EVENT: Cell<Option<POINT>> = const { Cell::new(None) };
     static START: Cell<Option<POINT>> = const { Cell::new(None) };
@@ -116,9 +120,21 @@ unsafe extern "system" fn select(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_MOUSEMOVE if START.get().is_some() => {
             InvalidateRect(hwnd, null(), 0);
         }
+        WM_ERASEBKGND => return 1,
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
-            let dc = BeginPaint(hwnd, &mut paint);
+            let target = BeginPaint(hwnd, &mut paint);
+            let mut dc = null_mut();
+            let buffer = BeginBufferedPaint(
+                target,
+                &paint.rcPaint,
+                BPBF_COMPATIBLEBITMAP,
+                null(),
+                &mut dc,
+            );
+            if buffer == 0 {
+                dc = target;
+            }
             FillRect(dc, &paint.rcPaint, GetStockObject(BLACK_BRUSH));
             if let (Some(a), Some(b)) = (START.get(), cursor(hwnd)) {
                 let rect = rectangle(a, b);
@@ -126,6 +142,9 @@ unsafe extern "system" fn select(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 FrameRect(dc, &rect, GetStockObject(BLACK_BRUSH));
             } else {
                 EnumDisplayMonitors(dc, null(), Some(instructions), 0);
+            }
+            if buffer != 0 {
+                EndBufferedPaint(buffer, 1);
             }
             EndPaint(hwnd, &paint);
         }
@@ -163,9 +182,14 @@ unsafe extern "system" fn select(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_KEYDOWN | WM_SYSKEYDOWN if wp == VK_ESCAPE as usize => {
             dismiss(hwnd);
         }
-        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_RBUTTONDOWN | WM_KILLFOCUS | WM_CANCELMODE
-        | WM_CLOSE => {
+        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_RBUTTONDOWN | WM_CANCELMODE | WM_CLOSE => {
             dismiss(hwnd);
+        }
+        WM_KILLFOCUS => {
+            if !CLOSING.get() {
+                LOST_FOCUS.set(true);
+                dismiss(hwnd);
+            }
         }
         WM_DESTROY => {
             PostQuitMessage(0);
@@ -175,9 +199,40 @@ unsafe extern "system" fn select(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     0
 }
 
+// Cloaking removes a window from composition without changing its placement,
+// minimized state or visibility flags. Fail closed if a surface cannot be hidden.
+struct CaptureGuard {
+    windows: Vec<HWND>,
+    foreground: HWND,
+    buffered: bool,
+}
+
+unsafe fn cloak(hwnd: HWND, hidden: i32) -> bool {
+    DwmSetWindowAttribute(hwnd, DWMWA_CLOAK as u32, (&hidden as *const i32).cast(), 4) >= 0
+}
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        unsafe {
+            for hwnd in self.windows.drain(..) {
+                cloak(hwnd, 0);
+            }
+            if self.buffered {
+                BufferedPaintUnInit();
+            }
+            if !LOST_FOCUS.get()
+                && IsWindowVisible(self.foreground) != 0
+                && IsIconic(self.foreground) == 0
+            {
+                SetForegroundWindow(self.foreground);
+            }
+        }
+    }
+}
+
 // Run on a dedicated thread so the nested message pump never consumes a
 // Tauri message. Desktop coordinates can be negative on secondary displays.
-pub fn snip(cancelled: impl Fn() -> bool) -> Result<Vec<u8>, String> {
+pub fn snip(exclude: &[isize], cancelled: impl Fn() -> bool) -> Result<Vec<u8>, String> {
     unsafe {
         // This thread exits after the selection. Keep window, mouse and desktop
         // DC in the same physical coordinate space, including mixed scales.
@@ -228,13 +283,40 @@ pub fn snip(cancelled: impl Fn() -> bool) -> Result<Vec<u8>, String> {
         if GetWindowRect(hwnd, &mut bounds) == 0
             || (bounds.left, bounds.top, bounds.right, bounds.bottom)
                 != (x, y, x + width, y + height)
-            || SetLayeredWindowAttributes(hwnd, 0, 110, LWA_ALPHA) == 0
+            || SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA) == 0
             || SetTimer(hwnd, 1, 50, None) == 0
         {
             dismiss(hwnd);
             return Err("Could not display selection.".into());
         }
-        ShowWindow(hwnd, SW_SHOW);
+        let mut guard = CaptureGuard {
+            foreground: GetForegroundWindow(),
+            buffered: BufferedPaintInit() >= 0,
+            windows: Vec::new(),
+        };
+        for &handle in exclude {
+            let surface = handle as HWND;
+            if IsWindowVisible(surface) != 0 && IsIconic(surface) == 0 {
+                if !cloak(surface, 1) {
+                    dismiss(hwnd);
+                    return Err("Could not hide the floating window.".into());
+                }
+                guard.windows.push(surface);
+            }
+        }
+        // Prepare the first frame at zero opacity. Never show an unpainted
+        // black layered window or sample before composition has caught up.
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        InvalidateRect(hwnd, null(), 0);
+        UpdateWindow(hwnd);
+        if cancelled() {
+            dismiss(hwnd);
+            return Ok(Vec::new());
+        }
+        if DwmFlush() < 0 || SetLayeredWindowAttributes(hwnd, 0, 110, LWA_ALPHA) == 0 {
+            dismiss(hwnd);
+            return Err("Could not prepare screen selection.".into());
+        }
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
         if GetForegroundWindow() != hwnd {
@@ -254,6 +336,17 @@ pub fn snip(cancelled: impl Fn() -> bool) -> Result<Vec<u8>, String> {
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+        if !CLOSING.get() {
+            dismiss(hwnd);
+        }
+        if cancelled()
+            || GetSystemMetrics(SM_XVIRTUALSCREEN) != x
+            || GetSystemMetrics(SM_YVIRTUALSCREEN) != y
+            || GetSystemMetrics(SM_CXVIRTUALSCREEN) != width
+            || GetSystemMetrics(SM_CYVIRTUALSCREEN) != height
+        {
+            return Ok(Vec::new());
         }
         let Some(r) = REGION.take() else {
             return Ok(Vec::new());

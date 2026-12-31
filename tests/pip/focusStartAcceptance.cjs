@@ -57,7 +57,7 @@ async function fixture(browser, timer=idle) {
   });
   await page.goto(origin+'/tests/pip/focus-start-fixture.html');
   const box=page.getByRole('textbox',{name:'Message Pip'});
-  await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+  await page.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
   await box.waitFor();
   const replies=page.getByLabel('Pip',{exact:true});
   let replyIndex=0;

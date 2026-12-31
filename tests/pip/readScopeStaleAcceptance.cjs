@@ -17,8 +17,8 @@ const readHistory = p => p.evaluate(key=>JSON.parse(localStorage.getItem(key)||'
 const workspace = p => p.evaluate(()=>JSON.parse(localStorage.getItem('scope_disposable')));
 const counts = p => p.evaluate(()=>window.scopeFixtureWrites());
 async function openContext(p){
-  const details=p.locator('details.pip-context-popover');
-  if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
+  const trigger = btn(p,'Context and privacy controls');
+  if(await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
 }
 async function until(get,test,label){
   for(let i=0;i<140;i++){
@@ -51,7 +51,7 @@ async function mount(browser,test){
   p.setDefaultTimeout(10000);
   await p.clock.setFixedTime(new Date('2028-02-29T10:00:00Z'));
   await p.goto(fixture);
-  await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+  await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
   try{await test(p,requests); assert.deepEqual(requests,[]);}
   finally{await context.close();}
 }
@@ -81,16 +81,18 @@ async function dismissSyllabus(p,command){
   assert.equal((await box(p).inputValue()).trim(),command);
 }
 async function toggleWorkspace(p,enabled){
-  const toggle=btn(p,'Workspace');
+  await btn(p,'Chat options').click();
+  const toggle=btn(p,'Workspace access');
   if((await toggle.getAttribute('aria-pressed'))!==String(enabled))await toggle.click();
   assert.equal(await toggle.getAttribute('aria-pressed'),String(enabled));
+  await p.keyboard.press('Escape');
 }
 async function blocked(p,requests,text){
   if(text!==undefined)await box(p).fill(text);
   const literal=await box(p).inputValue();
   await openContext(p);
   await unavailable(p).waitFor();
-  assert.equal(await p.locator('details.pip-context-popover summary').filter({hasText:/Workspace preview/u}).count(),0);
+  assert.equal(await p.locator('.pip-context-details summary').filter({hasText:/Inline context preview/u}).count(),0);
   assert.doesNotMatch(await chips(p).innerText(),new RegExp(maths+'|භෞතික විද්‍යාව','u'));
   const before={history:await readHistory(p),workspace:await workspace(p),counts:await counts(p),messages:await articles(p).allTextContents(),requests:requests.length};
   await btn(p,'Send message').click();

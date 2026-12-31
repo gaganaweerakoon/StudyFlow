@@ -65,7 +65,7 @@ async function main(){
     await click('Pip & titles');
     await page.getByText('Lantern Scarf',{exact:true}).first().waitFor();
     await click('AI Assistant');
-    await click('Set up Gemini for online replies');
+    await click('Set up online replies');
     await page.getByText('Save settings',{exact:true}).first().waitFor();
     await click('Updates & About');
     await click('Check for updates');

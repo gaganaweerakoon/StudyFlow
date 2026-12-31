@@ -3,7 +3,7 @@ import { progressRecords, streakCount } from '../../companion/progress';
 import { localDay } from '../../domain/dateTime';
 import { CustomizePip } from '../../assistant/portrait/ProfileEditor';
 import { readProfile } from '../../assistant/portrait/profile';
-import { Award as MedalIcon, Trophy, Sparkles } from 'lucide-react';
+import { Award as MedalIcon, Trophy, Sparkles, Gift } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Pin, Volume2, VolumeX, X } from 'lucide-react';
 import { hasOverlaySession } from '../../utils/focusOverlay';
@@ -16,6 +16,7 @@ import { Artwork } from '../../achievements/Artwork';
 import type { Cabinet } from '../../achievements/useCabinet';
 import { bronzeDestination } from './notificationDestination';
 import './achievementGallery.css';
+import '../../companion/ProgressPanel.css';
 
 export function useAchievementGallery() {
   const { cabinet, demo, desktopSession, setRoute } = useApp();
@@ -179,9 +180,11 @@ export function AchievementGallery() {
       <header className="ac-line">
         <div style={{ flex: 1 }}>
           <h1>Achievements</h1>
-          <p>
-            {medals} of 29 medals · {c.recent.length - medals} of 2 trophies · {c.gifts.size} of 10 rewards
-          </p>
+          <div className="ac-totals">
+            <span><MedalIcon size={16} aria-hidden/><b>{medals}/29</b> medals</span>
+            <span><Trophy size={16} aria-hidden/><b>{c.recent.length - medals}/2</b> trophies</span>
+            <span><Gift size={16} aria-hidden/><b>{c.gifts.size}/10</b> rewards</span>
+          </div>
         </div>
         <button className="ac-control" onClick={() => c.customize({ muted: !c.display.muted })}>
           {c.display.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} Sound {c.display.muted ? 'off' : 'on'}

@@ -21,42 +21,7 @@ const server = createServer((req, res) => {
   );
   fs.createReadStream(file).pipe(res);
 });
-// Tiny, text-layer-only PDF fixture. All content is ASCII so string offsets are byte offsets.
-function pagesPdf(lines) {
-  const children = lines.map((_, i) => 4 + 2 * i + ' 0 R');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [' + children.join(' ') + '] /Count ' + lines.length + ' >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  for (const line of lines) {
-    const content = 'BT /F1 12 Tf 30 250 Td (' + line + ') Tj ET';
-    objects.push(
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
-        (objects.length + 2) +
-        ' 0 R >>',
-      '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream',
-    );
-  }
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((obj, i) => {
-    const start = pdf.length;
-    pdf += i + 1 + ' 0 obj\n' + obj + '\nendobj\n';
-    return String(start).padStart(10, '0') + ' 00000 n \n';
-  });
-  const xref = pdf.length;
-  pdf +=
-    'xref\n0 ' +
-    (objects.length + 1) +
-    '\n0000000000 65535 f \n' +
-    offsets.join('') +
-    'trailer\n<< /Size ' +
-    (objects.length + 1) +
-    ' /Root 1 0 R >>\nstartxref\n' +
-    xref +
-    '\n%%EOF\n';
-  return Buffer.from(pdf);
-}
+const pagesPdf = require('../tests/next/pip/pages.cjs');
 async function main() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -296,10 +261,10 @@ async function main() {
     assert.match(await pages.first().innerText(), /page 2/);
     await pages.nth(1).locator('input').uncheck();
 
-    await dlg.getByLabel(/Keep completed Gemini steps/).check();
-    await click('Preview Gemini request');
+    await dlg.getByLabel(/Keep completed online steps/).check();
+    await click('Preview online request');
     assert.equal(await page.evaluate(() => window.calls?.length ?? 0), 0);
-    await click('Send to Gemini');
+    await click('Send online');
     await dlg.getByText(/Quote matched/).waitFor();
     const calls = await page.evaluate(() => window.calls);
     assert.equal(calls.length, 1);

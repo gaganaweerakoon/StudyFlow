@@ -122,7 +122,7 @@ async function main() {
   try {
     let p = await launch();
     await button(p, 'Fixture Pip').click();
-    await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     const seed = await waitDisk(p, row => goal(row)?.current === 100, 'initial workspace');
     await submit(p, prompt);
     if (process.env.CHECK_UNCHANGED_BASE === '1') {
@@ -182,7 +182,7 @@ async function main() {
     assert.deepEqual(goal(await disk(p)),current);
 
     await button(p, 'Fixture Pip').click();
-    await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     reply = arm(manual, manualMilestone);
     await submit(p,manualPrompt);
     await last(p).getByText('Added milestone', {exact:false}).first().waitFor({state:'visible'});

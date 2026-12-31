@@ -1,3 +1,4 @@
+import { PipWindow } from '../assistant/PipWindow';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -33,7 +34,13 @@ export function useOpenReminder() {
   };
 }
 
-export function ReminderHost({ version }: { version?: string }) {
+// Both desktop surfaces require the live provider tree, including when
+// the floating launcher is hidden. Keep their lifecycles independent.
+export function ReminderHost(props: { version?: string }) {
+  return <><PipWindow /><ReminderDelivery {...props} /></>;
+}
+
+function ReminderDelivery({ version }: { version?: string }) {
   const app = useApp();
   const { zone, clock } = useCalendarZone();
   const open = useOpenReminder();
@@ -47,17 +54,27 @@ export function ReminderHost({ version }: { version?: string }) {
   });
   useEffect(() => {
     live.current = true;
-    const off = isTauri()
-      ? listen<string>('study-reminder-open', ({ payload }) => {
+    const subscriptions = isTauri() ? [
+      listen<string>('study-reminder-read', ({ payload }) => {
+        const { app } = latest.current;
+        if (live.current && payload.startsWith('pc:') && app.notifications.some(n => n.id === payload))
+          app.markNotificationRead(payload);
+      }),
+      listen<string>('study-reminder-open', ({ payload }) => {
           if (!live.current) return;
           const { app, open } = latest.current;
+          if (payload === 'pc:test') {
+            location.hash = 'settings/notifications';
+            app.setRoute('settings');
+            return;
+          }
           const item = app.notifications.find((n) => n.id === payload && n.id.startsWith('pc:'));
           if (item) open(item);
-        })
-      : undefined;
+        }),
+    ] : [];
     return () => {
       live.current = false;
-      void off?.then((unlisten) => unlisten()).catch(() => {});
+      subscriptions.forEach(off => void off.then((unlisten) => unlisten()).catch(() => {}));
     };
   }, []);
   useEffect(() => {

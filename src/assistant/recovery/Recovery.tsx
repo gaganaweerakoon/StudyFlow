@@ -111,7 +111,7 @@ export function RecoveryDialog() {
         <h2 id="recovery-title" className="font-semibold text-lg">Recover a missed lesson</h2>
         <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>Close</button>
       </div>
-      <p className="text-xs text-[var(--text-secondary)]">Local preview · {zone} · No message sent to Gemini</p>
+      <p className="text-xs text-[var(--text-secondary)]">Local preview · {zone} · Nothing sent online</p>
       <p role="status">{saving ? 'Checking local save…' : message}</p>
       {receipt && <div className="p-3 rounded-xl bg-[var(--accent-soft)]">
         {describe(receipt.after)}

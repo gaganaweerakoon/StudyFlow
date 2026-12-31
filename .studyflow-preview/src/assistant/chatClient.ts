@@ -1,3 +1,4 @@
+import { requestFailure } from './requestFailure';
 declare const __STUDYFLOW_EDITION__: 'standard' | 'offline' | undefined;
 import { meterAttempt, type RecordAttempt } from './geminiMeter';
 import { localDay } from '../domain/dateTime';
@@ -76,13 +77,13 @@ export async function fetchDashboardOverview(
       if (event.type === 'text') text += event.text;
       if (event.type === 'usage') usage = event.usage;
       if (event.type === 'error') throw new Error(event.message);
-      if (event.type === 'done' && event.truncated) throw new Error('Gemini cut off the study overview. Try again.');
+      if (event.type === 'done' && event.truncated) throw new Error('The study overview was interrupted. Try again.');
     }
     const overview: DashboardAiOverview = JSON.parse(text);
     if (!overview || typeof overview.headline !== 'string' || typeof overview.summary !== 'string' ||
         typeof overview.focusPriority !== 'string' || typeof overview.scheduleTip !== 'string' ||
         !Array.isArray(overview.advice)) {
-      throw new Error('Gemini returned an invalid study overview.');
+      throw new Error('Pip couldn’t prepare the study overview. Try again.');
     }
     return { overview: { ...overview, generatedAt: new Date().toISOString() }, usage };
   }
@@ -91,7 +92,7 @@ export async function fetchDashboardOverview(
   signal = review.signal;
   review.guard();
   if (isSitesBuild) {
-    if (!key) throw new Error('Add your Gemini API key in AI Settings.');
+    if (!key) throw new Error('Add your API key in AI Settings.');
     const { generateDashboardOverview } = await import('../../server/geminiClient');
     review.guard();
     const result = await generateDashboardOverview(payload, key, signal);
@@ -115,7 +116,7 @@ export async function fetchDashboardOverview(
   };
   review.check();
   if (!response.ok || !data.overview) {
-    throw new Error(data.message ?? 'Could not generate AI study overview right now.');
+    throw new Error(requestFailure(response.status));
   }
   return { overview: data.overview, usage: data.usage };
 }
@@ -137,10 +138,14 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
   let finished = false;
   let failure: unknown;
   events.onmessage = event => {
+    if (signal.aborted || finished) return;
     queue.push(event);
     wake?.();
   };
+  let cancelled = false;
   const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
     void invoke('cancel_assistant_chat', { id }).catch(() => {});
     wake?.();
   };
@@ -169,7 +174,10 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
     signal.removeEventListener('abort', cancel);
     if (!finished) {
       cancel();
-      await completion;
+      // A native call can outlive Stop. Its rejection is already handled
+      // above and the channel is detached before accepting another turn.
+      events.onmessage = () => {};
+      if (!signal.aborted) await completion;
     }
   }
 }
@@ -205,7 +213,7 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
     throw new Error('Add the API key for this provider in AI Settings.');
   }
   if (isSitesBuild) {
-    if (!key || request.provider !== 'gemini') throw new Error('Add your Gemini API key in AI Settings.');
+    if (!key || request.provider !== 'gemini') throw new Error('Add your API key in AI Settings.');
     beforeDispatch?.();
     const { streamProvider } = await import('../../server/studyAssistantProviders');
     if (beforeDispatch) {
@@ -228,8 +236,9 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
     body: JSON.stringify(request),
   });
   if (!response.ok || !response.body || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.message ?? 'The assistant server is unavailable.');
+    yield {type:'error', status:response.status, message:requestFailure(response.status),
+      retryAfter:response.headers.get('Retry-After') ?? undefined};
+    return;
   }
 
   yield* readNdjsonStream<ChatEvent>(response);
@@ -274,7 +283,7 @@ export async function* streamNotesRestructureClient(
   signal = review.signal;
   review.guard();
   if (isSitesBuild) {
-    if (!key) throw new Error('Add your Gemini API key in AI Settings.');
+    if (!key) throw new Error('Add your API key in AI Settings.');
     const { streamNotesRestructure } = await import('../../server/geminiClient');
     review.guard();
     for await (const event of streamNotesRestructure(payload, key, AbortSignal.any([signal, AbortSignal.timeout(90_000)]))) {
@@ -296,8 +305,7 @@ export async function* streamNotesRestructureClient(
     body: JSON.stringify(payload),
   });
   if (!response.ok || !response.body || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.message ?? 'Could not reach Gemini for Markdown restructuring.');
+    throw new Error(requestFailure(response.status));
   }
 
   for await (const event of readNdjsonStream<ClientRestructureEvent>(response)) {
@@ -330,7 +338,7 @@ function pause(seconds: number, signal: AbortSignal) {
 
 export async function* sendChat(
   request: ChatRequest, key: string | undefined, signal: AbortSignal,
-  options: { beforeDispatch: () => void; checkResult?: () => void; retry?: false },
+  options: { beforeDispatch: () => void; checkResult?: () => void; retry?: false; onRetry?: () => void },
   record?: RecordAttempt,
 ): AsyncGenerator<ChatEvent> {
   if (!options?.beforeDispatch) throw new Error('Missing dispatch policy.');
@@ -351,7 +359,9 @@ export async function* sendChat(
     for await (const event of attempt()) {
       signal.throwIfAborted();
       options.checkResult?.();
-      yield event;
+      if ((event as {thought?: boolean}).thought === true) continue;
+      yield event.type === 'error' ? {...event, message:requestFailure(event.status)} : event;
+      if (event.type === 'done' || event.type === 'error') return;
     }
     signal.throwIfAborted();
     options.checkResult?.();
@@ -370,6 +380,7 @@ export async function* sendChat(
   if (retry !== undefined) {
     yield { type: 'retry', seconds: retry };
     await pause(retry, signal);
+    options.onRetry?.();
     yield* checkedAttempt();
   }
 }

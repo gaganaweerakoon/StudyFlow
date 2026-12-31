@@ -1,3 +1,47 @@
+# Focus reliability after 2.3.0 · #153
+
+Draft work on `work/bug-fixes` against `integration/next` at 05c66ca. Exact pushed revisions and results are on [#153](https://github.com/gaganaweerakoon/StudyFlow/issues/153). Synthetic profiles only.
+
+- Reproduced a missing preference rendering 25 instead of 50. Both desktop providers now default to 50/10 and preserve valid saved choices. The timer and settings commit whole minutes on blur or Enter. Invalid drafts revert. Independent breaks leave Pomodoro preferences intact.
+- Inactive configuration panels reserve room without accepting focus. Chromium checked identical dial bounds for Scheduled, Pomodoro and Custom at 1280×900, 960×700, 390×780 and 320×600. The two mounted cases in `.studyflow-preview/pomodoro.browser.mjs` cover settings, reload, old 25/5 values, incomplete edits, automatic and manual rounds, late wake and discard.
+- Node 24 passed 33 timer, completion and refactor regression checks and six ownership tests. Pomodoro checkpoint e72aaa7. Revert the relevant commit to roll back without deleting profiles.
+
+## Unattended timer recovery
+
+Both desktop providers review a local running session after four measured hours, an hour of overtime, or a continuous 90-minute segment crossing local midnight. Acknowledgement follows the run ID. Short crash interruptions still freeze, paused time stays excluded and Pomodoro keeps its work deadline. The date and time picker uses device local time. Statistics use the configured calendar zone. The existing completion transaction consumes the run ID, history, XP and timer together. It creates no synthetic rating or automatic break on correction.
+
+Synthetic Chromium with the offline provider and disposable IPC passed two scenarios in `tests/next/bugs/recovery.browser.mjs`. Start at 23:30, pause 23:50–00:10, reopen at 08:00, reject missing and out-of-range times, correct to 00:30 and verify one 40-minute record and 60 XP after replay. Continue, reload, start another run, wake after 50 hours and end now. Node passed 84 tests covering recovery, timers, completion, credits, records, workspace metrics, refactor regressions, release, LAN live focus and history corrections.
+
+Records beyond the portable one-day interval limit use measuredFocusSpans and focusZone for local daily credits under one ID. No change to imported interval validation. Coordinator to verify achievement eligibility for these long records and paired compatibility. Native sleep and process termination remain device checks.
+
+## Offline sound
+
+Both providers use the shared audio player. Local MP3 effects are a quiet 0.75 s interaction, descending 4.20 s study cue and rising 3.95 s break cue. Only entry into completed work and a natural break deadline play long alerts. The provider binds live preferences for all existing callers. End, failure, timeout, mute and unmount release the source.
+
+Three Node cases in `tests/next/bugs/sound.test.ts` passed. Chromium decoded the local files in an OfflineAudioContext and the mounted provider issued zero plays for two muted/quiet rounds, then exactly one start, study and break cue for an enabled round. Both TypeScript checks, offline preparation, Pip source checks and offline Vite build passed. All three hashed MP3s are present in dist. Hardware output and installed OS notification coexistence require Windows.
+
+## Final verification for draft #162
+
+The connected fixture exercises real IndexedDB with an existing history item. It verifies one new 60-minute row and a single XP award after a 20-hour clock jump, correction and reload. Connected widths were 1300, 960, 390 and 320 px. All three modes retained identical dial geometry at each width. Both providers now commit preferences and idle duration in the same render. The recovery cases also exercise legacy checkpoints without run IDs and the shared achievement evaluator with duplicate evidence.
+
+Run from the root with the driver variables in [verification](../verification.md) set. Start the loopback Vite server in a separate shell with `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4617 --strictPort` for the connected case. Stop it after the browser suite.
+
+```bash
+node --import tsx --test tests/next/bugs/{sound,recovery}.test.ts src/utils/{focus*,studyRecords,workspaceMetrics}.test.ts tests/{studyflow-release,refactor-regressions}.test.ts tests/lan/{live-focus,history-corrections}.test.ts src/mobile/standalone/*.test.ts scripts/next/ownership.test.mjs tests/achievements/{bronze.test.tsx,cabinet.test.ts}
+(cd .studyflow-preview && node --import tsx --test dashboard.test.mjs reminders.test.ts)
+node --test --test-concurrency=1 tests/next/bugs/connected-focus.browser.mjs .studyflow-preview/pomodoro.browser.mjs tests/next/bugs/{recovery,sound}.browser.mjs
+bun run lint
+npm run check --prefix .studyflow-preview
+node offline/prepare.mjs
+node offline/pip-check.mjs
+bun run build:offline
+node node_modules/vite/bin/vite.js build --outDir ../connected-build
+```
+
+Results on Linux with Node 24, Bun 1.4.5 and Chromium were 143 Node tests, 21 dashboard and reminder tests and six mounted browser tests passing with zero failures or skips. Both TypeScript checks and production builds passed. Both builds contain all three sounds. Vite reported chunk size and dynamic import warnings. No native installation, signing or publishing. Earlier release notes below are historical.
+
+---
+
 # Reliability handoff · #153
 
 **In progress** · chakablast812 · `work/bug-fixes` → `integration/next` via draft #154.

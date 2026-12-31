@@ -144,7 +144,7 @@ async function main() {
       finally { db.close(); }
     }
     const box = page.getByRole('textbox',{name:'Message Pip'});
-    await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await page.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
     await box.fill('Schedule a Chemistry event named Sample lesson on January 10 2027 at 09:00 for one hour.');
     await box.press('Enter');
     const approve = page.getByRole('button',{name:'Approve Selected (1)',exact:true});
@@ -276,6 +276,9 @@ async function main() {
     assert.deepEqual(reopened, beforeRegen);
     assert.deepEqual(reopened.sessions, scheduled.sessions);
     if (!native) {
+      if (!await page.getByLabel('Chat history',{exact:true}).isVisible()) {
+        await page.getByRole('button',{name:'Toggle chat history',exact:true}).click();
+      }
       await page.getByRole('button',{name:/Schedule a Chemistry event/}).first().click();
       const savedNoteArticleReloaded = page.locator('article').filter({has: page.getByRole('button',{name:'Open note',exact:true})}).first();
       const callsBeforeReloadRegen = chatCalls;
@@ -368,7 +371,9 @@ async function main() {
       assert.equal(graphRepairs, 2);
       assert.equal(await page.evaluate(() => window.pipScriptRan), undefined);
 
-      await page.getByRole('button', {name:'Workspace',exact:true}).click();
+      await page.getByRole('button', { name: 'Chat options', exact: true }).click();
+      await page.getByRole('button', { name: 'Workspace access', exact: true }).click();
+      await page.keyboard.press('Escape');
       await box.fill(contextOffPrompt);
       await box.press('Enter');
       await until(() => contextOffCalls, count => count === 1, 'context-off reply request');
@@ -376,11 +381,13 @@ async function main() {
       assert.equal(contextOffCalls, 1);
       const previousStarterRequests = starterRequests;
       await page.getByRole('button',{name:'New chat',exact:true}).click();
-      await page.getByRole('button',{name:/Study a PDF or document/}).waitFor();
+      await page.getByRole('button',{name:/Study a document/}).waitFor();
       assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(), 0);
       assert.equal(starterRequests, previousStarterRequests);
-      await page.getByRole('button',{name:'Workspace',exact:true}).click();
-      const starter = page.getByRole('button',{name:new RegExp(starterTitle)});
+      await page.getByRole('button', { name: 'Chat options', exact: true }).click();
+      await page.getByRole('button', { name: 'Workspace access', exact: true }).click();
+      await page.keyboard.press('Escape');
+      const starter = page.getByRole('button',{name:"Plan my week",exact:true});
       await starter.waitFor();
       assert.equal(previousStarterRequests, 0);
       assert.equal(starterRequests, 0, 'Starters must be local');

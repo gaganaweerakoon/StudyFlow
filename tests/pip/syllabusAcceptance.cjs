@@ -119,7 +119,7 @@ async function verifyScopePicker(browser) {
     await editor.press('Enter');
     await chapters.waitFor({ state: 'hidden' });
     assert.match(await editor.inputValue(), /@Fixture Subject @Spoken Japanese @挨拶と自己紹介/);
-    assert.equal(await page.locator('.pip-context-popover[open]').count(), 0);
+    assert.equal(await page.getByRole('dialog', { name: 'Context and privacy' }).count(), 0);
     await send.click();
     await page.getByText('Pip fixture reply 1', { exact: true }).waitFor({ state: 'attached' });
     assert.match(requests[0].clientContext, /Fixture Subject \/ 1\. Spoken Japanese \/ 1\.1 挨拶と自己紹介/);

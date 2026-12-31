@@ -105,7 +105,7 @@ export function LocalSettings() {
           <Bell size={17} className="text-[var(--accent-text)]" /> Local Pip check-ins
         </h3>
         <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-          Only in this workspace while StudyFlow is open. No Gemini or phone delivery.
+          Only in this workspace while StudyFlow is open. No online requests or phone delivery.
         </p>
       </div>
       <div className="rounded-xl border border-[var(--border-subtle)] px-4 divide-y divide-[var(--border-subtle)]">

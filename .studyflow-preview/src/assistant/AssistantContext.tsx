@@ -1,3 +1,5 @@
+import { trackActivity, displaySteps, type Step, type ActivityStep } from './activity';
+import { RequestFailure, requestFailure } from './requestFailure';
 import { useWorkspaceContext, languages } from './intelligence/memory/useWorkspaceContext';
 import { WorkspaceDialog } from './intelligence/memory/WorkspaceContext';
 import { EvidenceDialog } from './intelligence/evidence/EvidencePanel';
@@ -297,6 +299,8 @@ export interface Conversation {
 }
 
 export interface FailedAttempt {
+  activity?: ActivityStep[];
+  steps?: Step[];
   turnContext?: TurnContextSelection;
   sourceNoteId?: string;
   retryClarification?: boolean;
@@ -497,6 +501,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const companionRequest = useRef<AbortController | null>(null);
   const companionUnreadCount = countUnreadCompanion(companionThread);
   const [failedAttempts, setFailedAttempts] = useState<FailedAttempt[]>([]);
+  const liveFailures = useRef(failedAttempts);
+  liveFailures.current = failedAttempts;
   const [petOpen, setPetOpen] = useState(false);
   const [settingsRequested, setSettingsRequested] = useState(false);
   const [includeContext, setIncludeContextState] = useState(true);
@@ -511,6 +517,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const [pinnedMentions, setPinnedMentions] = useState<PinnedMentionScope>({});
   const [skipScopeForTurn, setSkipScopeForTurn] = useState(false);
   const [attachments, setAttachments] = useState<PipAttachment[]>([]);
+  const liveAttachments = useRef(attachments);
+  liveAttachments.current = attachments;
   const unsavedResults = useRef(new Map<string, {
     summaries: string[];
     links: AppliedActionLink[];
@@ -529,10 +537,30 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     attachments: PipAttachment[];
     expiresAt: number;
   } | null>(null);
+  // These maps are session-only. Neither is part of a message, a provider
+  // payload, the detached-window projection or the durable history.
+  const activityLog = useRef(new Map<string, Step[]>());
+  const [, redrawActivity] = useState(0);
+  const activityFor = (id: string) => displaySteps(activityLog.current.get(id));
+  function track(id: string, prior?: Step[]) {
+    const epoch = selectionEpoch.current;
+    return trackActivity(steps => {
+      if (epoch !== selectionEpoch.current || !currentTurn()) return;
+      activityLog.current.set(id, steps);
+      redrawActivity(i => i+1);
+    }, prior);
+  }
   const turnFiles = useRef(new Map<string, PipAttachment[]>());
   const [previousAttachments, setPreviousAttachments] = useState<PipAttachment[]>([]);
   const [detail, setDetail] = useState<'standard' | 'high'>('standard');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (busy) return;
+    const retained = new Set(conversations.flatMap(chat => chat.messages.map(message => message.id)));
+    for (const map of [turnFiles.current, activityLog.current]) {
+      for (const id of map.keys()) if (!retained.has(id)) map.delete(id);
+    }
+  }, [busy, conversations]);
   const [notice, setNotice] = useState('');
   const ordinaryHistoryUnsaved = useSyncExternalStore(
     desktopHistory?.subscribeOrdinary ?? noHistorySubscription,
@@ -621,15 +649,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const scopeEpochRef = useRef(0);
   // Saved chat cards are only a transcript. Write authority must come from
   // the current mounted owner's fresh review, never from a rehydrated row.
-  const policyVersion = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled,
-    app.preferences.pipMemory, app.preferences.pipScopedMemory, settings.language, settings.tone,
-    app.notes.map(n => [n.id,n.updatedAt])]);
+  const sharingPolicy = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled,
+    app.preferences.pipMemory, app.preferences.pipScopedMemory, settings.language, settings.tone]);
+  // Saving a note invalidates pending operations, but the original attachment
+  // still belongs to its sent turn until sharing changes or the turn is removed.
+  const previousSharing = useRef(sharingPolicy);
+  const sharingEpoch = useRef(0);
+  const policyVersion = JSON.stringify([sharingPolicy, app.notes.map(n => [n.id, n.updatedAt])]);
   const selectionEpoch = useRef(0);
   // Admission is per mounted session. Rehydrated rows are never assumed safe.
   const visibleTurns = useRef(new Map<string,string>());
   const reviewGuards = useRef(new WeakMap<object, () => void>());
-  const reviewedRequests = useRef(new WeakMap<object, string>());
-  const forgetDerived = () => {
+  const submittedRequests = useRef(new WeakMap<object, string>());
+  const forgetDerived = (clearSentFiles = true) => {
     selectionEpoch.current++;
     visibleTurns.current.clear();
     activeRequest.current?.abort();
@@ -637,7 +669,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     pendingReminder.current = null;
     pendingNote.current = null;
     setFailedAttempts([]);
-    turnFiles.current.clear();
+    if (clearSentFiles) turnFiles.current.clear();
+    activityLog.current.clear();
     setPreviousAttachments([]);
     try { sessionStorage.removeItem('studyflow.pip.learning.v1.' + browserScope + '.session'); } catch { /* unavailable */ }
   };
@@ -648,7 +681,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (previousPolicy.current !== policyVersion) {
       previousPolicy.current = policyVersion;
       if (!pipPrivacy.files) setAttachments([]);
-      forgetDerived();
+      forgetDerived(previousSharing.current !== sharingPolicy || !pipPrivacy.files);
+      if (previousSharing.current !== sharingPolicy) sharingEpoch.current++;
+      previousSharing.current = sharingPolicy;
     }
     setDashboardOverview(null);
     return () => {
@@ -897,7 +932,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const selection = selectionEpoch.current;
     const body = JSON.stringify(input);
     const payload: T = JSON.parse(body);
-    let confirmed = reviewedRequests.current.get(input) === body;
+    // Only the exact, bounded payload of a user submission can use the
+    // composer's Send consent. A repair or unrelated call gets no such grant.
+    const submitted = submittedRequests.current.get(input);
+    if (submitted !== undefined && submitted !== body) throw Error('Review the changed request again.');
+    let confirmed = submitted !== undefined;
     function check() {
       signal.throwIfAborted();
       requireRemote();
@@ -983,7 +1022,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       cooldowns.current[provider] = Date.now() + retrySeconds(event.status, event.retryAfter) * 1000;
       setCooldownTick(Date.now());
     }
-    return new Error(event.message);
+    return new RequestFailure(event.status);
   }
 
   const model = settings.models[settings.provider] ?? PROVIDERS[settings.provider].model;
@@ -1526,6 +1565,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       overrideAttachments?: PipAttachment[];
       turnContext?: TurnContextSelection;
       retryClarification?: boolean;
+      retryOf?: FailedAttempt;
       sourceNoteId?: string;
       baseMessages?: ChatMessage[];
       readOnly?: boolean;
@@ -1537,7 +1577,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Pip supports SVG diagrams and interactive plots. Ask for a diagram in chat.');
       return;
     }
-    if (sendEntryLockRef.current) return;
+    if (sendEntryLockRef.current || busy || activeRequest.current || !currentTurn()) return;
+    if (overridePrompt === undefined && (liveDraftRef.current !== draft || liveAttachments.current !== attachments)) return;
+    if (options?.retryOf && !liveFailures.current.includes(options.retryOf)) return;
     sendEntryLockRef.current = true;
     try {
       return await runSend(generateImage, overridePrompt, options);
@@ -1602,6 +1644,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       overrideAttachments?: PipAttachment[];
       turnContext?: TurnContextSelection;
       retryClarification?: boolean;
+      retryOf?: FailedAttempt;
       sourceNoteId?: string;
       baseMessages?: ChatMessage[];
       readOnly?: boolean;
@@ -1837,7 +1880,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       if (epoch === undefined || !stillAuthorized() || !includeWorkspace || active.temporary ||
           !localWorkspace.durableWorkspace || activeExcluded.includes('calendar') || activeExcluded.includes('syllabus') ||
           currentAttachments.length || options?.sourceNoteId || inline.subjectToken || settings.provider !== 'gemini') {
-        setNotice('Open a regular Gemini workspace chat with Calendar and syllabus enabled. ' + SERIES_SUBJECT_GUIDANCE);
+        setNotice('Open a regular workspace chat with Calendar and syllabus enabled. ' + SERIES_SUBJECT_GUIDANCE);
         return;
       }
       const resolved = resolveSeriesSubjectRequest(typed,localWorkspace,localDay());
@@ -1898,7 +1941,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const taskDateWorkspaceScope = workspaceScopeRef.current;
     const taskDateScopeEpoch = scopeEpochRef.current;
     if (taskDate && settings.provider !== 'gemini') {
-      setNotice('Select Gemini to propose this task due date change.');
+      setNotice('Check the model in AI Settings to propose this task due date change.');
       return;
     }
     const selection = command ? selectedScope : undefined;
@@ -1935,6 +1978,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ...(editionCaps.pipContextReview ? { pipRoute: 'local' as const } : {}),
         ...replyFields,
       };
+      if (options?.retryOf) dismissFailedAttempt(options.retryOf.id);
+      if (reply.readScope && ['tasks','due','agenda','progress','syllabus','find'].includes(reply.readScope.name)) {
+        const local = track(reply.id);
+        local.start(reply.readScope.name === 'find' ? 'notes' : 'study');
+        local.finish();
+      }
       const cmdSentMentions =
         selection?.subject || selection?.chapter || explicitChannelsForTurn.length
           ? {
@@ -2219,7 +2268,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Turn on StudyFlow context and send a new command to review a workspace change.');
       return;
     }
-    if (cooldownUntil > Date.now()) return;
+    if (cooldownUntil > Date.now()) {
+      setNotice('Wait for the countdown to finish, then send your message.');
+      return;
+    }
     if ((!typed && !currentAttachments.length) || activeRequest.current || !available) return;
     const { provider } = settings;
     const key = keys.current[provider];
@@ -2233,11 +2285,15 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Choose exactly one image for an image-only question.');
       return;
     }
+    let activity: ReturnType<typeof trackActivity> | undefined;
     const recordFailedAttempt = (message: string, retryClarification = false) => {
+      activity?.finish('error');
+      const steps = activity?.read() ?? options?.retryOf?.steps;
       setFailedAttempts((items) => [
-        ...items,
+        ...items.filter(item => item.id !== options?.retryOf?.id),
         {
           id: createId(),
+          activity: displaySteps(steps), steps,
           readOnly: options?.readOnly,
           pdfNoteRegenerateProvenance: options?.pdfNoteRegenerateProvenance,
           baseMessages: options?.regenerating ? baseMsgs : undefined,
@@ -2256,13 +2312,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     };
 
     if (keyStorage === 'loading') {
-      setNotice('Pip is checking for saved API keys. Try again in a moment.');
+      setNotice('Pip is checking your connection settings. Try again in a moment.');
       return;
     }
     let isProviderConfigured = configured.includes(provider);
     if (!isProviderConfigured && !isTauri() && provider === 'gemini') {
       const liveStatus = await fetchAssistantStatus();
-      if (!stillMounted()) throw new Error("Workspace changed.");
+      if (!currentTurn() || policyVersion !== policyStamp.current || dispatchEpoch !== selectionEpoch.current ||
+          (overridePrompt === undefined && (liveDraftRef.current !== draft || liveAttachments.current !== attachments))) return;
       if (liveStatus.geminiConfigured) {
         isProviderConfigured = true;
         setServerStatus('connected');
@@ -2272,18 +2329,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
     }
     if (!isProviderConfigured && !keyStorageError) {
-      if (overridePrompt === undefined) {
-        setDraft('');
-        setDismissedChannels([]);
-        setPinnedMentions({});
-        setSkipScopeForTurn(false);
-        setAttachments([]);
-      }
-      recordFailedAttempt(
-        isTauri()
-          ? `Add a ${PROVIDERS[provider].label} API key in AI Settings to send a message.`
-          : 'Add your Gemini API key in AI Settings, or configure the local server key.',
-      );
+      // Local requests have already been handled. Keep draft, files and scopes intact.
+      setNotice('Connect a provider in Pip Settings for online replies, or try /agenda or /tasks.');
       return;
     }
     if (generateImage && (!typed || currentAttachments.length > 0 || provider === 'claude')) return;
@@ -2291,7 +2338,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const clock = requestClock(settings.timezone);
     if (scopeEpochRef.current !== outboundScopeIdentity.epoch) return;
     if (editionCaps.pipContextReview && (!isTauri() || settings.provider !== 'gemini')) {
-      setNotice('Online Study Chat requires the native Gemini connection.');
+      setNotice('Open StudyFlow on your desktop and check AI Settings to use online replies.');
       return;
     }
     if (!stillMounted() || (!editionCaps.pipContextReview && !confirmOnline(activePrivacy))) return;
@@ -2310,6 +2357,19 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const regeneratePre = options?.regenerating;
     const optimisticUserTurnId = regeneratePre?.user.id ?? createId();
     const optimisticAssistantId = regeneratePre?.message.id ?? createId();
+    activity = track(optimisticAssistantId, options?.retryOf?.steps);
+    // Restore only into the submitted composer. A new draft must not pick
+    // up the previous attachments or lose the user's one-turn exclusions.
+    const restoreSubmission = () => {
+      if (overridePrompt !== undefined || !currentTurn() || policyStamp.current !== policyVersion ||
+          dispatchEpoch !== selectionEpoch.current || (liveDraftRef.current && liveDraftRef.current !== draft) ||
+          (liveAttachments.current.length && liveAttachments.current !== attachments)) return;
+      setDraft(value => value || draft);
+      if (activePrivacy.files) setAttachments(value => value.length ? value : currentAttachments);
+      setDismissedChannels(dismissedChannels);
+      setPinnedMentions(pinnedMentions);
+      setSkipScopeForTurn(skipScopeForTurn);
+    };
     const preTitle = active.title;
     const preTitleSource = active.titleSource;
     const optimisticAttachments: ChatMessageAttachmentBadge[] | undefined = currentAttachments.length
@@ -2327,7 +2387,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setSkipScopeForTurn(false);
       setAttachments([]);
     }
-    if (currentAttachments.length) setPreviousAttachments(currentAttachments);
+
     const optimisticUserTurn: ChatMessage = {
       id: optimisticUserTurnId,
       role: 'user',
@@ -2532,12 +2592,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
         : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
-        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary
+        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary || !activePrivacy.history
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
             { provider, model },
-            request => sendChat(request, key, control.signal),
+            request => {
+              activity?.start('intent');
+              // The classifier gets only the redacted question. A second
+              // request with additional source material needs its own guard.
+              request.prompt = snapshot({prompt:request.prompt}).prompt;
+              if (editionCaps.pipContextReview && !clarification && !durablePdfContinuation && !lastRead) {
+                submittedRequests.current.set(request, JSON.stringify(request));
+              }
+              return sendChat(request, key, control.signal);
+            },
             clock.label,
             durablePdfContinuation?.question ?? clarification?.question,
             isolateClassifierForPdf
@@ -3501,6 +3570,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       return;
     }
 
+    if (activePrivacy.study && sendContextResult?.channels.length) activity.start('study');
     const sentChannelsList: WorkspaceChannelId[] = taskDate ? ['tasks'] : boundTaskPayload
       ? boundTaskPayload.channels
       : isolatedA04Destination
@@ -3689,6 +3759,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const isolated = Boolean(
         seriesSubject || taskDate || resolvedBoundTask || durablePdfContinuation || regenerateProvenance,
       );
+      if (selectedNotes) activity.start('notes');
+      if (currentAttachments.length) activity.start('files');
       const reviewedSnap = imageOnly ? snapshot({prompt:'',files:currentAttachments}) : continuation ?? snapshot({
         prompt: split.prompt,
         study: activePrivacy.study ? [includeWorkspace && !seriesSubject && !taskDate && clock.label, request.context].filter(Boolean).join('\n') : '',
@@ -3708,12 +3780,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         memory: activePrivacy.memory,
         history: activePrivacy.history,
       };
+      if (imageOnly || continuation || activePrivacy.confirmBeforeSend) activity.start('review');
       const requested = (imageOnly || continuation || activePrivacy.confirmBeforeSend)
         ? await review(
             reviewedSnap,
             control.signal,
             persistentChoice,
-            'chat',
+            imageOnly ? 'image' : 'chat',
             Boolean(isolated || focusIntent || continuation),
           )
         : persistentChoice;
@@ -3728,16 +3801,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
-        if (!requested && currentTurn() && !control.signal.aborted && dispatchEpoch===selectionEpoch.current &&
-            overridePrompt===undefined && activePrivacy.files) {
-          setDraft(value=>value || draft);
-          setAttachments(value=>value.length ? value : currentAttachments);
-        }
+        if (!requested && !control.signal.aborted) restoreSubmission();
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
         return;
       }
       turnContext.disclosure = accepted;
+      if (!accepted.files) currentAttachments = [];
       privateContext = !!(accepted.memory && reviewedSnap.memory || accepted.notes && reviewedSnap.notes ||
         accepted.files && reviewedSnap.files.length || groups.some(group => !accepted[group]));
       request = outbound(reviewedSnap, accepted, {
@@ -3766,11 +3836,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           throw Error('Workspace changed. Review the request again.');
         }
       });
-      if (imageOnly || activePrivacy.confirmBeforeSend || continuation) reviewedRequests.current.set(request,JSON.stringify(request));
+      submittedRequests.current.set(request, JSON.stringify(request));
     }
     const regenerate = options?.regenerating;
     const userTurnId = optimisticUserTurnId;
-    if (currentAttachments.length) turnFiles.current.set(userTurnId, currentAttachments);
+    if (currentAttachments.length) {
+      turnFiles.current.set(userTurnId, currentAttachments);
+      setPreviousAttachments(currentAttachments);
+    }
     const assistantId = optimisticAssistantId;
     const a04OperationId = a04PdfNoteTurn
       ? computePdfNoteOperationId({
@@ -3907,6 +3980,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }
         },
       };
+      const localNote = !!(replyNote && destination?.subjectId);
+      if (!localNote) activity.start('answer');
       const events = replyNote && destination?.subjectId ? noteFromReply() :
         sendChat(request, key, control.signal, continuation ? {
           retry: false,
@@ -3918,9 +3993,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
               throw new Error('The selected answer changed. Review it again.');
             }
           },
-        } : seriesDispatch || practiceDispatch);
+        } : { ...(seriesDispatch || practiceDispatch || {beforeDispatch: () => control.signal.throwIfAborted()}),
+          onRetry: () => activity?.start('answer') });
       for await (const event of events) {
+        control.signal.throwIfAborted();
+        if (event.type === 'action') activity.start('proposal');
         if (event.type === 'text') {
+          if (!responseText && event.text) activity.start('reply');
           responseText += event.text;
           // Avoid reparsing a long Markdown answer for every incoming fragment.
           // Completion and recovery always use the full accumulated response.
@@ -4034,7 +4113,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }));
         }
         if (event.type === 'usage') tokens = event.usage;
-        if (event.type === 'retry') setNotice(`Provider unavailable. Retrying in ${event.seconds}s…`);
+        if (event.type === 'retry') activity.start('retry');
         if (event.type === 'error') {
           throw providerFailure(provider, event);
         }
@@ -4043,6 +4122,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           setNotice('');
           let { text } = splitWorkspaceResponse(responseText, true);
           const allRawCommands = actionCalls;
+          if (!text.trim() && !allRawCommands.length && !invalidAction && !allowedTools.length && !generateImage) {
+            status = 'error';
+            errorMessage = 'Pip received an empty reply. Try again or rephrase your question.';
+            break;
+          }
           if (recoverable && event.truncated && !invalidAction && !actionCalls.length && partialProse(responseText)) {
             partialReply = 'limit';
             status = 'stopped';
@@ -4059,7 +4143,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             };
             text = replaceDiagram(interactiveFallback);
             if (!event.truncated && !sendsPracticeContext && !continuation) {
-              setNotice('Rebuilding interactive diagram…');
+              activity.start('repair');
               const repaired = await repairInteractiveReply(request, repair => sendChat(repair, key, control.signal));
               if (control.signal.aborted) {
                 status = 'stopped';
@@ -4469,10 +4553,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         status = 'stopped';
         setNotice('Reply stopped. The provider may still count part of this request.');
       } else {
-        errorMessage =
-          error instanceof Error && !(error instanceof TypeError)
-            ? error.message
-            : 'Could not reach the assistant. Check your connection and try again.';
+        status = 'error';
+        errorMessage = error instanceof RequestFailure ? error.message : requestFailure();
       }
     } finally {
       if (staleReview || !currentTurn() || dispatchEpoch !== selectionEpoch.current || policyVersion !== policyStamp.current) {
@@ -4493,7 +4575,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           updateMessage(message => ({ ...message, text: prose }));
         }
       }
-      if (status === 'error') {
+      activity.finish(partialReply === 'interrupted' ? 'error' : status === 'complete' ? 'done' : status);
+      if (status === 'stopped' && !partialReply && !appliedActions?.length && !a04SavePending && !a04JournalCommittedOpId) {
+        rollbackOptimisticBubbles();
+        restoreSubmission();
+      } else if (status === 'error') {
         // Remove BOTH the failed user prompt and failed assistant bubble from the chat thread
         // and surface them in the dismissible recovery tray above the composer.
         updateChat((chat) => {
@@ -4514,6 +4600,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         if (continuation) setNotice('Pip could not continue. The earlier answer is still available.');
         else recordFailedAttempt(errorMessage || 'Message failed to send. Please try again.', replyToClarification);
       } else {
+        if (options?.retryOf) dismissFailedAttempt(options.retryOf.id);
         if (status==='complete' && !privateContext && activePrivacy.history && !command && !options?.sourceNoteId &&
             !currentAttachments.length && !regenerate && !partialReply && !actionCalls.length && !proposedEdits &&
             !commandReview && !appliedActions?.length && !requestContext.trim() && typed && prompt===typed) {
@@ -4547,6 +4634,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
     } finally {
       if (!enteredStream) {
+        if (control.signal.aborted && !staleReview) restoreSubmission();
         rollbackOptimisticBubbles();
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
@@ -4560,10 +4648,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
   function retryFailedAttempt(id: string) {
     if (busy || activeRequest.current || cooldownUntil > Date.now()) return;
-    const target = failedAttempts.find((item) => item.id === id);
+    const target = liveFailures.current.find((item) => item.id === id);
     if (!target || target.conversationId !== active.id) return;
-    setFailedAttempts((items) => items.filter((item) => item.id !== id));
     void send(false, target.prompt, {
+      retryOf: target,
       baseMessages: target.baseMessages,
       overrideAttachments: target.attachments,
       retryClarification: target.retryClarification,
@@ -4578,10 +4666,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   function resendEditedFailedAttempt(id: string, editedPrompt: string) {
     const clean = editedPrompt.trim();
     if (!clean || busy || activeRequest.current || cooldownUntil > Date.now()) return false;
-    const target = failedAttempts.find((item) => item.id === id);
+    const target = liveFailures.current.find((item) => item.id === id);
     if (!target || target.conversationId !== active.id) return false;
-    setFailedAttempts((items) => items.filter((item) => item.id !== id));
     void send(false, clean, {
+      retryOf: target,
       baseMessages: target.baseMessages,
       overrideAttachments: target.attachments,
       retryClarification: target.retryClarification,
@@ -4595,8 +4683,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   }
 
   function editFailedAttempt(id: string, forceReplace = false): 'replaced' | 'inline' | 'blocked' {
-    const target = failedAttempts.find((item) => item.id === id);
-    if (!target) return 'blocked';
+    const target = liveFailures.current.find((item) => item.id === id);
+    if (!target || target.conversationId !== active.id || !currentTurn() || busy || sendEntryLockRef.current) return 'blocked';
+    // Keep per-turn privacy exclusions attached when editing a failed send.
+    const disclosure = target.turnContext?.disclosure;
+    if (disclosure && groups.some(key => !disclosure[key])) return 'inline';
     if (target.turnContext?.practiceQuizId !== undefined) {
       setNotice('Retry this selected-test request as-is, or reopen the Practice Test.');
       return 'blocked';
@@ -4606,7 +4697,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       failedPrompt: target.prompt,
       forceReplace,
     });
-    if (plan.mode === 'inline_edit') {
+    if (plan.mode === 'inline_edit' || (attachments.length && !forceReplace)) {
       return 'inline';
     }
     setFailedAttempts((items) => items.filter((item) => item.id !== id));
@@ -4845,11 +4936,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
 
     if (!isProviderConfigured && !keyStorageError) {
       if (overrideText === undefined) setCompanionDraft('');
-      failRecoverably(
-        isTauri()
-          ? `Add a ${PROVIDERS[provider].label} API key in AI Settings to chat with Pip.`
-          : 'Add your Gemini API key in AI Settings, or configure the local server key.',
-      );
+      failRecoverably('Set up online replies in AI Settings, then retry.');
       return;
     }
 
@@ -5056,7 +5143,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }));
         }
         if (event.type === 'usage') tokens = event.usage;
-        if (event.type === 'retry') setCompanionNotice(`Provider unavailable. Retrying in ${event.seconds}s…`);
+        if (event.type === 'retry') setCompanionNotice(`Pip will retry in ${event.seconds}s…`);
         if (event.type === 'error') {
           throw providerFailure(provider, event);
         }
@@ -5074,10 +5161,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         status = 'stopped';
         setCompanionNotice('Reply stopped.');
       } else {
-        errorMessage =
-          error instanceof Error && !(error instanceof TypeError)
-            ? error.message
-            : 'Could not reach Gemini. Your message is saved below so you can retry.';
+        errorMessage = error instanceof RequestFailure ? error.message : requestFailure();
       }
     } finally {
       if (status === 'complete' || status === 'error') {
@@ -5089,7 +5173,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           ...prev,
           messages: prev.messages.filter((m) => m.id !== userMsgId && m.id !== streamingId),
         }));
-        failRecoverably(errorMessage || 'Could not send right now. Retry when Gemini is available.');
+        failRecoverably(errorMessage || 'Could not send right now. Try again shortly.');
       } else {
         const doneClock = getEffectiveClock(settings.timezone);
         const parsedOffer = parseFollowUpOfferFromReply(
@@ -5742,12 +5826,12 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!isProviderConfigured && !keyStorageError) {
       throw new Error(
         isTauri()
-          ? 'Add your ' + PROVIDERS[provider].label + ' API key in Settings.'
-          : 'Add your Gemini API key in AI Settings, or configure the local server key.',
+          ? 'Add your API key in AI Settings.'
+          : 'Add your API key in AI Settings, or configure the local server key.',
       );
     }
     if (cooldownUntil > Date.now()) {
-      throw new Error('The AI provider is cooling down. Try again when the countdown ends.');
+      throw new Error('Wait for the countdown to finish, then try again.');
     }
     if (activeRequest.current) {
       throw new Error('Pip is already working on a request. Try again when it finishes.');
@@ -5883,7 +5967,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     sourceTitle: string | undefined, instructions: string, control: AbortController) {
     requireRemote();
     if (!pipPrivacy.study) throw new Error('Study access is off.');
-    if (!available || !configured.includes('gemini')) throw new Error('Configure Gemini in Pip Settings to generate a review.');
+    if (!available || !configured.includes('gemini')) throw new Error('Set up online replies in AI Settings to generate a review.');
     if (activeRequest.current) throw new Error('Wait for the current Pip request to finish.');
     activeRequest.current = control;
     setBusy(true);
@@ -5915,6 +5999,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         workspaceActions: false,
         allowedTools: [],
       });
+      submittedRequests.current.set(progressRequest, JSON.stringify(progressRequest));
     } else {
       progressRequest = {
         provider: 'gemini',
@@ -5969,18 +6054,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (!isProviderConfigured && !keyStorageError) {
       throw new Error(
         isTauri()
-          ? 'Add your ' + PROVIDERS[provider].label + ' API key in Settings.'
-          : 'Add your Gemini API key in AI Settings, or configure the local server key.',
+          ? 'Add your API key in AI Settings.'
+          : 'Add your API key in AI Settings, or configure the local server key.',
       );
     }
     if (cooldownUntil > Date.now()) {
-      throw new Error('The AI provider is cooling down. Try again when the countdown ends.');
+      throw new Error('Wait for the countdown to finish, then try again.');
     }
     if (activeRequest.current) {
       throw new Error('Pip is already working on a request. Try again when it finishes.');
     }
     if (!source.trim()) throw new Error('Provide text or upload a file first.');
-    if (lesson && (provider !== 'gemini' || !online || !stillMounted())) throw new Error('Gemini is unavailable.');
+    if (lesson && (provider !== 'gemini' || !online || !stillMounted())) throw new Error('Pip can’t connect. Check your connection and AI Settings.');
     checkSource();
     const trimmedSource = source;
     let body = '';
@@ -6059,7 +6144,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       throw new Error('Pip is not configured yet. Check your API settings.');
     }
     if (cooldownUntil > Date.now()) {
-      throw new Error('The AI provider is cooling down. Try again shortly.');
+      throw new Error('Pip has reached the request limit. Try again shortly.');
     }
     if (activeRequest.current) {
       throw new Error('Pip is already working on a request. Wait for it to finish.');
@@ -6115,7 +6200,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const key = keys.current.gemini;
     if (keyStorage === 'loading') throw new Error('Pip is checking for saved API keys. Try again in a moment.');
     if (cooldownUntil > Date.now()) {
-      throw new Error('Gemini is cooling down. Try again when the countdown ends.');
+      throw new Error('Wait for the countdown to finish, then try again.');
     }
     if (activeRequest.current) {
       throw new Error('AI is already working on a request. Try again when it finishes.');
@@ -6263,7 +6348,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
       const cleaned = normalizeMarkdownForDisplay(body);
       if (!cleaned) {
-        throw new Error('Gemini returned empty Markdown. Try again or use the original conversion.');
+        throw new Error('Pip couldn’t format these notes. Try again or use the original conversion.');
       }
       valid = true;
       return {
@@ -6683,7 +6768,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         return;
       }
       planApprovalLockRef.current = true;
+      const execution = track(message.id, activityLog.current.get(message.id));
       const policyEpoch = scopeEpochRef.current;
+      const approvalSharing = sharingEpoch.current;
       setBusy(true);
       setNotice('');
       try {
@@ -6696,8 +6783,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }
         }
         if (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
+        execution.start('tool');
         const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview), exactPlan);
-        if (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
+        execution.finish(result.failedSummaries.length || unsavedResults.current.has(message.id) ? 'error' : 'done');
+        // An approved note write changes the notes revision itself. Publish only
+        // its receipt (or Retry saving) to the same owner. Never replay the edit.
+        const noteReceipt = !exactPlan && edits.every(edit => edit.action === 'create_note' || edit.action === 'update_note') &&
+          (result.appliedSummaries.length > 0 || unsavedResults.current.has(message.id)) &&
+          stillMounted() && activeIdRef.current === approvalChat && accountScopeRef.current === approvalAccount &&
+          workspaceScopeRef.current === approvalWorkspace && sharingEpoch.current === approvalSharing &&
+          previousSharing.current === sharingPolicy && includeContextRef.current;
+        if (noteReceipt) { try { checkIdentity(); } catch { return; } }
+        if (!noteReceipt && (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval()))) return;
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);
@@ -6736,6 +6833,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           })),
         );
       } finally {
+        execution.finish('error');
         planApprovalLockRef.current = false;
         setBusy(false);
       }
@@ -6868,6 +6966,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ? 'Recent Pip conversations are not saved on this device. Your changes are still open in this window.'
       : notice,
     setNotice,
+    sentAttachment(messageId: string, index: number) {
+      if (!currentTurn() || !pipPrivacy.files || policyStamp.current !== policyVersion) return;
+      const turn = active.messages.find(m => m.id === messageId && m.role === 'user');
+      if (!turn || turn.turnContext?.disclosure?.files === false) return;
+      // A reattached file needs a full matching fingerprint. An old badge
+      // alone must never let a different file with the same name be opened.
+      const original = turnFiles.current.get(turn.id);
+      const files = original ?? (turn.attachments?.every(b => b.fingerprint) ? attachments : []);
+      const file = files[index];
+      const badge = turn.attachments?.[index];
+      if (!file || !badge || badge.name !== file.name || badge.kind !== file.kind) return;
+      if (!original && !badgesMatchLiveAttachments(turn.attachments, files)) return;
+      return file;
+    },
+    activityFor,
     failedAttempts,
     dismissFailedAttempt,
     retryFailedAttempt,
@@ -6877,7 +6990,10 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     regenerateMessage,
     continueReply: (id: string) => send(false, continuePrompt, { readOnly: true, continueFrom: id, overrideAttachments: [] }),
     send,
-    stop: () => {
+    stop: (event?: { preventDefault(): void }) => {
+      // A direct click handler can turn the same button back into a submit
+      // button during abort. Cancel its default action before restoring text.
+      event?.preventDefault();
       scopeEpochRef.current += 1;
       activeRequest.current?.abort();
     },

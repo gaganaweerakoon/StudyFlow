@@ -1466,7 +1466,7 @@ export const GoalsView: React.FC = () => {
                       <input
                         type="number"
                         min={5}
-                        max={300}
+                        max={600}
                         id="work-newTaskMinutes" value={newTaskMinutes}
                         onChange={(e) => setNewTaskMinutes(Number(e.target.value))}
                         className="w-full px-2.5 py-2 rounded-lg text-[12.5px] font-mono-num"

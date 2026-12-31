@@ -2350,5 +2350,8 @@
 }
 @media(max-height:550px){
  .pip-chat.pip-chat-page{overflow:auto}
- .pip-chat-page .pip-chat-body{min-height:380px}
+ .pip-chat-page .pip-chat-body{min-height:0}
+ .pip-chat-page .pip-chat-content{min-height:0;overflow:auto}
+ .pip-chat-page .pip-messages{min-height:0}
+ .pip-chat-page .pip-composer{max-height:55dvh;overflow-y:auto}
 }

@@ -20,10 +20,9 @@ async function until(read, predicate, label) {
 }
 
 async function setContextPopover(page, open) {
-  const details = page.locator('details.pip-context-popover');
-  const summary = details.locator(':scope > summary');
-  await summary.waitFor();
-  if ((await details.evaluate(element => element.open)) !== open) await summary.click();
+  const trigger = page.getByRole('button', { name: 'Context and privacy controls' });
+  await trigger.waitFor();
+  if ((await trigger.getAttribute('aria-expanded')) !== String(open)) await trigger.click();
 }
 
 async function sendAndWaitTurn(page, box, text) {
@@ -58,7 +57,7 @@ async function runReadCommandAcceptance(browser, fixtureURL = BASE_URL) {
     });
     await page.clock.setFixedTime(new Date('2028-02-29T10:00:00Z'));
     await page.goto(fixtureURL);
-    await page.getByText('Gemini configured',{exact:true}).waitFor();
+    await page.getByRole('combobox', { name: 'Select chat model' }).waitFor();
     const box=page.getByRole('textbox',{name:'Message Pip'});
     const send=page.getByRole('button',{name:'Send message',exact:true});
     const articles=page.locator('article');
@@ -90,11 +89,11 @@ async function runReadCommandAcceptance(browser, fixtureURL = BASE_URL) {
       await blocked(input,dateNotice);
     for(const input of ['/agenda 2028-02-29','/agenda today']) {
       const reply=await command(input);
-      assert.match(reply,/Agenda · 2028-02-29/u);
+      assert.match(reply,/Tuesday, Feb 29, 2028/u);
       assert.match(reply,/Maths Integration Drill/u);
       assert.match(reply,/Physics Mechanics Lab/u);
     }
-    assert.match(await command('/agenda tomorrow'),/Agenda · 2028-03-01/u);
+    assert.match(await command('/agenda tomorrow'),/Wednesday, Mar 1, 2028/u);
 
     const childNotice=/supports subject filters only, not units or chapters[.] Choose only a subject from the @ picker/u;
     for(const name of ['agenda','due','tasks']) {
@@ -323,7 +322,7 @@ async function main() {
       page.evaluate(() => JSON.parse(localStorage.getItem('scope_disposable') ?? 'null'));
 
     await page.goto(BASE_URL);
-    await page.getByText('Gemini configured', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Select chat model' }).waitFor();
     const box = page.getByRole('textbox', { name: 'Message Pip' });
 
     await until(readWorkspace, (s) => Boolean(s?.subjects?.length === 3), 'seeded workspace');
@@ -360,7 +359,7 @@ async function main() {
 
     // Reload AND explicitly reopen the same chat from sidebar history
     await page.reload();
-    await page.getByText('Gemini configured', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Select chat model' }).waitFor();
     const historyList = page.locator('.pip-history-list button.pip-history-thread');
     if ((await historyList.count()) === 0) {
       await page.getByRole('button', { name: 'Toggle chat history', exact: true }).click();
@@ -521,7 +520,7 @@ async function main() {
     assert.ok(chatCTitle, 'capture the active Chat C title before reloading');
     // Reload and explicitly reopen Chat C to verify persisted Clear survives
     await page.reload();
-    await page.getByText('Gemini configured', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Select chat model' }).waitFor();
     if ((await historyList.count()) === 0) {
       await page.getByRole('button', { name: 'Toggle chat history', exact: true }).click();
     }

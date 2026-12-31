@@ -36,7 +36,7 @@ async function submit(p,words=prompt){
 
 async function readiness(p){
   await btn(p,'Fixture Pip').click();
-  await p.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+  await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
   await p.getByRole('textbox',{name:'Message Pip'}).waitFor();
 }
 const notice=(p,text)=>p.locator('.pip-notice').getByText(text,{exact:false});

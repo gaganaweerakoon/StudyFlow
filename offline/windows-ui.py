@@ -62,7 +62,7 @@ try:
     print('Achievement cabinet and equipment opened')
 
     click('AI Assistant')
-    click('Set up Gemini for online replies')
+    click('Set up online replies')
     find('Save settings')
     print('Pip chat and settings opened')
 

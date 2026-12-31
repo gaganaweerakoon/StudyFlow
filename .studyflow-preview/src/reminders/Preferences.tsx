@@ -6,7 +6,8 @@ import { SettingsSwitch } from '../components/ui/SettingsSwitch';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { permission, testWindowsAlert } from './delivery';
-import { defaults, quietDefaults } from './schedule';
+import { listen } from '@tauri-apps/api/event';
+import { defaults, quietDefaults, quietNow } from './schedule';
 
 export function WindowsStartup() {
   const { updatePreferences } = useApp();
@@ -324,31 +325,40 @@ const feedback = {
   blocked: 'Windows is blocking alerts. Allow StudyFlow Offline in Settings → System → Notifications.',
   failed: 'Could not send the test. Check Windows notification settings and reopen StudyFlow.',
   sent: 'Sent to Windows. If no banner appears, check Notification Center and Do not disturb.',
+  quiet: 'Quiet hours are active. Try again after they end.',
   pending: 'Sending a test notification…',
 };
 
 export function WindowsNotificationTest({ enabled, sound }: { enabled: boolean; sound: boolean }) {
   const [status, setStatus] = useState<keyof typeof feedback | {code: string}>();
+  const { preferences } = useApp();
   const pending = status === 'pending';
   const request = useRef<AbortController | null>(null);
   // A slow permission check must not submit a toast after opt-out or
   // a sound preference change. Windows owns alerts already submitted.
-  useLayoutEffect(() => () => request.current?.abort(), [enabled, sound]);
+  useLayoutEffect(() => () => request.current?.abort(),
+    [enabled, sound, preferences.quietHours, preferences.calendarZone]);
+  useEffect(() => {
+    const off = listen('study-reminder-test-failed', () => {
+      setStatus(value => value === 'pending' || value === 'sent' ? 'failed' : value);
+    });
+    return () => { void off.then(unlisten => unlisten()).catch(() => {}); };
+  }, []);
   async function test() {
     if (request.current || !enabled) return;
     const controller = new AbortController();
     request.current = controller;
     setStatus('pending');
-    const result = await testWindowsAlert(enabled, sound, controller.signal);
+    const result = await testWindowsAlert(enabled, sound, controller.signal, () => quietNow(preferences));
     request.current = null;
-    setStatus(controller.signal.aborted ? undefined : result);
+    setStatus(value => controller.signal.aborted ? undefined : value === 'failed' ? value : result);
   }
   return (
     <Card className="pref-block" data-pref="notification-test">
       <h2><Bell />Test Windows notifications</h2>
       <p className="pref-note" id="notification-test-info">
         {enabled
-          ? 'Send one Windows alert now, even during StudyFlow quiet hours. This won’t add an inbox item.'
+          ? 'Send one test outside quiet hours. It uses your sound preference and stays out of your inbox.'
           : feedback.off}
       </p>
       <Button type="button" variant="outline" className="self-start mt-3"

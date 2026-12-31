@@ -16,6 +16,7 @@ if os.name != "nt" or os.getenv("GITHUB_ACTIONS") != "true":
 
 from ctypes import windll
 
+import win32api
 import win32con
 import win32gui
 import win32process
@@ -121,7 +122,7 @@ def cancel(app, pip):
         raise RuntimeError("Selection lost focus")
     send_keys("{ESC}")
     wait(app, "Escape dismissal", lambda: not overlays(app) and focused(pip))
-    wait(app, "empty composer", lambda: not element_once(pip, "Send").is_enabled())
+    wait(app, "empty composer", lambda: not element_once(pip, "Send message").is_enabled())
     if windows(app) != [pip]:
         raise RuntimeError("Unexpected window after cancel")
 
@@ -165,20 +166,55 @@ def exercise(executable, conflict):
 
         if open_pip(app, main) != pip:
             raise RuntimeError("Second activation replaced Pip")
+        for state in (win32con.SW_MINIMIZE, win32con.SW_HIDE):
+            windll.user32.ShowWindowAsync(main, state)
+            wait(app, "hide main", lambda: win32gui.IsIconic(main)
+                 or not win32gui.IsWindowVisible(main))
+            with subprocess.Popen([str(executable)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL) as second:
+                try:
+                    second.wait(timeout=12)
+                finally:
+                    if second.poll() is None:
+                        second.terminate()
+            wait(app, "reactivate original main", lambda: focused(main))
+            if windows(app) != [pip]:
+                raise RuntimeError("Relaunch replaced Pip")
+        print("PASS repeated launch restores minimized and hidden main without replacing Pip")
         windll.user32.ShowWindowAsync(pip, win32con.SW_MINIMIZE)
         wait(app, "minimize", lambda: win32gui.IsIconic(pip))
         if open_pip(app, main) != pip:
             raise RuntimeError("Restore replaced Pip")
+        # Use the primary work area and leave space for the non-client frame.
+        # Fractional DPI can round a logical size by one physical pixel.
+        monitor = win32api.MonitorFromPoint((0, 0), win32con.MONITOR_DEFAULTTOPRIMARY)
+        x, y, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+        win32gui.MoveWindow(pip, x + 24, y + 24,
+                            min(520, right - x - 48), min(600, bottom - y - 48), True)
+        placed = win32gui.GetWindowRect(pip)
         win32gui.PostMessage(pip, win32con.WM_CLOSE, 0, 0)
         wait(app, "close", lambda: not windows(app))
         pip = open_pip(app, main)
-        print("PASS single window, focus, minimize, restore and reopen")
+        wait(app, "restore bounds", lambda: all(
+            abs(actual - expected) <= 2
+            for actual, expected in zip(win32gui.GetWindowRect(pip), placed)))
+        print("PASS single window, focus, minimize and saved bounds on reopen")
         element(app, pip, "Capture (Alt + P)")
         if not focused(pip):
             raise RuntimeError("Pip lost focus")
+        for _ in range(3):
+            bounds = win32gui.GetWindowRect(pip)
+            send_keys("%p", vk_packet=False)
+            cancel(app, pip)
+            if win32gui.GetWindowRect(pip) != bounds:
+                raise RuntimeError("Capture moved Pip")
+        desktop.window(handle=main).set_focus()
+        wait(app, "focus before global capture", lambda: focused(main))
         send_keys("%p", vk_packet=False)
-        cancel(app, pip)
-        print("PASS Alt+P and Escape")
+        wait(app, "global selector", lambda: any(focused(h) for h in overlays(app)))
+        send_keys("{ESC}")
+        wait(app, "restore main after Escape", lambda: not overlays(app) and focused(main))
+        print("PASS repeated Alt+P, Escape, position and foreground restoration")
     finally:
         try:
             if main and app.poll() is None and main in owned(app, lambda h: h == main):

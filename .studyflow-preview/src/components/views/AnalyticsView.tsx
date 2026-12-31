@@ -104,7 +104,7 @@ export const AnalyticsView: React.FC = () => {
   const anchor = todayIso >= start && todayIso <= end ? todayIso : end;
   const period = month ? chartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'})
     : daily ? chartDate.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})
-    : shortDate(atNoon(start))+' – '+shortDate(atNoon(end))+', '+end.slice(0,4);
+    : shortDate(atNoon(start))+(start.slice(0,4) === end.slice(0,4) ? '' : ', '+start.slice(0,4))+' – '+shortDate(atNoon(end))+', '+end.slice(0,4);
   function move(n:number) {
     setSelected(month ? localDay(new Date(chartDate.getFullYear(),chartDate.getMonth()+n,1)) : shift(day,daily?n:n*7));
   }
@@ -190,7 +190,7 @@ export const AnalyticsView: React.FC = () => {
   const tooltipStyle = {backgroundColor:'var(--bg-elevated)',border:'1px solid var(--border-subtle)',borderRadius:10,fontSize:13,color:'var(--text-primary)'};
   const stats=[
     {title:'Study time',value:formatAnalyticsDuration(totalLoggedMs),caption:hours(planned)+' planned',Icon:Clock3},
-    {title:'Plan completed',value:formatCompletionPercent(total,planned),caption:!planned?'No time planned':hours(Math.abs(planned-total))+(total>planned?' over plan':' remaining'),Icon:Target},
+    {title:'Logged vs planned',value:formatCompletionPercent(total,planned),caption:!planned?'No time planned':hours(Math.abs(planned-total))+(total>planned?' over plan':' remaining'),Icon:Target},
     {title:'Focus quality',value:avgQuality,caption:rated.length?'Out of 100 · '+rated.length+' rated':'No ratings yet',Icon:Gauge},
     {title:'Sessions',value:logs.length,caption:logs.length?formatAnalyticsDuration(Math.round(totalLoggedMs/logs.length))+' average':'No sessions yet',Icon:Timer}
   ];
