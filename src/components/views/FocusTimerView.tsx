@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { isTauri } from '../../desktop/storage';
 import { useApp } from '../../context/AppContext';
-import { PomodoroControls } from '../focus/PomodoroControls';
+import { PomodoroControls, MinuteField } from '../focus/PomodoroControls';
 import { plannedBlocksForDay, plannedProgress, plannedStudyHours } from '../../utils/workspaceMetrics';
 import { formatHourLabel, formatTimerSeconds, formatFocusCountdown } from '../../utils/studyLogic';
 import {
@@ -115,7 +115,7 @@ export const FocusTimerView: React.FC = () => {
     }
   }, [historyTarget, rightTab, focusHistory]);
   const [selectedBreakMin, setSelectedBreakMin] = useState(() =>
-    clampBreakMinutes(preferences.pomodoroBreakMin ?? 5),
+    clampBreakMinutes(preferences.pomodoroBreakMin ?? 10),
   );
 
   const [now, setNow] = useState(() => new Date());
@@ -198,9 +198,9 @@ export const FocusTimerView: React.FC = () => {
   const isBreakPhase = focusTimer.phase === 'break';
   const completedRounds = focusTimer.pomodoroCount ?? 0;
   const round = completedRounds % 4 + 1;
-  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 5);
+  const rest = clampBreakMinutes(preferences.pomodoroBreakMin ?? 10);
   const pomodoroControls = <PomodoroControls
-    study={preferences.pomodoroFocusMin || 25} rest={rest}
+    study={preferences.pomodoroFocusMin || 50} rest={rest}
     round={round} longBreak={pomodoroBreakMinutes(rest, 4)}
     enabled={preferences.breaksEnabled !== false} automatic={!!preferences.autoStartBreaks}
     change={(study, pause) => {
@@ -284,13 +284,12 @@ export const FocusTimerView: React.FC = () => {
   };
 
   const openBreakPopup = () => {
-    setSelectedBreakMin(clampBreakMinutes(preferences.pomodoroBreakMin ?? 5));
+    setSelectedBreakMin(clampBreakMinutes(preferences.pomodoroBreakMin ?? 10));
     setBreakPopupOpen(true);
   };
 
   const confirmStartBreak = (minutes: number) => {
     const clean = clampBreakMinutes(minutes);
-    if (focusTimer.mode !== 'Pomodoro') updatePreferences({ pomodoroBreakMin: clean });
     setBreakPopupOpen(false);
     takeFocusBreak(clean);
   };
@@ -469,9 +468,9 @@ export const FocusTimerView: React.FC = () => {
   );
 
   const timerInstrument = (
-    <div className="flex flex-col items-center justify-center flex-1 py-6 px-5 sm:px-8">
+    <div className="flex flex-col items-center flex-1 py-6 px-5 sm:px-8">
       {/* Top Instrument Bar: Mode Switcher or Phase Readout + Estimated Finish */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-3">
         {isIdle ? (
           <div
             className="inline-flex items-center p-1 rounded-xl text-[12.5px]"
@@ -552,9 +551,9 @@ export const FocusTimerView: React.FC = () => {
         )}
       </div>
 
-      {/* Scheduled session metadata kicker */}
+      <div className="focus-mode-panels mb-3">
       {showingCurrentSessionOneClick && activeSessionInfo && (
-        <div className="mb-4 flex flex-wrap items-center justify-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
+        <div className="flex flex-wrap items-center justify-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
           <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: activeStrokeColor }} />
           <span className="font-medium text-[var(--text-primary)]">Scheduled now</span>
           <span aria-hidden="true" className="text-[var(--text-muted)]">
@@ -566,13 +565,13 @@ export const FocusTimerView: React.FC = () => {
         </div>
       )}
 
-      {isIdle && visibleIdleMode === 'Pomodoro' && <div className="mb-6 w-full">{pomodoroControls}</div>}
+      {isIdle && <div inert={visibleIdleMode !== 'Pomodoro'}>{pomodoroControls}</div>}
       {!isIdle && focusTimer.mode === 'Pomodoro' && <div className="mb-3 text-sm text-[var(--text-secondary)]">
         {isBreakPhase && !hasPausedSession ? 'Next up · ' : ''}Round {round} of 4
       </div>}
       {/* Custom duration presets + Hr : Min inline controls */}
-      {isIdle && visibleIdleMode === 'Custom' && (
-        <div className="mb-6 flex flex-wrap items-center justify-center gap-2.5 w-full">
+      {isIdle && (
+        <div inert={visibleIdleMode !== 'Custom'} className="flex flex-wrap items-center justify-center gap-2.5 w-full">
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {CUSTOM_PRESETS.map((preset) => {
               const active = customHours === preset.hours && customMinutes === preset.minutes;
@@ -641,6 +640,8 @@ export const FocusTimerView: React.FC = () => {
         </div>
       )}
 
+      </div>
+
       {/* Mid-session break notice */}
       {isBreakPhase && hasPausedSession && focusTimer.pausedFocus && (
         <div
@@ -664,7 +665,7 @@ export const FocusTimerView: React.FC = () => {
       )}
 
       {/* Precision Chronometer Circular Dial */}
-      <div className="relative w-64 h-64 sm:w-[296px] sm:h-[296px] flex items-center justify-center my-1">
+      <div className="relative w-64 max-w-full aspect-square sm:w-[296px] shrink-0 flex items-center justify-center my-1">
         <svg className="w-full h-full" viewBox="0 0 300 300" aria-hidden="true">
           {/* Precision 60-minute perimeter ticks */}
           <g>
@@ -947,14 +948,13 @@ export const FocusTimerView: React.FC = () => {
             <label htmlFor="focus-pref-pomo" className="block text-[12px] font-medium text-[var(--text-secondary)]">
               Pomodoro Focus (min)
             </label>
-            <input
+            <MinuteField
               id="focus-pref-pomo"
               type="number"
               min={5}
               max={180}
-              value={preferences.pomodoroFocusMin || 25}
-              onChange={(e) => {
-                const next = Math.max(5, Math.min(180, Number(e.target.value) || 25));
+              minutes={preferences.pomodoroFocusMin}
+              save={next => {
                 updatePreferences({ pomodoroFocusMin: next });
                 if (isIdle && focusTimer.mode === 'Pomodoro') {
                   setFocusMode('Pomodoro', next);
@@ -969,14 +969,13 @@ export const FocusTimerView: React.FC = () => {
             <label htmlFor="focus-pref-break" className="block text-[12px] font-medium text-[var(--text-secondary)]">
               Default Break (min)
             </label>
-            <input
+            <MinuteField
               id="focus-pref-break"
               type="number"
               min={MIN_BREAK_MINUTES}
               max={MAX_BREAK_MINUTES}
-              value={preferences.pomodoroBreakMin || 5}
-              onChange={(e) => {
-                const next = clampBreakMinutes(Number(e.target.value) || 5);
+              minutes={preferences.pomodoroBreakMin}
+              save={next => {
                 updatePreferences({ pomodoroBreakMin: next });
               }}
               className="w-full h-9 px-3 rounded-lg font-mono-num text-[13px]"

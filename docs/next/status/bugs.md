@@ -1,3 +1,13 @@
+# Focus reliability after 2.3.0 · #153
+
+Draft work on `work/bug-fixes` against `integration/next` at 05c66ca. Exact pushed revisions and results are on [#153](https://github.com/gaganaweerakoon/StudyFlow/issues/153). Synthetic profiles only.
+
+- Reproduced a missing preference rendering 25 instead of 50. Both desktop providers now default to 50/10 and preserve valid saved choices. The timer and settings commit whole minutes on blur or Enter. Invalid drafts revert. Independent breaks leave Pomodoro preferences intact.
+- Inactive configuration panels reserve room without accepting focus. Chromium checked identical dial bounds for Scheduled, Pomodoro and Custom at 1280×900, 960×700, 390×780 and 320×600. The two mounted cases in `.studyflow-preview/pomodoro.browser.mjs` cover settings, reload, old 25/5 values, incomplete edits, automatic and manual rounds, late wake and discard.
+- Node 24 passed 33 timer, completion and refactor regression checks and six ownership tests. Recovery and audio follow in separate commits. Revert the relevant commit to roll back without deleting profiles.
+
+---
+
 # Reliability handoff · #153
 
 **In progress** · chakablast812 · `work/bug-fixes` → `integration/next` via draft #154.

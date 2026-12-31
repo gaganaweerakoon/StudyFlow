@@ -32,7 +32,7 @@ export function nativePortableRestoreDefaults(): WorkspaceSnapshot {
     decks: [{ id: 'review', title: 'General Review', subjectId: '', description: '', lastReviewed: '', retentionRate: 0 }],
     flashcards: [], exams: [], quizzes: [], focusHistory: [], challenges: [], notifications: [], xpPoints: 0,
     preferences: {
-      name: 'Student', email: '', major: '', pomodoroFocusMin: 25, pomodoroBreakMin: 5,
+      name: 'Student', email: '', major: '', pomodoroFocusMin: 50, pomodoroBreakMin: 10,
       ambientSound: 'None', breaksEnabled: true, autoStartBreaks: false, desktopNotifications: true,
       examReminders: true, weeklyDigest: true, reducedMotion: false, highContrastText: false,
       showFocusStreak: true, localBackupAuto: false,
