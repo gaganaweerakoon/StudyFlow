@@ -16,6 +16,7 @@ if os.name != "nt" or os.getenv("GITHUB_ACTIONS") != "true":
 
 from ctypes import windll
 
+import win32api
 import win32con
 import win32gui
 import win32process
@@ -184,10 +185,20 @@ def exercise(executable, conflict):
         wait(app, "minimize", lambda: win32gui.IsIconic(pip))
         if open_pip(app, main) != pip:
             raise RuntimeError("Restore replaced Pip")
+        # Use the primary work area and leave space for the non-client frame.
+        # Fractional DPI can round a logical size by one physical pixel.
+        monitor = win32api.MonitorFromPoint((0, 0), win32con.MONITOR_DEFAULTTOPRIMARY)
+        x, y, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+        win32gui.MoveWindow(pip, x + 24, y + 24,
+                            min(520, right - x - 48), min(600, bottom - y - 48), True)
+        placed = win32gui.GetWindowRect(pip)
         win32gui.PostMessage(pip, win32con.WM_CLOSE, 0, 0)
         wait(app, "close", lambda: not windows(app))
         pip = open_pip(app, main)
-        print("PASS single window, focus, minimize, restore and reopen")
+        wait(app, "restore bounds", lambda: all(
+            abs(actual - expected) <= 2
+            for actual, expected in zip(win32gui.GetWindowRect(pip), placed)))
+        print("PASS single window, focus, minimize and saved bounds on reopen")
         element(app, pip, "Capture (Alt + P)")
         if not focused(pip):
             raise RuntimeError("Pip lost focus")

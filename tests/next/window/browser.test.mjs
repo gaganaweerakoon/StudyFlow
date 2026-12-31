@@ -218,13 +218,22 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await main.goto(origin + '/index.html');
     await main.getByText('AI Assistant', { exact: true }).first().click();
     await button(main, 'Study Tools').first().waitFor();
-    const launch = async () => {
+    const launch = async (savedTitle) => {
       const popup = main.waitForEvent('popup');
       await button(main, 'Open Pip in a separate window').press('Enter');
       const pip = await popup;
       await pip.setViewportSize({ width: 340, height: 390 });
-      await composer(pip).waitFor();
       await main.waitForFunction(() => qa.revealed);
+      // The original chat opens history automatically when multiple threads
+      // exist. The detached component starts with the composer instead.
+      const history = pip.getByLabel('Chat history', { exact: true });
+      const toggle = button(pip, 'Toggle chat history');
+      if (savedTitle) {
+        if (!(await history.isVisible())) await toggle.click();
+        await history.getByText(savedTitle, { exact: true }).click();
+      }
+      if (await history.isVisible()) await toggle.click();
+      await composer(pip).waitFor();
       assert.equal(await button(pip, 'AI settings').count(), 0);
       assert.equal(await button(pip, 'Open Pip in a separate window').count(), 0);
       return pip;
@@ -547,6 +556,24 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await main.waitForFunction(
       () => document.querySelector('.pip-input textarea').value === 'Owner draft',
     );
+    assert.equal(await calls(main), 0);
+  });
+
+  it('recovers a saved detached answer after an owner restart without replaying it', async (t) => {
+    const { main, pip, launch } = await open(t);
+    expectSyntheticReview(main, 'What is 6 times 7?');
+    await composer(pip).fill('What is 6 times 7?');
+    await composer(pip).press('Enter');
+    await pip.getByText('The synthetic answer is 42.').first().waitFor();
+    await main.waitForFunction(() =>
+      Object.values(localStorage).some((value) => value.includes('The synthetic answer is 42.')),
+    );
+    await main.reload();
+    await main.getByText('AI Assistant', { exact: true }).first().click();
+    await button(main, 'Study Tools').first().waitFor();
+    assert.ok(pip.isClosed() || !(await pip.locator('img,textarea').count()));
+    const restored = await launch('What is 6 times 7?');
+    await restored.getByText('The synthetic answer is 42.').first().waitFor();
     assert.equal(await calls(main), 0);
   });
 
