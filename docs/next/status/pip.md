@@ -41,3 +41,9 @@ The mounted test uses the requested button contract without changing AssistantCh
 Branch work/pip-intelligence targets integration/next at c2418e4, the v2.3.0 tree. The optional sharing review uses the existing shadcn buttons and checkboxes in a native modal. Ordinary Send binds only the filtered payload. Image-only, continuation, additional legacy calls and workspace writes keep their consent gates. Toggle Review before sending in Settings, exclude memory, then press Escape. No stage or send should happen and the draft should return.
 
 Focused Linux Chromium tests in tests/pip/context passed 11 cases across privacy, send and window with synthetic IPC. Desktop type checking and ownership tests passed. Locked Rust tests passed with one ignored helper. Integration requests posted to #152 and #149 for the separately owned surfaces. Roll back by reverting the matching commits together. No storage schema change.
+
+### Activity and request recovery · draft #160
+
+After dff9780, the controller publishes a bounded list of safe labels and statuses through activityFor(message.id) and failedAttempt.activity. Only real controller operations advance it. Preparing a proposal differs from executing an approved tool. No event body, reasoning, text, file bytes or activity log is persisted by this feature. #159 owns the new shared list renderer. Use the fields id, label and state (running, done, failed or stopped).
+
+Synthetic desktop IPC reproduced failure, retry cancellation, duplicate Retry, 503 backoff, late completion after Stop and a partial stream. The HTTP client double split a UTF-8 response into bytes, checked retry authorization and cancelled during backoff. Focused checks passed, including both mounted workspace recovery cases. Next, mount the attachment controls and rehearse the UI integration.

@@ -452,14 +452,14 @@ export function pipState(
   if (!assistant.available)
     return ['Pip unavailable', 'Restart the Windows app to reconnect Pip. Your planner is available locally.'];
   if (assistant.keyStorage === 'loading')
-    return ['Checking key…', 'Checking this PC for a saved Gemini API key.'];
+    return ['Checking key…', 'Checking your online reply settings.'];
   if (!configured)
-    return ['Set up Gemini', 'Your planner works offline. For online replies, add a Gemini API key in AI & Usage.'];
+    return ['Set up online replies', 'Your planner works offline. For online replies, open AI & Usage.'];
   if (!assistant.online)
-    return ['No network', 'Your planner and notes still work. Reconnect to use Gemini.'];
+    return ['No network', 'Your planner and notes still work. Reconnect for online replies.'];
   if (assistant.geminiHealth === 'failed')
     return ['Request failed', 'Check your connection, key and usage limits in AI & Usage, then retry.'];
   if (assistant.geminiHealth === 'responded')
-    return ['Gemini replied', 'Your last Gemini request succeeded.'];
-  return ['Key configured', 'Pip uses Gemini online. Attach study material or choose a suggestion below.'];
+    return ['Pip replied', 'Your last reply arrived.'];
+  return ['Key configured', 'Online replies are enabled. Attach study material or choose a suggestion below.'];
 }
