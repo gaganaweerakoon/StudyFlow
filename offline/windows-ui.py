@@ -7,6 +7,7 @@ from datetime import date
 
 assert os.name == 'nt' and os.getenv('GITHUB_ACTIONS') == 'true'
 from pywinauto import Desktop
+from installer_window import app_window
 from pywinauto.keyboard import send_keys
 
 app = subprocess.Popen([os.environ['TEST_APP']])
@@ -45,12 +46,7 @@ def click(title):
 
 
 try:
-    win = wait_for(
-        lambda: next(
-            (w for w in desktop.windows() if w.process_id() == app.pid and w.window_text()),
-            None,
-        )
-    )
+    win = wait_for(lambda: app_window(desktop, app.pid))
     print('Window', win.window_text())
     win.set_focus()
     find('Dashboard')
