@@ -30,7 +30,12 @@ export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] })
       </span>
       <span className="flow-step-count">{steps.length} {steps.length===1?'step':'steps'}</span>
     </summary>
-    <ol aria-label="Reply activity">
+    <ActivityList steps={steps}/>
+  </details>;
+}
+
+export function ActivityList({steps}:{steps:readonly ActivityStep[]}){
+  return     <ol className="flow-steps" aria-label="Reply activity">
       {steps.map(({id,label,state})=>{
         const Mark=icons[state];
         return <li key={id} data-state={state}>
@@ -38,8 +43,7 @@ export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] })
           <small>{state}</small>
         </li>
       })}
-    </ol>
-  </details>;
+    </ol>;
 }
 
 export function MessageTime({ at }: { at?: number }) {

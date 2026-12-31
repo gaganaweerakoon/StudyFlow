@@ -1,26 +1,6 @@
 import type { ReactNode } from 'react';
-import { CalendarDays, Clock3, ChevronRight, ListChecks, ShieldCheck, Cloud } from 'lucide-react';
-import { Card } from '../components/ui/card';
-import { Badge } from '../components/ui/badge';
+import { CalendarDays, Clock3, ChevronRight, ListChecks } from 'lucide-react';
 import type { commandResultLines, CommandLink } from './commands';
-
-export function ChatBubble({side,label,children,follow=false}:{
-  side:'user'|'assistant';label:string;children:ReactNode;follow?:boolean
-}){
-  return <Card role="article" aria-label={label} className={'pip-message pip-'+side+(follow?' pip-follow-up':'')}>
-    {children}
-  </Card>
-}
-
-export function BubbleHeader({name,route,streaming}:{name:string;route?:'local'|'gemini';streaming:boolean}){
-  return <div className="pip-message-header">
-    <span className="pip-message-name">{name}</span>
-    {route&&<Badge variant="outline" className="pip-origin">
-      {route==='local'?<ShieldCheck/>:<Cloud/>}{route==='local'?'Local only':'Gemini online'}
-    </Badge>}
-    {streaming&&<span className="pip-streaming-hint" role="status">Thinking…</span>}
-  </div>
-}
 
 type Result = ReturnType<typeof commandResultLines>;
 export function ScheduleReply({lines,renderLink}:{lines:Result['lines'];renderLink:(link:CommandLink)=>ReactNode}){

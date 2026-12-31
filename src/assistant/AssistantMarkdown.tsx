@@ -1,4 +1,5 @@
-import { Children, createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from 'react';
+import { StudyCode, StudyTable } from '../components/ui/pip/StudyBlocks';
+import { useRef, useState, Children, createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -12,6 +13,39 @@ import { parseInteractiveSpec, parsePromptSpec } from './interactiveSchema';
 import { normalizeMarkdownForDisplay } from './markdownNormalize';
 import { buildVisualArtifactId, type PipVisualArtifact } from './visualPanel';
 import type { PdfFigure } from '../notes/pdfMarkdown';
+
+import { Copy, Check } from 'lucide-react';
+import { Button } from '../components/ui/button';
+
+function Formula({children}:{children:ReactNode}) {
+  const expression = useRef<HTMLSpanElement>(null);
+  const [status,setStatus] = useState('');
+  async function copy() {
+    const source = expression.current?.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+    try {
+      if (!source) throw new Error('No source');
+      await navigator.clipboard.writeText(source);
+      setStatus('Formula copied');
+    } catch {
+      setStatus('Could not copy formula');
+    }
+  }
+  return <span className="flow-math">
+    <span ref={expression} role="region" aria-label="Equation" tabIndex={0} className="katex-display">{children}</span>
+    <Button type="button" size="icon-sm" variant="ghost" aria-label="Copy formula" title={status||'Copy formula as LaTeX'}
+      onClick={copy} onBlur={()=>setStatus('')}>
+      {status==='Formula copied'?<Check/>:<Copy/>}
+    </Button>
+    <span role="status" className="sr-only">{status}</span>
+  </span>;
+}
+
+function MarkdownSpan({node,className,children,...props}:React.ComponentProps<'span'> & {node?:unknown}) {
+  const {messageId,noteDiagrams}=useContext(CodeBlockContext);
+  return className==='katex-display' && messageId && !noteDiagrams
+    ? <Formula>{children}</Formula>
+    : <span {...props} className={className}>{children}</span>;
+}
 
 interface AssistantMarkdownProps {
   text: string;
@@ -182,6 +216,9 @@ function AssistantCodeBlock({ children }: { children?: ReactNode }) {
         );
       }
     }
+    if (messageId && !noteDiagrams) {
+      return <StudyCode language={cls} source={child.props.children.replace(/\n$/, '')} />;
+    }
   }
   return <pre>{children}</pre>;
 }
@@ -303,7 +340,7 @@ export default memo(function AssistantMarkdown({
           },
           li: ({ children }) => <li {...dirProp}>{enhanceRichChildren(children)}</li>,
           blockquote: ({ children }) => <blockquote {...dirProp}>{enhanceRichChildren(children)}</blockquote>,
-          table: ({ children }) => (
+          table: ({ children }) => messageId && !noteDiagrams ? <StudyTable>{children}</StudyTable> : (
             <div className="note-table-wrap">
               <table>{children}</table>
             </div>
@@ -311,6 +348,7 @@ export default memo(function AssistantMarkdown({
           td: ({ children }) => <td {...dirProp}>{enhanceRichChildren(children)}</td>,
           th: ({ children }) => <th {...dirProp}>{enhanceRichChildren(children)}</th>,
           pre: AssistantCodeBlock,
+          span: MarkdownSpan,
           img: ({ src, alt }) => {
             if (src && figures?.length) {
               const figure = figures.find((item) => item.id === src);

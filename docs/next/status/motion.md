@@ -116,3 +116,23 @@ turns observed in the current thread and failures with recorded times.
 The first Offline layout passed 301/301 serial Pip, scheduling and window
 cases, plus the Study Tools browser smoke. The compact fixture and host
 still need the combined activity, sent file, theme and accessibility runs.
+
+### Connected and Offline conversation checkpoint
+
+Both entry points now use TurnActivity and SentAttachments when the controller
+exposes them. The integration base has neither contract yet. With 970f1e0 in
+a disposable worktree, the mounted user and assistant bubbles passed the
+desktop and connected attachment checks including revocation and cold reopen.
+No provider badge remains. The prior source-string assertion in
+offline/features/context/apply.test.mjs needs the #150 owner's update.
+
+Run tests/next/motion/workspace.test.mjs after build:offline with PIP_DRIVER
+and PIP_CHROMIUM. Optional PIP_AXE points to axe.min.js and PIP_CAPTURES to
+an empty local directory. The 360, 600 and 1366 CSS pixel runs cover all nine
+themes, full and detached modes, rich replies and keyboard interactions.
+The first axe run found that the save button name differed from its text.
+Using the visible label fixed it. The detached fixture also exposed a window
+launch action at narrow widths, fixed before rerunning. All three cases
+passed with 970f1e0 including the axe scans on light and dark. The app
+bundles have independent React installations. Keep the matching UI sources
+in sync, resolve their primitives locally and share the stylesheets.

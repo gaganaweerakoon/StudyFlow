@@ -1,7 +1,7 @@
 import { WorkspaceContext } from './window/ContextMount';
 import { DesktopActions } from './window/DesktopActions';
 import { ScheduleReply } from './ChatBubble';
-import { type ActivityStep, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
+import { type ActivityStep, ActivityList, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
 import { History } from '../components/ui/pip/History';
 import { Suggestions, Welcome } from '../components/ui/pip/Welcome';
 import { AttachmentPreview, ChatOptions } from '../components/ui/pip/Options';
@@ -74,7 +74,7 @@ import {
 import { isImeComposingEvent } from './pipComposerLogic';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../firebase/AuthContext';
-import { useAssistant, type Conversation } from './AssistantContext';
+import { useAssistant, type ChatMessage, type Conversation } from './AssistantContext';
 import {
   formatAttachmentMeta,
   PIP_ACCEPTED_FILE_TYPES,
@@ -119,6 +119,25 @@ function displayTitle(chat:Conversation) {
     progress:'Study progress',syllabus:'Syllabus',help:'Pip commands',find:'Workspace search',
   };
   return command?labels[command]??chat.title:chat.title;
+}
+
+// #150 ships these exports alongside activityFor and sentAttachment. Lazy resolution
+// lets both entry points run against the earlier controller during integration.
+type Details = {
+  TurnActivity: React.ComponentType<{steps:readonly ActivityStep[];render:(steps:readonly ActivityStep[])=>ReactNode}>;
+  SentAttachments: React.ComponentType<{message:ChatMessage}>;
+};
+function loadDetails(name: 'TurnDetails'): Promise<Details> {
+  return import(`./components/${name}.tsx`);
+}
+const TurnActivity = lazy(async()=>({default:(await loadDetails('TurnDetails')).TurnActivity}));
+const SentAttachments = lazy(async()=>({default:(await loadDetails('TurnDetails')).SentAttachments}));
+
+function Activity({steps}: {steps?:readonly ActivityStep[]}) {
+  if (!steps?.length) return null;
+  return <Suspense fallback={<ExecutionActivity steps={steps}/>}>
+    <TurnActivity steps={steps} render={items=><ActivityList steps={items}/>}/>
+  </Suspense>;
 }
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
@@ -1111,7 +1130,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
               aria-label="Temporary chat" onClick={()=>{assistant.newTemporaryChat();closeOverlayHistory()}}
               title="Temporary chat stays out of saved history"><MessageCircleDashed size={18}/></button>}
             <button type="button" className="flow-new" aria-label="New chat" title="New chat"
-              disabled={assistant.busy || (empty && !assistant.active.temporary)}
+              disabled={assistant.busy || (empty && !assistant.active.temporary && !historyOpen)}
               onClick={()=>{assistant.newChat();closeOverlayHistory();requestAnimationFrame(()=>input.current?.focus())}}>
               <SquarePen size={16}/><span>New chat</span>
             </button>
@@ -1236,22 +1255,23 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                     <div key={message.id} className="pip-row pip-row-user">
                       <div className="pip-user-column">
                         <MessageBubble side="user" label={userDisplayName}>
-                          {msgAttachments.length > 0 && (
+                          {msgAttachments.length > 0 && ('sentAttachment' in assistant ? (
+                            <Suspense fallback={<span role="status">Opening file details…</span>}>
+                              <SentAttachments message={message}/>
+                            </Suspense>
+                          ) : (
                             <div className="pip-message-files">
                               {msgAttachments.map((file, idx) => (
-                                <div key={`${file.name}-${idx}`} className="pip-message-file-card">
-                                  <AttachmentKindIcon
-                                    kind={file.kind}
-                                    className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]"
-                                  />
+                                <div key={idx} className="pip-message-file-card">
+                                  <AttachmentKindIcon kind={file.kind} className="w-4 h-4 shrink-0"/>
                                   <div className="min-w-0">
                                     <div className="pip-message-file-name">{file.name}</div>
-                                    {file.meta && <div className="pip-message-file-meta">{file.meta}</div>}
+                                    <div className="pip-message-file-meta">Preview unavailable · Reattach to inspect</div>
                                   </div>
                                 </div>
                               ))}
                             </div>
-                          )}
+                          ))}
 
                           {isEditingThisUser ? (
                             <form
@@ -1345,7 +1365,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
 
                     <div className="pip-assistant-batch">
                     <MessageBubble side="assistant" label={petName} at={times.get(message.id)}>
-                      <ExecutionActivity steps={activity}/>
+                      <Activity steps={activity}/>
                       {message.readScope?.name === 'progress' ? (
                         canRead ? <ProgressCard initial={message.readScope} /> :
                           <p role="status">Study data access is paused. Enable it to see current progress.</p>
@@ -1368,7 +1388,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                         </div>
                       ) : message.text ? (
                         <div className="pip-markdown">
-                          <Suspense fallback={<p className="pip-muted">Formatting reply…</p>}>
+                          <Suspense fallback={<p className="flow-format">{bubbles[0]}</p>}>
                             <AssistantMarkdown
                               text={bubbles[0] ?? message.text}
                               messageId={message.id}
@@ -1540,7 +1560,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                               <button
                                 type="button"
                                 className="pip-copy-btn"
-                                aria-label="Copy reply"
+                                aria-label={copied===message.id?'Copied reply':'Copy reply'}
                                 title="Copy reply"
                                 onClick={async () => {
                                   try {
@@ -1559,7 +1579,6 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                               {!message.appliedActions?.length && !message.savePending && !pending.length && <button
                                 type="button"
                                 className="pip-copy-btn"
-                                aria-label="Save reply as note"
                                 title="Save reply to StudyFlow Notes"
                                 onClick={() => saveReplyAsNote(message.id, message.text)}
                               >
@@ -1646,7 +1665,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                       <div key={item.id} className="pip-failed-card" role="alert">
                         <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                         <div className="min-w-0 flex-1">
-                          <ExecutionActivity steps={(item as { activity?: ActivityStep[] }).activity ?? []}/>
+                          <Activity steps={(item as { activity?: ActivityStep[] }).activity}/>
                           <div className="pip-failed-error">{item.errorMessage} <MessageTime at={item.createdAt}/></div>
                           {isInlineEditing ? (
                             <div className="pip-failed-inline-edit">
