@@ -1,0 +1,110 @@
+.flow-turn {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.flow-turn[data-role='user'] {
+  width: fit-content;
+  padding: 11px 16px;
+  border-radius: 19px 19px 5px 19px;
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+}
+.flow-byline,
+.flow-byline span,
+.flow-tools,
+.flow-activity li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flow-byline,
+.flow-tools {
+  flex-wrap: wrap;
+}
+.flow-byline {
+  gap: 10px;
+  margin-block: 0 8px;
+}
+.flow-byline strong {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.flow-byline span,
+.flow-time,
+.flow-activity {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 450;
+}
+.flow-time {
+  font-variant-numeric: tabular-nums;
+}
+.flow-activity {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  list-style: none;
+  margin: 5px 0;
+  font-size: 14px;
+}
+.flow-activity svg {
+  flex: none;
+  color: color-mix(in srgb, var(--accent) 55%, var(--text-primary));
+}
+.flow-activity [data-state='running'] svg {
+  animation: flow-spin 1.5s linear infinite;
+}
+@keyframes flow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+[data-motion='reduced'] .flow-activity svg {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-activity [data-state] svg {
+    animation: none;
+  }
+}
+textarea.flow-draft {
+  width: 100%;
+  resize: none;
+  overflow-y: auto;
+  min-height: 2.4em;
+  max-height: min(11rem, 25dvh);
+  font: inherit;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background: transparent;
+}
+button.flow-send {
+  border: 0;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  background: var(--accent);
+  color: var(--accent-fg);
+  transition: background-color var(--sf-motion-fast, 120ms);
+}
+button.flow-send:enabled:hover {
+  background: var(--accent-hover);
+}
+button.flow-send:disabled {
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+}
+button.flow-send[data-busy='true'] {
+  background: var(--text-primary);
+  color: var(--bg-surface);
+}
+button.flow-send:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

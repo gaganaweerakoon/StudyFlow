@@ -74,3 +74,31 @@ restored focus 20/20 on each profile vs 0/20 before. Host variability requires
 interleaved runs before reporting latency. The coordinator assigned #151
 the 48px CSS follow-up. #153 has the request to reveal the selected date on
 Planner view changes in the narrow stacked layout.
+
+## Pip redesign after 2.3.0
+
+Assigned to pricklyDev on work/app-motion, based on integration/next c2418e4.
+The previous release's path checker still assigns AssistantChat.tsx to window.
+The revised split places main chat presentation here and leaves window lifecycle,
+projection, capture and synchronization with desktop. Coordinator action needed
+for that one presentation mount if the prior map remains in effect.
+
+### Component contract for the desktop and intelligence engineers
+
+Import from `src/components/ui/pip/Conversation` inside the offline app. Render
+`CompactConversation` from the adjacent fixture in a disposable test root.
+The isolated fixture passed TypeScript using the preview tsconfig. No provider
+or bridge is required. Keep the existing theme tokens and load the regular fonts.
+
+- Pass filtered display text or the existing safe Markdown renderer as children
+  of MessageBubble. Supply side, label, optional route and optional epoch ms at.
+  Omit missing times. Never derive a date from a conversation's position.
+- Pass ExecutionActivity ordered, display-safe steps scoped to this turn with
+  stable id, short label and running, done, failed or stopped state. Replace the
+  array on updates, clear it on revocation and omit private prompts or sources.
+- DraftInput takes native textarea props, a ref, controlled value and handlers.
+  The host owns IME, shortcuts and draft synchronization. SendControl accepts
+  busy, disabled and onStop. Pass onSend outside a form. Inside a form omit
+  onSend to submit once. Busy always leaves Stop available.
+- Keep approval, persistence and requests in the existing main controller.
+  A detached webview should dispatch only its existing allowed intents.
