@@ -6,7 +6,7 @@ const path='/tests/assistant-remount/';
 const title0='Original retained chat', title1='Local rename awaiting storage', title2='Renamed again after remount';
 const removed='Original removable chat';
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
-const renameButton=(page,title)=>button(page,'Rename '+title);
+const actionsButton=(page,title)=>button(page,'Actions for '+title);
 const read=(page,part)=>page.evaluate(part=>JSON.parse(localStorage.getItem('sf-remount-fixture-'+part)),part);
 const observation=page=>page.evaluate(()=>window.fixtureAssistant.observe());
 const signOut=async page=>{
@@ -14,19 +14,21 @@ const signOut=async page=>{
   await page.getByText('Desktop account signed out',{exact:true}).waitFor();
 };
 const openHistory=async(page,title)=>{
-  if(!await renameButton(page,title).isVisible()) await button(page,'Toggle chat history').click();
-  await renameButton(page,title).waitFor();
+  if(!await actionsButton(page,title).isVisible()) await button(page,'Toggle chat history').click();
+  await actionsButton(page,title).waitFor();
 };
 const rename=async(page,old,title)=>{
-  await renameButton(page,old).click();
+  await actionsButton(page,old).click();
+  await button(page,'Rename').click();
   await page.getByRole('textbox',{name:'Rename conversation',exact:true}).fill(title);
   await button(page,'Save name').click();
-  await renameButton(page,title).waitFor();
+  await actionsButton(page,title).waitFor();
 };
 const deleteChat=async page=>{
-  await button(page,'Delete '+removed).click();
+  await actionsButton(page,removed).click();
   await button(page,'Delete').click();
-  await button(page,'Delete '+removed).waitFor({state:'detached'});
+  await button(page,'Delete').click();
+  await actionsButton(page,removed).waitFor({state:'detached'});
 };
 const release=async(page,name)=>button(page,name).click();
 const waitHeld=async page=>page.waitForFunction(()=>window.fixtureAssistant.observe().held);
@@ -67,8 +69,8 @@ async function main() {
 
     if(process.env.CHECK_UNCHANGED_BASE==='1') {
       await openHistory(page,title0);
-      assert.equal(await renameButton(page,title1).count(),0);
-      assert.equal(await button(page,'Delete '+removed).count(),1);
+      assert.equal(await actionsButton(page,title1).count(),0);
+      assert.equal(await actionsButton(page,removed).count(),1);
       assert.deepEqual(await read(page,'history'),base);
       assert.equal((await observation(page)).attempts.length,1);
       console.log('REPRO: real remounted Pip reverted to startup title and resurrected optimistically deleted chat while prior write was held.');
@@ -76,7 +78,7 @@ async function main() {
       return;
     }
     await openHistory(page,title1);
-    assert.equal(await button(page,'Delete '+removed).count(),0);
+    assert.equal(await actionsButton(page,removed).count(),0);
     assert.equal((await observation(page)).attempts.length,1);
     assert.deepEqual(await read(page,'history'),base,'UI projection is not durable evidence');
     await release(page,'Release successful acknowledgement');
@@ -97,7 +99,7 @@ async function main() {
 
     const [cold,reopened,coldCalls]=await pageFor(browser,await ctx.storageState());
     await openHistory(reopened,title2);
-    assert.equal(await button(reopened,'Delete '+removed).count(),0);
+    assert.equal(await actionsButton(reopened,removed).count(),0);
     assert.deepEqual(await read(reopened,'history'),saved);
     assert.equal((await observation(reopened)).attempts.length,0);
     assert.deepEqual(apiCalls,[]);

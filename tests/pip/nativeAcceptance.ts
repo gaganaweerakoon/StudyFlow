@@ -28,7 +28,7 @@ export async function runNativeAcceptance() {
   }
   let stage = 'configured chat';
   try {
-    const box = await waitFor(stage, () => document.body.innerText.includes('Gemini configured') ?
+    const box = await waitFor(stage, () => document.querySelector('select[aria-label="Select chat model"]') ?
       document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Pip"]') : null);
     stage = 'one persisted calendar event';
     send(box, 'Schedule a Chemistry event named Sample lesson on January 10 2027 at 09:00 for one hour.');

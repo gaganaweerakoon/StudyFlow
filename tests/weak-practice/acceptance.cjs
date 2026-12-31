@@ -86,10 +86,11 @@ async function ask(p,transport,words,practiceOnly=false){
   await composer.press('Escape'); // Dismiss hashtag autocomplete before opening context.
   // Child scopes are supported by Practice, not by calendar/tasks. Use the
   // real composer controls to remove those auto-included channels.
-  const popover=p.locator('details.pip-context-popover');
-  if(!(await popover.evaluate(el=>el.open))) await popover.locator('summary').first().click();
+  const trigger=btn(p,'Context and privacy controls');
+  if(await trigger.getAttribute('aria-expanded')!=='true') await trigger.click();
   await btn(p,'Remove #tasks from this request').click();
   await btn(p,'Remove #calendar from this request').click();
+  await p.keyboard.press('Escape');
  }
  await btn(p,'Send message').click();
  await track(()=>transport.chat.length,n=>n===before+1,'ordinary local stand-in request').catch(async e=>{

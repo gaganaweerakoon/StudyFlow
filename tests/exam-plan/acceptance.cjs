@@ -64,7 +64,7 @@ async function fresh(browser, fn, held=false) {
   p.setDefaultTimeout(10000);
   await p.clock.setFixedTime(new Date('2028-02-29T16:00:00Z'));
   await p.goto(origin+'/tests/exam-plan/fixture.html'+(held?'?hold':''));
-  await p.getByText('Gemini configured', { exact:true }).waitFor({ state:'attached' });
+  await p.getByRole('combobox', { name: 'Select chat model' }).waitFor({ state:'attached' });
   const exams = async()=> {
     if (!(await p.getByRole('heading',{name:'Exams & Assessment Roadmap'}).count()))
       await button(p,'Fixture open Exams').click();

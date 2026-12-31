@@ -639,8 +639,13 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   // Saved chat cards are only a transcript. Write authority must come from
   // the current mounted owner's fresh review, never from a rehydrated row.
   const selectionEpoch = useRef(0);
-  const policyVersion = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled,
-    app.preferences.pipMemory, settings.language, settings.tone, app.notes.map(n=>[n.id,n.updatedAt])]);
+  const sharingPolicy = JSON.stringify([pipPrivacy, includeContext, app.preferences.pipMemoryEnabled,
+    app.preferences.pipMemory, settings.language, settings.tone]);
+  // Saving a note invalidates pending operations, but the original attachment
+  // still belongs to its sent turn until sharing changes or the turn is removed.
+  const previousSharing = useRef(sharingPolicy);
+  const sharingEpoch = useRef(0);
+  const policyVersion = JSON.stringify([sharingPolicy, app.notes.map(n => [n.id, n.updatedAt])]);
   const policyStamp = useRef(policyVersion);
   policyStamp.current = policyVersion;
   const previousPolicy = useRef(policyVersion);
@@ -649,7 +654,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       previousPolicy.current = policyVersion;
       selectionEpoch.current++;
       activityLog.current.clear();
-      turnFiles.current.clear();
+      if (previousSharing.current !== sharingPolicy || !pipPrivacy.files) turnFiles.current.clear();
+      if (previousSharing.current !== sharingPolicy) sharingEpoch.current++;
+      previousSharing.current = sharingPolicy;
       pendingNote.current = null;
       setFailedAttempts([]);
       setPreviousAttachments([]);
@@ -6413,6 +6420,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       planApprovalLockRef.current = true;
       const execution = track(message.id, activityLog.current.get(message.id));
       const policyEpoch = scopeEpochRef.current;
+      const approvalSharing = sharingEpoch.current;
       setBusy(true);
       setNotice('');
       try {
@@ -6428,7 +6436,14 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         execution.start('tool');
         const result = await applyWorkspaceEdits(edits, message.id, selection, Boolean(message.commandReview), exactPlan);
         execution.finish(result.failedSummaries.length || unsavedResults.current.has(message.id) ? 'error' : 'done');
-        if (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval())) return;
+        // An approved note write changes the notes revision itself. Publish only
+        // its receipt (or Retry saving) to the same owner. Never replay the edit.
+        const noteReceipt = !exactPlan && edits.every(edit => edit.action === 'create_note' || edit.action === 'update_note') &&
+          (result.appliedSummaries.length > 0 || unsavedResults.current.has(message.id)) &&
+          stillMounted() && activeIdRef.current === approvalChat && accountScopeRef.current === approvalAccount &&
+          workspaceScopeRef.current === approvalWorkspace && sharingEpoch.current === approvalSharing &&
+          previousSharing.current === sharingPolicy && includeContextRef.current;
+        if (!noteReceipt && (!currentTurn() || scopeEpochRef.current !== policyEpoch || (exactPlan && !ownsPlanApproval()))) return;
         if (result.appliedSummaries.length || unsavedResults.current.has(message.id)) {
           setConversations(items => items.map(chat => {
             const replyIndex = chat.messages.findIndex(item => item.id === message.id);

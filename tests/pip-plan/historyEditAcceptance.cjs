@@ -83,7 +83,7 @@ async function mount(browser,test){
   page.setDefaultTimeout(10000);
   await page.clock.setFixedTime(new Date('2028-02-29T16:00:00Z'));
   await page.goto(origin+'/tests/pip-plan/fixture.html');
-  await page.getByText('Gemini configured',{exact:true}).waitFor({state:'attached'});
+  await page.getByRole('combobox', { name: 'Select chat model' }).waitFor({state:'attached'});
   try{await test(page,posts);}
   finally{await profile.close();}
 }

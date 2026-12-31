@@ -110,7 +110,9 @@ async function mount(browser, { delayedStatus = false } = {}) {
   const send = page.getByRole('button',{name:'Send message',exact:true});
   const articles = page.locator('article');
   const waitReady = async () => {
-    await page.getByText(delayedStatus ? 'Gemini needs setup' : 'Gemini configured',{exact:true}).waitFor({state:'attached'});
+    await (delayedStatus
+      ? page.getByRole('button', { name: 'Set up online replies' })
+      : page.getByRole('combobox', { name: 'Select chat model' })).waitFor({state:'attached'});
     await box.waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   };
@@ -200,12 +202,13 @@ async function checkStatusRace(browser, scoped) {
     assert.deepEqual(f.normal,[]);
     assert.deepEqual(f.classifier,[]);
     if (scoped) {
-      await f.page.locator('details.pip-context-popover > summary').click();
+      await f.page.getByRole('button',{name:'Context and privacy controls'}).click();
       await f.page.getByRole('button',{name:'Clear conversation scope',exact:true}).click();
     } else {
       // A request captured without a subject can still have workspace access changed
       // during status; don't send the captured broad workspace payload.
-      const workspace = f.page.getByRole('button',{name:'Workspace',exact:true});
+      await f.page.getByRole('button',{name:'Chat options',exact:true}).click();
+      const workspace = f.page.getByRole('button',{name:'Workspace access',exact:true});
       await workspace.click();
       assert.equal(await workspace.getAttribute('aria-pressed'),'false');
     }
@@ -249,8 +252,8 @@ async function main() {
 
     const scopeButton = label => f.page.getByRole('button',{name:label,exact:true});
     const showContext = async () => {
-      const details = f.page.locator('details.pip-context-popover');
-      if (!await details.evaluate(el=>el.open)) await details.locator(':scope > summary').click();
+      const trigger = scopeButton('Context and privacy controls');
+      if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
     };
     await showContext();
     await scopeButton('Skip conversation scope for this message').click();

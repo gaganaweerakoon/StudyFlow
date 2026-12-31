@@ -54,7 +54,7 @@ async function mount(browser, held = false) {
   page.setDefaultTimeout(10000);
   await page.clock.setFixedTime(new Date('2028-02-29T16:00:00Z'));
   await page.goto(origin + '/tests/pip-plan/fixture.html' + (held === 'ambiguity' ? '?ambiguity' : held ? '?hold' : ''));
-  await page.getByText('Gemini configured', { exact:true }).waitFor({ state:'attached' });
+  await page.getByRole('combobox', { name: 'Select chat model' }).waitFor({ state:'attached' });
   const send = async (...envelopes) => {
     payload = envelopes;
     const count = posts.length;
