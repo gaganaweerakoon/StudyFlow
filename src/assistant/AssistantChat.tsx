@@ -1,5 +1,5 @@
 import { ScheduleReply } from './ChatBubble';
-import { type ActivityStep, ActivityList, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
+import { type ActivityStep, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
 import { History } from '../components/ui/pip/History';
 import { Suggestions, Welcome } from '../components/ui/pip/Welcome';
 import { AttachmentPreview, ChatOptions } from '../components/ui/pip/Options';
@@ -43,7 +43,6 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
-  type ReactNode,
 } from 'react';
 import {
   AlertCircle,
@@ -119,23 +118,12 @@ function displayTitle(chat:Conversation) {
   return command?labels[command]??chat.title:chat.title;
 }
 
-// #150 ships these exports alongside activityFor and sentAttachment. Lazy resolution
-// lets both entry points run against the earlier controller during integration.
-type Details = {
-  TurnActivity: React.ComponentType<{steps:readonly ActivityStep[];render:(steps:readonly ActivityStep[])=>ReactNode}>;
-  SentAttachments: React.ComponentType<{message:ChatMessage}>;
-};
-function loadDetails(name: 'TurnDetails'): Promise<Details> {
-  return import(`./components/${name}.tsx`);
-}
-const TurnActivity = lazy(async()=>({default:(await loadDetails('TurnDetails')).TurnActivity}));
-const SentAttachments = lazy(async()=>({default:(await loadDetails('TurnDetails')).SentAttachments}));
+const SentAttachments = lazy(async () => ({
+  default: (await import('./components/TurnDetails')).SentAttachments,
+}));
 
-function Activity({steps}: {steps?:readonly ActivityStep[]}) {
-  if (!steps?.length) return null;
-  return <Suspense fallback={<ExecutionActivity steps={steps}/>}>
-    <TurnActivity steps={steps} render={items=><ActivityList steps={items}/>}/>
-  </Suspense>;
+function Activity({steps}: {steps?: readonly ActivityStep[]}) {
+  return steps?.length ? <ExecutionActivity steps={steps}/> : null;
 }
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));

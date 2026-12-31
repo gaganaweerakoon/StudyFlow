@@ -74,7 +74,7 @@ export function GeminiActivity({ usage, model, now, limits = {}, onChange }: {
     </p>
     <p>Counts include finished attempts and retries. Minute counts use the last 60 seconds. The Gemini day resets at midnight Pacific time.</p>
     <details>
-      <summary className="cursor-pointer font-medium text-[var(--accent-text)]">Set limits from Google AI Studio</summary>
+      <summary className="min-h-8 cursor-pointer rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-2 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">Set limits from Google AI Studio</summary>
       <p className="mt-2">Enter this model’s limits for your project. Leave unknown limits blank. These are local comparisons only. AI Studio shows usage across all devices and keys, and whether billing is enabled.</p>
       <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
         {metrics.map(([key, label]) => <label key={key}>{label}

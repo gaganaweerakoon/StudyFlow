@@ -915,7 +915,7 @@ export const PlannerView: React.FC = () => {
                               setViewMode('day');
                             }}
                             title="Click to select day, double-click for Day view"
-                            className="flex items-center gap-1.5 text-left group"
+                            className="flex min-h-6 items-center gap-1.5 text-left group rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                           >
                             <span className="text-[11px] font-medium text-[var(--text-muted)] group-hover:text-[var(--text-primary)]">
                               {d.short}
@@ -935,7 +935,7 @@ export const PlannerView: React.FC = () => {
                             onClick={() => openQuickCreate(d.date, 10, 1)}
                             aria-label={`Add block on ${d.short} ${d.num}`}
                             title={`Schedule on ${d.short} ${d.num}`}
-                            className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                            className="grid size-6 shrink-0 place-items-center rounded-md text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-colors"
                           >
                             <Plus className="w-3 h-3" />
                           </button>

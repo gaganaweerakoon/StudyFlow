@@ -69,7 +69,7 @@ export function TypeSettings() {
     <section aria-label="Text and layout" className="space-y-3 text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display text-[14px] font-semibold">Text and layout</h3>
-        <button type="button" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]" onClick={() =>
+        <button type="button" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]" onClick={() =>
           updatePreferences({ uiFont: 'default', numberFont: 'jetbrains', textZoom: 100, uiCorners: 'standard' })}>
           <RotateCcw size={14} /> Reset text and corners
         </button>

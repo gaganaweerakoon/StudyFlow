@@ -887,7 +887,9 @@ export const SettingsView: React.FC = () => {
                 )}
                 {update.status === 'error' && transfer && (
                   <p role="alert" className="text-sm text-[var(--text-secondary)]">
-                    The update couldn’t finish. Check your connection and available disk space, then try again.
+                    {update.errorMessage === 'Not enough free space to stage this update.'
+                      ? 'Free up disk space before trying again.'
+                      : 'The update couldn’t finish. Check your connection and available disk space, then try again.'}
                   </p>
                 )}
                 {update.availableUpdate?.body && (
@@ -920,7 +922,7 @@ export const SettingsView: React.FC = () => {
                         style={{ backgroundColor: 'var(--accent)' }}
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>{transfer?.differential ? 'Download Update' : 'Download full installer'} · {formatBytes(transfer?.sizeBytes ?? null)}</span>
+                        <span>{transfer?.differential || !fullSize ? 'Download Update' : 'Download full installer'}{transfer?.sizeBytes ? ' · ' + formatBytes(transfer.sizeBytes) : ''}</span>
                       </button>
                       <button
                         type="button"
@@ -997,7 +999,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={update.openWhatsNew}
-                    className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    className="min-h-7 text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
                   >
                     Open What’s New
                   </button>

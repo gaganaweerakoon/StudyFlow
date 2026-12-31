@@ -165,11 +165,13 @@
 .pl-subjects button[data-slot=checkbox]{min-height:0!important;width:16px;height:16px;border-radius:5px;border:1.5px solid var(--course,var(--text-secondary));background:transparent}
 .pl-subjects button[data-slot=checkbox][aria-checked=true]{background:var(--course,var(--accent));color:white;border-color:transparent}
 .pl-subjects button[data-slot=checkbox] svg{width:13px;height:13px;stroke-width:3}
-.pl-subject button[data-slot=button]{height:24px;padding:0 4px;font:550 11.5px var(--font-mono);color:var(--text-secondary)}
+.pl-subject button[data-slot=button]{height:26px;min-width:28px;padding:0 4px;font:550 11.5px var(--font-mono);color:var(--text-secondary)}
 .pl-subject button[data-slot=button]:is(:hover,[aria-pressed=true]){color:var(--pl-ink);background:var(--accent-soft)}
 .pl-only{font-size:12.5px;color:var(--text-secondary);margin-top:0}
 .pl-load{padding:10px 0 1px;border:none;border-top:1px solid var(--border-subtle);border-radius:0;background:none}
-.pl-load summary{list-style:none}
+.pl-load summary{list-style:none;cursor:pointer;border-radius:8px;padding:6px}
+.pl-load summary:hover{background:var(--bg-surface-hover)}
+.pl-load summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .pl-load summary::-webkit-details-marker{display:none}
 .pl-load summary>span,.pl-load button>span{font-size:12.5px;font-weight:590;gap:6px}
 .pl-load b{margin-left:auto;font:650 12px var(--font-mono);color:var(--pl-ink)}
@@ -263,3 +265,6 @@
 @container planner (max-width:855px){
  .pl-period .pl-desktop-toggle[data-slot=button]{display:none}
 }
+
+.pl-days>div[data-anchor]>div:first-child button{min-height:24px}
+.pl-days>div[data-anchor]>div:first-child button:last-child{min-width:24px}

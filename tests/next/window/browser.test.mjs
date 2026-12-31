@@ -102,7 +102,13 @@ function syntheticDesktop() {
           return revision + 1;
         }
         case 'check_for_app_update':
-          return { available: false };
+          return qa.update ?? { available: false };
+        case 'download_app_update':
+          (qa.transfers ??= []).push(args);
+          if (!args.full && qa.interrupt) throw Error('Download interrupted');
+          qa.emit('update-download-progress', { downloaded: 100, total: qa.update.full_size_bytes, speed_bps: 25 });
+          await new Promise(resolve => { qa.transferDone = resolve; });
+          return;
         case 'assistant_saved_providers':
           return ['gemini'];
         case 'assistant_chat':
@@ -224,6 +230,33 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     };
     return { main, launch, pip: await launch() };
   }
+
+  it('shows measured savings and asks before a full recovery download', async (t) => {
+    const { main } = await open(t);
+    await main.evaluate(() => {
+      qa.update = {
+        available: true, current_version: '2.5.0', version: '2.5.1',
+        size_bytes: 1375618, full_size_bytes: 10299839, differential: true,
+      };
+      qa.interrupt = true;
+    });
+    await button(main, 'Settings').click();
+    await main.getByText('Updates & About', { exact: true }).first().click();
+    await button(main, 'Check for updates').click();
+    await main.getByText('86.6%', { exact: true }).waitFor();
+    assert.ok(await main.evaluate(() => qa.commands.includes('acknowledge_update_start')));
+    await button(main, /^Download Update/).click();
+    await main.getByText(/couldn’t finish/).waitFor();
+    assert.deepEqual(await main.evaluate(() => qa.transfers), [{ targetVersion: '2.5.1', full: false }]);
+    await button(main, /^Download full installer .*MB/).click();
+    await main.getByRole('progressbar', { name: 'Update download' }).waitFor();
+    assert.deepEqual(await main.evaluate(() => qa.transfers[1]), { targetVersion: '2.5.1', full: true });
+    await main.evaluate(() => qa.emit('studyflow-update-phase', 'verifying'));
+    await main.getByText('Verifying update…').waitFor();
+    await main.evaluate(() => qa.transferDone());
+    await button(main, 'Restart & Update').waitFor();
+    assert.equal(await main.getByText('86.6%').count(), 0);
+  });
 
   it('keeps Send reachable with document actions at the minimum popup size', async (t) => {
     const { main, pip } = await open(t);
@@ -576,6 +609,7 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await composer(pip).press('Enter');
     await main.waitForFunction(() => !!qa.finishReply);
     await button(pip, 'Stop reply').waitFor();
+    await pip.locator('.pip-turn-activity[open] li[data-state=running]').last().waitFor();
     await pip.close();
     await main.evaluate(() => qa.emit('pip-closed', 1));
     const reopened = await launch();

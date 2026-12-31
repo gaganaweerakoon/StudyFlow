@@ -119,7 +119,7 @@ function ProviderSettings() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <label className="block space-y-1.5">
           <span className="block text-[12px] font-medium text-[var(--text-secondary)]">
-            Gemini model
+            Chat model
           </span>
           <select
             value={model}
@@ -129,7 +129,7 @@ function ProviderSettings() {
           >
             {GEMINI_CHAT_MODELS.map((choice) => (
               <option key={choice.id} value={choice.id}>
-                {choice.label}
+                {choice.label.replace(/^Gemini\s+/i, '')}
                 {choice.tier === 'paid' ? ' (Paid)' : ''}
               </option>
             ))}
@@ -172,7 +172,7 @@ function ProviderSettings() {
               onClick={() => setShowKey((prev) => !prev)}
               aria-label={showKey ? 'Hide API key' : 'Show API key'}
               disabled={!assistant.available || pending || loading}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              className="absolute right-1 top-1/2 -translate-y-1/2 grid size-8 place-items-center rounded-md hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
