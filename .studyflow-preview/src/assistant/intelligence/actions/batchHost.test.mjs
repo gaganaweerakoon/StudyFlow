@@ -155,7 +155,7 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
         const [one,two]=await Promise.all([apply(),apply()]);
         return {one,two,handle:batchHandle(op),revision:disk.revision,expectedRevision,data:disk.data,writes:window.writes};
       };
-    `},bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
+    `},bundle:true,write: false, outfile: 'fixture.js', jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
   });
   const browser=await chromium.launch({executablePath:process.env.PIP_CHROMIUM});
   try {
@@ -163,7 +163,10 @@ test('mounted AppProvider uses one offline lane, reconciles a lost ACK and displ
     page.setDefaultTimeout(8000);
     await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
     await page.goto('http://localhost/');
-    await page.addScriptTag({content:ui.outputFiles[0].text});
+    for (const file of ui.outputFiles) {
+      if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
+    }
+    await page.addScriptTag({ content: ui.outputFiles.find(file => file.path.endsWith('.js')).text });
     const mount=async()=>{
       await page.evaluate(()=>window.mount());
       await page.waitForFunction(()=>!!window.app?.previewPipBatch);

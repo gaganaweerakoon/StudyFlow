@@ -64,6 +64,10 @@ test('One history ID splits correctly across midnight and multiple days',()=>{
   assert.equal(awards.blocks.length,1);
   assert.equal(awards.blocks[0].seconds,2400);
   const long = {...log,interval:undefined,endedAtMs:now,durationMinutes:2980,measuredFocusSpans:running.activeSpans};
+  // A long recovery can contribute to daily totals, never multiple medals.
+  const replay = evaluateFocus([long, structuredClone(long)], 'UTC', now);
+  assert.equal(replay.blocks.length, 0);
+  assert.equal(replay.unsupported, 2);
   const days = dailyHistory([long,structuredClone(long)],'UTC');
   assert.deepEqual([...days.values()].map(day=>day.get(log.id)?.durationMinutes),[20,1430,1440,90]);
   assert.equal(focusCredits({...long,durationMinutes:1},'UTC').length,1);

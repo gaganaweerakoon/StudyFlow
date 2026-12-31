@@ -46,7 +46,7 @@ test('real review form cancels, rejects expired previews and persists all four a
         </AppProvider>);
       };
     ` },
-    bundle: true, write: false, jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    bundle: true, write: false, outfile: 'fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
   });
   const browser = await chromium.launch({ executablePath: process.env.PIP_CHROMIUM });
   try {
@@ -54,7 +54,10 @@ test('real review form cancels, rejects expired previews and persists all four a
     page.setDefaultTimeout(10000);
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
     await page.goto('http://localhost/');
-    await page.addScriptTag({ content: ui.outputFiles[0].text });
+    for (const file of ui.outputFiles) {
+      if (file.path.endsWith('.css')) await page.addStyleTag({ content: file.text });
+    }
+    await page.addScriptTag({ content: ui.outputFiles.find(file => file.path.endsWith('.js')).text });
     async function mount(snapshot) {
       await page.evaluate(({ data, revision }) => window.mount(data, revision), snapshot);
       await page.waitForFunction(() => !!window.app?.previewPipAction);
