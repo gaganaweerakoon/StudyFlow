@@ -57,6 +57,35 @@ pub fn installed() -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(windows)]
+fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path = dir.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let mut available = 0;
+    // SAFETY: path is NUL-terminated, output is a valid u64, other outputs are optional.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(available)
+}
+#[cfg(not(windows))]
+fn free_bytes(_: &Path) -> Option<u64> {
+    None
+}
+
+fn require_space(available: u64, base: u64, target: u64) -> Result<()> {
+    if available < 2 * base + target + 1024 * 1024 {
+        return Err("Not enough free space to stage this update.".into());
+    }
+    Ok(())
+}
+
 // Stage and flush on the same volume. The backup is fully allocated before exit.
 pub fn stage(env: &Envelope, key: &str, version: &str, target: &[u8]) -> Result<()> {
     let current = installed()?;
@@ -65,6 +94,9 @@ pub fn stage(env: &Envelope, key: &str, version: &str, target: &[u8]) -> Result<
     let patch = plan.select(version, &base)?;
     if !plan.target.matches(target) {
         return Err("Wrong staged application".into());
+    }
+    if let Some(available) = free_bytes(current.parent().ok_or("Missing install directory")?) {
+        require_space(available, base.len() as u64, target.len() as u64)?;
     }
     let dir = current.with_file_name(format!("{PREFIX}{}", Uuid::new_v4()));
     fs::create_dir(&dir).map_err(|e| e.to_string())?;
@@ -153,6 +185,7 @@ fn apply(dir: &Path, key: &str, version: &str) -> Result<()> {
             return Err("Rollback verification failed".into());
         }
         Command::new(&app)
+            .env_remove(BOOT)
             .env(FAILED, "1")
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -165,12 +198,38 @@ fn apply(dir: &Path, key: &str, version: &str) -> Result<()> {
         return Err("Installed image changed".into());
     }
     let ready = Command::new(&app)
+        .env_remove(FAILED)
         .env(BOOT, token.to_string())
         .spawn()
         .is_ok_and(|mut child| boot(&mut child, dir, Duration::from_secs(90)));
+    #[cfg(windows)]
+    if ready {
+        let _ = refresh_display_version(&app, &plan.version);
+    }
     if !ready {
         replace(&old, &app, &plan.target, &base.base)?;
         launch_previous()?;
+    }
+    Ok(())
+}
+
+// NSIS keeps this entry under the current user. Never create registry keys,
+// change another installation or request elevation to update display metadata.
+#[cfg(windows)]
+fn refresh_display_version(app: &Path, version: &str) -> std::io::Result<()> {
+    use winreg::{
+        enums::{KEY_QUERY_VALUE, KEY_SET_VALUE},
+        HKCU,
+    };
+    let key = HKCU.open_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\StudyFlow Offline",
+        KEY_QUERY_VALUE | KEY_SET_VALUE,
+    )?;
+    let location: String = key.get_value("InstallLocation")?;
+    if Path::new(location.trim_matches('"')).canonicalize()?
+        == app.parent().unwrap().canonicalize()?
+    {
+        key.set_value("DisplayVersion", &version)?;
     }
     Ok(())
 }
@@ -213,11 +272,12 @@ pub fn started() -> bool {
                 let path = e.path();
                 if id(&path).is_some()
                     && (!path.join(PLAN).exists()
-                        || e.metadata()
-                            .and_then(|m| m.modified())
-                            .ok()
-                            .and_then(|t| t.elapsed().ok())
-                            .is_some_and(|t| t.as_secs() > 86400))
+                        || (!path.join(OLD).exists()
+                            && e.metadata()
+                                .and_then(|m| m.modified())
+                                .ok()
+                                .and_then(|t| t.elapsed().ok())
+                                .is_some_and(|t| t.as_secs() > 86400)))
                 {
                     clean(&path);
                 }
@@ -225,4 +285,30 @@ pub fn started() -> bool {
         }
     });
     failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn space_budget_includes_helper_and_rollback() {
+        let limit = 1024 * 1024 + 3 * 4096;
+        assert!(require_space(limit - 1, 4096, 4096).is_err());
+        assert!(require_space(limit, 4096, 4096).is_ok());
+    }
+    #[test]
+    fn failed_install_leaves_original_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let current = root.path().join(APP);
+        let next = root.path().join(NEXT);
+        let original = b"verified";
+        let expected = Artifact {
+            size: original.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(original)),
+        };
+        write(&current, original).unwrap();
+        write(&next, b"changed during staging").unwrap();
+        assert!(replace(&next, &current, &expected, &expected).is_err());
+        assert_eq!(fs::read(current).unwrap(), original);
+    }
 }

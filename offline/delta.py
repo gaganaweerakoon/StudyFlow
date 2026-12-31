@@ -68,6 +68,20 @@ def baselines(current):
         yield '.'.join(map(str, key))
 
 
+def layout():
+    # New shortcuts, hooks, sidecars or resources require an installer transition.
+    inputs = []
+    for config in ('tauri.conf.json','tauri.offline.conf.json'):
+        cfg = json.loads((Path('src-tauri')/config).read_text(encoding='utf-8-sig'))
+        bundle = cfg['bundle']
+        if bundle.get('resources') or bundle.get('externalBin'):
+            return None
+        bundle.get('windows',{}).pop('signCommand', None)
+        inputs.append([cfg['productName'],cfg['identifier'],bundle])
+    inputs.append(Path('src-tauri/restore-offline.nsh').read_text())
+    return hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()
+
+
 def build(out, reference, dest):
     latest = json.loads((out/'latest.json').read_text(encoding='utf-8-sig'))
     current = latest['version']
@@ -76,9 +90,11 @@ def build(out, reference, dest):
     if len(target)>LIMIT or not target.startswith(b'MZ'):
         raise ValueError('Invalid target executable')
     installer = out / f'StudyFlow-Offline_{current}_x64-setup.exe'
-    plan = dict(format=FORMAT, product=PRODUCT, version=current, installer=artifact(installer.read_bytes()),
+    compatibility = layout()
+    plan = dict(format=FORMAT, product=PRODUCT, version=current, layout=compatibility or '0'*64,
+                installer=artifact(installer.read_bytes()),
                 url=remote['url'], signature=remote['signature'], target=artifact(target), patches=[])
-    for old in baselines(version(current)):
+    for old in baselines(version(current)) if compatibility else ():
         url = f'{ROOT}/v{old}/'
         raw = fetch(url+'latest.json', 65536)
         if 'studyflow_delta' not in json.loads(raw):
@@ -92,8 +108,10 @@ def build(out, reference, dest):
                 (folder/asset).write_bytes(fetch(url+asset, LIMIT if asset==name else 65536))
             # Authenticate with the app's pinned key before opening an archive.
             subprocess.run(['node','offline/verify-release.mjs',str(folder),old,'baseline'],check=True)
-            base = subprocess.check_output(['7z','e','-so',str(folder/name),'studyflow.exe'])
             previous = json.loads(json.loads(raw)['studyflow_delta']['manifest'])
+            if previous['layout'] != compatibility:
+                continue
+            base = subprocess.check_output(['7z','e','-so',str(folder/name),'studyflow.exe'])
             if artifact(base) != previous['target']:
                 raise ValueError('Previous app differs from the signed baseline')
             patch(out,plan,old,base,target)
@@ -113,7 +131,7 @@ if __name__ == '__main__':
     out = Path('release-assets')
     dest = Path('studyflow-manifest.json')
     if sys.argv[1] == 'build':
-        build(out,Path(os.environ['REFERENCE_APP']),dest)
+        build(out,Path(os.environ['TEST_APP']),dest)
     elif sys.argv[1] == 'package':
         package(out,dest)
     else:

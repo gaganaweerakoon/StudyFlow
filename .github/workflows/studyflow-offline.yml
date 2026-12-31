@@ -115,7 +115,7 @@ jobs:
           $path = 'src-tauri/tauri.offline.conf.json'
           $cfg = Get-Content $path -Raw | ConvertFrom-Json
           $windows = @{signCommand = "artifact-signing-cli -e $env:ENDPOINT -a $env:ACCOUNT -c $env:PROFILE -d StudyFlow %1"}
-          $cfg.bundle | Add-Member -NotePropertyName windows -NotePropertyValue $windows
+          $cfg.bundle.windows | Add-Member -NotePropertyName signCommand -NotePropertyValue $windows.signCommand
           $cfg | ConvertTo-Json -Depth 12 | Set-Content $path -Encoding utf8
           "VERIFY_PUBLISHER=true" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -206,6 +206,22 @@ jobs:
           $checksumLines | Set-Content (Join-Path 'release-assets' 'SHA256SUMS.txt') -Encoding UTF8
           Get-ChildItem release-assets | Format-Table Name, Length
 
+      - name: Authenticate installer before extracting the baseline
+        run: node offline/verify-release.mjs release-assets $env:APP_VERSION
+
+      - name: Install on the clean Windows runner and compare the installed app
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $setup = Get-ChildItem release-assets -Filter '*-setup.exe' | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP "StudyFlowInstall"
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
+          $installed = Join-Path $dest "studyflow.exe"
+          python offline/check-installed.py $installed $env:REFERENCE_APP
+          if ($LASTEXITCODE -ne 0) { throw "Unexpected installed binary" }
+          "TEST_APP=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -224,19 +240,6 @@ jobs:
 
       - name: Verify signed candidate, checksums and rejection of tampered installer
         run: node offline/verify-release.mjs release-assets
-
-      - name: Install on the clean Windows runner and compare the installed app
-        shell: pwsh
-        timeout-minutes: 3
-        run: |
-          $setup = Get-ChildItem release-assets -Filter '*-setup.exe' | Select-Object -First 1
-          $dest = Join-Path $env:RUNNER_TEMP "StudyFlowInstall"
-          $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
-          $installed = Join-Path $dest "studyflow.exe"
-          python offline/check-installed.py $installed $env:REFERENCE_APP
-          if ($LASTEXITCODE -ne 0) { throw "Unexpected installed binary" }
-          "TEST_APP=$installed" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Smoke-test built Windows executable startup
         shell: pwsh

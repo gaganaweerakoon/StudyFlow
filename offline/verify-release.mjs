@@ -61,14 +61,15 @@ if(manifest.studyflow_delta || baseline || !expected || published){
   const plan=JSON.parse(payload);
   assert.equal(plan.format,'studyflow/windows-x86_64/bsdiff40/v1');
   assert.equal(plan.product,config.identifier);
+  assert.match(plan.layout,/^[0-9a-f]{64}$/);
   assert.equal(plan.version,version);
   assert.equal(plan.url,item.url);
   assert.equal(plan.signature,item.signature);
   assert.deepEqual(plan.installer,{size:installer.length,sha256:digest(installer)});
   assert.ok(plan.target.size>0 && plan.target.size<=96*1024*1024);
   assert.match(plan.target.sha256,/^[0-9a-f]{64}$/);
-  if(!published && !baseline && process.env.REFERENCE_APP){
-    const image=readFileSync(process.env.REFERENCE_APP);
+  if(!published && !baseline && process.env.TEST_APP){
+    const image=readFileSync(process.env.TEST_APP);
     assert.deepEqual(plan.target,{size:image.length,sha256:digest(image)});
   }
   assert.ok(plan.patches.length<=5);
@@ -110,4 +111,4 @@ if (published) {
   assert.ok(raw.equals(await download(base+'latest/download/latest.json')));
 }
 console.log('Verified',version,'signature and signed version, rejected tampering');
-for (const [i,name] of names.entries()) console.log(name,files[i].length,digest(files[i]));
+for (const [i,file] of files.entries()) console.log(names[i],file.length,digest(file));

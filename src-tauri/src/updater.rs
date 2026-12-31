@@ -341,12 +341,22 @@ pub async fn download_app_update(
         .busy
         .try_lock()
         .map_err(|_| "An update is already in progress")?;
-    let candidate = state
-        .pending
-        .lock()
-        .map_err(|e| e.to_string())?
-        .take()
-        .ok_or("Check for updates first")?;
+    let pending = state.pending.lock().map_err(|e| e.to_string())?.take();
+    let candidate = match pending {
+        Some(c) => c,
+        None if full => {
+            let mut ready = state.ready.lock().map_err(|e| e.to_string())?;
+            if !ready
+                .as_ref()
+                .is_some_and(|(c, _, _)| c.update.version == target_version)
+            {
+                return Err("Check for updates first".into());
+            }
+            *state.backup.lock().map_err(|e| e.to_string())? = None;
+            ready.take().unwrap().0
+        }
+        None => return Err("Check for updates first".into()),
+    };
     let result = if candidate.update.version == target_version {
         download(&app, &candidate, full).await
     } else {
@@ -419,7 +429,7 @@ pub async fn prepare_for_update_install(
 }
 
 #[tauri::command]
-pub fn install_and_relaunch_update(
+pub async fn install_and_relaunch_update(
     app: AppHandle,
     state: State<'_, UpdaterState>,
 ) -> Result<(), String> {
@@ -445,23 +455,29 @@ pub fn install_and_relaunch_update(
         {
             return Err("Save a verified backup before installing".to_string());
         }
-        if full {
-            candidate
-                .update
-                .install(&bytes)
-                .map_err(|e| format!("Installation failed: {e}"))?;
-            app.restart()
-        }
-        let (env, _) = candidate.delta.as_ref().ok_or("No signed update")?;
-        install::stage(
-            env,
-            &public_key(),
-            &app.package_info().version.to_string(),
-            &bytes,
-        )?;
-        app.exit(0);
         Ok(())
     })();
+    let result = match result {
+        Ok(()) if full => match candidate.update.install(&bytes) {
+            Ok(()) => app.restart(),
+            Err(e) => Err(format!("Installation failed: {e}")),
+        },
+        Ok(()) => {
+            let (env, _) = candidate.delta.as_ref().ok_or("No signed update")?;
+            let env = env.clone();
+            let version = app.package_info().version.to_string();
+            let staged = tauri::async_runtime::spawn_blocking(move || {
+                install::stage(&env, &public_key(), &version, &bytes)
+            })
+            .await
+            .map_err(|_| "Could not stage update")?;
+            if staged.is_ok() {
+                app.exit(0);
+            }
+            staged
+        }
+        Err(error) => Err(error),
+    };
     if result.is_err() {
         *state.pending.lock().map_err(|e| e.to_string())? = Some(candidate)
     }
@@ -498,6 +514,25 @@ pub fn open_note_link(url: String) -> Result<(), String> {
 mod tests {
     use super::{sanitize_version_tag, validate_github_url};
 
+    #[test]
+    fn tauri_still_resolves_full_installer_with_optional_metadata() {
+        let target = "windows-x86_64";
+        let url = studyflow_delta::installer_url("2.5.0");
+        let mut feed = serde_json::json!({
+            "version": "2.5.0",
+            "platforms": { "windows-x86_64": { "signature": "full", "url": url, "size": 128 } }
+        });
+        for with_envelope in [false, true] {
+            if with_envelope {
+                feed["studyflow_delta"] =
+                    serde_json::json!({"manifest":"opaque","signature":"extra"});
+            }
+            let legacy: tauri_plugin_updater::RemoteRelease =
+                serde_json::from_value(feed.clone()).unwrap();
+            assert_eq!(legacy.download_url(target).unwrap().as_str(), url);
+            assert_eq!(legacy.signature(target).unwrap(), "full");
+        }
+    }
     #[test]
     fn lesson_links_are_web_only() {
         assert!(super::note_url("https://www.youtube.com/watch?v=lesson").is_ok());

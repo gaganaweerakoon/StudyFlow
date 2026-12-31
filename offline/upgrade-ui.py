@@ -75,6 +75,9 @@ print("Opened baseline", baseline, ascii(window.window_text()), window.rectangle
 window.set_focus()
 def find(text):
     # The category button includes its description and an optional New badge.
+    if text == "Download Update":
+        return next((x for x in window.descendants(control_type="Button")
+                     if x.window_text().strip().startswith(("Download Update", "Download full installer"))), None)
     if text == "Updates & About":
         return next((x for x in window.descendants(control_type="Button")
                      if x.window_text().strip().startswith(text)), None)

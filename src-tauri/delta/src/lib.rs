@@ -45,6 +45,7 @@ pub struct Patch {
 pub struct Plan {
     pub format: String,
     pub product: String,
+    pub layout: String,
     pub version: String,
     pub installer: Artifact,
     pub url: String,
@@ -107,6 +108,9 @@ impl Plan {
         let target = stable(&self.version)?;
         if self.product != PRODUCT
             || self.format != FORMAT
+            || self.layout.len() != 64
+            || !self.layout.bytes().all(|b| b.is_ascii_hexdigit())
+            || (self.layout == "0".repeat(64) && !self.patches.is_empty())
             || !self.target.valid(MAX_FILE)
             || !self.installer.valid(MAX_FILE)
             || self.url != installer_url(&self.version)
@@ -166,4 +170,56 @@ pub fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
         return Err("Update file changed".into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod policy {
+    use super::*;
+
+    fn candidate(from: &str) -> Plan {
+        let target = Artifact {
+            size: 1200,
+            sha256: "a".repeat(64),
+        };
+        Plan {
+            version: "2.6.0".into(),
+            product: PRODUCT.into(),
+            format: FORMAT.into(),
+            layout: "a".repeat(64),
+            url: installer_url("2.6.0"),
+            installer: target.clone(),
+            signature: "test".into(),
+            target: target.clone(),
+            patches: vec![Patch {
+                from: from.into(),
+                base: target.clone(),
+                patch: Artifact {
+                    size: 840,
+                    ..target
+                },
+                url: format!("{RELEASES}/v2.6.0/StudyFlow-{from}-to-2.6.0-x64.bsdiff"),
+            }],
+        }
+    }
+
+    #[test]
+    fn only_forward_same_major_and_compatible_builds() {
+        for version in ["1.9.9", "2.6.0", "2.6.1", "2.5.1-beta", "2.5.1+other"] {
+            assert!(candidate(version).validate().is_err(), "{version}");
+        }
+        let plan = candidate("2.5.0");
+        assert!(plan.validate().is_ok());
+        let mut bad = plan.clone();
+        bad.format = FORMAT.replace("x86_64", "arm64");
+        assert!(bad.validate().is_err());
+        bad = plan.clone();
+        bad.patches[0].patch.size += 1;
+        assert!(bad.validate().is_err());
+        bad = plan.clone();
+        bad.patches[0].url.push_str("?alternate");
+        assert!(bad.validate().is_err());
+        bad = plan;
+        bad.target.size = MAX_FILE + 1;
+        assert!(bad.validate().is_err());
+    }
 }
