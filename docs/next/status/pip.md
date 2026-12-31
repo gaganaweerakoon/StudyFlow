@@ -35,3 +35,9 @@ e99700f908d255905de7d5849ce26a6247b56b6c joins the provider, Settings and local 
 - 481feb0, 7959b00 and c3ace89 share current confirmed planner inputs, retire stale lessons and handle longer sequential recording queues. Focused scheduling passed 66/66. Linux locked Cargo tests passed 31 with one ignored subprocess helper.
 
 The mounted test uses the requested button contract without changing AssistantChat. The next handoff covers image-only dispatch, window filtering, stale approvals and full combined checks. No native Windows or paired-device qualification here.
+
+## Post-2.3.0 conversation work · #150
+
+Branch work/pip-intelligence targets integration/next at c2418e4, the v2.3.0 tree. The optional sharing review uses the existing shadcn buttons and checkboxes in a native modal. Ordinary Send binds only the filtered payload. Image-only, continuation, additional legacy calls and workspace writes keep their consent gates. Toggle Review before sending in Settings, exclude memory, then press Escape. No stage or send should happen and the draft should return.
+
+Focused Linux Chromium tests in tests/pip/context passed 11 cases across privacy, send and window with synthetic IPC. Desktop type checking and ownership tests passed. Locked Rust tests passed with one ignored helper. Integration requests posted to #152 and #149 for the separately owned surfaces. Roll back by reverting the matching commits together. No storage schema change.

@@ -1,0 +1,50 @@
+dialog.pip-send-review {
+  width: min(34rem, 94vw);
+  max-height: min(46rem, 92dvh);
+  overflow: hidden;
+}
+.pip-send-review :is(header,footer) { flex: none; }
+.pip-send-review section { min-height: 0; }
+.pip-send-review .send-eyebrow, .pip-send-review .send-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pip-send-review pre {
+  max-height: 10rem;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-surface-subtle, #8881);
+  font-size: 13px;
+}
+.pip-send-review .send-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  border-bottom: 1px solid var(--border-subtle, #8885);
+}
+.pip-send-review .send-source details { border: none; }
+.pip-send-review .send-source summary { overflow-wrap: anywhere; font-size: 13px; }
+.pip-send-review summary svg { display: inline-block; vertical-align: middle; }
+.pip-send-review summary small { display: block; color: var(--text-secondary); font-size: 12px; }
+.pip-send-review .send-source button[role=checkbox] {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  margin-top: 12px;
+  border-radius: 5px;
+  border: 1px solid var(--text-secondary, #888);
+}
+.pip-send-review button[aria-checked=true] {
+  color: var(--accent-contrast, white);
+  background: var(--accent, #3459ba);
+}
+.pip-send-review [role=status]:not(:empty) { font-weight: 550; margin-top: 12px; }
+.pip-send-review footer { flex-wrap: wrap; }
+@media (max-width: 390px) {
+  .pip-send-review :is(header,section,footer) { padding: 10px 14px; }
+}

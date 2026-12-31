@@ -628,7 +628,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   // Admission is per mounted session. Rehydrated rows are never assumed safe.
   const visibleTurns = useRef(new Map<string,string>());
   const reviewGuards = useRef(new WeakMap<object, () => void>());
-  const reviewedRequests = useRef(new WeakMap<object, string>());
+  const submittedRequests = useRef(new WeakMap<object, string>());
   const forgetDerived = () => {
     selectionEpoch.current++;
     visibleTurns.current.clear();
@@ -897,7 +897,11 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const selection = selectionEpoch.current;
     const body = JSON.stringify(input);
     const payload: T = JSON.parse(body);
-    let confirmed = reviewedRequests.current.get(input) === body;
+    // Only the exact, bounded payload of a user submission can use the
+    // composer's Send consent. A repair or unrelated call gets no such grant.
+    const submitted = submittedRequests.current.get(input);
+    if (submitted !== undefined && submitted !== body) throw Error('Review the changed request again.');
+    let confirmed = submitted !== undefined;
     function check() {
       signal.throwIfAborted();
       requireRemote();
@@ -2532,12 +2536,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
         : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
-        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary
+        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary || !activePrivacy.history
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
             { provider, model },
-            request => sendChat(request, key, control.signal),
+            request => {
+              // The classifier gets only the redacted question. A second
+              // request with additional source material needs its own guard.
+              request.prompt = snapshot({prompt:request.prompt}).prompt;
+              if (editionCaps.pipContextReview && !clarification && !durablePdfContinuation && !lastRead) {
+                submittedRequests.current.set(request, JSON.stringify(request));
+              }
+              return sendChat(request, key, control.signal);
+            },
             clock.label,
             durablePdfContinuation?.question ?? clarification?.question,
             isolateClassifierForPdf
@@ -3729,9 +3741,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
         if (!requested && currentTurn() && !control.signal.aborted && dispatchEpoch===selectionEpoch.current &&
-            overridePrompt===undefined && activePrivacy.files) {
+            overridePrompt===undefined) {
           setDraft(value=>value || draft);
-          setAttachments(value=>value.length ? value : currentAttachments);
+          if (activePrivacy.files) setAttachments(value=>value.length ? value : currentAttachments);
         }
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
@@ -3766,7 +3778,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           throw Error('Workspace changed. Review the request again.');
         }
       });
-      if (imageOnly || activePrivacy.confirmBeforeSend || continuation) reviewedRequests.current.set(request,JSON.stringify(request));
+      submittedRequests.current.set(request, JSON.stringify(request));
     }
     const regenerate = options?.regenerating;
     const userTurnId = optimisticUserTurnId;
@@ -5915,6 +5927,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         workspaceActions: false,
         allowedTools: [],
       });
+      submittedRequests.current.set(progressRequest, JSON.stringify(progressRequest));
     } else {
       progressRequest = {
         provider: 'gemini',
