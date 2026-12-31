@@ -243,6 +243,7 @@ async fn sync_replica_commit(
 }
 
 fn main() {
+    if updater::run_helper() { return; }
     let context = tauri::generate_context!();
     #[cfg(feature = "offline")]
     let (context, main_config) = {
@@ -353,6 +354,7 @@ fn main() {
         focus_window::save_focus_overlay_position,
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
+        updater::acknowledge_update_start,
         updater::check_for_app_update,
         android_catalog::latest_standard_android,
         updater::download_app_update,
@@ -383,6 +385,7 @@ fn main() {
         focus_window::save_focus_overlay_position,
         focus_window::focus_main_window,
         focus_window::dispatch_focus_overlay_command,
+        updater::acknowledge_update_start,
         updater::check_for_app_update,
         android_catalog::latest_standard_android,
         updater::download_app_update,

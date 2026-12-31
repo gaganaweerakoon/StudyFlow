@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.1';
+export const APP_VERSION = '2.5.0';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,15 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.5.0',
+    date: 'Preview',
+    title: 'Smaller Windows updates and clearer Pip activity',
+    highlights: [
+      'Future compatible updates can download just the changes. See the size and savings before you start.',
+      'Follow Pip’s progress as it prepares a reply and review completed steps afterward.',
+    ],
+  },
   {
     version: '2.4.1',
     date: '31 December 2026',

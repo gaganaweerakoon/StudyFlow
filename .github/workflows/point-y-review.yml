@@ -6,6 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  delta:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install hash-pinned Windows patch generator
+        run: python -m pip install --only-binary=:all: --require-hashes -r tests/windows-updater/windows-requirements.txt
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow-delta
+      - name: Exercise Windows replacement, startup and rollback using disposable keys
+        run: python -B tests/windows-updater/rehearse.py
   source-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

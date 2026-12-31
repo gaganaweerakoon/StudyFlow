@@ -31,11 +31,10 @@ const item=manifest.platforms['windows-x86_64'];
 assert.equal(item.url,url(filename));
 assert.equal(item.size,installer.length);
 assert.equal(item.signature,sig.toString().trim());
-assert.deepEqual(sums.toString().trim().split(/\r?\n/).sort(),
-  names.slice(0,3).map((name,i)=>digest(files[i])+'  '+name).sort());
 const lines=b64=>Buffer.from(b64,'base64').toString().trimEnd().split(/\r?\n/);
 const pub=Buffer.from(lines(config.plugins.updater.pubkey)[1],'base64');
-const [,packet,comment,globalSig]=lines(item.signature);
+function verifySigned(data,signature){
+const [,packet,comment,globalSig]=lines(signature);
 const signed=Buffer.from(packet,'base64');
 assert.equal(signed.length,74);
 assert.ok(signed.subarray(2,10).equals(pub.subarray(2,10)));
@@ -48,10 +47,52 @@ assert.ok(verify(null,Buffer.concat([signed.subarray(10),Buffer.from(trusted)]),
 const algorithm=signed.subarray(0,2).toString();
 assert.ok(['Ed','ED'].includes(algorithm));
 const valid=bytes=>verify(null,algorithm==='ED'?createHash('blake2b512').update(bytes).digest():bytes,key,signed.subarray(10));
-assert.ok(valid(installer));
-const damaged=Buffer.from(installer);
+assert.ok(valid(data));
+const damaged=Buffer.from(data);
 damaged[0]^=1;
 assert.ok(!valid(damaged));
+}
+verifySigned(installer,item.signature);
+const baseline=sha==='baseline';
+const hashes=names.slice(0,3).map((name,i)=>digest(files[i])+'  '+name);
+if(manifest.studyflow_delta || baseline || !expected || published){
+  const {manifest:payload,signature}=manifest.studyflow_delta;
+  verifySigned(Buffer.from(payload), signature);
+  const plan=JSON.parse(payload);
+  assert.equal(plan.format,'studyflow/windows-x86_64/bsdiff40/v1');
+  assert.equal(plan.product,config.identifier);
+  assert.equal(plan.version,version);
+  assert.equal(plan.url,item.url);
+  assert.equal(plan.signature,item.signature);
+  assert.deepEqual(plan.installer,{size:installer.length,sha256:digest(installer)});
+  assert.ok(plan.target.size>0 && plan.target.size<=96*1024*1024);
+  assert.match(plan.target.sha256,/^[0-9a-f]{64}$/);
+  if(!published && !baseline && process.env.REFERENCE_APP){
+    const image=readFileSync(process.env.REFERENCE_APP);
+    assert.deepEqual(plan.target,{size:image.length,sha256:digest(image)});
+  }
+  assert.ok(plan.patches.length<=5);
+  for(const entry of plan.patches){
+    assert.match(entry.from,/^\d+\.\d+\.\d+$/);
+    const [major,minor,fix]=entry.from.split('.').map(Number);
+    const [toMajor,toMinor,toFix]=version.split('.').map(Number);
+    assert.ok(major===toMajor && (minor<toMinor || (minor===toMinor && fix<toFix)));
+    const name='StudyFlow-'+entry.from+'-to-'+version+'-x64.bsdiff';
+    assert.ok(!names.includes(name));
+    assert.equal(entry.url,url(name));
+    assert.match(entry.base.sha256,/^[0-9a-f]{64}$/);
+    assert.ok(entry.base.size>0 && entry.base.size<=96*1024*1024);
+    assert.ok(entry.patch.size>0 && entry.patch.size<=24*1024*1024 && entry.patch.size*10<=installer.length*7);
+    if(!baseline){
+      const patch=published?await download(url(name)):readFileSync(join(directory,name));
+      assert.deepEqual(entry.patch,{size:patch.length,sha256:digest(patch)});
+      files.push(patch);
+    }
+    names.push(name);
+    hashes.push(entry.patch.sha256+'  '+name);
+  }
+}
+assert.deepEqual(sums.toString().trim().split(/\r?\n/).sort(),hashes.sort());
 if (published) {
   assert.ok(sha && version===config.version);
   const api='https://api.github.com/repos/'+repo;
