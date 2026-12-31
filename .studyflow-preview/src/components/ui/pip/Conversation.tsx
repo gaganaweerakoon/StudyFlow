@@ -1,11 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode, type ComponentProps } from 'react';
-import {
-  ArrowUp,
-  Check,
-  CircleAlert,
-  LoaderCircle,
-  Square,
-} from 'lucide-react';
+import { ArrowUp, Check, CircleAlert, LoaderCircle, Square } from 'lucide-react';
 import { Button } from '../button';
 import './conversation.css';
 
@@ -19,31 +13,45 @@ const icons = { running: LoaderCircle, done: Check, failed: CircleAlert, stopped
 
 export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] }) {
   if (!steps.length) return null;
-  const current = steps[steps.length-1];
+  const current = steps[steps.length - 1];
   const Icon = icons[current.state];
   const label = current.state === 'done' ? 'Activity' : current.label;
-  return <details className="flow-activity">
-    <summary>
-      <span role="status" data-state={current.state}>
-        <Icon size={15} aria-hidden/>
-        {label}{current.state==='failed'?' · Failed':current.state==='stopped'?' · Stopped':''}
-      </span>
-      <span className="flow-step-count">{steps.length} {steps.length===1?'step':'steps'}</span>
-    </summary>
-    <ActivityList steps={steps}/>
-  </details>;
+  return (
+    <details className="flow-activity">
+      <summary>
+        <span role="status" data-state={current.state}>
+          <Icon size={15} aria-hidden />
+          {label}
+          {current.state === 'failed'
+            ? ' · Failed'
+            : current.state === 'stopped'
+              ? ' · Stopped'
+              : ''}
+        </span>
+        <span className="flow-step-count">
+          {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+        </span>
+      </summary>
+      <ActivityList steps={steps} />
+    </details>
+  );
 }
 
-export function ActivityList({steps}:{steps:readonly ActivityStep[]}){
-  return     <ol className="flow-steps" aria-label="Reply activity">
-      {steps.map(({id,label,state})=>{
-        const Mark=icons[state];
-        return <li key={id} data-state={state}>
-          <Mark aria-hidden size={14}/><span>{label}</span>
-          <small>{state}</small>
-        </li>
+export function ActivityList({ steps }: { steps: readonly ActivityStep[] }) {
+  return (
+    <ol className="flow-steps" aria-label="Reply activity">
+      {steps.map(({ id, label, state }) => {
+        const Mark = icons[state];
+        return (
+          <li key={id} data-state={state}>
+            <Mark aria-hidden size={14} />
+            <span>{label}</span>
+            <small>{state}</small>
+          </li>
+        );
       })}
-    </ol>;
+    </ol>
+  );
 }
 
 export function MessageTime({ at }: { at?: number }) {

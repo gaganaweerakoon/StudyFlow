@@ -69,17 +69,19 @@ export function ChatOptions({
             Visual window {visual.enabled && <Check size={15} />}
           </button>
         )}
-        <div onClick={()=>setOpen(false)}>{extra}</div>
-        {onSettings && <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            onSettings();
-          }}
-        >
-          <Settings2 size={16} />
-          AI settings
-        </button>}
+        <div onClick={() => setOpen(false)}>{extra}</div>
+        {onSettings && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onSettings();
+            }}
+          >
+            <Settings2 size={16} />
+            AI settings
+          </button>
+        )}
       </PopoverContent>
     </Popover>
   );

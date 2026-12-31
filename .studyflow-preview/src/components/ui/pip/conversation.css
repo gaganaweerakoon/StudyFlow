@@ -108,15 +108,64 @@ button.flow-send:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.flow-activity summary,.flow-activity summary span {display:flex;align-items:center;gap:7px}
-.flow-activity summary {width:fit-content;max-width:100%;cursor:pointer;border-radius:8px;padding:5px 8px;background:var(--bg-surface-subtle);font-size:13px}
-.flow-activity summary span {overflow-wrap:anywhere}
-.flow-activity summary:after {content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin:0 4px 3px}
-.flow-activity[open] summary:after {transform:rotate(225deg);margin-block:4px 0}
-.flow-activity[open] summary,.flow-activity summary:hover {background:var(--bg-surface-hover)}
-.flow-activity summary:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.flow-activity ol {border-left:1px solid var(--border-strong);padding-left:12px;margin:10px 7px;display:grid;gap:6px}
-.flow-activity li {max-width:380px;font-size:13px}
-.flow-activity small {margin-left:auto;text-transform:capitalize}
-.flow-activity .flow-step-count {font-size:12px;flex:none}
-.flow-activity [data-state=failed] svg {color:var(--text-primary)}
+.flow-activity summary,
+.flow-activity summary span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.flow-activity summary {
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: var(--bg-surface-subtle);
+  font-size: 13px;
+}
+.flow-activity summary span {
+  overflow-wrap: anywhere;
+}
+.flow-activity summary:after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(45deg);
+  margin: 0 4px 3px;
+}
+.flow-activity[open] summary:after {
+  transform: rotate(225deg);
+  margin-block: 4px 0;
+}
+.flow-activity[open] summary,
+.flow-activity summary:hover {
+  background: var(--bg-surface-hover);
+}
+.flow-activity summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.flow-activity ol {
+  border-left: 1px solid var(--border-strong);
+  padding-left: 12px;
+  margin: 10px 7px;
+  display: grid;
+  gap: 6px;
+}
+.flow-activity li {
+  max-width: 380px;
+  font-size: 13px;
+}
+.flow-activity small {
+  margin-left: auto;
+  text-transform: capitalize;
+}
+.flow-activity .flow-step-count {
+  font-size: 12px;
+  flex: none;
+}
+.flow-activity [data-state='failed'] svg {
+  color: var(--text-primary);
+}

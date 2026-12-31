@@ -2,131 +2,218 @@
 // PIP_CAPTURES is an optional local output directory. PIP_AXE points to axe.min.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,readFileSync,readdirSync} from 'node:fs';
-import {join} from 'node:path';
-import {mountPip} from '../../pip/context/mount.mjs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { mountPip } from '../../pip/context/mount.mjs';
 
-const {PIP_DRIVER,PIP_CHROMIUM,PIP_CAPTURES,PIP_AXE}=process.env;
-const seed={
-  subjects:[{id:'chem',name:'Chemistry',code:'CHEM',chapters:[],units:[],color:'#5050cc'}],
-  preferences:{name:'Rei',pipPrivacy:{confirmBeforeSend:true}},
-  notes:[],tasks:[],goals:[],sessions:[],decks:[],flashcards:[],focusHistory:[],exams:[],quizzes:[],
+const { PIP_DRIVER, PIP_CHROMIUM, PIP_CAPTURES, PIP_AXE } = process.env;
+const seed = {
+  subjects: [
+    { id: 'chem', name: 'Chemistry', code: 'CHEM', chapters: [], units: [], color: '#5050cc' },
+  ],
+  preferences: { name: 'Rei', pipPrivacy: { confirmBeforeSend: true } },
+  notes: [],
+  tasks: [],
+  goals: [],
+  sessions: [],
+  decks: [],
+  flashcards: [],
+  focusHistory: [],
+  exams: [],
+  quizzes: [],
 };
 const text = [
   '## A falling object',
   'Starting from rest, the **distance** after $t$ seconds is',
-  '$$', 's = \\frac{1}{2}gt^2', '$$',
-  '', '| Time (s) | Distance (m) |', '| --- | --- |','| 1 | 4.9 |','| 2 | 19.6 |',
-  '', '```python','def distance(time):','    return 0.5 * 9.8 * time ** 2  # initial velocity is zero','```'
+  '$$',
+  's = \\frac{1}{2}gt^2',
+  '$$',
+  '',
+  '| Time (s) | Distance (m) |',
+  '| --- | --- |',
+  '| 1 | 4.9 |',
+  '| 2 | 19.6 |',
+  '',
+  '```python',
+  'def distance(time):',
+  '    return 0.5 * 9.8 * time ** 2  # initial velocity is zero',
+  '```',
 ].join('\n');
 
-test('Pip workspace and detached layout',{skip:!PIP_DRIVER||!PIP_CHROMIUM},async t=>{
-  const {chromium}=await import(PIP_DRIVER+'/index.mjs');
-  const browser=await chromium.launch({executablePath:PIP_CHROMIUM});
-  t.after(()=>browser.close());
-  const page=await browser.newPage({reducedMotion:'reduce',serviceWorkers:'block'});
-  const errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
+test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }, async (t) => {
+  const { chromium } = await import(PIP_DRIVER + '/index.mjs');
+  const browser = await chromium.launch({ executablePath: PIP_CHROMIUM });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(8000);
-  await mountPip(page,seed,{
-    extraImports:"import {ExecutionActivity} from './components/ui/pip/Conversation'; import {steps} from './components/ui/pip/Conversation.fixture';",
-    extraUi:'<div id="secondary"><AssistantChat detached /></div><div id="events"><ExecutionActivity steps={steps}/></div>'
+  await mountPip(page, seed, {
+    extraImports:
+      "import {ExecutionActivity} from './components/ui/pip/Conversation'; import {steps} from './components/ui/pip/Conversation.fixture';",
+    extraUi:
+      '<div id="secondary"><AssistantChat detached /></div><div id="events"><ExecutionActivity steps={steps}/></div>',
   });
-  const css=readdirSync('dist/assets').find(file=>/^main-.*css$/.test(file));
-  await page.addStyleTag({content:readFileSync(join('dist/assets',css),'utf8')});
-  await page.addStyleTag({content:`
+  const css = readdirSync('dist/assets').find((file) => /^main-.*css$/.test(file));
+  await page.addStyleTag({ content: readFileSync(join('dist/assets', css), 'utf8') });
+  await page.addStyleTag({
+    content: `
     #root, #secondary {height:100dvh}
     #root > :not(#secondary, .flow-workspace), body:not(.secondary) #secondary, body.secondary #root > .flow-workspace {display:none}
     body.events #root > #events {display:block}
-  `});
-  if(PIP_AXE)await page.addScriptTag({path:PIP_AXE});
-  const surface=page.locator('.flow-workspace:visible');
-  const button=name=>surface.getByRole('button',{name,exact:true});
-  const input=surface.getByRole('textbox',{name:'Message Pip'});
-  const capture=async name=>{
-    if(!PIP_CAPTURES)return;
-    mkdirSync(PIP_CAPTURES,{recursive:true});
-    await page.screenshot({path:join(PIP_CAPTURES,name+'.png')});
+  `,
+  });
+  if (PIP_AXE) await page.addScriptTag({ path: PIP_AXE });
+  const surface = page.locator('.flow-workspace:visible');
+  const button = (name) => surface.getByRole('button', { name, exact: true });
+  const input = surface.getByRole('textbox', { name: 'Message Pip' });
+  const capture = async (name) => {
+    if (!PIP_CAPTURES) return;
+    mkdirSync(PIP_CAPTURES, { recursive: true });
+    await page.screenshot({ path: join(PIP_CAPTURES, name + '.png') });
   };
-  async function layout(width,theme,detached){
-    await page.setViewportSize({width,height:width<500?700:820});
-    await page.evaluate(({theme,detached})=>{
-      document.body.classList.toggle('secondary',detached);
-      document.documentElement.dataset.theme=theme;
-      document.documentElement.classList.toggle('dark',['dark','midnight','ocean','forest','espresso','plum'].includes(theme));
-      return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    },{theme,detached});
+  async function layout(width, theme, detached) {
+    await page.setViewportSize({ width, height: width < 500 ? 700 : 820 });
+    await page.evaluate(
+      ({ theme, detached }) => {
+        document.body.classList.toggle('secondary', detached);
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.classList.toggle(
+          'dark',
+          ['dark', 'midnight', 'ocean', 'forest', 'espresso', 'plum'].includes(theme),
+        );
+        return new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        );
+      },
+      { theme, detached },
+    );
     await input.waitFor();
-    const overflow=await surface.evaluate(el=>[el,...el.querySelectorAll('.pip-chat-content,.pip-input,.pip-input-bar,.pip-messages,.pip-row,.pip-markdown,.flow-top')].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>[node.className,node.scrollWidth,node.clientWidth]));
-    assert.deepEqual(overflow,[],width+' '+theme+' '+JSON.stringify(overflow));
-    const rect=await button('Send message').boundingBox();
-    assert.ok(rect&&rect.x>=0&&rect.x+rect.width<=width&&rect.y+rect.height<=page.viewportSize().height,JSON.stringify(rect));
+    const overflow = await surface.evaluate((el) =>
+      [
+        el,
+        ...el.querySelectorAll(
+          '.pip-chat-content,.pip-input,.pip-input-bar,.pip-messages,.pip-row,.pip-markdown,.flow-top',
+        ),
+      ]
+        .filter((node) => node.scrollWidth > node.clientWidth + 1)
+        .map((node) => [node.className, node.scrollWidth, node.clientWidth]),
+    );
+    assert.deepEqual(overflow, [], width + ' ' + theme + ' ' + JSON.stringify(overflow));
+    const rect = await button('Send message').boundingBox();
+    assert.ok(
+      rect &&
+        rect.x >= 0 &&
+        rect.x + rect.width <= width &&
+        rect.y + rect.height <= page.viewportSize().height,
+      JSON.stringify(rect),
+    );
   }
-  const scan=async()=>{
-    if(!PIP_AXE)return;
-    const defects=await surface.evaluate(async el=>(await window.axe.run(el,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})).violations.map(v=>[v.id,v.nodes.map(n=>[n.target,n.failureSummary])]));
-    assert.deepEqual(defects,[]);
+  const scan = async () => {
+    if (!PIP_AXE) return;
+    const defects = await surface.evaluate(async (el) =>
+      (
+        await window.axe.run(el, {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+        })
+      ).violations.map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])]),
+    );
+    assert.deepEqual(defects, []);
   };
-  const matrix=async name=>{
-    for(const width of [360,600,1366]){
-      for(const theme of ['light','dark','midnight','ocean','forest','warm','mist','plum','espresso']){
-        await layout(width,theme,width<1000);
-        if(['light','dark','forest'].includes(theme)) await capture(name+'-'+width+'-'+theme);
-        if((width===360&&theme==='dark')||(width===1366&&theme==='light'))await scan();
+  const matrix = async (name) => {
+    for (const width of [360, 600, 1366]) {
+      for (const theme of [
+        'light',
+        'dark',
+        'midnight',
+        'ocean',
+        'forest',
+        'warm',
+        'mist',
+        'plum',
+        'espresso',
+      ]) {
+        await layout(width, theme, width < 1000);
+        if (['light', 'dark', 'forest'].includes(theme))
+          await capture(name + '-' + width + '-' + theme);
+        if ((width === 360 && theme === 'dark') || (width === 1366 && theme === 'light'))
+          await scan();
       }
     }
   };
-  await t.test('full and detached across all themes',()=>matrix('welcome'));
-  await layout(360,'dark',true);
+  await t.test('full and detached across all themes', () => matrix('welcome'));
+  await layout(360, 'dark', true);
   await button('Chat options').press('Enter');
-  const menu=page.getByRole('dialog',{name:'Chat options'});
+  const menu = page.getByRole('dialog', { name: 'Chat options' });
   await menu.waitFor();
-  assert.equal(await menu.getByText('AI settings').count(),0);
+  assert.equal(await menu.getByText('AI settings').count(), 0);
   await page.keyboard.press('Escape');
-  assert.equal(await surface.getByRole('button',{name:'Open Pip in a separate window'}).count(),0);
+  assert.equal(
+    await surface.getByRole('button', { name: 'Open Pip in a separate window' }).count(),
+    0,
+  );
   await input.fill('Line one');
-  const height=(await input.boundingBox()).height;
+  const height = (await input.boundingBox()).height;
   await input.press('Shift+Enter');
   await input.press('Shift+Enter');
-  assert.ok((await input.boundingBox()).height>height);
+  assert.ok((await input.boundingBox()).height > height);
   await input.fill('');
   await button('Browse commands').press('Enter');
   await surface.getByRole('listbox').waitFor();
   await input.press('ArrowDown');
   await input.press('Escape');
-  await surface.getByRole('listbox').waitFor({state:'hidden'});
-  await page.evaluate(text=>{
-    window.provider=({events,request})=>{
-      events.onmessage({type:'text',text:request.studyGeneration==='turn_intent'?JSON.stringify({routingText:request.prompt,explicitWrite:false,detailed:false,reminder:'none'}):text});
-      events.onmessage({type:'done'});
-    }
-  },text);
+  await surface.getByRole('listbox').waitFor({ state: 'hidden' });
+  await page.evaluate((text) => {
+    window.provider = ({ events, request }) => {
+      events.onmessage({
+        type: 'text',
+        text:
+          request.studyGeneration === 'turn_intent'
+            ? JSON.stringify({
+                routingText: request.prompt,
+                explicitWrite: false,
+                detailed: false,
+                reminder: 'none',
+              })
+            : text,
+      });
+      events.onmessage({ type: 'done' });
+    };
+  }, text);
   await button('Chat options').press('Enter');
-  await page.getByRole('button',{name:'Workspace access'}).press('Enter');
+  await page.getByRole('button', { name: 'Workspace access' }).press('Enter');
   await page.keyboard.press('Escape');
   await input.fill('Explain free fall with a worked example.');
   await input.press('Enter');
-  await page.getByRole('dialog',{name:'What Pip will send'}).getByRole('button',{name:/^Send (online|to Gemini)$/}).click();
+  await page
+    .getByRole('dialog', { name: 'What Pip will send' })
+    .getByRole('button', { name: /^Send (online|to Gemini)$/ })
+    .click();
   await button('Copy code').waitFor();
   await surface.locator('.katex-display').first().waitFor();
   await button('Copy formula').waitFor();
   await surface.getByRole('table').waitFor();
   await button('Wrap lines').press('Enter');
-  assert.equal(await button('Wrap lines').getAttribute('aria-pressed'),'true');
-  await t.test('rich reply across all themes',()=>matrix('reply'));
-  await layout(1366,'light',false);
+  assert.equal(await button('Wrap lines').getAttribute('aria-pressed'), 'true');
+  await t.test('rich reply across all themes', () => matrix('reply'));
+  await layout(1366, 'light', false);
   await button('Edit message').press('Enter');
   await surface.getByLabel('Edit your message').press('Escape');
-  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Edit message');
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'Edit message',
+  );
   await button('Toggle chat history').press('Enter');
-  const search=surface.getByRole('searchbox');
+  const search = surface.getByRole('searchbox');
   await search.fill('no such thread');
   await surface.getByText('No matching conversations').waitFor();
   await search.press('Escape');
   await search.fill('free fall');
   await surface.locator('.pip-history-thread').first().waitFor();
-  await surface.getByRole('button',{name:/^Actions for/}).first().press('Enter');
-  await page.getByRole('button',{name:'Rename',exact:true}).press('Enter');
+  await surface
+    .getByRole('button', { name: /^Actions for/ })
+    .first()
+    .press('Enter');
+  await page.getByRole('button', { name: 'Rename', exact: true }).press('Enter');
   await surface.getByLabel('Rename conversation').fill('Physics revision');
   await surface.getByLabel('Rename conversation').press('Enter');
   await search.fill('');
@@ -134,16 +221,27 @@ test('Pip workspace and detached layout',{skip:!PIP_DRIVER||!PIP_CHROMIUM},async
   await capture('history');
   await search.press('Escape');
   await button('New chat').press('Enter');
-  await surface.locator('input[type=file]').setInputFiles({name:'lesson.txt',mimeType:'text/plain',buffer:Buffer.from('Inertia and motion')});
+  await surface
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'lesson.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Inertia and motion'),
+    });
   await button('Preview lesson.txt').press('Enter');
-  const preview=page.getByRole('dialog',{name:'Text preview'});
-  await preview.getByText('Inertia and motion',{exact:false}).waitFor();
+  const preview = page.getByRole('dialog', { name: 'Text preview' });
+  await preview.getByText('Inertia and motion', { exact: false }).waitFor();
   await preview.press('Escape');
   await button('Remove lesson.txt').press('Enter');
-  await page.evaluate(()=>document.body.classList.add('events'));
-  const activity=page.locator('#events details');
+  await page.evaluate(() => document.body.classList.add('events'));
+  const activity = page.locator('#events details');
   await activity.locator('summary').press('Enter');
-  assert.equal(await activity.locator('li').count(),2);
-  assert.equal(await activity.locator('li[data-state="running"] svg').evaluate(el=>getComputedStyle(el).animationName),'none');
-  assert.deepEqual(errors,[]);
+  assert.equal(await activity.locator('li').count(), 2);
+  assert.equal(
+    await activity
+      .locator('li[data-state="running"] svg')
+      .evaluate((el) => getComputedStyle(el).animationName),
+    'none',
+  );
+  assert.deepEqual(errors, []);
 });

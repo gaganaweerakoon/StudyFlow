@@ -2,234 +2,787 @@
 .pip-chat.flow-workspace {
   container: workspace / inline-size;
   --flow-width: 760px;
-  --flow-ink:color-mix(in srgb,var(--accent) 50%,var(--text-primary));
+  --flow-ink: color-mix(in srgb, var(--accent) 50%, var(--text-primary));
   --pip-ink: var(--flow-ink);
-  --flow-paper:color-mix(in srgb,var(--bg-surface) 78%,var(--bg-canvas));
-  background:var(--flow-paper);
-  border-radius:16px;
-  border:1px solid var(--border-subtle);
-  color:var(--text-primary);
-  overflow:hidden;
+  --flow-paper: color-mix(in srgb, var(--bg-surface) 78%, var(--bg-canvas));
+  background: var(--flow-paper);
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  overflow: hidden;
 }
 .flow-workspace.pip-chat .pip-chat-body {
-  border:0;box-shadow:none;background:transparent;border-radius:0;min-height:0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  border-radius: 0;
+  min-height: 0;
 }
 .flow-workspace.pip-chat .flow-top {
- display:flex;align-items:center;flex-wrap:nowrap;gap:14px;
- padding:12px 18px; background:transparent;border:0;border-bottom:1px solid var(--border-subtle)
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 14px;
+  padding: 12px 18px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
 }
-.flow-identity,.flow-utilities,.flow-new,.flow-confirm,.flow-menu button,
-.flow-recent button,.flow-scope,.flow-shortcuts {
- display:flex;align-items:center;gap:7px;
+.flow-identity,
+.flow-utilities,
+.flow-new,
+.flow-confirm,
+.flow-menu button,
+.flow-recent button,
+.flow-scope,
+.flow-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-.flow-identity {flex:1;min-width:78px}
+.flow-identity {
+  flex: 1;
+  min-width: 78px;
+}
 .flow-identity h1 {
- font:700 18px/1.4 var(--font-display);letter-spacing:-.035em;
- white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  font: 700 18px/1.4 var(--font-display);
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .flow-workspace.pip-chat .flow-top .pip-mode-strip {
- gap:10px;padding:0;border:0;background:transparent;flex-wrap:wrap
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  flex-wrap: wrap;
 }
-.flow-workspace .pip-mode-tabs {border:0;padding:3px;border-radius:11px}
-.flow-workspace .pip-mode-tab {padding:6px 12px}
+.flow-workspace .pip-mode-tabs {
+  border: 0;
+  padding: 3px;
+  border-radius: 11px;
+}
+.flow-workspace .pip-mode-tab {
+  padding: 6px 12px;
+}
 .flow-workspace.pip-chat .flow-top .pip-today-toggle {
- background:transparent;border:0;color:var(--text-secondary);margin:0;padding:6px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  margin: 0;
+  padding: 6px 8px;
 }
-.flow-utilities {gap:3px;flex-wrap:wrap}
-.flow-workspace.pip-chat .flow-top :is(.pip-icon,.pip-context-button,[data-slot=button],.flow-new){
- border:0;background:none;display:inline-flex;justify-content:center;align-items:center;
- color:var(--text-secondary);border-radius:10px;min-width:34px;height:34px;cursor:pointer;
- font:550 13px/1.3 var(--font-body);
+.flow-utilities {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.flow-workspace.pip-chat
+  .flow-top
+  :is(.pip-icon, .pip-context-button, [data-slot='button'], .flow-new) {
+  border: 0;
+  background: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--text-secondary);
+  border-radius: 10px;
+  min-width: 34px;
+  height: 34px;
+  cursor: pointer;
+  font: 550 13px/1.3 var(--font-body);
 }
 .flow-workspace.pip-chat .flow-top button:enabled:hover,
-.flow-workspace.pip-chat .flow-top button[aria-expanded=true],
-.flow-menu button:hover {background:var(--bg-surface-hover);color:var(--text-primary)}
+.flow-workspace.pip-chat .flow-top button[aria-expanded='true'],
+.flow-menu button:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
 .flow-workspace.pip-chat .flow-top .flow-new {
- color:var(--flow-ink);background:var(--accent-soft);padding:0 12px;margin-inline:4px;
+  color: var(--flow-ink);
+  background: var(--accent-soft);
+  padding: 0 12px;
+  margin-inline: 4px;
 }
-.flow-workspace.pip-chat .flow-top .flow-new:disabled{color:var(--text-secondary);background:var(--bg-surface-subtle);cursor:default}
+.flow-workspace.pip-chat .flow-top .flow-new:disabled {
+  color: var(--text-secondary);
+  background: var(--bg-surface-subtle);
+  cursor: default;
+}
 .flow-menu[data-slot] {
- display:grid;gap:2px;width:max-content;max-width:calc(100vw - 20px);z-index:100;
- padding:5px;background:var(--bg-elevated);box-shadow:var(--shadow-floating);
- border:1px solid var(--border-subtle);border-radius:13px;color:var(--text-primary);
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  z-index: 100;
+  padding: 5px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-floating);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  color: var(--text-primary);
 }
-.flow-menu button {border-radius:8px;padding:9px 11px;font-size:14px;gap:10px}
-.flow-menu button[aria-pressed=true] svg:last-child{margin-left:auto;color:var(--accent)}
-.flow-menu button:focus-visible,.flow-workspace .pip-edit-form textarea:focus-visible{
- outline:2px solid var(--accent);outline-offset:-1px;
+.flow-menu button {
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 14px;
+  gap: 10px;
+}
+.flow-menu button[aria-pressed='true'] svg:last-child {
+  margin-left: auto;
+  color: var(--accent);
+}
+.flow-menu button:focus-visible,
+.flow-workspace .pip-edit-form textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .flow-workspace .pip-history {
- background:var(--bg-canvas);padding:12px;gap:12px;
- animation:flow-appear var(--sf-motion-enter) var(--sf-ease-out);
+  background: var(--bg-canvas);
+  padding: 12px;
+  gap: 12px;
+  animation: flow-appear var(--sf-motion-enter) var(--sf-ease-out);
 }
-@keyframes flow-appear {from{opacity:.5;transform:translateY(3px)}}
-.flow-workspace .pip-history header {display:flex;align-items:center;justify-content:space-between;font-size:15px;padding-left:5px}
-.flow-workspace .pip-history-search {height:38px;flex:none;gap:8px;color:var(--text-secondary);border-radius:11px}
-.flow-workspace .pip-history-search input {font-size:14px;min-width:0;color:var(--text-primary)}
-.flow-workspace .pip-history-search:focus-within {outline:2px solid var(--accent)}
-.flow-workspace .pip-history-search input:focus-visible{outline:0}
-.flow-history-scroll {overflow:auto;overscroll-behavior:contain}
-.flow-history-scroll h3,.flow-recent h3 {color:var(--text-secondary);font-weight:550;font-size:12px;margin:13px 8px 5px}
-.flow-history-scroll p{font-size:14px;color:var(--text-secondary);padding:5px}
-.flow-history-scroll .pip-history-list {overflow:visible}
-.flow-history-scroll .pip-history-thread {flex-direction:row;align-items:center;gap:9px;padding:10px 8px}
-.flow-history-scroll .pip-history-title{font-size:14px}
-.flow-history-scroll .pip-history-thread svg {flex:none;color:var(--text-secondary)}
-.flow-history-scroll .pip-history-list .pip-icon {width:30px;height:32px}
-.flow-history-scroll form,.flow-confirm {display:flex;width:100%;align-items:center;gap:3px;padding:4px}
-.flow-history-scroll form input {min-width:0;width:100%;font-size:14px;padding:4px;background:var(--bg-surface)}
-.flow-confirm {justify-content:space-between;font-size:13px}
-.flow-confirm button{min-height:32px;font-weight:600}
-.flow-history-scroll button:focus-visible {outline-offset:-2px}
+@keyframes flow-appear {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+}
+.flow-workspace .pip-history header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  padding-left: 5px;
+}
+.flow-workspace .pip-history-search {
+  height: 38px;
+  flex: none;
+  gap: 8px;
+  color: var(--text-secondary);
+  border-radius: 11px;
+}
+.flow-workspace .pip-history-search input {
+  font-size: 14px;
+  min-width: 0;
+  color: var(--text-primary);
+}
+.flow-workspace .pip-history-search:focus-within {
+  outline: 2px solid var(--accent);
+}
+.flow-workspace .pip-history-search input:focus-visible {
+  outline: 0;
+}
+.flow-history-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.flow-history-scroll h3,
+.flow-recent h3 {
+  color: var(--text-secondary);
+  font-weight: 550;
+  font-size: 12px;
+  margin: 13px 8px 5px;
+}
+.flow-history-scroll p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  padding: 5px;
+}
+.flow-history-scroll .pip-history-list {
+  overflow: visible;
+}
+.flow-history-scroll .pip-history-thread {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 8px;
+}
+.flow-history-scroll .pip-history-title {
+  font-size: 14px;
+}
+.flow-history-scroll .pip-history-thread svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.flow-history-scroll .pip-history-list .pip-icon {
+  width: 30px;
+  height: 32px;
+}
+.flow-history-scroll form,
+.flow-confirm {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+}
+.flow-history-scroll form input {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  padding: 4px;
+  background: var(--bg-surface);
+}
+.flow-confirm {
+  justify-content: space-between;
+  font-size: 13px;
+}
+.flow-confirm button {
+  min-height: 32px;
+  font-weight: 600;
+}
+.flow-history-scroll button:focus-visible {
+  outline-offset: -2px;
+}
 
 /* On an empty canvas the draft sits between the character and the starters. */
-.flow-workspace .pip-chat-content[data-empty=true] {padding-block:24px}
-.flow-workspace .pip-chat-content[data-empty=true] .pip-messages {
-  flex:none;min-height:0;overflow:visible;padding-block:0;margin-top:auto;
+.flow-workspace .pip-chat-content[data-empty='true'] {
+  padding-block: 24px;
 }
-.flow-workspace .pip-chat-content[data-empty=true] > :last-child {margin-bottom:auto}
-.flow-workspace.pip-chat :is(.pip-composer,.pip-messages){background:none;padding-inline:clamp(12px,4cqw,40px)}
-.flow-workspace :is(.pip-messages-inner,.pip-composer-inner) {width:min(var(--flow-width),100%)}
-.flow-welcome,.flow-suggestions {display:grid;justify-items:center;text-align:center;gap:14px}
-.flow-welcome {padding-bottom:22px}
-.flow-reader {width:140px;height:96px;position:relative;color:var(--flow-ink)}
-.flow-reader .pip-pet {position:absolute;left:53px;top:20px;transform:scale(1.95)}
-.flow-reader svg[viewBox="0 0 140 96"]{position:relative;z-index:1}
-.flow-welcome h2{
- font:700 clamp(23px,4.4cqw,36px)/1.25 var(--font-display);letter-spacing:-.045em;text-wrap:balance;
+.flow-workspace .pip-chat-content[data-empty='true'] .pip-messages {
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+  padding-block: 0;
+  margin-top: auto;
 }
-.flow-welcome p,.flow-suggestions p {color:var(--text-secondary);font-size:14px}
-.flow-suggestions {padding:0 16px 14px;width:min(100%,var(--flow-width));margin-inline:auto;flex:none}
-.flow-shortcuts {justify-content:center;gap:9px;flex-wrap:wrap}
+.flow-workspace .pip-chat-content[data-empty='true'] > :last-child {
+  margin-bottom: auto;
+}
+.flow-workspace.pip-chat :is(.pip-composer, .pip-messages) {
+  background: none;
+  padding-inline: clamp(12px, 4cqw, 40px);
+}
+.flow-workspace :is(.pip-messages-inner, .pip-composer-inner) {
+  width: min(var(--flow-width), 100%);
+}
+.flow-welcome,
+.flow-suggestions {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.flow-welcome {
+  padding-bottom: 22px;
+}
+.flow-reader {
+  width: 140px;
+  height: 96px;
+  position: relative;
+  color: var(--flow-ink);
+}
+.flow-reader .pip-pet {
+  position: absolute;
+  left: 53px;
+  top: 20px;
+  transform: scale(1.95);
+}
+.flow-reader svg[viewBox='0 0 140 96'] {
+  position: relative;
+  z-index: 1;
+}
+.flow-welcome h2 {
+  font: 700 clamp(23px, 4.4cqw, 36px)/1.25 var(--font-display);
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.flow-welcome p,
+.flow-suggestions p {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.flow-suggestions {
+  padding: 0 16px 14px;
+  width: min(100%, var(--flow-width));
+  margin-inline: auto;
+  flex: none;
+}
+.flow-shortcuts {
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
 .flow-shortcuts button[data-slot] {
- border-radius:22px;padding:9px 14px;height:auto;
- border:1px solid var(--border-subtle);background:var(--bg-surface);box-shadow:none;
- color:var(--text-primary);font-size:13px;white-space:normal;
+  border-radius: 22px;
+  padding: 9px 14px;
+  height: auto;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  white-space: normal;
 }
-.flow-shortcuts svg,.flow-recent svg {color:var(--flow-ink);flex:none}
-.flow-shortcuts button:hover:enabled,.flow-recent button:hover:enabled{
- background:var(--accent-soft);border-color:var(--accent-border)
+.flow-shortcuts svg,
+.flow-recent svg {
+  color: var(--flow-ink);
+  flex: none;
 }
-.flow-recent {text-align:left;width:min(540px,100%);display:grid;gap:2px}
-.flow-recent button{width:100%;text-align:left;border-radius:10px;padding:9px;gap:11px;font-size:14px}
-.flow-recent button svg:last-child{margin-left:auto}
-.flow-recent span{overflow-wrap:anywhere}
+.flow-shortcuts button:hover:enabled,
+.flow-recent button:hover:enabled {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.flow-recent {
+  text-align: left;
+  width: min(540px, 100%);
+  display: grid;
+  gap: 2px;
+}
+.flow-recent button {
+  width: 100%;
+  text-align: left;
+  border-radius: 10px;
+  padding: 9px;
+  gap: 11px;
+  font-size: 14px;
+}
+.flow-recent button svg:last-child {
+  margin-left: auto;
+}
+.flow-recent span {
+  overflow-wrap: anywhere;
+}
 
 /* Composer */
-.flow-workspace.pip-chat .pip-composer {padding-block:10px 14px}
-.flow-workspace.pip-chat .pip-input {
- background:var(--bg-surface);padding:15px 14px 12px;border-radius:22px;
- border-color:var(--border-strong);box-shadow:0 5px 22px -9px color-mix(in srgb,var(--text-primary) 18%,transparent),var(--shadow-subtle);
+.flow-workspace.pip-chat .pip-composer {
+  padding-block: 10px 14px;
 }
-.flow-workspace.pip-chat .pip-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.flow-workspace .pip-input textarea.flow-draft{font:400 16px/1.55 var(--font-body);padding:2px 5px 8px;min-height:48px}
-.flow-workspace .pip-input textarea.flow-draft::placeholder{color:var(--text-secondary)}
-.flow-workspace .pip-input-bar :is(.pip-tools-btn,.pip-trigger-btn,.pip-attach-btn,.pip-privacy-btn) {border:0;color:var(--text-secondary);border-radius:12px;min-height:34px}
-.flow-workspace .pip-input-bar .pip-tools-btn {color:var(--flow-ink);background:var(--accent-soft)}
-.flow-workspace .pip-input-bar .flow-send {border-radius:50%;width:37px;height:37px}
-.flow-workspace .pip-input-bar .flow-send:enabled {background:var(--accent);color:var(--accent-fg)}
-.flow-workspace .pip-input-bar .flow-send[data-busy=true] {background:var(--text-primary);color:var(--bg-surface)}
-.flow-workspace .pip-input-bar .pip-model-select{border:0!important;background:transparent!important;font:500 13px var(--font-body)}
-.flow-status,.flow-scope {text-align:center;justify-content:center;margin-top:10px;color:var(--text-secondary);font-size:12px}
-.flow-status button,.flow-scope button{text-decoration:underline;text-underline-offset:3px;margin-left:6px}
-.flow-workspace .pip-command-popover{max-height:min(310px,37dvh);box-shadow:var(--shadow-floating)}
-.flow-workspace .pip-attachments-strip {gap:8px}
-.flow-workspace .pip-attachment-tile {padding:7px;gap:10px;border-radius:14px}
-.flow-paper {display:block;width:56px;height:46px;padding:6px;font:7px/1.3 var(--font-mono);overflow:hidden;overflow-wrap:anywhere}
-.flow-paper svg {display:none}
-.flow-workspace .pip-image-preview pre {max-width:min(72ch,80vw);max-height:70dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 var(--font-mono)}
-.flow-workspace .pip-failed-card{border-radius:14px;flex-wrap:wrap}
-.flow-workspace .pip-failed-actions {flex-wrap:wrap;margin-left:auto}
-.flow-workspace .pip-failed-btn{min-height:32px}
+.flow-workspace.pip-chat .pip-input {
+  background: var(--bg-surface);
+  padding: 15px 14px 12px;
+  border-radius: 22px;
+  border-color: var(--border-strong);
+  box-shadow:
+    0 5px 22px -9px color-mix(in srgb, var(--text-primary) 18%, transparent),
+    var(--shadow-subtle);
+}
+.flow-workspace.pip-chat .pip-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.flow-workspace .pip-input textarea.flow-draft {
+  font: 400 16px/1.55 var(--font-body);
+  padding: 2px 5px 8px;
+  min-height: 48px;
+}
+.flow-workspace .pip-input textarea.flow-draft::placeholder {
+  color: var(--text-secondary);
+}
+.flow-workspace
+  .pip-input-bar
+  :is(.pip-tools-btn, .pip-trigger-btn, .pip-attach-btn, .pip-privacy-btn) {
+  border: 0;
+  color: var(--text-secondary);
+  border-radius: 12px;
+  min-height: 34px;
+}
+.flow-workspace .pip-input-bar .pip-tools-btn {
+  color: var(--flow-ink);
+  background: var(--accent-soft);
+}
+.flow-workspace .pip-input-bar .flow-send {
+  border-radius: 50%;
+  width: 37px;
+  height: 37px;
+}
+.flow-workspace .pip-input-bar .flow-send:enabled {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.flow-workspace .pip-input-bar .flow-send[data-busy='true'] {
+  background: var(--text-primary);
+  color: var(--bg-surface);
+}
+.flow-workspace .pip-input-bar .pip-model-select {
+  border: 0 !important;
+  background: transparent !important;
+  font: 500 13px var(--font-body);
+}
+.flow-status,
+.flow-scope {
+  text-align: center;
+  justify-content: center;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.flow-status button,
+.flow-scope button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-left: 6px;
+}
+.flow-workspace .pip-command-popover {
+  max-height: min(310px, 37dvh);
+  box-shadow: var(--shadow-floating);
+}
+.flow-workspace .pip-attachments-strip {
+  gap: 8px;
+}
+.flow-workspace .pip-attachment-tile {
+  padding: 7px;
+  gap: 10px;
+  border-radius: 14px;
+}
+.flow-paper {
+  display: block;
+  width: 56px;
+  height: 46px;
+  padding: 6px;
+  font: 7px/1.3 var(--font-mono);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.flow-paper svg {
+  display: none;
+}
+.flow-workspace .pip-image-preview pre {
+  max-width: min(72ch, 80vw);
+  max-height: 70dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.6 var(--font-mono);
+}
+.flow-workspace .pip-failed-card {
+  border-radius: 14px;
+  flex-wrap: wrap;
+}
+.flow-workspace .pip-failed-actions {
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.flow-workspace .pip-failed-btn {
+  min-height: 32px;
+}
 
 /* Conversation */
-.flow-workspace.pip-chat .pip-messages-inner {gap:26px}
-.flow-workspace .pip-row {gap:12px}
-.flow-workspace .pip-row .pip-avatar {border-radius:50%;border:0;background:var(--bg-surface-subtle);color:var(--flow-ink)}
-.flow-workspace .pip-row .pip-avatar-pet-scale{transform:scale(.73)}
-.flow-workspace .pip-row .flow-turn[data-role] {box-shadow:none;border:0}
-.flow-workspace .pip-row .flow-turn[data-role=user] {background:var(--accent-soft);padding:11px 16px;border-radius:19px 19px 5px 19px;color:var(--text-primary)}
-.flow-workspace .pip-row .flow-turn .pip-user-text{color:var(--text-primary)}
-.flow-workspace .pip-row .flow-turn[data-role=assistant]{width:100%;min-width:0;background:none;padding:4px 0;overflow-wrap:anywhere}
-.flow-workspace .pip-user-column .pip-user-actions{position:static;opacity:1;align-items:center;margin-top:3px;gap:3px}
-.flow-workspace .pip-user-actions .flow-time{margin-right:4px}
-.flow-workspace .pip-edit-form {min-width:0}
-.flow-workspace .pip-message-meta{border:0;margin-top:12px;padding:0;gap:2px}
-.flow-workspace .pip-message-meta .pip-copy-btn{min-height:32px;font-size:12px}
-.flow-workspace .pip-markdown {line-height:1.75;font-size:15.5px}
-.flow-workspace .pip-markdown :is(h1,h2,h3){margin-block:1.3em .55em;line-height:1.4}
-.flow-workspace .pip-markdown > :first-child{margin-top:0}
-.flow-workspace .pip-markdown li::marker{color:var(--flow-ink);font-weight:600}
-.flow-workspace .pip-markdown .katex-display {overflow:auto;padding:16px 10px;max-width:100%;background:var(--bg-surface-subtle)}
-.flow-workspace .pip-markdown .katex-display>.katex{min-width:max-content}
-.flow-workspace .pip-markdown :is(.pip-scroll-table, .pip-snippet pre){overscroll-behavior-inline:contain;scrollbar-width:thin}
-.flow-workspace .pip-markdown .pip-rich-head {flex-wrap:wrap}
-.flow-workspace .pip-markdown .pip-scroll-table td{min-width:7ch}
-.flow-workspace .pip-markdown .pip-scroll-table tbody tr:nth-child(even) {background:var(--pip-faint)}
-.flow-workspace .pip-markdown .pip-syntax-comment{color:var(--text-secondary)}
-.flow-workspace .pip-markdown :is(.pip-syntax-str,.pip-syntax-num){color:var(--flow-ink)}
+.flow-workspace.pip-chat .pip-messages-inner {
+  gap: 26px;
+}
+.flow-workspace .pip-row {
+  gap: 12px;
+}
+.flow-workspace .pip-row .pip-avatar {
+  border-radius: 50%;
+  border: 0;
+  background: var(--bg-surface-subtle);
+  color: var(--flow-ink);
+}
+.flow-workspace .pip-row .pip-avatar-pet-scale {
+  transform: scale(0.73);
+}
+.flow-workspace .pip-row .flow-turn[data-role] {
+  box-shadow: none;
+  border: 0;
+}
+.flow-workspace .pip-row .flow-turn[data-role='user'] {
+  background: var(--accent-soft);
+  padding: 11px 16px;
+  border-radius: 19px 19px 5px 19px;
+  color: var(--text-primary);
+}
+.flow-workspace .pip-row .flow-turn .pip-user-text {
+  color: var(--text-primary);
+}
+.flow-workspace .pip-row .flow-turn[data-role='assistant'] {
+  width: 100%;
+  min-width: 0;
+  background: none;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.flow-workspace .pip-user-column .pip-user-actions {
+  position: static;
+  opacity: 1;
+  align-items: center;
+  margin-top: 3px;
+  gap: 3px;
+}
+.flow-workspace .pip-user-actions .flow-time {
+  margin-right: 4px;
+}
+.flow-workspace .pip-edit-form {
+  min-width: 0;
+}
+.flow-workspace .pip-message-meta {
+  border: 0;
+  margin-top: 12px;
+  padding: 0;
+  gap: 2px;
+}
+.flow-workspace .pip-message-meta .pip-copy-btn {
+  min-height: 32px;
+  font-size: 12px;
+}
+.flow-workspace .pip-markdown {
+  line-height: 1.75;
+  font-size: 15.5px;
+}
+.flow-workspace .pip-markdown :is(h1, h2, h3) {
+  margin-block: 1.3em 0.55em;
+  line-height: 1.4;
+}
+.flow-workspace .pip-markdown > :first-child {
+  margin-top: 0;
+}
+.flow-workspace .pip-markdown li::marker {
+  color: var(--flow-ink);
+  font-weight: 600;
+}
+.flow-workspace .pip-markdown .katex-display {
+  overflow: auto;
+  padding: 16px 10px;
+  max-width: 100%;
+  background: var(--bg-surface-subtle);
+}
+.flow-workspace .pip-markdown .katex-display > .katex {
+  min-width: max-content;
+}
+.flow-workspace .pip-markdown :is(.pip-scroll-table, .pip-snippet pre) {
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.flow-workspace .pip-markdown .pip-rich-head {
+  flex-wrap: wrap;
+}
+.flow-workspace .pip-markdown .pip-scroll-table td {
+  min-width: 7ch;
+}
+.flow-workspace .pip-markdown .pip-scroll-table tbody tr:nth-child(even) {
+  background: var(--pip-faint);
+}
+.flow-workspace .pip-markdown .pip-syntax-comment {
+  color: var(--text-secondary);
+}
+.flow-workspace .pip-markdown :is(.pip-syntax-str, .pip-syntax-num) {
+  color: var(--flow-ink);
+}
 
 @container workspace (max-width:880px) {
- .flow-workspace.pip-chat .flow-top{flex-wrap:wrap;gap:8px;padding:9px 12px}
- .flow-workspace.pip-chat .flow-top .pip-mode-strip{order:3;flex:1 0 100%;justify-content:center}
- .flow-utilities{margin-left:auto}
- .flow-utilities .flow-new span{display:none}
- .flow-workspace.pip-chat .flow-top .flow-new{padding:0;margin:0}
+  .flow-workspace.pip-chat .flow-top {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 12px;
+  }
+  .flow-workspace.pip-chat .flow-top .pip-mode-strip {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+  .flow-utilities {
+    margin-left: auto;
+  }
+  .flow-utilities .flow-new span {
+    display: none;
+  }
+  .flow-workspace.pip-chat .flow-top .flow-new {
+    padding: 0;
+    margin: 0;
+  }
 }
 @container workspace (max-width:660px) {
- .flow-workspace .pip-history {flex-basis:100%;border-right:0}
- .flow-workspace .pip-history-open .pip-chat-content {display:none}
- .flow-workspace .pip-visual-pane{position:absolute;inset:0;z-index:5}
- .flow-workspace.pip-chat .flow-top{gap:5px;padding:8px}
- .flow-workspace .flow-utilities {gap:0}
- .flow-workspace.pip-chat .flow-top .pip-mode-strip{gap:4px}
- .flow-workspace .pip-mode-tab{padding:5px 8px}
+  .flow-workspace .pip-history {
+    flex-basis: 100%;
+    border-right: 0;
+  }
+  .flow-workspace .pip-history-open .pip-chat-content {
+    display: none;
+  }
+  .flow-workspace .pip-visual-pane {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+  }
+  .flow-workspace.pip-chat .flow-top {
+    gap: 5px;
+    padding: 8px;
+  }
+  .flow-workspace .flow-utilities {
+    gap: 0;
+  }
+  .flow-workspace.pip-chat .flow-top .pip-mode-strip {
+    gap: 4px;
+  }
+  .flow-workspace .pip-mode-tab {
+    padding: 5px 8px;
+  }
 }
 @container workspace (max-width:430px) {
- .flow-workspace .flow-identity{min-width:32px}
- .flow-workspace.pip-chat .flow-top :is(.pip-icon,[data-slot=button],.flow-new){width:30px;min-width:30px}
- .flow-workspace .flow-utilities{max-width:100%;justify-content:flex-end}
- .flow-workspace .flow-top .pip-context-button{padding-inline:5px}
+  .flow-workspace .flow-identity {
+    min-width: 32px;
+  }
+  .flow-workspace.pip-chat .flow-top :is(.pip-icon, [data-slot='button'], .flow-new) {
+    width: 30px;
+    min-width: 30px;
+  }
+  .flow-workspace .flow-utilities {
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+  .flow-workspace .flow-top .pip-context-button {
+    padding-inline: 5px;
+  }
 }
-@container pip (max-width:570px){
- .flow-workspace.pip-chat .pip-input{padding:10px;border-radius:17px}
- .flow-workspace .pip-input textarea.flow-draft{min-height:40px;font-size:15px}
- .flow-workspace .pip-row{gap:7px}
- .flow-workspace .pip-markdown{font-size:14.5px}
- .flow-workspace .pip-user-column{max-width:calc(100% - 40px)}
- .flow-workspace .pip-chat-content[data-empty=true] .pip-messages{padding-inline:12px}
- .flow-welcome {padding-bottom:8px;gap:4px}
- .flow-reader {zoom:.76}
- .flow-shortcuts{gap:6px}
- .flow-shortcuts button[data-slot]{padding:7px 10px;font-size:12px}
+@container pip (max-width:570px) {
+  .flow-workspace.pip-chat .pip-input {
+    padding: 10px;
+    border-radius: 17px;
+  }
+  .flow-workspace .pip-input textarea.flow-draft {
+    min-height: 40px;
+    font-size: 15px;
+  }
+  .flow-workspace .pip-row {
+    gap: 7px;
+  }
+  .flow-workspace .pip-markdown {
+    font-size: 14.5px;
+  }
+  .flow-workspace .pip-user-column {
+    max-width: calc(100% - 40px);
+  }
+  .flow-workspace .pip-chat-content[data-empty='true'] .pip-messages {
+    padding-inline: 12px;
+  }
+  .flow-welcome {
+    padding-bottom: 8px;
+    gap: 4px;
+  }
+  .flow-reader {
+    zoom: 0.76;
+  }
+  .flow-shortcuts {
+    gap: 6px;
+  }
+  .flow-shortcuts button[data-slot] {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
 }
-@media(prefers-reduced-motion:reduce){
- .flow-workspace *, .flow-menu[data-slot]{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion: reduce) {
+  .flow-workspace *,
+  .flow-menu[data-slot] {
+    animation: none !important;
+    transition: none !important;
+  }
 }
-[data-motion=reduced] .flow-workspace *, :root:has([data-motion=reduced]) .flow-menu[data-slot]{animation:none!important;transition:none!important}
-.flow-workspace[data-detached=true] {width:100%;height:100%;min-height:0;max-width:none;border:0;border-radius:0}
-.flow-workspace.pip-chat[data-detached=true] .flow-top [aria-label="Open Pip in a separate window"],
-.flow-workspace[data-detached=true] [role=log] > div:has(>h3) > p:has(button){display:none}
-.flow-limit{text-align:right;font-size:12px;color:var(--text-secondary)}
-.flow-menu .pip-reuse-btn {font:inherit;font-size:14px;color:var(--text-primary);width:100%;background:none;border:0}
-.flow-menu .pip-reuse-btn:hover {background:var(--bg-surface-hover)}
-@container pip (max-width:390px){
- .flow-workspace.pip-chat .pip-input-bar > .pip-actions {width:auto;justify-content:flex-start}
- .flow-workspace.pip-chat .pip-input-bar:has(select) > .pip-actions {width:100%;justify-content:space-between}
+[data-motion='reduced'] .flow-workspace *,
+:root:has([data-motion='reduced']) .flow-menu[data-slot] {
+  animation: none !important;
+  transition: none !important;
 }
-.flow-workspace .pip-turn-activity {margin-bottom:12px}
-.flow-workspace .pip-turn-activity summary {padding:4px 10px;border-radius:9px;background:var(--bg-surface-subtle);max-width:100%}
-.flow-workspace .pip-turn-activity summary:focus-visible {outline:2px solid var(--accent)}
-.flow-workspace .pip-turn-activity .flow-steps {display:grid;gap:5px;margin:8px 5px;padding:4px 12px;max-width:390px}
-.flow-steps li svg {color:var(--flow-ink);flex:none}
-.flow-steps li small {margin-left:auto;text-transform:capitalize}
-.flow-format {white-space:pre-wrap}
-.flow-workspace .pip-row .pip-message-file-meta{color:var(--text-secondary);font-size:12px}
-.flow-workspace .pip-row .pip-message-file-card{border-radius:12px;padding:9px 12px}
-.flow-workspace .pip-row button.pip-message-file-card:hover{border-color:var(--accent)}
-.flow-workspace .pip-markdown .flow-math {display:flex;align-items:center;gap:4px;border-radius:12px;padding:0 8px;background:var(--bg-surface-subtle)}
-.flow-workspace .pip-markdown .flow-math .katex-display {flex:1;min-width:0;margin:0;padding:18px 0}
-.flow-workspace .flow-math button {color:var(--text-secondary)}
-.flow-workspace .pip-markdown :is(.katex-display,pre,.pip-scroll-table):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
-.flow-workspace .pip-markdown a {text-underline-offset:3px;overflow-wrap:anywhere}
-.flow-workspace .pip-markdown .pip-snippet pre code {white-space:inherit;overflow-wrap:inherit}
+.flow-workspace[data-detached='true'] {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+}
+.flow-workspace.pip-chat[data-detached='true']
+  .flow-top
+  [aria-label='Open Pip in a separate window'],
+.flow-workspace[data-detached='true'] [role='log'] > div:has(> h3) > p:has(button) {
+  display: none;
+}
+.flow-limit {
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.flow-menu .pip-reuse-btn {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-primary);
+  width: 100%;
+  background: none;
+  border: 0;
+}
+.flow-menu .pip-reuse-btn:hover {
+  background: var(--bg-surface-hover);
+}
+@container pip (max-width:390px) {
+  .flow-workspace.pip-chat .pip-input-bar > .pip-actions {
+    width: auto;
+    justify-content: flex-start;
+  }
+  .flow-workspace.pip-chat .pip-input-bar:has(select) > .pip-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+.flow-workspace .pip-turn-activity {
+  margin-bottom: 12px;
+}
+.flow-workspace .pip-turn-activity summary {
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: var(--bg-surface-subtle);
+  max-width: 100%;
+}
+.flow-workspace .pip-turn-activity summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.flow-workspace .pip-turn-activity .flow-steps {
+  display: grid;
+  gap: 5px;
+  margin: 8px 5px;
+  padding: 4px 12px;
+  max-width: 390px;
+}
+.flow-steps li svg {
+  color: var(--flow-ink);
+  flex: none;
+}
+.flow-steps li small {
+  margin-left: auto;
+  text-transform: capitalize;
+}
+.flow-format {
+  white-space: pre-wrap;
+}
+.flow-workspace .pip-row .pip-message-file-meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.flow-workspace .pip-row .pip-message-file-card {
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+.flow-workspace .pip-row button.pip-message-file-card:hover {
+  border-color: var(--accent);
+}
+.flow-workspace .pip-markdown .flow-math {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+  padding: 0 8px;
+  background: var(--bg-surface-subtle);
+}
+.flow-workspace .pip-markdown .flow-math .katex-display {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0;
+}
+.flow-workspace .flow-math button {
+  color: var(--text-secondary);
+}
+.flow-workspace .pip-markdown :is(.katex-display, pre, .pip-scroll-table):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.flow-workspace .pip-markdown a {
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.flow-workspace .pip-markdown .pip-snippet pre code {
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
