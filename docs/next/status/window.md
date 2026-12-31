@@ -1,73 +1,49 @@
-# Pip desktop and chat · #152
+# Detached Pip and Windows integration
 
-[Release board](../README.md) · [Requirements](../window.md) · [Draft PR #158](https://github.com/gaganaweerakoon/StudyFlow/pull/158) · [Exact push history and verification](https://github.com/gaganaweerakoon/StudyFlow/issues/152)
+[Issue #152](https://github.com/gaganaweerakoon/StudyFlow/issues/152) · [Draft PR #161](https://github.com/gaganaweerakoon/StudyFlow/pull/161) · [Verification](../verification.md)
 
-**Windows device evidence pending.** Tested implementation e780d079b2b905aa8755eaf2eb67a2e1327499dc. Work on `work/pip-interface` targets `integration/next`. Started at 50e583e on 975cd92. The archive supplied selected parts of 6c20656 and 73049fb. The Study Tools removal in 58ada02 and the archive’s smoke edits were excluded.
+Branch `work/pip-interface` targets `integration/next` at 05c66ca. This handoff supersedes the 2.3.0 window protocol. Both editions register the single-instance plugin before opening the workspace. Offline owns the tray, detached chat, region capture and Windows reminders.
 
-## Try it with a disposable profile
+## Lifecycle and shared component contract
 
-Open AI Assistant or the floating chat. In Study Chats, open Pip in a separate window. The main window still owns the draft, history, settings, key, outbound checks, review dialogs and writes. Use Expand to return to the full chat for Study Tools, Study this reply and sensitive results.
+- From AI Assistant or the floating launcher, choose **Open Pip in a separate window**. The desktop host alongside reminder delivery mounts the existing AssistantChat under the live providers. It passes the optional detached flag from #151. The integration base uses the full-page chat with compact styles and settings hidden. The return button opens the full chat in StudyFlow.
+- Main stays editable. Both views dispatch directly to the same assistant controller on the same JavaScript thread. Authorization, credentials, saved history, drafts, files, streaming, retry, stop and workspace writes stay with that owner. There is no secondary app bootstrap, snapshot transport, draft replay or extra notification scheduler. Context and approval dialogs live in StudyFlow. A menu portaled to the owner brings it forward. See #151 for the optional same-document menu container.
+- Rust accepts a single pending blank related webview request, denies navigation away from the blank document and grants the child no app commands. The portal clears the opener reference and copies loaded styles and presentation attributes. It watches theme changes, waits for layout and gives fonts up to 750 ms before revealing the window. A failed reveal returns to the main chat.
+- A generation identifies the native window. Late close events cannot tear down a newer host. Closing Pip leaves the controller and in-flight reply alive. Closing main tears down its children. Normal restarts use existing workspace recovery. Temporary chats, unsent drafts and attachment bytes have no new disk persistence. Only logical window size and physical position are saved, with work-area checks for changed monitor layouts.
+- Alt+P uses a per-monitor-aware selection thread. The selector starts transparent, paints a buffered frame and waits for composition. Pip and the focus overlay are temporarily cloaked. The selector closes before reading the selected pixels. Escape, focus loss, invalid rectangles and changed permissions discard the selection. Only a successful crop becomes an attachment. It waits for explicit send and review. No screen file, clipboard or live provider is used.
+- Windows notifications reuse the Offline application identifier and bundled icon. Open follows the inbox destination. Mark as read leaves the workspace in place. A delivery test opens notification settings. The test honors opt-out, quiet hours and sound and reports submission or failure. Windows controls banner display. In-process activation is limited to the running application and the latest 32 native toast objects.
 
-In Windows, use the tray menu or Alt+P. Choose Capture if the shortcut is taken. Drag a rectangle, or move the pointer with arrows and press Enter to mark each corner. Shift increases the step. Escape, right-click, focus loss and tiny selections discard the operation. Inspect the preview before sending. Enlarge or remove it, add a question or use the image alone. Image-only review requires the image to remain selected.
+## Linux verification
 
-## Integration contract
-
-- `.studyflow-preview/src/main.offline.tsx` checks the native label before importing the workspace. The detached webview has a separate incognito profile and only event subscribe/unsubscribe permissions. The offline app command handler allows it only `pip_action`.
-- `FloatingAssistant` mounts the bridge independently of chat visibility. The native instance, client nonce, controller lifetime, chat session, view revision and intent sequence fence delayed events. A missing owner clears the detached view after a heartbeat timeout. Pending sends are never replayed across a reconnect.
-- `AssistantChat` keeps the main-only Context button mounted during requests. #150 supplies `WorkspaceContext`, the controller’s `windowMessages` projection, image-only consent, request construction and cancellation restoration. The isolated checkout uses a disabled button and an empty transcript until those exports are present. Verify both branches together. A private answer opens in StudyFlow. The detached view never receives a raw conversation or source bundle.
-- Only the selected RGBA rectangle reaches the main window. It prepares one normal image attachment and sends a bounded thumbnail to the detached view. Capture attempts are invalidated across changes to permissions, conversation, request or composer. No clipboard, temporary image file or background capture is used.
-- #151 supplies the shared motion tokens. App and OS reduction suppress feedback transitions. #153 catalog registration is already staged by the coordinator in b470b66.
-
-## Evidence
-
-Linux, Node 24, Bun 1.4.5, locked dependencies. Browser runs use Chromium with disposable storage, intercepted IPC and synthetic crops. The browser scale factor of 1.5 is distinct from physical monitor DPI.
-
-- Production chat checks at widths 320, 368, 550, 930 and 1440 CSS pixels covered drafts, preview, Escape, removal, history and a local agenda query. No horizontal overflow in the measured chat surfaces. The shared Today’s plan toast can briefly cover the composer.
-- Final window suite passed 10/10 with no skips on each build (isolated and combined). Seven production-browser cases and three protocol cases covered keyboard capture, shortcut conflict, duplicate events, delayed send, profile replacement, temporary chat, stale actions, revocation during capture and owner loss. Combined mode also required Context, an authorized plain-text answer, history revocation and mandatory image-only review. Unchecking the sole image disabled approval. The approved synthetic request contained one image, no text, history, tools or workspace access.
-- The existing Pip suite initially passed 248/249 with a keyboard citation timeout during concurrent compilation. The unchanged evidence file passed 6/6 on retry. The final full serial run passed 249/249 with no skips. No privacy assertions were removed.
-- Locked Linux storage and assistant tests passed 33, with one ignored crash child. Isolated selection geometry passed 3/3, command and cancellation guards passed 2/2, and the full offline app and test code passed Windows GNU cross-compilation checks on Linux (Rust 1.101.0). The only warning concerned existing Google Calendar imports.
-- Final disposable rehearsal combined b470b66, #150 3221c41, #151 274d6a6 and the interface at e780d07. The offline build, preparation, pip-check and required Context smoke passed. The full offline Windows-target check with TAURI_CONFIG passed again on this combination. No linked Windows binary was executed.
-- Root lint, preview TypeScript, frozen dependency installation, ownership tests and whitespace checks passed. Chromium exposed a timing issue on resize. A 720×520 measurement briefly reported the 660px-high layout. After a frame the composer bottom was 413px. The test now waits for the requested size and a paint before checking the same fit and overflow requirements. Final detached sizes were 270×310, 340×390, 460×660, 720×520 and 900×780 CSS pixels.
-
-Run the [common gates](../verification.md), then run these from the built checkout with the driver variables configured. Use the first invocation on the isolated branch and the remaining two with #150 present.
+Use the common gates and driver variables in the verification guide. The browser fixture runs the built Offline app with synthetic storage, intercepted IPC and no provider access.
 
 ```sh
 node --test tests/next/window/*.test.mjs
-PIP_COMBINED=1 node --test tests/next/window/*.test.mjs
 PIP_REQUIRE_CONTEXT=1 node offline/pip-learning.cjs
+(cd .studyflow-preview && node --import tsx --test dashboard.test.mjs reminders.test.ts)
 ```
 
-## Windows handoff
+- The isolated production build passed all 15 window tests without skips, including actual Chromium popups around the real controller, double activation and double send, cancellation and delayed events, permissions, file retry, close during streaming, theme changes and native test-notification events. The restart case reloads the owner with a saved answer, selects its thread in history and verifies zero new requests. The controller starts a new chat after restart, so expecting the saved thread to be active was incorrect.
+- A disposable combined Offline build with #159 at 75aa6ca and #160 at f3f9646 also passed all 15 window tests without skips. This run exercised the detached component and sent-file preview, including revocation. No peer branch was merged into the PR.
+- Root lint, preview TypeScript, Offline preparation and source checks, production build, required Context and Study Tools browser smoke, six ownership tests and the PR scope check passed. The native fixture compiles as Python and exits on Linux. It also checks saved window bounds on reopen, allowing two pixels of DPI rounding.
+- Existing Pip, intelligence and scheduling suite passed 291/291 without skips. Reminder and dashboard tests passed 22/22. Locked storage and assistant tests passed 33, with one ignored crash child.
+- Isolated Rust harnesses ran three physical rectangle cases, two command and cancellation guards and the toast XML test. The Windows GNU target typechecked both editions including test code. The cross-check does not link or execute a Windows application.
+- Chromium measurements use 1.5 device scale and viewport sizes 270×310, 340×390, 460×660, 720×520 and 900×780. The native minimum is 340×390 logical pixels. An early compact-layout failure led to a scrollable header and smaller composer. The original history test assumed search was present in short lists. The integration chat only offers search above three conversations, so both builds now check the accessible history panel.
 
-No Windows desktop was attached. Windows version and actual display scales remain unmeasured. In a combined checkout after building the offline frontend, run these in PowerShell without publishing or packaging.
+## Pending Windows verification
+
+Use a disposable interactive Windows Actions desktop and a fresh synthetic Offline profile. Set TEST_APP to the test executable. Run separately from other desktop input tests. The fixture scopes handles to its child process and cancels selections without reading the desktop.
 
 ```powershell
 $env:TAURI_CONFIG = Get-Content src-tauri/tauri.offline.conf.json -Raw
 cargo test --locked --manifest-path src-tauri/Cargo.toml -p studyflow --no-default-features --features offline
-```
-
-1. On synthetic displays record Windows and WebView2 versions, resolutions, origins and scale factors. Exercise 100%, 125%, 150% and 200% with a secondary display left of and above primary, including a cross-display crop. Compare a numbered grid to the exact selected boundaries.
-2. Verify Alt+P from another app with StudyFlow minimized and hidden. Occupy the shortcut before launch, use the visible fallback, then relaunch with the key free. Verify keyboard selection, empty selection, repeated keydown, Escape, display change and cancellation during permission loss.
-3. Reopen from tray and main repeatedly. Confirm one window, restore after minimize, close during capture, then restart with a different disposable profile. Check for stale pixels, draft leakage, duplicate requests and focus loss. Verify the focus timer still works with the IPC guard.
-4. Use a provider double. Verify zero dispatch before approval, on cancel and after revocation. Verify one isolated image after approval, no tools, no hidden history, and the expected private-reply handoff. Recheck Study Tools, context, temporary chat and reviewed changes.
-
-Rollback through review by reverting the window lane together, preserving unrelated native registrations. No workspace migration or downgrade is required. Leave #152 open for combined verification.
-
-### Automated Windows smoke for the coordinator
-
-Use a disposable interactive Windows Actions VM and the same clean synthetic Offline executable/profile setup as `offline/windows-ui.py`. Set `TEST_APP` to that executable. Allow six minutes. Run separately from any other desktop input tests.
-
-```powershell
 python -m pip install pywinauto==0.6.9
 python tests/next/window/native.py
 ```
 
-The script scopes window handles to its own child, exercises repeated activation, minimize, restore, close and reopen, then cancels Alt+P with Escape. A second launch reserves Alt+P first and cancels the visible Capture fallback. It never selects a rectangle, reads pixels, submits a question or dumps UI text. Python syntax and the non-Windows guard were checked on Linux. Actual execution, tray interaction and physical mixed-DPI verification remain with Windows QA.
+1. Record OS and WebView2 versions. Verify one process and worker set across rapid launches, minimized and hidden main reactivation, tray commands and a live focus timer. Reopen Pip during streaming. Check native close, owner exit and restart with a changed display layout.
+2. Check the first frame, resizing and menu placement under light, dark and custom typography. With a provider double, review or cancel a file and an image, close during a reply, then reopen and stop. Check saved history after restart and absence of temporary content.
+3. Use a numbered grid on synthetic displays at 100%, 125%, 150% and 200%, including negative origins. Check cross-display crop boundaries, absence of Pip and overlay pixels, flicker, repeated Alt+P, an occupied shortcut, keyboard selection, Escape, focus restoration, display changes and privacy revocation.
+4. Verify installed identity and logo, opt-out, quiet hours, muted and audible tests, OS permissions and Do not disturb. Check notification center activation while running, foreground routing, read actions and failure feedback. Cold-start activation is outside the in-process handler.
 
-## Post-2.3.0 desktop work on work/pip-interface
-
-Base c2418e4. The single-instance plugin runs before workspace setup in both desktop editions. The existing main-window restore handler handles subsequent launches. Child windows stay in the first process. The Windows Actions fixture now launches again with the original main minimized and hidden, checks focus and retains the same Pip handle. Locked Cargo metadata, Python compilation and ownership unit tests passed on Linux. Running the new fixture still needs a disposable interactive Windows desktop. Revert the launch commit to roll back registration and the fixture together.
-
-Capture now buffers WM_PAINT, reveals a prepainted selector and uses DWM cloaking to keep Pip and the focus timer out of the crop. Escape restores the previous foreground unless the user switched away. Added repeated Escape, placement and foreground checks to native.py. A standalone harness compiled pip_snip.rs with the locked windows-sys 0.61.2 for x86_64-pc-windows-gnu and ran all three geometry tests on Linux. Pixel accuracy and flicker on physical displays remain unverified.
-
-Windows toast checkpoint. Reuse the installed offline AUMID and packaged PNG, add a contextual open button and Mark as read for inbox reminders. Test notifications deep-link to notification settings and surface Windows submission failures. Quiet hours, opt-out and mute apply to the test too. Linux ran 22/22 reminder and dashboard tests plus the pure XML unit test in isolation. The Windows GNU target checked with the locked Rust dependencies. Verify the installed sender, muted banner, action callbacks and notification center on actual Windows. Activation callbacks require a running app.
+Roll back the host and its native commands together through review. The launch, capture and notification commits can be reverted independently with their tests. No database migration is required.

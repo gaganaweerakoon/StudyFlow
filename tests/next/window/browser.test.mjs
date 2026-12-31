@@ -1,6 +1,6 @@
 // Run after build:offline with PIP_DRIVER and PIP_CHROMIUM from docs/next/verification.md.
-// Set PIP_COMBINED=1 only when the #150 controller supplies windowMessages.
-// Both webviews run the production entry. Playwright intercepts all requests.
+// The current integration branch includes the review and context controller.
+// Only the owner runs the production entry. Playwright intercepts all requests.
 // No desktop, Tauri credentials, live provider or personal profile is used.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -12,9 +12,9 @@ const root = resolve('dist');
 const origin = 'https://studyflow.test';
 const { PIP_DRIVER, PIP_CHROMIUM } = process.env;
 
-function syntheticDesktop(instance) {
+function syntheticDesktop() {
   if (location.protocol === 'about:') return;
-  const label = location.search === '?window=pip' ? 'pip' : 'main';
+  const label = 'main';
   if (label === 'main' && !localStorage.workspace) {
     localStorage.workspace = JSON.stringify({
       revision: 1,
@@ -46,7 +46,7 @@ function syntheticDesktop(instance) {
       },
     });
   }
-  const bus = new BroadcastChannel('tauri-fixture');
+  let generation = 0;
   const handlers = new Map();
   const subscriptions = new Map();
   let next = 0;
@@ -62,7 +62,7 @@ function syntheticDesktop(instance) {
       }
     },
   });
-  bus.onmessage = ({ data }) => qa.emit(data.event, data.payload);
+
   window.isTauri = true;
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
     unregisterListener: (_, id) => subscriptions.delete(id),
@@ -81,16 +81,18 @@ function syntheticDesktop(instance) {
         return args.handler;
       }
       if (cmd === 'plugin:event|unlisten') return;
-      if (cmd === 'pip_action') {
-        args.action.instance = instance;
-        bus.postMessage({ event: 'pip-action', payload: args.action });
-        if (qa.duplicate && args.action.type === 'send') {
-          bus.postMessage({ event: 'pip-action', payload: args.action });
-        }
-        return;
-      }
-      if (label === 'pip') throw Error('Unexpected command from detached window ' + cmd);
       switch (cmd) {
+        case 'reminder_enabled':
+          return true;
+        case 'show_study_reminder':
+          if (args.id === 'pc:test') qa.testAlert = args;
+          return;
+        case 'open_pip_window':
+          return ++generation;
+        case 'pip_window_state':
+          if (args.generation !== generation) throw Error('expired');
+          qa.revealed = !args.close;
+          return;
         case 'load_snapshot':
           return JSON.parse(localStorage[args.document] || 'null');
         case 'save_snapshot': {
@@ -105,6 +107,11 @@ function syntheticDesktop(instance) {
           return ['gemini'];
         case 'assistant_chat':
           qa.calls.push(args.request);
+          if (qa.failOnce && !args.request.studyGeneration) {
+            qa.failOnce = false;
+            args.events.onmessage({ type: 'error', status: 401, message: 'Synthetic rejection' });
+            return;
+          }
           const text =
             args.request.studyGeneration === 'turn_intent'
               ? JSON.stringify({
@@ -117,17 +124,13 @@ function syntheticDesktop(instance) {
                 ? 'A private image reply.'
                 : 'The synthetic answer is 42.';
           args.events.onmessage({ type: 'text', text });
+          if (qa.holdReply && !args.request.studyGeneration)
+            await new Promise((resolve) => {
+              qa.finishReply = resolve;
+            });
           args.events.onmessage({ type: 'done' });
           return;
         case 'focus_main_window':
-          if (qa.holdFocus)
-            await new Promise((resolve) => {
-              qa.restore = resolve;
-            });
-          return;
-        case 'pip_view':
-          if (!args.view?.alive) qa.view = args.view;
-          bus.postMessage({ event: 'pip-view', payload: args.view });
           return;
         case 'pip_capture_supported':
           return true;
@@ -210,23 +213,29 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
       }
       return route.fulfill({ path: file });
     });
-    let instance = 0;
     const main = await context.newPage();
-    await main.addInitScript(syntheticDesktop, 0);
+    await main.addInitScript(syntheticDesktop);
     await main.goto(origin + '/index.html');
     await main.getByText('AI Assistant', { exact: true }).first().click();
-    await main.getByText('Study Tools', { exact: true }).first().waitFor();
-    const launch = async () => {
+    await button(main, 'Study Tools').first().waitFor();
+    const launch = async (savedTitle) => {
+      const popup = main.waitForEvent('popup');
       await button(main, 'Open Pip in a separate window').press('Enter');
-      await main.waitForFunction(
-        (n) => qa.commands.filter((cmd) => cmd === 'open_pip_window').length > n,
-        instance,
-      );
-      const pip = await context.newPage();
-      await pip.addInitScript(syntheticDesktop, ++instance);
+      const pip = await popup;
       await pip.setViewportSize({ width: 340, height: 390 });
-      await pip.goto(origin + '/index.html?window=pip');
+      await main.waitForFunction(() => qa.revealed);
+      // The original chat opens history automatically when multiple threads
+      // exist. The detached component starts with the composer instead.
+      const history = pip.getByLabel('Chat history', { exact: true });
+      const toggle = button(pip, 'Toggle chat history');
+      if (savedTitle) {
+        if (!(await history.isVisible())) await toggle.click();
+        await history.getByText(savedTitle, { exact: true }).click();
+      }
+      if (await history.isVisible()) await toggle.click();
       await composer(pip).waitFor();
+      assert.equal(await button(pip, 'AI settings').count(), 0);
+      assert.equal(await button(pip, 'Open Pip in a separate window').count(), 0);
       return pip;
     };
     return { main, launch, pip: await launch() };
@@ -239,7 +248,7 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await main.evaluate(() => qa.emit('pip-shortcut', true));
     await pip.getByTitle('Capture screen area (Alt + P)').waitFor();
     await main.evaluate(() => qa.emit('pip-shortcut', false));
-    await pip.getByTitle('Alt + P unavailable. Click to capture.').waitFor();
+    await pip.getByTitle('Alt + P unavailable. Click to capture a screen area.').waitFor();
     await input.fill('Keep this draft');
     await main.waitForFunction(
       () => document.querySelector('.pip-input textarea').value === 'Keep this draft',
@@ -258,7 +267,7 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await remove(pip).waitFor();
     await pip.locator('img[src^="data:image/"]').first().waitFor();
     assert.equal(await input.inputValue(), 'Keep this draft');
-    await button(pip, 'Enlarge preview').press('Enter');
+    await button(pip, 'Preview Screenshot.png').press('Enter');
     const dialog = pip.getByRole('dialog', { name: 'Image preview' });
     await dialog.waitFor();
     await pip.keyboard.press('Escape');
@@ -303,37 +312,21 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
       qa.finish();
     });
     await composer(pip).fill('Previous chat');
-    await main.waitForFunction(() => qa.view?.draft === 'Previous chat');
+    await main.waitForFunction(
+      () => document.querySelector('.pip-input textarea').value === 'Previous chat',
+    );
     assert.equal(await remove(pip).count(), 0);
     await main.evaluate(() => qa.emit('pip-capture'));
     await pip.locator('img[src^="data:image/"]').first().waitFor();
-    await button(pip, 'Enlarge preview').click();
+    await button(pip, 'Preview Screenshot.png').click();
     await pip.getByRole('dialog', { name: 'Image preview' }).waitFor();
-    await main.evaluate(() => {
-      qa.before = qa.view;
-    });
     await privacy(main, 'Attached files', false);
-    await pip.locator('dialog').waitFor({ state: 'detached' });
+    await pip.getByRole('dialog', { name: 'Image preview' }).waitFor({ state: 'hidden' });
     await remove(pip).waitFor({ state: 'hidden' });
     assert.equal(await pip.locator('img[src^="data:image/"]').count(), 0);
     await main.evaluate(() => qa.emit('pip-capture'));
     await button(main, /Temporary chat/).click();
-    await main.waitForFunction(() => qa.view?.temporary);
-    await main.evaluate(() => {
-      const { client, session, revision, seq } = qa.before;
-      qa.emit('pip-action', {
-        instance: 1,
-        client,
-        session,
-        revision,
-        seq: seq + 100,
-        type: 'draft',
-        text: 'Stale draft',
-      });
-    });
-    const stale = await main.evaluate(() => qa.before);
-    await pip.getByText('Temporary chat', { exact: true }).waitFor();
-    await pip.evaluate((view) => qa.emit('pip-view', view), stale);
+    await main.evaluate(() => qa.emit('pip-action', { type: 'draft', text: 'Stale draft' }));
     await pip.waitForFunction(() => document.querySelector('textarea')?.value === '');
     assert.equal(await main.locator('.pip-input textarea').first().inputValue(), '');
     assert.equal(await pip.locator('img[src^="data:image/"]').count(), 0);
@@ -341,84 +334,66 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     assert.equal(await calls(main), 0);
   });
 
-  it('submits one image only after explicit send even if IPC delivers twice', async (t) => {
+  it('submits one image only after explicit send even on a double click', async (t) => {
     const { main, pip } = await open(t);
-    await pip.evaluate(() => {
-      qa.duplicate = true;
-    });
+
     await main.evaluate(() => qa.emit('pip-capture'));
     await remove(pip).waitFor();
     assert.equal(await composer(pip).inputValue(), '');
     assert.equal(await calls(main), 0);
-    if (process.env.PIP_COMBINED !== '1') expectSyntheticReview(main, 'Image · ');
-    await button(pip, 'Send').click();
-    if (process.env.PIP_COMBINED === '1') {
-      const review = main.locator('dialog.pip-review');
-      await review.getByText('Image only', { exact: true }).waitFor();
-      const submit = button(review, 'Send to Gemini');
-      await review.getByLabel('Include Attachments').uncheck();
-      assert.ok(await submit.isDisabled());
-      await review.getByLabel('Include Attachments').check();
-      assert.ok(await submit.isEnabled());
-      assert.equal(await calls(main), 0);
-      await submit.click();
-    }
+    await button(pip, 'Send message').evaluate((b) => {
+      b.click();
+      b.click();
+    });
+    const review = main.locator('dialog.pip-review');
+    await review.getByText('Image only', { exact: true }).waitFor();
+    const submit = button(review, /^Send (online|to Gemini)$/);
+    await review.getByLabel('Include Attachments').uncheck();
+    assert.ok(await submit.isDisabled());
+    await review.getByLabel('Include Attachments').check();
+    assert.ok(await submit.isEnabled());
+    assert.equal(await calls(main), 0);
+    await submit.click();
     await main.getByText('Study this reply', { exact: true }).first().waitFor();
     await main.getByText('A private image reply.').first().waitFor();
-    await button(pip, /View this reply in StudyFlow/)
-      .first()
-      .waitFor();
-    assert.doesNotMatch(await pip.locator('body').innerText(), /A private image reply/);
-    assert.doesNotMatch(await main.evaluate(() => JSON.stringify(qa.view)), /A private image reply/);
+    // The same controller renders the reply. No content is serialized to another app.
+    await pip.getByText('A private image reply.').first().waitFor();
+    assert.equal(await main.evaluate(() => qa.commands.includes('pip_view')), false);
     const requests = await main.evaluate(() => qa.calls);
     assert.equal(requests.length, 1);
     assert.ok(requests[0].image?.base64);
     assert.deepEqual(requests[0].history, []);
-    if (process.env.PIP_COMBINED === '1') {
-      assert.equal(requests[0].prompt, '');
-      assert.equal(requests[0].context, '');
-      assert.deepEqual(requests[0].allowedTools, []);
-      assert.equal(requests[0].workspaceActions, false);
-    }
-    const commands = await pip.evaluate(() => [...new Set(qa.commands)]);
-    assert.deepEqual(
-      commands.filter(
-        (c) => !['plugin:event|listen', 'plugin:event|unlisten', 'pip_action'].includes(c),
-      ),
-      [],
-    );
+    assert.equal(requests[0].prompt, '');
+    assert.equal(requests[0].context, '');
+    assert.deepEqual(requests[0].allowedTools, []);
+    assert.equal(requests[0].workspaceActions, false);
+    assert.equal(await pip.evaluate(() => !!window.opener || !!window.qa), false);
   });
 
   it('keeps the active conversation in sync on keyboard send', async (t) => {
     const { main, pip } = await open(t);
     const input = composer(pip);
-    if (process.env.PIP_COMBINED === '1') {
-      const control = button(main, 'Context');
-      assert.equal(await control.count(), 1);
-      await control.click();
-      const dialog = main.getByRole('dialog', { name: 'Pip context' });
-      await dialog.waitFor();
-      await main.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      assert.equal(await calls(main), 0);
-    }
+    const control = button(main, 'Context');
+    assert.equal(await control.count(), 1);
+    await control.click();
+    const dialog = main.getByRole('dialog', { name: 'Pip context' });
+    await dialog.waitFor();
+    await main.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await calls(main), 0);
     expectSyntheticReview(main, 'What is 6 times 7?');
     await input.fill('What is 6 times 7?');
     await input.press('Enter');
     await main.getByText('The synthetic answer is 42.').first().waitFor();
-    if (process.env.PIP_COMBINED === '1') {
-      await pip.getByText('The synthetic answer is 42.').first().waitFor();
-      await privacy(main, 'Recent chat history', false);
-    }
-    await button(pip, 'View this reply in StudyFlow').waitFor();
-    assert.doesNotMatch(await pip.locator('body').innerText(), /The synthetic answer|What is 6 times 7/);
-    assert.deepEqual(await main.evaluate(() => qa.view.messages), []);
+    await pip.getByText('The synthetic answer is 42.').first().waitFor();
+    await privacy(main, 'Recent chat history', false);
+    assert.equal(await main.evaluate(() => qa.commands.includes('pip_view')), false);
     assert.equal(await input.inputValue(), '');
     assert.equal(
       await main.evaluate(() => qa.calls.filter((r) => r.studyGeneration !== 'turn_intent').length),
       1,
     );
-    await button(pip, 'Open in StudyFlow').click();
+    await button(pip, 'Return to StudyFlow').click();
     await main.waitForFunction(() => qa.commands.includes('focus_main_window'));
   });
 
@@ -427,69 +402,197 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await privacy(main, 'Review dialog before sending', true);
     await main.evaluate(() => qa.emit('pip-capture'));
     await remove(pip).waitFor();
-    await button(pip, /Send|Review/).click();
+    await button(pip, 'Send message').click();
     const review = main.locator('dialog.pip-review');
     await review.getByLabel('Include Attachments').waitFor();
-    assert.equal(await pip.locator('dialog').count(), 0);
+    assert.equal(await pip.locator('dialog[open]').count(), 0);
     assert.ok(await main.evaluate(() => qa.commands.includes('focus_main_window')));
     await main.keyboard.press('Escape');
     await review.waitFor({ state: 'hidden' });
-    await main.waitForFunction(() => !qa.view.busy && qa.view.messages.length === 0);
-    if (process.env.PIP_COMBINED === '1') await remove(pip).waitFor();
+    await button(pip, 'Send message').waitFor();
+    await remove(pip).waitFor();
     assert.equal(await calls(main), 0);
   });
 
-  it('discards a send if the chat changes while the owner is being restored', async (t) => {
+  it('brings consent and shared menus into view and restores one existing window', async (t) => {
     const { main, pip } = await open(t);
-    await main.evaluate(() => {
-      qa.holdFocus = true;
-    });
-    await composer(pip).fill('Pending synthetic question');
-    await composer(pip).press('Enter');
-    await main.waitForFunction(() => !!qa.restore);
-    await button(main, /Temporary chat/).click();
-    await pip.getByText('Temporary chat', { exact: true }).waitFor();
-    await main.evaluate(() => qa.restore());
-    await composer(pip).fill('Replacement draft');
-    await main.waitForFunction(() => qa.view?.draft === 'Replacement draft');
+    await main.evaluate(() => qa.emit('pip-open'));
+    await main.waitForFunction(
+      () => qa.commands.filter((c) => c === 'pip_window_state').length === 2,
+    );
+    assert.equal(
+      await main.evaluate(() => qa.commands.filter((c) => c === 'open_pip_window').length),
+      1,
+    );
+    await button(pip, 'Context and privacy controls').click();
+    await Promise.race(
+      [main, pip].map((page) => page.getByRole('checkbox', { name: 'Attached files' }).waitFor()),
+    );
+    const owner = (await pip.getByRole('checkbox', { name: 'Attached files' }).isVisible())
+      ? pip
+      : main;
+    if (owner === main) await main.waitForFunction(() => qa.commands.includes('focus_main_window'));
+    await owner.keyboard.press('Escape');
+    await button(pip, 'Context').click();
+    await main.getByRole('dialog', { name: 'Pip context' }).waitFor();
+    await main.keyboard.press('Escape');
     assert.equal(await calls(main), 0);
-    assert.deepEqual(await main.evaluate(() => qa.view.messages), []);
-    assert.equal(await main.locator('dialog[open]').count(), 0);
   });
 
-  it('reopens with the current draft and drops the preview when the owner goes away', async (t) => {
-    const { main, launch, pip } = await open(t);
+  it('shares theme, custom fonts, attachments and draft without a second worker', async (t) => {
+    const { main, pip, launch } = await open(t);
+    await main.evaluate(() => {
+      const root = document.documentElement;
+      root.dataset.theme = 'espresso';
+      root.classList.add('dark');
+      root.style.setProperty('--accent', '#123456');
+      root.style.setProperty('--font-body', 'monospace');
+    });
+    await pip.waitForFunction(() => {
+      const root = document.documentElement;
+      return (
+        root.dataset.theme === 'espresso' &&
+        root.classList.contains('dark') &&
+        root.style.getPropertyValue('--accent') === '#123456' &&
+        getComputedStyle(root).getPropertyValue('--font-body') === 'monospace'
+      );
+    });
     await composer(pip).fill('Restored draft');
-    await main.waitForFunction(() => qa.view?.draft === 'Restored draft');
+    await pip
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({
+        name: 'lesson.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Synthetic lesson'),
+      });
+    await button(main, 'Remove lesson.txt').first().waitFor();
     await pip.close();
     await main.evaluate(() => qa.emit('pip-closed', 1));
     const reopened = await launch();
+    await main.evaluate(() => qa.emit('pip-closed', 1));
     assert.equal(await composer(reopened).inputValue(), 'Restored draft');
-    await main.evaluate(() => qa.emit('pip-capture'));
-    await reopened.locator('img[src^="data:image/"]').first().waitFor();
-    // Simulate losing the owner without a clean shutdown or a reset event.
-    await main.goto('about:blank');
-    await composer(reopened).waitFor({ state: 'hidden', timeout: 15000 });
-    assert.equal(await reopened.locator('img[src^="data:image/"]').count(), 0);
-    assert.doesNotMatch(await reopened.locator('body').innerText(), /Restored draft|Screenshot\.png/);
-    // A fresh synthetic profile must not inherit the prior preview or draft,
-    // even when both workspaces start with the same default conversation ID.
-    await main.addInitScript(() => {
-      const snapshot = JSON.parse(localStorage.workspace);
-      snapshot.data.preferences.googleAccount = {
-        id: 'synthetic-second-profile',
-        email: 'qa@example.invalid',
-      };
-      snapshot.data.preferences.pipProfile = { name: 'Nova', icon: 'pip', custom: [] };
-      localStorage.workspace = JSON.stringify(snapshot);
-    });
-    await main.goto(origin + '/index.html');
-    await reopened.getByText('Nova', { exact: true }).waitFor();
-    await composer(reopened).waitFor();
-    assert.equal(await composer(reopened).inputValue(), '');
-    assert.equal(await reopened.locator('img[src^="data:image/"]').count(), 0);
-    await composer(reopened).fill('New owner');
-    await main.waitForFunction(() => qa.view?.draft === 'New owner');
+    await button(reopened, 'Remove lesson.txt').first().click();
+    await button(main, 'Remove lesson.txt').waitFor({ state: 'hidden' });
     assert.equal(await calls(main), 0);
+    await main.evaluate(() => qa.emit('pip-capture'));
+    await remove(reopened).waitFor();
+    await main.goto('about:blank');
+    await main.waitForTimeout(200);
+    assert.ok(reopened.isClosed() || !(await reopened.locator('img,textarea').count()));
+  });
+
+  it('keeps an interrupted file question for one reviewed retry and revokes the preview', async (t) => {
+    const { main, pip } = await open(t);
+    await privacy(main, 'Review dialog before sending', true);
+    await pip
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({
+        name: 'lesson.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Synthetic lesson'),
+      });
+    await button(pip, 'Remove lesson.txt').waitFor();
+    await main.evaluate(() => {
+      qa.failOnce = true;
+    });
+    await composer(pip).fill('Summarize the file');
+    await composer(pip).press('Enter');
+    const review = main.locator('dialog.pip-review');
+    const approve = button(review, /^Send (online|to Gemini)$/);
+    await approve.click();
+    await button(pip, 'Retry').click();
+    await approve.click();
+    await pip.getByText('The synthetic answer is 42.').first().waitFor();
+    const attempts = await main.evaluate(() => qa.calls.filter((r) => !r.studyGeneration));
+    assert.equal(attempts.length, 2);
+    assert.ok(attempts.every((r) => JSON.stringify(r).includes('lesson.txt')));
+    assert.equal(await pip.locator('.pip-row-user').count(), 1);
+    if (await pip.locator('[data-detached=true]').count()) {
+      await button(pip, 'Open lesson.txt').click();
+      await pip
+        .getByRole('dialog', { name: 'Attachment · lesson.txt' })
+        .getByText('Synthetic lesson')
+        .waitFor();
+    }
+    await privacy(main, 'Attached files', false);
+    if (await pip.locator('[data-detached=true]').count()) {
+      const preview = pip.getByRole('dialog', { name: 'Attachment · lesson.txt' });
+      await preview.getByText(/File access is off/).waitFor();
+      assert.equal(await preview.locator('pre,img,canvas,a[download]').count(), 0);
+    }
+  });
+
+  it('routes a test notification to delivery settings and surfaces late Windows failure', async (t) => {
+    const { main, pip } = await open(t);
+    await composer(pip).fill('Still editing');
+    await main.evaluate(() => qa.emit('study-reminder-open', 'pc:test'));
+    const send = button(main, 'Send test notification');
+    await send.waitFor();
+    if (await send.isDisabled()) {
+      await main.getByRole('switch', { name: 'Desktop notifications' }).click();
+    }
+    await send.click();
+    await main.getByText(/Sent to Windows/).waitFor();
+    assert.equal(await main.evaluate(() => qa.testAlert.id), 'pc:test');
+    await main.evaluate(() => qa.emit('study-reminder-test-failed'));
+    await main.getByText(/Could not send the test/).waitFor();
+    assert.equal(await composer(pip).inputValue(), 'Still editing');
+    assert.equal(await calls(main), 0);
+  });
+
+  it('opens history, switches chats and shares the active conversation and study tools', async (t) => {
+    const { main, pip } = await open(t);
+    await button(pip, 'Study Tools').click();
+    await pip.getByRole('dialog').first().waitFor();
+    await pip.keyboard.press('Escape');
+    await button(pip, /^Temporary chat/).click();
+    await button(main, 'New chat').first().click();
+    await button(pip, 'Toggle chat history').click();
+    await pip.getByLabel('Chat history', { exact: true }).waitFor();
+    await button(pip, 'Toggle chat history').click();
+    await composer(pip).fill('Owner draft');
+    await main.waitForFunction(
+      () => document.querySelector('.pip-input textarea').value === 'Owner draft',
+    );
+    assert.equal(await calls(main), 0);
+  });
+
+  it('recovers a saved detached answer after an owner restart without replaying it', async (t) => {
+    const { main, pip, launch } = await open(t);
+    expectSyntheticReview(main, 'What is 6 times 7?');
+    await composer(pip).fill('What is 6 times 7?');
+    await composer(pip).press('Enter');
+    await pip.getByText('The synthetic answer is 42.').first().waitFor();
+    await main.waitForFunction(() =>
+      Object.values(localStorage).some((value) => value.includes('The synthetic answer is 42.')),
+    );
+    await main.reload();
+    await main.getByText('AI Assistant', { exact: true }).first().click();
+    await button(main, 'Study Tools').first().waitFor();
+    assert.ok(pip.isClosed() || !(await pip.locator('img,textarea').count()));
+    const restored = await launch('What is 6 times 7?');
+    await restored.getByText('The synthetic answer is 42.').first().waitFor();
+    assert.equal(await calls(main), 0);
+  });
+
+  it('continues a single stream through close and reopen and permits cancellation', async (t) => {
+    const { main, pip, launch } = await open(t);
+    expectSyntheticReview(main, 'What is 6 times 7?');
+    await main.evaluate(() => {
+      qa.holdReply = true;
+    });
+    await composer(pip).fill('What is 6 times 7?');
+    await composer(pip).press('Enter');
+    await main.waitForFunction(() => !!qa.finishReply);
+    await button(pip, 'Stop reply').waitFor();
+    await pip.close();
+    await main.evaluate(() => qa.emit('pip-closed', 1));
+    const reopened = await launch();
+    await button(reopened, 'Stop reply').click();
+    await main.evaluate(() => qa.finishReply());
+    await button(main, 'Send message').first().waitFor();
+    assert.equal(await main.evaluate(() => qa.calls.filter((r) => !r.studyGeneration).length), 1);
   });
 });

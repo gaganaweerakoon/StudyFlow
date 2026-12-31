@@ -1,4 +1,3 @@
-use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -33,7 +32,6 @@ pub fn cancel_selection() {
 }
 
 static INSTANCE: AtomicU64 = AtomicU64::new(0);
-static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // Tauri capabilities limit plugin calls. App commands are exposed by default,
 // so check the invoking webview *before* presenting anything to the handler.
@@ -41,8 +39,7 @@ pub struct GuardedIpc(pub tauri::Builder<tauri::Wry>);
 
 fn allowed(label: &str, command: &str) -> bool {
     match label {
-        "main" => command != "pip_action",
-        "pip" => command == "pip_action",
+        "main" => true,
         "focus-timer" => matches!(
             command,
             "get_focus_overlay_state"
@@ -103,13 +100,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "pip-open" => {
-                // WebView2 creation can deadlock in a synchronous menu handler.
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    if activate(&app).await.is_err() {
-                        let _ = crate::focus_window::focus_main_window(app);
-                    }
-                });
+                let _ = app.emit_to("main", "pip-open", ());
             }
             "pip-capture" => request_capture(app),
             "pip-main" => {
@@ -146,100 +137,154 @@ pub fn pip_shortcut_available() -> bool {
     SHORTCUT.load(Ordering::Acquire)
 }
 
-#[tauri::command]
-pub async fn open_pip_window(app: AppHandle) -> Result<(), String> {
-    activate(&app).await
+// A blank related WebView hosts a React portal. Only main runs application
+// code. No controller snapshots, draft IPC or secondary command surface.
+static PENDING: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn remember(window: &WebviewWindow) {
+    if window.is_minimized().unwrap_or(true) || window.is_maximized().unwrap_or(true) {
+        return;
+    }
+    if let (Ok(dir), Ok(pos), Ok(size), Ok(scale)) = (
+        window.path().app_local_data_dir(),
+        window.outer_position(),
+        window.inner_size(),
+        window.scale_factor(),
+    ) {
+        let size = size.to_logical::<u32>(scale);
+        let bounds = (pos.x, pos.y, size.width, size.height);
+        if let Ok(data) = serde_json::to_vec(&bounds) {
+            let _ = std::fs::write(dir.join("pip-bounds.json"), data);
+        }
+    }
 }
 
-async fn activate(app: &AppHandle) -> Result<(), String> {
-    let _guard = OPENING.lock().await;
-    if app.get_webview_window("main").is_none() {
-        return Err("StudyFlow is closing.".into());
-    }
-    let pip = if let Some(existing) = app.get_webview_window("pip") {
-        existing
-    } else {
-        let generation = INSTANCE.fetch_add(1, Ordering::AcqRel) + 1;
-        let query = format!("window=pip&instance={generation}");
-        let url = WebviewUrl::App(format!("index.html?{query}").into());
-        let origin = app
-            .get_webview_window("main")
-            .ok_or("StudyFlow is closing.")?
-            .url()
-            .map_err(|_| "Could not verify StudyFlow.")?;
-        let directory = app
-            .path()
-            .app_local_data_dir()
-            .map_err(|e| e.to_string())?
-            .join("pip-webview");
-        let pip = WebviewWindowBuilder::new(app, "pip", url)
-            .title("Pip · StudyFlow")
-            .inner_size(460., 660.)
-            .min_inner_size(340., 390.)
-            .resizable(true)
-            .disable_drag_drop_handler()
-            .data_directory(directory)
-            .incognito(true)
-            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-            .on_navigation(move |url| {
-                url.scheme() == origin.scheme()
-                    && url.host_str() == origin.host_str()
-                    && url.port() == origin.port()
-                    && url.path() == "/index.html"
-                    && url.query() == Some(query.as_str())
-            })
-            .build()
-            .map_err(|e| e.to_string())?;
-        let handle = app.clone();
-        pip.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                if INSTANCE.load(Ordering::Acquire) == generation {
-                    cancel_selection();
-                }
-                let _ = handle.emit_to("main", "pip-closed", generation);
+fn restore(window: &WebviewWindow) -> Option<()> {
+    let path = window
+        .path()
+        .app_local_data_dir()
+        .ok()?
+        .join("pip-bounds.json");
+    let (x, y, width, height): (i32, i32, u32, u32) =
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let monitors = window.available_monitors().ok()?;
+    let monitor = monitors.iter().find(|m| {
+        let area = m.work_area();
+        x >= area.position.x
+            && y >= area.position.y
+            && x.saturating_sub(area.position.x) as u32 + 100 < area.size.width
+            && y.saturating_sub(area.position.y) as u32 + 60 < area.size.height
+    })?;
+    let area = monitor.work_area();
+    let max = area.size.to_logical::<u32>(monitor.scale_factor());
+    let logical = tauri::LogicalSize::new(
+        width.clamp(340, max.width.saturating_sub(20).max(340)),
+        height.clamp(390, max.height.saturating_sub(48).max(390)),
+    );
+    window
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .ok()?;
+    window.set_size(logical).ok()?;
+    let outer = window.outer_size().ok()?;
+    let rightmost = area.position.x + area.size.width.saturating_sub(outer.width) as i32;
+    let bottommost = area.position.y + area.size.height.saturating_sub(outer.height) as i32;
+    window
+        .set_position(tauri::PhysicalPosition::new(
+            x.min(rightmost),
+            y.min(bottommost),
+        ))
+        .ok()
+}
+
+pub fn create_main(
+    app: &tauri::App,
+    config: &tauri::utils::config::WindowConfig,
+) -> tauri::Result<()> {
+    use tauri::webview::NewWindowResponse;
+    let handle = app.handle().clone();
+    WebviewWindowBuilder::from_config(app, config)?
+        .on_new_window(move |url, features| {
+            if url.as_str() != "about:blank" || CAPTURE.load(Ordering::Acquire) != IDLE {
+                return NewWindowResponse::Deny;
             }
-        });
-        if app.get_webview_window("main").is_none() {
-            let _ = pip.destroy();
-            return Err("StudyFlow is closing.".into());
-        }
-        pip
-    };
-    pip.unminimize().map_err(|e| e.to_string())?;
-    pip.show().map_err(|e| e.to_string())?;
-    pip.set_focus().map_err(|e| e.to_string())?;
-    let _ = pip.emit_to("pip", "pip-focus", ());
+            let generation = PENDING.swap(0, Ordering::AcqRel);
+            if generation == 0 || handle.get_webview_window("pip").is_some() {
+                return NewWindowResponse::Deny;
+            }
+            let Ok(window) = WebviewWindowBuilder::new(&handle, "pip", WebviewUrl::External(url))
+                .window_features(features)
+                .title("Pip · StudyFlow")
+                .inner_size(480., 700.)
+                .min_inner_size(340., 390.)
+                .resizable(true)
+                .visible(false)
+                .focused(false)
+                .disable_drag_drop_handler()
+                .on_navigation(|url| url.as_str() == "about:blank")
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .build()
+            else {
+                return NewWindowResponse::Deny;
+            };
+            restore(&window);
+            let app = handle.clone();
+            window.on_window_event(move |event| match event {
+                tauri::WindowEvent::CloseRequested { .. } => {
+                    if let Some(pip) = app.get_webview_window("pip") {
+                        remember(&pip);
+                    }
+                }
+                tauri::WindowEvent::Destroyed => {
+                    if INSTANCE.load(Ordering::Acquire) == generation {
+                        cancel_selection();
+                    }
+                    let _ = app.emit_to("main", "pip-closed", generation);
+                }
+                _ => {}
+            });
+            NewWindowResponse::Create { window }
+        })
+        .build()?;
     Ok(())
 }
 
-// Native generation survives webview reloads. Bind to the sender URL so a
-// queued ready event cannot take over the next window with the same label.
 #[tauri::command]
-pub fn pip_action(window: WebviewWindow, mut action: Value) -> Result<(), String> {
-    let generation = INSTANCE.load(Ordering::Acquire);
-    let url = window.url().map_err(|_| "Disconnected from StudyFlow.")?;
-    if url.query() != Some(format!("window=pip&instance={generation}").as_str())
-        || !matches!(
-            action.get("type").and_then(Value::as_str),
-            Some("ready" | "draft" | "send" | "stop" | "expand" | "new" | "remove" | "capture")
-        )
-    {
-        return Err("Expired Pip window.".into());
+pub fn open_pip_window(app: AppHandle) -> Result<u64, String> {
+    if CAPTURE.load(Ordering::Acquire) != IDLE {
+        return Err("Finish the selection first.".into());
     }
-    action["instance"] = generation.into();
-    window
-        .emit_to("main", "pip-action", action)
-        .map_err(|e| e.to_string())
+    if let Some(stale) = app.get_webview_window("pip") {
+        // The owner lost its WindowProxy (e.g. WebView reload).
+        remember(&stale);
+        stale.destroy().map_err(|e| e.to_string())?;
+    }
+    let generation = INSTANCE.fetch_add(1, Ordering::AcqRel) + 1;
+    PENDING.store(generation, Ordering::Release);
+    Ok(generation)
 }
 
 #[tauri::command]
-pub fn pip_view(window: WebviewWindow, view: Value) -> Result<(), String> {
-    if view.get("instance").and_then(Value::as_u64) != Some(INSTANCE.load(Ordering::Acquire)) {
-        return Err("Expired Pip projection.".into());
+pub fn pip_window_state(app: AppHandle, generation: u64, close: bool) -> Result<(), String> {
+    if generation != INSTANCE.load(Ordering::Acquire) {
+        return Err("Expired Pip window.".into());
     }
-    window
-        .emit_to("pip", "pip-view", view)
-        .map_err(|e| e.to_string())
+    if close {
+        PENDING.store(0, Ordering::Release);
+    }
+    let pip = app
+        .get_webview_window("pip")
+        .ok_or("Pip isn't available.")?;
+    if close {
+        remember(&pip);
+        return pip.destroy().map_err(|e| e.to_string());
+    }
+    // A tray activation must not expose a previously minimized Pip over a crop.
+    if CAPTURE.load(Ordering::Acquire) != IDLE {
+        return Err("Finish the selection first.".into());
+    }
+    pip.unminimize().map_err(|e| e.to_string())?;
+    pip.show().map_err(|e| e.to_string())?;
+    pip.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -298,9 +343,8 @@ mod tests {
     }
 
     #[test]
-    fn secondary_window_only_forwards_intent() {
-        assert!(allowed("pip", "pip_action"));
-        assert!(!allowed("main", "pip_action"));
+    fn secondary_window_has_no_app_commands() {
+        assert!(!allowed("pip", "pip_action"));
         for command in [
             "assistant_chat",
             "stage_assistant_chat",
@@ -310,7 +354,7 @@ mod tests {
             "load_snapshot",
             "capture_for_pip",
             "cancel_pip_capture",
-            "pip_view",
+            "pip_window_state",
             "open_pip_window",
             "future_command",
         ] {
