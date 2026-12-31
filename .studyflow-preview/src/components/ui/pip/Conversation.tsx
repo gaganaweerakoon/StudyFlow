@@ -3,9 +3,7 @@ import {
   ArrowUp,
   Check,
   CircleAlert,
-  Cloud,
   LoaderCircle,
-  ShieldCheck,
   Square,
 } from 'lucide-react';
 import { Button } from '../button';
@@ -21,27 +19,27 @@ const icons = { running: LoaderCircle, done: Check, failed: CircleAlert, stopped
 
 export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] }) {
   if (!steps.length) return null;
-  return (
-    <ol
-      className="flow-activity"
-      aria-label="Reply activity"
-      aria-live="polite"
-      aria-relevant="additions text"
-    >
-      {steps.map(({ id, label, state }) => {
-        const Icon = icons[state];
-        return (
-          <li key={id} data-state={state}>
-            <Icon aria-hidden size={15} />
-            <span>
-              <span className="sr-only">{state}: </span>
-              {label}
-            </span>
-          </li>
-        );
+  const current = steps[steps.length-1];
+  const Icon = icons[current.state];
+  const label = current.state === 'done' ? 'Activity' : current.label;
+  return <details className="flow-activity">
+    <summary>
+      <span role="status" data-state={current.state}>
+        <Icon size={15} aria-hidden/>
+        {label}{current.state==='failed'?' · Failed':current.state==='stopped'?' · Stopped':''}
+      </span>
+      <span className="flow-step-count">{steps.length} {steps.length===1?'step':'steps'}</span>
+    </summary>
+    <ol aria-label="Reply activity">
+      {steps.map(({id,label,state})=>{
+        const Mark=icons[state];
+        return <li key={id} data-state={state}>
+          <Mark aria-hidden size={14}/><span>{label}</span>
+          <small>{state}</small>
+        </li>
       })}
     </ol>
-  );
+  </details>;
 }
 
 export function MessageTime({ at }: { at?: number }) {
@@ -59,7 +57,6 @@ export function MessageBubble({
   side,
   label,
   at,
-  route,
   children,
   actions,
   follow,
@@ -67,7 +64,6 @@ export function MessageBubble({
   side: 'user' | 'assistant';
   label: string;
   at?: number;
-  route?: 'local' | 'gemini';
   children: ReactNode;
   actions?: ReactNode;
   follow?: boolean;
@@ -82,12 +78,6 @@ export function MessageBubble({
       {side === 'assistant' && !follow && (
         <header className="flow-byline">
           <strong>{label}</strong>
-          {route && (
-            <span>
-              {route === 'local' ? <ShieldCheck size={13} /> : <Cloud size={13} />}
-              {route === 'local' ? 'Local only' : 'Gemini online'}
-            </span>
-          )}
           <MessageTime at={at} />
         </header>
       )}

@@ -102,3 +102,17 @@ or bridge is required. Keep the existing theme tokens and load the regular fonts
   onSend to submit once. Busy always leaves Stop available.
 - Keep approval, persistence and requests in the existing main controller.
   A detached webview should dispatch only its existing allowed intents.
+
+### Main surface and detached host
+
+The updated ownership map on 05c66ca resolves the previous path conflict.
+Use `<AssistantChat detached />` in the normal provider tree. Give the parent
+a definite height and width. No window launch or settings action is shown in
+detached mode. Keep onClose for the small in-app launcher only. The view reads
+activityFor(id) and failedAttempt.activity when available. No second writer.
+The new layout replaces the prior provider badge. Timestamps are scoped to
+turns observed in the current thread and failures with recorded times.
+
+The first Offline layout passed 301/301 serial Pip, scheduling and window
+cases, plus the Study Tools browser smoke. The compact fixture and host
+still need the combined activity, sent file, theme and accessibility runs.
