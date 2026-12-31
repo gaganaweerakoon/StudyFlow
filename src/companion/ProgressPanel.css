@@ -1,0 +1,60 @@
+.ac .sf-progress {
+  display: grid;
+  gap: 10px;
+  padding: clamp(14px, 2cqi, 24px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: linear-gradient(115deg, color-mix(in srgb,var(--accent) 7%,var(--bg-surface)),var(--bg-surface) 60%);
+  font-variant-numeric: tabular-nums;
+}
+.ac .sf-progress > div, .ac .sf-progress strong, .ac .sf-progress summary,
+.ac .sf-progress details button, .ac .ac-totals, .ac .ac-totals span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ac .sf-progress strong { margin-right: auto; font-size: 20px; letter-spacing: -.03em }
+.ac .sf-progress strong svg, .ac .ac-totals svg { color: var(--accent-text,var(--accent)) }
+.ac .sf-progress > div span { display: inline-flex; align-items: center; gap: 5px; font-weight: 650 }
+.ac .sf-progress progress { margin: 0; height: 9px }
+.ac .sf-progress small { font-size: 12px; font-weight: 500 }
+.ac .sf-progress details { border-top: 1px solid var(--border-subtle); padding-top: 6px }
+.ac .sf-progress summary { cursor: pointer; min-height: 36px; font-weight: 650; list-style: none }
+.ac .sf-progress summary::-webkit-details-marker { display:none }
+.ac .sf-progress summary svg:last-child { margin-left: auto }
+.ac .sf-progress details[open] summary svg:last-child { transform: rotate(180deg) }
+.ac .sf-progress details button {
+  display: inline-flex;
+  margin: 4px 6px 0 0;
+  padding: 7px 12px;
+  min-height: 36px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+}
+.ac .sf-progress details button:hover, .ac .sf-progress details button[aria-pressed=true] {
+  color: var(--accent-text,var(--accent));
+  background: color-mix(in srgb,var(--accent) 10%,var(--bg-surface));
+  border-color: currentColor;
+}
+.ac .ac-totals { gap: 8px 16px; margin-top: 7px; font-size: 13px }
+.ac .ac-totals span { gap: 5px; color: var(--text-secondary) }
+.ac .ac-totals b { color: var(--text-primary); font-variant-numeric: tabular-nums }
+.ac .ac-hero { background: radial-gradient(ellipse at right top,color-mix(in srgb,var(--accent) 9%,transparent),transparent 65%),var(--bg-surface) }
+.ac .ac-hero .ac-medal { padding: 10px; max-width: 145px; overflow-wrap: anywhere }
+.ac .ac-shelf { background: var(--bg-surface-subtle); border-radius: 12px; margin: 14px 0; padding: 8px 4px }
+.ac .ac-shelf .ac-locked img { filter: grayscale(.85); opacity: .62 }
+.ac .ac-shelf .ac-medal:enabled:is(:hover,:focus-visible) img { filter: none; opacity: 1 }
+.ac .ac-shelf .ac-medal > span { max-width: 100% }
+.ac .ac-grid .ac-box:focus-within, .ac .ac-grid button.ac-box:hover { border-color: var(--accent) }
+.ac .ac-grid .ac-next { min-height: 36px }
+.ac .ac-grid .ac-next span { min-width: 0; overflow-wrap: anywhere }
+@container (max-width: 440px) {
+  .ac .sf-progress strong { width: 100% }
+  .ac .ac-hero .ac-medal { flex: 1 1 95px; padding: 4px }
+  .ac .ac-shelf .ac-medal { font-size: 10px }
+}

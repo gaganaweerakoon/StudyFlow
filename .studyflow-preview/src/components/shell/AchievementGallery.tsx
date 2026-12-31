@@ -1,3 +1,4 @@
+import { Badge } from '../ui/badge';
 import { ProgressPanel } from '../../../../src/companion/ProgressPanel';
 import { progressRecords, streakCount } from '../../../../src/companion/progress';
 import { localDay } from '../../domain/dateTime';
@@ -6,7 +7,7 @@ import { Finder, ChoiceSelect } from '../work/Controls';
 import { Filter, Timer, SearchX } from 'lucide-react';
 import { CustomizePip } from '../../assistant/portrait/ProfileEditor';
 import { readProfile } from '../../assistant/portrait/profile';
-import { Award as MedalIcon, Trophy, Sparkles } from 'lucide-react';
+import { Award as MedalIcon, Trophy, Sparkles, Gift } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Pin, Volume2, VolumeX, X } from 'lucide-react';
 import { hasOverlaySession } from '../../utils/focusOverlay';
@@ -19,6 +20,7 @@ import { Artwork } from '../../achievements/Artwork';
 import type { Cabinet } from '../../achievements/useCabinet';
 import { bronzeDestination } from './notificationDestination';
 import './achievementGallery.css';
+import '../../../../src/companion/ProgressPanel.css';
 
 export function useAchievementGallery() {
   const { cabinet, demo, desktopSession, setRoute } = useApp();
@@ -199,9 +201,11 @@ export function AchievementGallery() {
       <header className="work-header">
         <div>
           <h1>Achievements</h1>
-          <p>
-            <b>{medals}/29</b> medals · <b>{c.recent.length - medals}/2</b> trophies · <b>{c.gifts.size}/10</b> rewards
-          </p>
+          <div className="ac-totals">
+            <span><MedalIcon size={16} aria-hidden/><b>{medals}/29</b> medals</span>
+            <span><Trophy size={16} aria-hidden/><b>{c.recent.length - medals}/2</b> trophies</span>
+            <span><Gift size={16} aria-hidden/><b>{c.gifts.size}/10</b> rewards</span>
+          </div>
         </div>
         <Button variant="outline" aria-pressed={!c.display.muted} onClick={() => c.customize({ muted: !c.display.muted })}>
           {c.display.muted ? <VolumeX size={16} /> : <Volume2 size={16} />} Sound {c.display.muted ? 'off' : 'on'}
@@ -259,6 +263,7 @@ export function AchievementGallery() {
       {tab === 'Collection' ? (
         <>
           <div className="ac-filters">
+            <span role="status" className="sr-only">{collection.length} matching collections</span>
             <Finder label="Search achievements" placeholder="Search achievements and rewards" value={query} onChange={setQuery}/>
             <ChoiceSelect label="Achievement status" icon={Filter} value={status} onChange={setStatus}>
               <option value="all">All achievements</option><option value="progress">In progress</option>
@@ -267,6 +272,11 @@ export function AchievementGallery() {
           </div>
           {!collection.length&&<div className="ac-box ac-none"><SearchX/><h3>No matching achievements</h3>
             <Button variant="outline" onClick={()=>{setQuery('');setStatus('all')}}>Reset filters</Button></div>}
+          {collection.length > 0 && (query || status !== 'all') && (
+            <Button variant="ghost" size="sm" onClick={() => {setQuery(''); setStatus('all')}}>
+              <X aria-hidden/> Clear filters ({collection.length} matching)
+            </Button>
+          )}
           <div className="ac-grid">
             {collection.map(([family, name]) => {
               const rows = awards.filter((a) => a.family === family);
@@ -278,7 +288,7 @@ export function AchievementGallery() {
                 <section className="ac-box" key={family}>
                   <div className="ac-line">
                     <h3 style={{ flex: 1 }}>{hidden ? 'Hidden discovery' : name}</h3>
-                    {current && <small><Check size={13} /> {current.tierName}</small>}
+                    {current && <Badge variant="secondary"><Check aria-hidden /> {current.tierName}</Badge>}
                   </div>
                   <div className="ac-shelf">
                     {rows.map((a) => {
