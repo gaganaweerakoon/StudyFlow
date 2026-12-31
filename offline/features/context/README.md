@@ -1,5 +1,7 @@
 # What Pip will send
 
+> **Historical installer fixture.** The current connected and desktop apps use explicit modules. Do not run the old source installer against either checkout. See [the current handoff](../../../docs/next/status/pip.md). Run `node --test tests/next/pip/*.test.mjs tests/pip/context/*.test.mjs` with the browser variables from [verification](../../../docs/next/verification.md) for the current send and review behavior.
+
 Developer C · `pip/context` · base `offline-windows` at `c596fe6078026fe76c5d661b6a586425209ee9f1`.
 
 ## Install on a disposable copy

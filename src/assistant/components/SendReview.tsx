@@ -5,7 +5,7 @@ import { Checkbox } from '../../components/ui/checkbox';
 import { groups, select, type Choice, type Snapshot } from '../outbound';
 import './sendReview.css';
 
-export type ReviewMode = 'chat' | 'classify' | 'additional' | 'progress';
+export type ReviewMode = 'chat' | 'image' | 'classify' | 'additional' | 'progress';
 
 const sources = {
   history: ['Recent chat', History, 'Follow up on earlier questions'],
@@ -39,7 +39,7 @@ export function SendReview({data, initial, mode, requiresAll, finish}: Props) {
   const warning = (requiresAll || followUp) && !effective.history
     ? 'This action needs all its sources. Restore them or cancel.'
     : mode === 'progress' && !effective.study ? 'This review needs study data.'
-    : !data.prompt.trim() && !(data.image && effective.files) ? 'Include the image or cancel to add a question.' : '';
+    : (mode === 'image' || !data.prompt.trim()) && !(data.image && effective.files) ? 'Include the image or cancel to add a question.' : '';
   return <>
     <header>
       <div className="send-eyebrow"><ShieldCheck size={16}/> Online request</div>

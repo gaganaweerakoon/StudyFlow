@@ -2,7 +2,11 @@
 
 [Start here](../pip.md) · [Assigned issue #150](https://github.com/gaganaweerakoon/StudyFlow/issues/150) · [Team board](../README.md)
 
-**Ready for implementation** · leosky-404 · `work/pip-intelligence` → `integration/next`
+**Integration handoff · draft [#160](https://github.com/gaganaweerakoon/StudyFlow/pull/160)** · leosky-404 · `work/pip-intelligence` → `integration/next`
+
+The [latest verification](#integration-checks) covers the post-2.3.0 assignment. The earlier checklist and checkpoints below preserve the prior release history.
+
+## Historical implementation brief
 
 Initial integration commit 975cd92 includes Pip ab257ee. Follow [the verification guide](../verification.md). Record the pushed SHA on the issue and update this file with new evidence on each handoff.
 
@@ -55,3 +59,23 @@ Both editions export TurnActivity and SentAttachments from assistant/components/
 The controller resolves files by active message ID and position. In-session images use the processed copy. Text and Office files use inert extracted text. Native PDFs use the local PDF renderer. Downloads have fixed safe extensions. Privacy changes revoke the live preview. After restart only badges remain unless reattachment can be verified by fingerprint. We do not add file bytes to history, usage or backups.
 
 Both mounted consumer checks passed using synthetic IPC and HTTP with blocked external networking. Covered image enlargement, downloaded file naming, inert text, revocation, same-name substitution, and desktop restart into a fresh chat followed by reopening the saved chat. The first restart test searched the new chat and was corrected to reopen the saved ID. Offline build and production Study Tools passed after building dist before running the harness. No native Windows qualification.
+
+### Combined conversation handoff · #160 and #159
+
+On work/pip-intelligence after 970f1e0, based on integration/next 05c66ca, the controller rejects stale sends and repeated retries. Cancelling restores the submitted composer only if it still belongs to this turn. Retry and inline edits retain the approved source exclusions. The connected endpoint needs a nonempty question for image-only requests, so the dialog shows the short default question. Desktop sends the image with an empty question. Both require explicit confirmation, exclude history and disable tools for this path.
+
+To reproduce, opt in through Settings, attach an image, a text file and a PDF, then send a question. Expand Activity and open each file. Verify zoom, inert text and PDF navigation. Turn off file access while a preview is open. In another turn exclude attachments, simulate a 413 and press Retry twice. Only one new attempt should reach the transport, with no files or chat history.
+
+- The disposable checkout with #159 e118236 exercised both actual chat mounts. All 14 browser cases passed, covering details, lifecycle, privacy, sending and the window contract. Both TypeScript checks and all 7 context boundary checks passed together. The old check for a provider badge now verifies internal routing and provider-neutral review and details.
+- Run `node --test --test-concurrency=1 tests/next/pip/details.test.mjs` alongside the [verification guide](../verification.md). The test uses a small consumer on the isolated branch and switches to the actual thread with #159. The shared two-page PDF fixture is synthetic.
+- The connected and offline builds, production Study Tools, 222 assistant and context checks, 6 ownership cases and offline source checks passed on Linux. Study Tools now uses “Preview online request” and “Send online”. The detached host and its matching selector belong to #152. No new persistence format, real provider traffic or Windows desktop qualification. Revert the #150 changes together with any dependent mounts if rollback is needed.
+
+### Integration checks
+
+The Node 24.22.3 suite passed 295/295 without skips. The locked Rust storage and assistant checks passed with one ignored subprocess helper. Both builds also passed with #159 e118236 and emitted the TurnDetails assets. Vite reports chunk size and dynamic import warnings. The current handoff SHA is recorded on #150 after push.
+
+Two repeat checks improved the browser coverage. First, trying to add a file before React committed the new privacy setting correctly left the file out. The test now waits for the permission and exact attachment count. The isolated and integrated chat tests passed again. Second, clicking Stop on the older composer reproduced a second submission when the browser reused the button for Send. The controller now prevents the click default before aborting. The strengthened lifecycle test passed on this branch and with #159 at 60ea3e2, which has its own matching button guard. Both preserved the draft with four requests, no reopened review and no late output. Both production builds passed after this fix.
+
+For integration, include #159 with #160 and verify the #152 detached host on Windows. This handoff covers the connected and desktop assistant modules. Native activation, capture and physical-device checks remain with the window and release owners.
+
+After #151 updated the status strings in ef77598, both real thread tests and the physical Stop test passed again, 3/3.
