@@ -13,6 +13,7 @@ assert os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
 assert os.environ.get("GITHUB_REPOSITORY") == "gaganaweerakoon/StudyFlow"
 sys.stdout.reconfigure(errors="backslashreplace")
 from pywinauto import Desktop
+from installer_window import app_window
 from upgrade_fixture import seed, verify, workspace
 
 root = "https://github.com/gaganaweerakoon/StudyFlow/releases/"
@@ -69,7 +70,8 @@ def wait_for(fn, seconds=45):
         time.sleep(1)
     raise TimeoutError("Expected Windows updater state did not appear")
 
-window = wait_for(lambda: next(w for w in desktop.windows() if w.process_id()==app.pid and w.window_text()))
+window = wait_for(lambda: app_window(desktop, app.pid))
+print("Opened baseline", baseline, ascii(window.window_text()), window.rectangle(), flush=True)
 window.set_focus()
 def find(text):
     # The category button includes its description and an optional New badge.
@@ -135,8 +137,7 @@ try:
     # A manually launched candidate has an exact process identity. Its title
     # can change during startup and may contain non-ASCII characters.
     if candidate:
-        window = wait_for(lambda: next(w for w in desktop.windows()
-            if w.process_id() == app.pid and w.window_text()), 90)
+        window = wait_for(lambda: app_window(desktop, app.pid), 90)
         print('Opened installed candidate', ascii(window.window_text()), flush=True)
     else:
         window = wait_for(lambda: next(w for w in desktop.windows()
@@ -158,5 +159,9 @@ try:
         assert not find('Download Update')
     print('Verified', baseline, 'to', version, 'via', 'candidate installer' if candidate else 'public in-app upgrade', flush=True)
 except Exception:
-    print('Windows upgrade failed for', baseline, flush=True)
+    print('Windows upgrade failed for', baseline, 'exit status', app.poll(), flush=True)
+    try:
+        print('Synthetic window controls', [x.window_text()[:80] for x in window.descendants() if x.window_text()][:16])
+    except Exception:
+        print('The selected window is no longer accessible.')
     raise
