@@ -95,7 +95,14 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
       contentType:'text/javascript',
     }));
     const scope=inThread?page.locator('.pip-messages-inner'):page.getByRole('complementary',{name:'Test consumer'});
-    const read=()=>offline?page.evaluate(()=>window.requests):requests;
+    const read=async()=>{
+      const rows=offline?await page.evaluate(()=>window.requests):requests;
+      for(const r of rows.filter(r=>r.studyGeneration==='turn_intent')){
+        assert.equal(r.documents,undefined);
+        assert.equal(r.image,undefined);
+      }
+      return rows.filter(r=>r.studyGeneration!=='turn_intent');
+    };
     const add=async()=>{
       await page.waitForFunction(()=>assistant.pipPrivacy.files && !assistant.busy);
       await page.evaluate(rows=>rows.forEach(item=>assistant.addAttachment(item)),files);
@@ -157,8 +164,8 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
       assert.doesNotMatch(JSON.stringify(failed),/PRIVATE_DIAGNOSTIC|LOCAL_BODY/);
       await page.evaluate(id=>{assistant.retryFailedAttempt(id);assistant.retryFailedAttempt(id);},failed.id);
       await page.waitForFunction(()=>!assistant.busy);
-      assert.equal(requests.length,3);
-      for(const request of requests.slice(1)){
+      assert.equal((await read()).length,3);
+      for(const request of (await read()).slice(1)){
         assert.equal(request.documents,undefined);
         assert.equal(request.image,undefined);
         assert.deepEqual(request.history,[]);
@@ -171,7 +178,7 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
       await page.waitForFunction(()=>assistant.attachments.length===1);
       await page.evaluate(()=>{void assistant.send();});
       await page.waitForFunction(()=>!assistant.busy);
-      assert.equal(requests.length,4);
+      assert.equal((await read()).length,4);
       assert.deepEqual(requests.at(-1).image,image);
       assert.deepEqual(requests.at(-1).history,[]);
       assert.equal(requests.at(-1).context,'');
