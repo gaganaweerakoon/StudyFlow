@@ -198,7 +198,7 @@ import {
   type PlannerFocusStartResult,
   type PendingSessionPrompt,
 } from '../utils/focusTimerLogic';
-import { playSessionStartChime } from '../utils/soundAlert';
+import { bindSoundPreferences, focusCue, stopMutedAudio, playSessionStartChime } from '../utils/soundAlert';
 import {
   createEmptyOutreachLedger,
   normalizeCompanionFollowUps,
@@ -1891,16 +1891,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     };
   }, [focusTimer.running, focusTimer.startedAtMs, reconcileNow]);
 
-  // An automatic break passes through completion for one render. Chime once.
-  const actionPhase = autoLogPomodoro(focusTimer, preferences) ? 'break-running'
-    : focusTimer.completionModalOpen ? 'finished' : focusTimer.phase + (focusTimer.running ? '-running' : '-paused');
-  const lastActionPhase = useRef(actionPhase);
+  useLayoutEffect(() => bindSoundPreferences(() => latestSnapshotRef.current.preferences), []);
+  useLayoutEffect(() => { stopMutedAudio(); }, [preferences]);
+
+  const previousFocus = useRef(focusTimer);
   useEffect(() => {
-    if (lastActionPhase.current !== actionPhase) {
-      if (preferences.soundAlerts !== false && !quietNow(preferences)) playSessionStartChime();
-      lastActionPhase.current = actionPhase;
-    }
-  }, [actionPhase, preferences.soundAlerts]);
+    const cue = focusCue(previousFocus.current, focusTimer, Date.now());
+    previousFocus.current = focusTimer;
+    if (cue) playSessionStartChime(cue);
+  }, [focusTimer]);
 
   const overtimeReached = focusTimer.mode !== 'Stopwatch' && focusTimer.mode !== 'Pomodoro' && focusTimer.phase === 'focus' &&
     focusTimer.secondsLeft === 0 && focusTimer.elapsedSeconds >= focusTimer.totalSeconds;

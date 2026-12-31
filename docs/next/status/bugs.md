@@ -14,6 +14,12 @@ Synthetic Chromium with the offline provider and disposable IPC passed two scena
 
 Records beyond the portable one-day interval limit use measuredFocusSpans and focusZone for local daily credits under one ID. No change to imported interval validation. Coordinator to verify achievement eligibility for these long records and paired compatibility. Native sleep and process termination remain device checks.
 
+## Offline sound
+
+Both providers use the shared audio player. Local MP3 effects are a quiet 0.75 s interaction, descending 4.20 s study cue and rising 3.95 s break cue. Only entry into completed work and a natural break deadline play long alerts. The provider binds live preferences for all existing callers. End, failure, timeout, mute and unmount release the source.
+
+Three Node cases in `tests/next/bugs/sound.test.ts` passed. Chromium decoded the local files in an OfflineAudioContext and the mounted provider issued zero plays for two muted/quiet rounds, then exactly one start, study and break cue for an enabled round. Both TypeScript checks, offline preparation, Pip source checks and offline Vite build passed. All three hashed MP3s are present in dist. Hardware output and installed OS notification coexistence require Windows.
+
 ---
 
 # Reliability handoff · #153
