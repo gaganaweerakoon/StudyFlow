@@ -139,8 +139,10 @@ node --test tests/next/motion/workspace.test.mjs
 The mounted test uses the normal controller and compiled CSS. It checks the
 welcome and rich reply in all nine themes at 360×700 and 600×820 detached
 and 1366×820 full width. That gives 54 layout checks and, with PIP_AXE,
-54 WCAG 2.0 and 2.1 A/AA scans of the visible chat. Screenshots cover light,
-dark and forest plus history and recovery. It also exercises keyboard focus,
+54 WCAG 2.0 and 2.1 A/AA scans of the visible chat. Another four axe
+checks cover a multiline draft, an attached draft and a document on its own
+at the minimum 340×390 detached size, plus a retried message at 360×700.
+Screenshots cover light, dark and forest plus history and recovery. It also exercises keyboard focus,
 multiline input, command selection, edit, rename, preview, code and math copy,
 line numbers, wrapping, reduced motion, a rejected send and one explicit
 retry. The combined run additionally opens a sent file and revokes access.
@@ -158,8 +160,35 @@ Two more combined mounts exercised desktop and connected file handling,
 inert text and unavailable files after restart. Production builds were
 visually checked at 1440×900 with synthetic IPC and the connected demo.
 
-The integration base still checks deleted provider badge strings in
-offline/features/context/apply.test.mjs. The owner on #150 reports a
-replacement in progress. Keep this check in the combined verification.
+At the 340×390 minimum in pip_window.rs, the composer originally put Send
+below the fold for a long draft with a file. The detached layout now measures
+the area below the toolbar, compacts the welcome and scrolls quick file actions
+horizontally. Hit testing verifies that the center of Send remains reachable.
+The composer shows file details before dispatch. After sending, the filename
+is the visible label for opening a preview. Text file buttons use a document
+icon and show the full text in the preview dialog.
+
+The base at 05c66ca still checks the deleted provider badge in
+offline/features/context/apply.test.mjs. With #150 at f3f9646 the replacement
+check and the other six context cases passed using
+`node --import tsx --test offline/features/context/*.test.mjs`. That branch
+also runs its own mounted file checks against the shared chat when present.
+
+### Host window and keyboard focus
+
+With the #152 host at 2b10b14 and #150 at f3f9646, the desktop window
+mounts the chat in a second document through a portal. Chat options,
+thread actions and privacy preferences now use that document as their
+portal target. Approval and workspace review stay with the main window.
+Escape from editing returns focus in the document where the edit started.
+The command list can extend above a scrollable composer. Close it after
+the outside click so that moving the composer cannot cancel that click.
+
+The workspace suite includes a second-document test independent of the
+native window host. It checks that commands are reachable, the main window
+has no duplicate options menu, keyboard focus enters and returns, and
+privacy, editing and rename work inside the popup. Run the desktop owner's
+`node --test tests/next/window/*.test.mjs` on the combined Offline build too.
+
 Native Windows, installed apps, live providers and Rust checks were outside
 this Linux browser run. See #151 and the draft for the latest SHA and results.

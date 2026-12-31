@@ -111,9 +111,8 @@ export function AttachmentPreview({
         {src ? (
           <img alt="" src={src} className="pip-attachment-thumb" />
         ) : (
-          <span className="flow-paper">
-            <FileText size={18} />
-            {text?.slice(0, 72)}
+          <span className="flow-paper" aria-hidden="true">
+            <FileText size={26} strokeWidth={1.5} />
           </span>
         )}
         <Maximize2 size={14} aria-hidden />

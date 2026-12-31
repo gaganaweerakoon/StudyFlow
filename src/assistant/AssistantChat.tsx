@@ -4,7 +4,7 @@ import { History } from '../components/ui/pip/History';
 import { Suggestions, Welcome } from '../components/ui/pip/Welcome';
 import { AttachmentPreview, ChatOptions } from '../components/ui/pip/Options';
 import { SquareSlash, MessageCircleDashed, SquarePen, History as HistoryIcon } from 'lucide-react';
-import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/pip/popover';
+import { Popover, PopoverTrigger, PopoverContent, PopoverHost } from '../components/ui/pip/popover';
 import { ChartNoAxesCombined, ListChecks, CircleHelp, Settings2 as SetupIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { readProfile } from './portrait/profile';
@@ -155,6 +155,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
     activityFor?: (id: string) => readonly ActivityStep[];
   };
 
+  const [surface, setSurface] = useState<HTMLElement | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [processingLabel, setProcessingLabel] = useState('');
@@ -165,7 +166,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
   function cancelEdit() {
     const id=editingMessageId;
     setEditingMessageId(null);
-    requestAnimationFrame(()=>document.getElementById(pickerListId+'-edit-'+id)?.focus());
+    requestAnimationFrame(()=>chatContent.current?.ownerDocument.getElementById(pickerListId+'-edit-'+id)?.focus());
   }
   const [times, setTimes] = useState<Map<string,number>>(()=>new Map());
   const previous = useRef(assistant.active);
@@ -573,12 +574,19 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
   const showPopover = Boolean(popover && dismissedPopoverKey !== popoverKey);
   useEffect(()=>{
     if (!showPopover) return;
-    function close(e:PointerEvent){
-      if(e.target instanceof Node && !popoverRef.current?.contains(e.target) && !input.current?.contains(e.target)
-        && !(e.target instanceof Element && e.target.closest('.pip-trigger-btn'))){setDismissedPopoverKey(popoverKey);setBrowse(false)}
-    }
-    document.addEventListener('pointerdown',close);
-    return ()=>document.removeEventListener('pointerdown',close);
+    const owner = input.current?.ownerDocument;
+    const view = owner?.defaultView;
+    if (!owner || !view) return;
+    const close = (event: MouseEvent) => {
+      const path = event.composedPath();
+      if (path.some(node => node === popoverRef.current || node === input.current ||
+        (node instanceof view.Element && node.matches('.pip-trigger-btn')))) return;
+      setDismissedPopoverKey(popoverKey);
+      setBrowse(false);
+    };
+    // Dismissing on pointerdown can move the next button before its click fires.
+    owner.addEventListener('click', close);
+    return () => owner.removeEventListener('click', close);
   },[showPopover,popoverKey]);
   const activeMenuIndex =
     popover && popover.items.length > 0
@@ -1030,7 +1038,9 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
 
   return (
     <InteractiveValuesContext.Provider value={sharedVisualValues}>
+    <PopoverHost.Provider value={surface?.ownerDocument.body}>
     <section
+      ref={detached ? setSurface : undefined}
       className={`pip-chat flow-workspace ${floating ? 'pip-chat-floating' : 'pip-chat-page'}${
         !floating && !isCompanionTab && visualPanelOpen ? ' pip-visual-open' : ''
       }`}
@@ -1964,7 +1974,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                     : undefined}
                   placeholder={
                     hasDocuments
-                      ? 'Ask a question about your attached document(s), or press Enter to summarize…'
+                      ? 'Ask about your files or press Enter to summarize…'
                       : hasImage ? 'Ask a question or send the image on its own…'
                       : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
                   }
@@ -2367,6 +2377,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
         )}
       </div>
     </section>
+    </PopoverHost.Provider>
     </InteractiveValuesContext.Provider>
   );
 }
