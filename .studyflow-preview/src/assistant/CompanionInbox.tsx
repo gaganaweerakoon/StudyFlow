@@ -240,17 +240,7 @@ export function CompanionInbox({
                       }
                     >
                       {isStreamingEmpty ? (
-                        <span className="pip-thinking-row text-[12.5px] text-[var(--text-muted)]" role="status">
-                          <span
-                            className={`pip-thinking-dots${app.preferences.reducedMotion ? ' pip-thinking-dots-static' : ''}`}
-                            aria-hidden="true"
-                          >
-                            <span />
-                            <span />
-                            <span />
-                          </span>
-                          <span>{petName} is thinking…</span>
-                        </span>
+                        <span role="status">Preparing a reply</span>
                       ) : isUser ? (
                         <div className="whitespace-pre-wrap break-words">{msg.text}</div>
                       ) : (

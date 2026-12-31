@@ -32,7 +32,7 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       await waitForPip(page);
     };
     const review=page.getByRole('dialog',{name:'What Pip will send'});
-    const approve=()=>review.getByRole('button',{name:'Send to Gemini'}).click();
+    const approve=()=>review.getByRole('button',{name:'Send online'}).click();
     const finish=async()=>{
       await page.waitForFunction(()=>!window.assistant.busy);
       await page.evaluate(()=>window.host.flush());

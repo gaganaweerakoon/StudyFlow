@@ -16,7 +16,7 @@ test('Image-only review, duplicate send, projection and attachment revocation fo
     await mountPip(page,{subjects:[],tasks:[],notes:[],goals:[],sessions:[],focusHistory:[],
       decks:[],quizzes:[],flashcards:[],preferences:{name:'Synthetic',pipPrivacy:{confirmBeforeSend:true}}});
     const review=page.getByRole('dialog',{name:'What Pip will send'});
-    const allow=review.getByRole('button',{name:'Send to Gemini'});
+    const allow=review.getByRole('button',{name:'Send online'});
     const finish=()=>page.waitForFunction(()=>!assistant.busy);
     const attach=async()=>{
       await page.evaluate(item=>assistant.addAttachment(item),shot);

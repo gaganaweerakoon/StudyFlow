@@ -7,6 +7,7 @@ import { workspaceContext, type WorkspaceContextOptions } from './workspaceConte
 
 export interface OutboundChatMessage extends ChatTurn {
   state?: string;
+  privateContext?: boolean;
   localCommand?: boolean;
   memoryProposal?: unknown;
   appliedActions?: unknown;
@@ -45,6 +46,7 @@ export function studyProjection(
 }
 
 export function savedPreferences(app: Workspace, settings: AssistantSettings, prompt: string) {
+  if (app.preferences.pipMemoryEnabled === false) return '';
   const relevant = relevantPreferences(prompt, enabledMemory(app.preferences));
   const fields = { ...Object.fromEntries(Object.entries(relevant).map(([name,value]) => [name,clean(value)])),
     language: settings.language && clean(settings.language), tone: settings.tone };
@@ -53,7 +55,7 @@ export function savedPreferences(app: Workspace, settings: AssistantSettings, pr
 }
 
 export function recent(messages: OutboundChatMessage[]) {
-  return replyHistory(messages.filter(m => !m.localCommand && !m.memoryProposal &&
+  return replyHistory(messages.filter(m => !m.privateContext && !m.localCommand && !m.memoryProposal &&
     !m.appliedActions && !m.commandReview && !m.pendingEdits && !m.edit && !m.recallLinks &&
     !m.commandInput && !m.pdfNoteProvenance && !m.attachments?.length &&
     !m.attachment && !m.pdfNoteQuestionId && !m.pdfNoteOperationId));

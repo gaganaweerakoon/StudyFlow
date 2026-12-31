@@ -1,3 +1,4 @@
+import { requestFailure } from './requestFailure';
 import { meterAttempt, type RecordAttempt } from './geminiMeter';
 import { localDay } from '../domain/dateTime';
 import { isSitesBuild } from '../siteMode';
@@ -64,7 +65,7 @@ export async function fetchDashboardOverview(
       history: [],
       studyGeneration: 'overview',
       maxOutput: 16384,
-    }, key, signal ?? new AbortController().signal, undefined, record)) {
+    }, key, signal ?? new AbortController().signal, {beforeDispatch: () => signal?.throwIfAborted()}, record)) {
       if (event.type === 'text') text += event.text;
       if (event.type === 'usage') usage = event.usage;
       if (event.type === 'error') throw new Error(event.message);
@@ -121,10 +122,14 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
   let finished = false;
   let failure: unknown;
   events.onmessage = event => {
+    if (signal.aborted || finished) return;
     queue.push(event);
     wake?.();
   };
+  let cancelled = false;
   const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
     void invoke('cancel_assistant_chat', { id }).catch(() => {});
     wake?.();
   };
@@ -145,7 +150,10 @@ async function* sendDesktopChat(request: ChatRequest, key: string | undefined, s
     signal.removeEventListener('abort', cancel);
     if (!finished) {
       cancel();
-      await completion;
+      // A native call can outlive Stop. Its rejection is already handled
+      // above and the channel is detached before accepting another turn.
+      events.onmessage = () => {};
+      if (!signal.aborted) await completion;
     }
   }
 }
@@ -204,8 +212,9 @@ async function* sendOnce(request: ChatRequest, key: string | undefined, signal: 
     body: JSON.stringify(request),
   });
   if (!response.ok || !response.body || !response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(error.message ?? 'The assistant server is unavailable.');
+    yield {type:'error', status:response.status, message:requestFailure(response.status),
+      retryAfter:response.headers.get('Retry-After') ?? undefined};
+    return;
   }
 
   yield* readNdjsonStream<ChatEvent>(response);
@@ -292,9 +301,10 @@ function pause(seconds: number, signal: AbortSignal) {
 
 export async function* sendChat(
   request: ChatRequest, key: string | undefined, signal: AbortSignal,
-  options?: { beforeDispatch: () => void; retry?: false },
+  options: { beforeDispatch: () => void; checkResult?: () => void; retry?: false; onRetry?: () => void },
   record?: RecordAttempt,
 ): AsyncGenerator<ChatEvent> {
+  if (!options?.beforeDispatch) throw new Error('Missing dispatch policy.');
   if (request.generateImage) {
     yield { type: 'error', message: 'Use an SVG diagram or an interactive plot in Pip.' };
     return;
@@ -307,7 +317,19 @@ export async function* sendChat(
     : sendOnce(request, key, signal, options?.beforeDispatch);
   let retry: number | undefined;
   let received = false;
-  for await (const event of attempt()) {
+  async function* checkedAttempt() {
+    signal.throwIfAborted();
+    for await (const event of attempt()) {
+      signal.throwIfAborted();
+      options.checkResult?.();
+      if ((event as {thought?: boolean}).thought === true) continue;
+      yield event.type === 'error' ? {...event, message:requestFailure(event.status)} : event;
+      if (event.type === 'done' || event.type === 'error') return;
+    }
+    signal.throwIfAborted();
+    options.checkResult?.();
+  }
+  for await (const event of checkedAttempt()) {
     if (options?.retry !== false && event.type === 'error' && event.status === 503 && !received && !request.generateImage) {
       const seconds = retrySeconds(503, event.retryAfter);
       if (seconds <= 10) {
@@ -321,7 +343,8 @@ export async function* sendChat(
   if (retry !== undefined) {
     yield { type: 'retry', seconds: retry };
     await pause(retry, signal);
-    yield* attempt();
+    options.onRetry?.();
+    yield* checkedAttempt();
   }
 }
 
