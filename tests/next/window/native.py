@@ -191,9 +191,19 @@ def exercise(executable, conflict):
         element(app, pip, "Capture (Alt + P)")
         if not focused(pip):
             raise RuntimeError("Pip lost focus")
+        for _ in range(3):
+            bounds = win32gui.GetWindowRect(pip)
+            send_keys("%p", vk_packet=False)
+            cancel(app, pip)
+            if win32gui.GetWindowRect(pip) != bounds:
+                raise RuntimeError("Capture moved Pip")
+        desktop.window(handle=main).set_focus()
+        wait(app, "focus before global capture", lambda: focused(main))
         send_keys("%p", vk_packet=False)
-        cancel(app, pip)
-        print("PASS Alt+P and Escape")
+        wait(app, "global selector", lambda: any(focused(h) for h in overlays(app)))
+        send_keys("{ESC}")
+        wait(app, "restore main after Escape", lambda: not overlays(app) and focused(main))
+        print("PASS repeated Alt+P, Escape, position and foreground restoration")
     finally:
         try:
             if main and app.poll() is None and main in owned(app, lambda h: h == main):
