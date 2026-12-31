@@ -305,6 +305,7 @@ export const FocusTimerView: React.FC = () => {
   // Keyboard shortcuts: Escape closes popup or full-screen; Space toggles play/pause when not in inputs
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('.focus-recovery')) return;
       if (e.key === 'Escape') {
         if (breakPopupOpen) {
           setBreakPopupOpen(false);

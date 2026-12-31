@@ -4,7 +4,15 @@ Draft work on `work/bug-fixes` against `integration/next` at 05c66ca. Exact push
 
 - Reproduced a missing preference rendering 25 instead of 50. Both desktop providers now default to 50/10 and preserve valid saved choices. The timer and settings commit whole minutes on blur or Enter. Invalid drafts revert. Independent breaks leave Pomodoro preferences intact.
 - Inactive configuration panels reserve room without accepting focus. Chromium checked identical dial bounds for Scheduled, Pomodoro and Custom at 1280×900, 960×700, 390×780 and 320×600. The two mounted cases in `.studyflow-preview/pomodoro.browser.mjs` cover settings, reload, old 25/5 values, incomplete edits, automatic and manual rounds, late wake and discard.
-- Node 24 passed 33 timer, completion and refactor regression checks and six ownership tests. Recovery and audio follow in separate commits. Revert the relevant commit to roll back without deleting profiles.
+- Node 24 passed 33 timer, completion and refactor regression checks and six ownership tests. Pomodoro checkpoint e72aaa7. Revert the relevant commit to roll back without deleting profiles.
+
+## Unattended timer recovery
+
+Both desktop providers review a local running session after four measured hours, an hour of overtime, or a continuous 90-minute segment crossing local midnight. Acknowledgement follows the run ID. Short crash interruptions still freeze, paused time stays excluded and Pomodoro keeps its work deadline. The date and time picker uses device local time. Statistics use the configured calendar zone. The existing completion transaction consumes the run ID, history, XP and timer together. It creates no synthetic rating or automatic break on correction.
+
+Synthetic Chromium with the offline provider and disposable IPC passed two scenarios in `tests/next/bugs/recovery.browser.mjs`. Start at 23:30, pause 23:50–00:10, reopen at 08:00, reject missing and out-of-range times, correct to 00:30 and verify one 40-minute record and 60 XP after replay. Continue, reload, start another run, wake after 50 hours and end now. Node passed 84 tests covering recovery, timers, completion, credits, records, workspace metrics, refactor regressions, release, LAN live focus and history corrections.
+
+Records beyond the portable one-day interval limit use measuredFocusSpans and focusZone for local daily credits under one ID. No change to imported interval validation. Coordinator to verify achievement eligibility for these long records and paired compatibility. Native sleep and process termination remain device checks.
 
 ---
 

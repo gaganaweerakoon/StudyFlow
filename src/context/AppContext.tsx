@@ -116,6 +116,9 @@ import {
 import { localDay } from '../domain/dateTime';
 import { resolveWorkspaceCapabilities } from '../domain/capabilities';
 import { buildFocusInterval, buildSwitchHistoryEntry } from '../domain/focusLifecycle';
+import { FocusRecovery } from '../components/focus/FocusRecovery';
+import { reconcileDesktopFocus as reconcileFocusTimer, correctFocusEnd, needsFocusReview, recoveryKey, resumeForReview } from '../utils/focusRecovery';
+import { localClock } from '../study/intervals';
 import { defaultDurations, savedDurations, syncIdlePomodoro } from '../utils/pomodoro';
 import { hydrateFocusClock, hydrateWorkspaceSubjects } from '../domain/workspaceHydration';
 import type {
@@ -177,7 +180,6 @@ import {
   formatHoursMinutesCompact,
   pendingFocusElapsedSeconds,
   prepareFocusCompletion,
-  reconcileFocusTimer,
   recordFocusCompletionOnce,
   restoreFocusCompletion,
   settleFocusTimerDispatch,
@@ -789,7 +791,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     companionSwitchReceipts: initial?.companionSwitchReceipts?.slice(-32) ?? [],
     focusHistory: initial?.focusHistory ?? (!demo ? [] : INITIAL_FOCUS_HISTORY),
     xpPoints: initial?.xpPoints ?? (!demo ? 0 : INITIAL_XP_POINTS),
-    timer: syncIdlePomodoro(hydrateFocusClock(initial?.focusClock, {
+    timer: resumeForReview(initial?.focusClock, Date.now()) ?? syncIdlePomodoro(hydrateFocusClock(initial?.focusClock, {
       subjectId: subjects[0]?.id ?? '',
       taskTitle: !demo ? '' : (INITIAL_TASKS[0]?.title ?? ''),
       desktop,
@@ -895,7 +897,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     at: Date.now(), timer: focusTimer,
     ...(dismissedOverlayRunId ? { dismissedOverlayRunId } : {}),
   }), [
-    dismissedOverlayRunId, focusTimer.creditedFocusRuns, focusTimer.completedRunIds, focusTimer.liveVersion, focusTimer.discardedRun, focusTimer.runId, focusTimer.taskId,
+    dismissedOverlayRunId, focusTimer.reviewedFocusRun, focusTimer.creditedFocusRuns, focusTimer.completedRunIds, focusTimer.liveVersion, focusTimer.discardedRun, focusTimer.runId, focusTimer.taskId,
     workspaceCaps.periodicTimerCheckpoints && focusTimer.running ? Math.floor((focusTimer.phase === 'break' ? focusTimer.secondsLeft : focusTimer.elapsedSeconds) / 10) : 0,
     focusTimer.running, focusTimer.mode, focusTimer.phase, focusTimer.totalSeconds,
     focusTimer.subjectId, focusTimer.taskTitle, focusTimer.calendarSessionId, focusTimer.cycleCount, focusTimer.miniVisible,
@@ -1838,11 +1840,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
     window.addEventListener('pageshow', onWake);
+    document.addEventListener('resume', onWake);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);
       window.removeEventListener('pageshow', onWake);
+      document.removeEventListener('resume', onWake);
     };
   }, [focusTimer.running, focusTimer.startedAtMs, reconcileNow]);
 
@@ -2571,20 +2575,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, [snapshot, exactWriter, queueExclusiveWorkspaceWrite, saveLatestOrdinaryWorkspace, pushToast]);
 
   const submitFocusCompletion = useCallback(
-    (rating: number, handoff=false) => {
+    (rating: number, handoff=false, recoveryEnd?: number) => {
       if (phoneSwitchWrite.current) return;
       if (studyResetWriting.current || localReplacementWriting.current) {
         showStudyResetFocusBlock.current();
         return;
       }
       if (!mountedWorkspaceRef.current || workspaceReplacementRef.current || latestPlannerFocusTimer.current !== focusTimer ||
-          !Number.isInteger(rating) || rating < (pairedFocus() || autoLogPomodoro(focusTimer, preferences) ? 0 : 1) || rating > 5) return;
-      const elapsed = pendingFocusElapsedSeconds(focusTimer);
+          !Number.isInteger(rating) || rating < (recoveryEnd != null || pairedFocus() || autoLogPomodoro(focusTimer, preferences) ? 0 : 1) || rating > 5) return;
+      const now = Date.now();
+      // Revalidate against the live run at click time. Never persist a transient
+      // shortened timer or publish a review before its history and XP are ready.
+      const measured = recoveryEnd == null ? focusTimer
+        : correctFocusEnd(reconcileFocusTimer(focusTimer, now), recoveryEnd, now);
+      if (!measured) return;
+      const elapsed = recoveryEnd == null ? pendingFocusElapsedSeconds(measured) : measured.elapsedSeconds;
       const through = timerOrder.through;
       if (elapsed === undefined || through !== issuedFocusTimerDispatch.current) return;
       const fullRound = finishedPomodoro(focusTimer);
       const rounds = (focusTimer.pomodoroCount ?? 0) + (fullRound ? 1 : 0);
-      const breaksEnabled = (fullRound || !pairedFocus()) && preferences.breaksEnabled !== false;
+      const breaksEnabled = recoveryEnd == null && (fullRound || !pairedFocus()) && preferences.breaksEnabled !== false;
       const shortBreak = clampBreakMinutes(preferences.pomodoroBreakMin ?? 10);
       const breakDurationMin = fullRound ? pomodoroBreakMinutes(shortBreak, rounds) : shortBreak;
       const breakSec = breakDurationMin * 60;
@@ -2604,11 +2614,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         secondsLeft: breaksEnabled ? breakSec : focusTimer.mode === 'Stopwatch' ? 0 : focusSec,
         elapsedSeconds: 0,
       };
-      const now = Date.now();
-      const endedAt = fullRound ? focusTimer.activeSpans?.at(-1)?.end ?? now : now;
+      const endedAt = recoveryEnd ?? (fullRound ? focusTimer.activeSpans?.at(-1)?.end ?? now : now);
       const startBreak = breaksEnabled && !handoff && focusTimer.mode === 'Pomodoro' &&
         (rating > 0 || preferences.autoStartBreaks === true);
       const zone = preferences.calendarZone || getDeviceTimeZone();
+      // The portable interval format is limited to 24 hours. Keep one local
+      // record with the measured segments when a run crosses that boundary.
+      const multiDay = measured.activeSpans?.length && measured.activeSpans.at(-1)!.end - measured.activeSpans[0].start > 86400000;
       const entry: FocusHistoryItem = {
         id: focusTimer.mobileRunId || focusTimer.runId || `fh-${endedAt}`,
         ...(handoff && focusTimer.totalSeconds>elapsed ? {handoff:{to:'android' as const,remainingMs:(focusTimer.totalSeconds-elapsed)*1000}}:{}),
@@ -2620,9 +2632,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         calendarSessionId: focusTimer.calendarSessionId ?? null,
         mode: focusTimer.mode,
         taskId: tasks.find(task => task.id === focusTimer.taskId && task.subjectId === focusTimer.subjectId)?.id,
-        interval: buildFocusInterval(focusTimer, elapsed, { zone, now: endedAt }),
+        ...(multiDay ? { measuredFocusSpans: measured.activeSpans, focusZone: zone }
+          : { interval: buildFocusInterval(measured, elapsed, { zone, now: endedAt }) }),
         durationMinutes: elapsed / 60,
-        completedAt: localDay(new Date(endedAt)),
+        completedAt: localClock(zone)(endedAt).slice(0,10),
         qualityRating: rating,
       };
 
@@ -4663,6 +4676,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         </div>
       )}
       {children}
+      {needsFocusReview(focusTimer, Date.now()) && <FocusRecovery
+        key={recoveryKey(focusTimer)}
+        timer={focusTimer}
+        subject={subjects.find(subject => subject.id === focusTimer.subjectId)?.name}
+        task={tasks.find(task => task.id === focusTimer.taskId)?.title || focusTimer.taskTitle}
+        onContinue={() => {
+          flushSync(() => setFocusTimer(current => recoveryKey(current) === recoveryKey(focusTimer)
+            ? { ...current, reviewedFocusRun: recoveryKey(current) } : current));
+          void saveLatestOrdinaryWorkspace().catch(() => pushToast('Could not save. Retry before closing.'));
+        }}
+        onEnd={end => submitFocusCompletion(0, false, end)}
+      />}
     </AppContext.Provider>
   );
 };
