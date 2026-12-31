@@ -615,9 +615,9 @@ test(
           window.mount();
         });
         await page.getByLabel('Topic', { exact: true }).fill('Ions');
-        await page.getByLabel(/Keep completed Gemini steps/).check();
-        await button('Preview Gemini request').click();
-        await button('Send to Gemini').click();
+        await page.getByLabel(/Keep completed online steps/).check();
+        await button('Preview online request').click();
+        await button('Send online').click();
         const checkpoint = () => page.evaluate(() =>
           sessionStorage.getItem('studyflow.pip.learning.v1.desktop.synthetic.session'),
         );
@@ -630,7 +630,7 @@ test(
         assert.equal(await checkpoint(), null);
         // A subsequent, independently approved request can still complete and
         // reopen a checkpoint under the same source and conversation binding.
-        await button('Send to Gemini').click();
+        await button('Send online').click();
         await page.evaluate(() => window.late());
         await button('Save study pack').waitFor();
         assert.match(await checkpoint(), /LATE RESULT/);

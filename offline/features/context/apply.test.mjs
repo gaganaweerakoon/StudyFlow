@@ -17,10 +17,19 @@ test('explicit Offline entry points and capability-gated context review pass bou
   assert.match(controller, /editionCaps\.pipContextReview/);
   assert.match(controller, /await review\(/);
   assert.match(controller, /outbound\(/);
-  const bubble = readFileSync('.studyflow-preview/src/assistant/ChatBubble.tsx', 'utf8');
-  assert.ok(chat.includes('route={message.pipRoute}'));
-  assert.ok(bubble.includes("route?:'local'|'gemini'"));
-  assert.ok(bubble.includes("route==='local'?'Local only':'Gemini online'"));
+  // Route information remains available internally. The review and
+  // execution views must not label the conversation with the provider.
+  assert.match(controller, /pipRoute: 'local'/);
+  assert.match(controller, /pipRoute: 'gemini'/);
+  for (const prefix of ['', '.studyflow-preview/']) {
+    const root = prefix + 'src/assistant/';
+    const review = readFileSync(root+'components/SendReview.tsx','utf8');
+    const details = readFileSync(root+'components/TurnDetails.tsx','utf8');
+    assert.doesNotMatch(review + details, /Gemini|Thinking…/i);
+    assert.match(review, /Send online/);
+    assert.match(details, /<details/);
+    assert.match(details, /sentAttachment\(/);
+  }
   const primitives = readFileSync('.studyflow-preview/src/assistant/components/PipChatPrimitives.tsx', 'utf8');
   assert.match(chat, /export \{[^}]*\bpipState\b[^}]*\}/);
   assert.match(primitives, /export function pipState\(/);

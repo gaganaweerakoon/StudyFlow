@@ -71,9 +71,10 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
     await send(page,'Stop before output');
     await allow();
     await page.waitForFunction(()=>!!window.late);
-    await page.evaluate(()=>assistant.stop());
+    await page.getByRole('button',{name:'Stop reply',exact:true}).click();
     await finish();
-    assert.deepEqual(await page.evaluate(()=>[assistant.active.messages.length,assistant.draft]),[2,'Stop before output']);
+    assert.equal(await page.getByRole('dialog',{name:'What Pip will send'}).count(),0);
+    assert.deepEqual(await page.evaluate(()=>[assistant.active.messages.length,assistant.draft,requests.length]),[2,'Stop before output',4]);
     await page.evaluate(()=>{
       window.late();
       window.provider=({events})=>{
