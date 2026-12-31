@@ -47,3 +47,11 @@ Focused Linux Chromium tests in tests/pip/context passed 11 cases across privacy
 After dff9780, the controller publishes a bounded list of safe labels and statuses through activityFor(message.id) and failedAttempt.activity. Only real controller operations advance it. Preparing a proposal differs from executing an approved tool. No event body, reasoning, text, file bytes or activity log is persisted by this feature. #159 owns the new shared list renderer. Use the fields id, label and state (running, done, failed or stopped).
 
 Synthetic desktop IPC reproduced failure, retry cancellation, duplicate Retry, 503 backoff, late completion after Stop and a partial stream. The HTTP client double split a UTF-8 response into bytes, checked retry authorization and cancelled during backoff. Focused checks passed, including both mounted workspace recovery cases. Next, mount the attachment controls and rehearse the UI integration.
+
+### Connected and desktop contract · integration/next 05c66ca
+
+Both editions export TurnActivity and SentAttachments from assistant/components/TurnDetails. #151 mounts them in the thread and retry tray. Pass assistant.activityFor(message.id) or item.activity as steps. The optional render prop takes the same ordered steps for ExecutionActivity. Pass the user message as message to SentAttachments. #152 should use the same controller and must not add file bodies to a detached history projection.
+
+The controller resolves files by active message ID and position. In-session images use the processed copy. Text and Office files use inert extracted text. Native PDFs use the local PDF renderer. Downloads have fixed safe extensions. Privacy changes revoke the live preview. After restart only badges remain unless reattachment can be verified by fingerprint. We do not add file bytes to history, usage or backups.
+
+Both mounted consumer checks passed using synthetic IPC and HTTP with blocked external networking. Covered image enlargement, downloaded file naming, inert text, revocation, same-name substitution, and desktop restart into a fresh chat followed by reopening the saved chat. The first restart test searched the new chat and was corrected to reopen the saved ID. Offline build and production Study Tools passed after building dist before running the harness. No native Windows qualification.

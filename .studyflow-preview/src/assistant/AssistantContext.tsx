@@ -6941,6 +6941,20 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       ? 'Recent Pip conversations are not saved on this device. Your changes are still open in this window.'
       : notice,
     setNotice,
+    sentAttachment(messageId: string, index: number) {
+      if (!currentTurn() || !pipPrivacy.files || policyStamp.current !== policyVersion) return;
+      const turn = active.messages.find(m => m.id === messageId && m.role === 'user');
+      if (!turn || turn.turnContext?.disclosure?.files === false) return;
+      // A reattached file needs a full matching fingerprint. An old badge
+      // alone must never let a different file with the same name be opened.
+      const original = turnFiles.current.get(turn.id);
+      const files = original ?? (turn.attachments?.every(b => b.fingerprint) ? attachments : []);
+      const file = files[index];
+      const badge = turn.attachments?.[index];
+      if (!file || !badge || badge.name !== file.name || badge.kind !== file.kind) return;
+      if (!original && !badgesMatchLiveAttachments(turn.attachments, files)) return;
+      return file;
+    },
     activityFor,
     failedAttempts,
     dismissFailedAttempt,

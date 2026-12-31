@@ -1,0 +1,42 @@
+.pip-turn-activity {
+  margin-block: 6px;
+  color: var(--text-secondary, inherit);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.pip-turn-activity summary { cursor: pointer; width: fit-content; }
+.pip-turn-activity ol { padding: 4px 0 4px 14px; border-left: 2px solid var(--border-subtle, #8885); }
+.pip-turn-activity li { display: flex; align-items: center; gap: 6px; }
+.pip-turn-activity li[data-state=failed] { color: var(--danger, inherit); }
+button.pip-message-file-card { cursor: pointer; text-align: start; overflow-wrap: anywhere; max-width: 100%; }
+button.pip-message-file-card span { min-width: 0; }
+button.pip-message-file-card :is(b,small) { display: block; }
+dialog.pip-sent-file {
+  width: min(94vw, 54rem);
+  max-height: 90dvh;
+  margin: auto;
+  color: var(--text-primary, CanvasText);
+  background: var(--bg-surface, Canvas);
+  border: 1px solid var(--border-subtle, #8885);
+  border-radius: 16px;
+  padding: 0;
+}
+.pip-sent-file[open] { display: flex; flex-direction: column; }
+.pip-sent-file::backdrop { background: rgb(10 17 33 / 58%); }
+.pip-sent-file :is(header,footer,.pip-page-actions) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
+}
+.pip-sent-file footer { flex-wrap: wrap; font-size: 13px; }
+.pip-sent-file p, .pip-file-body pre { padding: 16px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.pip-file-body { min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--bg-surface-subtle, #8881); }
+.pip-file-body > button { display: block; width: 100%; cursor: zoom-in; padding: 0; }
+.pip-file-body > button[aria-pressed=true] { cursor: zoom-out; width: max-content; min-width: 100%; }
+.pip-file-body img, .pip-file-body canvas { display: block; margin: auto; max-width: 100%; }
+.pip-file-body img { max-height: 65dvh; object-fit: contain; }
+.pip-file-body [aria-pressed=true] img { max-width: none; max-height: none; min-width: 100%; }
+.pip-sent-file .pip-page-actions { position: sticky; top: 0; background: var(--bg-surface, Canvas); }
