@@ -793,6 +793,14 @@ export const NotesView: React.FC<{ readonly pdfPreviewTestPorts?: NotesPdfPrevie
       {/* PANEL 2: Note Workspace with Collapsible Office/Paint Ribbon */}
       {activeNote ? (
         <div className="note-document flex-1 flex flex-col min-w-0 min-h-0 relative">
+          {!library.visible.some(note => note.id === activeNote.id) && (
+            <div role="status" className="flex items-center justify-between gap-2 px-3 py-1 text-xs bg-[var(--accent-soft)]">
+              This open note is outside your filters.
+              <Button size="sm" variant="ghost" onClick={() => {
+                library.reset(); setActiveFolderId('fld-all'); setNotesSyllabusScope({subjectId:''});
+              }}>Show all notes</Button>
+            </div>
+          )}
           {/* Compact Document Header Bar */}
           <div
             className="note-document-header px-3 py-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0"

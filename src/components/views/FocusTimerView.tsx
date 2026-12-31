@@ -66,6 +66,7 @@ export const FocusTimerView: React.FC = () => {
   const {
     focusTimer,
     setFocusMode,
+    customDurationMinutes,
     setFocusDuration,
     startCurrentSessionFocus,
     useCurrentSessionRemainder,
@@ -91,7 +92,13 @@ export const FocusTimerView: React.FC = () => {
 
   const [editing,setEditing] = useState<{original?:typeof rawHistory[number]}>();
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
-  const initialSplit = splitMinutesToHoursMinutes(Math.round(focusTimer.totalSeconds / 60));
+  // Scheduled blocks also use Countdown. Never adopt their remaining time.
+  const initialSplit = splitMinutesToHoursMinutes(
+    focusTimer.manualDurationOverride && focusTimer.phase === 'focus' &&
+      (focusTimer.mode === 'Custom' || focusTimer.mode === 'Countdown')
+      ? Math.round(focusTimer.totalSeconds / 60)
+      : customDurationMinutes ?? 60,
+  );
   const [customHours, setCustomHours] = useState(initialSplit.hours);
   const [customMinutes, setCustomMinutes] = useState(initialSplit.minutes);
   const [fullScreenMode, setFullScreenMode] = useState(false);

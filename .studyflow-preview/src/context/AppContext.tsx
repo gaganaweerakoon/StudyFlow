@@ -438,6 +438,7 @@ interface AppContextValue {
   commitPhoneFocusSwitch: (request: unknown, expiresAtMs?: number, authorizeDispatch?: () => Promise<boolean>) => Promise<CompanionSwitchCommitResult['status']>;
 
   setFocusMode: (mode: FocusTimerState['mode'], customMinutes?: number) => void;
+  customDurationMinutes: number | undefined;
   setFocusDuration: (hours: number, minutes: number, mode?: 'Countdown' | 'Custom') => void;
   useCurrentSessionRemainder: () => void;
   startPlannerFocus: (eventId: string) => PlannerFocusStartResult;
@@ -1830,6 +1831,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        // A second modal can steal Escape and discard the editor underneath.
+        if (document.querySelector('dialog[open]:not(.sf-palette), [role="dialog"][aria-modal="true"]:not(.sf-palette)')) return;
         setCommandPaletteOpen((open) => !open);
       }
     };
@@ -2061,8 +2064,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }));
   }, [preferences.pomodoroFocusMin]);
 
+  const [customDurationMinutes, rememberCustomDuration] = useState<number>();
   const setFocusDuration = useCallback((hours: number, minutes: number, mode: 'Countdown' | 'Custom' = 'Custom') => {
     const clamped = clampFocusHoursMinutes(hours, minutes);
+    if (mode === 'Custom') rememberCustomDuration(clamped.totalSeconds / 60);
     setFocusTimer((prev) => ({
       ...prev,
       mode,
@@ -4874,6 +4879,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         companionSwitchReceipts,
         commitPhoneFocusSwitch,
         setFocusMode,
+        customDurationMinutes,
         setFocusDuration,
         useCurrentSessionRemainder,
         startPlannerFocus,

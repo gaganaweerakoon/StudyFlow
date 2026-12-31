@@ -52,9 +52,9 @@ export function PlannerSubjects({subjects,hidden,change,studyOnly,setStudyOnly,p
     <label className="pl-only"><Checkbox checked={studyOnly} onCheckedChange={value=>setStudyOnly(value===true)}/>Study blocks only</label>
     <details className="pl-load">
       <summary>
-        <span>Weekly study load <b>{progress}%</b><ChevronDown size={14}/></span>
+        <span>All study blocks <b>{progress}%</b><ChevronDown size={14}/></span>
         <Progress value={progress} aria-label="Weekly study completion"/>
-        <small>{summary.completedHours}h completed <span>{summary.totalStudyHours}h planned</span></small>
+        <small>{summary.completedHours}h marked done <span>{summary.totalStudyHours}h planned</span></small>
       </summary>
       {summary.subjectBreakdown.map(({subject,hours})=>{
         const pct=Math.round(hours/summary.totalStudyHours*100)

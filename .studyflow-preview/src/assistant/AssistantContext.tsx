@@ -2272,18 +2272,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       }
     }
     if (!isProviderConfigured && !keyStorageError) {
-      if (overridePrompt === undefined) {
-        setDraft('');
-        setDismissedChannels([]);
-        setPinnedMentions({});
-        setSkipScopeForTurn(false);
-        setAttachments([]);
-      }
-      recordFailedAttempt(
-        isTauri()
-          ? `Add a ${PROVIDERS[provider].label} API key in AI Settings to send a message.`
-          : 'Add your Gemini API key in AI Settings, or configure the local server key.',
-      );
+      // Local requests have already been handled. Keep draft, files and scopes intact.
+      setNotice('Connect a provider in Pip Settings for online replies, or try /agenda or /tasks.');
       return;
     }
     if (generateImage && (!typed || currentAttachments.length > 0 || provider === 'claude')) return;

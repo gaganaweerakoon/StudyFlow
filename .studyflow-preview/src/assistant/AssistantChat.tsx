@@ -175,7 +175,7 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
   const { user, cloudProfile } = useAuth();
   const assistant = useAssistant();
 
-  const [historyOpen, setHistoryOpen] = useState(() => !floating && assistant.conversations.length > 1);
+  const [historyOpen, setHistoryOpen] = useState(() => !floating && window.innerWidth > 800 && assistant.conversations.length > 1);
   const [historyQuery, setHistoryQuery] = useState('');
   const [processingLabel, setProcessingLabel] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -2200,6 +2200,11 @@ export function AssistantChat({ onClose }: { onClose?: () => void }) {
               )}
 
               {/* Elevated Studio Composer Card */}
+              {localComposer && assistant.draft.trim() && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
+                <div role="status" className="text-xs flex items-center justify-between gap-2">
+                  <span>Local mode · Try /agenda or /tasks. Other questions may need an online connection.</span>
+                  <Button type="button" size="sm" variant="outline" onClick={assistant.openSettings}>Pip settings</Button>
+                </div>}
               <div className="pip-input" role="group" aria-label="Message composer">
                 {showPopover && popover && (
                   <div

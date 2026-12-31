@@ -68,7 +68,7 @@ export function formatWeekRange(startIso: string, endIso: string): string {
   if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) {
     return `${s.toLocaleDateString(undefined, { month: 'short' })} ${s.getDate()} – ${e.getDate()}, ${e.getFullYear()}`;
   }
-  return `${s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${e.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  return `${s.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: s.getFullYear() !== e.getFullYear() ? 'numeric' : undefined })} – ${e.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
 
 export function formatDurationCompact(hours: number): string {
