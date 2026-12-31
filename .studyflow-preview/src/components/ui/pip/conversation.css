@@ -129,6 +129,15 @@ button.flow-send:focus-visible {
 .flow-activity summary span {
   overflow-wrap: anywhere;
 }
+.flow-activity summary .flow-open-title { display: none; }
+.flow-activity[open] summary .flow-open-title { display: inline; }
+.flow-activity[open] summary [data-state="running"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .flow-activity summary::-webkit-details-marker { display: none; }
 .flow-activity summary:after {
   flex: none;

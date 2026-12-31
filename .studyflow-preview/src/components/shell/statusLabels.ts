@@ -43,7 +43,7 @@ export function updateLabel(native: boolean, update: Pick<UpdateContextValue,
     case 'checking': return 'Checking GitHub Releases for signed updates…';
     case 'available': return version ? 'StudyFlow v' + version + ' is available' : failure;
     case 'downloading': return 'Downloading the update…';
-    case 'ready': return version ? 'StudyFlow v' + version + ' is verified and ready to install' : failure;
+    case 'ready': return version ? 'StudyFlow v' + version + ' is verified and ready to restart' : failure;
     case 'installing': return 'Creating a safety backup and installing the update…';
     case 'error': return failure;
     case 'up_to_date': if (update.lastCheckedAt) return 'StudyFlow v' + update.currentVersion + ' is up to date';

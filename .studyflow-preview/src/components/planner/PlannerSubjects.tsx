@@ -49,7 +49,7 @@ export function PlannerSubjects({subjects,hidden,change,studyOnly,setStudyOnly,p
           onClick={()=>isolate(sub.id)}>{hours.get(sub.id)??0}h</Button>
       </div>)}
     </div>
-    <label className="pl-only"><Checkbox checked={studyOnly} onCheckedChange={value=>setStudyOnly(value===true)}/>Study blocks only</label>
+    <label className="pl-only"><Checkbox aria-label="Study blocks only" checked={studyOnly} onCheckedChange={value=>setStudyOnly(value===true)}/>Study blocks only</label>
     <details className="pl-load">
       <summary>
         <span>All study blocks <b>{progress}%</b><ChevronDown size={14}/></span>

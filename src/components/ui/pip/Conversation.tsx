@@ -20,6 +20,7 @@ export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] })
   return (
     <details className="flow-activity pip-turn-activity" open={running && steps.length > 1}>
       <summary>
+        {running && <span className="flow-open-title" aria-hidden>Activity</span>}
         <span role="status" aria-atomic="true" data-state={current.state}>
           <Icon size={15} aria-hidden />
           {labels[current.state]}

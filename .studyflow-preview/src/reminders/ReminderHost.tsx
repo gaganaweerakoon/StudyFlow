@@ -45,6 +45,8 @@ function ReminderDelivery({ version }: { version?: string }) {
   const { zone, clock } = useCalendarZone();
   const open = useOpenReminder();
   const [banner, show] = useState<NotificationItem>();
+  // Keep the inbox entry when navigating, but let the new view own its controls.
+  useEffect(() => { show(undefined); }, [app.route]);
   const last = useRef(app.focusTimer);
   const sent = useRef(new Set<string>());
   const live = useRef(false);
@@ -195,7 +197,7 @@ function ReminderDelivery({ version }: { version?: string }) {
 
   if (!banner || app.preferences.inAppBanners === false) return null;
   return (
-    <aside className="sf-alert" aria-live="polite">
+    <aside className="sf-alert" data-route={app.route} aria-live="polite">
       <button
         onClick={() => {
           open(banner);

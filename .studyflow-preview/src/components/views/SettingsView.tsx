@@ -644,7 +644,7 @@ export const SettingsView: React.FC = () => {
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt>{label}</dt>
-                        <dd className="mt-1 text-base font-semibold tabular-nums" style={{ color: label === 'Data saved' ? 'var(--accent)' : 'var(--text-primary)' }}>{value}</dd>
+                        <dd className="mt-1 text-base font-semibold tabular-nums" style={{ color: label === 'Data saved' ? 'color-mix(in srgb, var(--accent) 40%, var(--text-primary))' : 'var(--text-primary)' }}>{value}</dd>
                       </div>
                     ))}
                   </dl>
@@ -766,7 +766,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={update.openWhatsNew}
-                    className="min-h-7 text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    className="min-h-7 text-[12px] font-medium text-[var(--text-primary)] underline underline-offset-4 hover:decoration-[var(--accent)] cursor-pointer"
                   >
                     Open What’s New
                   </button>
