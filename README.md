@@ -2,7 +2,7 @@
 
 Plan your week, start a timer from a scheduled task, and see how much time you actually studied. **StudyFlow Offline** keeps your workspace in SQLite on your Windows PC. You can use the planner, notes, timer and review tools without an account or an internet connection.
 
-[Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android app](#android-companion) · [Development](#development)
+[Download for Windows x64](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) · [Try the web demo](#run-locally) · [Feature tour](#feature-tour) · [Android app](#android-companion) · [Development](#development) · [Roadmap](ROADMAP.md)
 
 ![StudyFlow 2.2 dashboard with planned versus actual study time, today’s sessions, and the quick-start focus timer](docs/screenshots/dashboard.jpg)
 
@@ -13,12 +13,12 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
-### What's new in 2.2.0
+### What's new in 2.4.0
 
-- Plan your day with a redesigned dashboard, sidebar, zoomable planner and focus timer.
-- Expand subjects, units and chapters in the syllabus table to review progress and confidence.
-- Search notes, organize flashcards, review practice tests and browse exams in the new calendar.
-- Keep your local workspace, keyboard shortcuts, backups and in-app updates.
+- Continue your Pip conversation in a separate window. Press **Alt+P** to select a screen region, open attachments and follow request progress.
+- Review a forgotten focus timer when you return. Keep it running or choose when you finished.
+- Start Pomodoro with 50 minutes of study and a 10-minute break. StudyFlow remembers your changes and plays longer end chimes.
+- Explore the redesigned Achievements page and act on Windows reminders. Launching StudyFlow again brings your existing window forward.
 
 ## Feature tour
 
