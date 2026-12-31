@@ -420,6 +420,9 @@
   max-height: min(310px, 37dvh);
   box-shadow: var(--shadow-floating);
 }
+.flow-workspace .pip-composer :is(.pip-doc-action-btn, .pip-reuse-btn) {
+  color: var(--text-primary);
+}
 .flow-workspace .pip-attachments-strip {
   gap: 8px;
 }
@@ -429,16 +432,18 @@
   border-radius: 14px;
 }
 .flow-paper {
-  display: block;
+  display: grid;
+  place-items: center;
   width: 56px;
   height: 46px;
-  padding: 6px;
-  font: 7px/1.3 var(--font-mono);
-  overflow: hidden;
-  overflow-wrap: anywhere;
 }
-.flow-paper svg {
-  display: none;
+.flow-workspace .flow-paper svg {
+  position: static;
+  color: var(--flow-ink);
+  background: transparent;
+  width: 26px;
+  height: 26px;
+  padding: 0;
 }
 .flow-workspace .pip-image-preview pre {
   max-width: min(72ch, 80vw);
@@ -754,6 +759,13 @@
   border-radius: 12px;
   padding: 9px 12px;
 }
+/* Keep file details in the composer. The sent button's label is its filename. */
+.flow-workspace .pip-attachment-tile:has(.pip-preview-trigger) .pip-attachment-meta {
+  display: inline;
+}
+.flow-workspace .pip-row button.pip-message-file-card .pip-message-file-meta {
+  display: none;
+}
 .flow-workspace .pip-row button.pip-message-file-card:hover {
   border-color: var(--accent);
 }
@@ -821,5 +833,65 @@
   }
   .flow-workspace .pip-failed-actions .pip-icon {
     margin-left: auto;
+  }
+}
+
+/* Measure what remains below the toolbar, including inside a short host window. */
+.flow-workspace.pip-chat[data-detached='true'] .pip-chat-body {
+  container: flow-body / size;
+}
+@container flow-body (max-height: 520px) {
+  .flow-workspace .pip-chat-content[data-empty='true'] {
+    padding-block: 6px;
+  }
+  .flow-workspace .flow-reader,
+  .flow-workspace .pip-chat-content:has(.pip-attachments-strip) .flow-welcome {
+    display: none;
+  }
+  .flow-workspace.pip-chat .pip-doc-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 3px;
+  }
+  .flow-workspace.pip-chat .pip-popover-head {
+    padding: 4px 10px;
+  }
+  .flow-workspace .pip-popover-footer {
+    display: none;
+  }
+}
+@container flow-body (max-height: 380px) {
+  .flow-workspace.pip-chat .pip-composer {
+    padding-block: 5px 8px;
+  }
+  .flow-workspace .pip-composer-inner {
+    gap: 4px;
+  }
+  .flow-workspace .flow-scope {
+    margin-top: 0;
+  }
+  .flow-workspace.pip-chat .pip-input {
+    padding-block: 6px;
+  }
+  .flow-workspace .pip-input textarea.flow-draft {
+    max-height: 3.8em;
+  }
+  .flow-workspace .flow-welcome {
+    padding-block: 4px;
+    gap: 2px;
+  }
+  .flow-workspace .flow-welcome h2 {
+    font-size: 20px;
+  }
+  .flow-workspace .flow-welcome p,
+  .flow-workspace .pip-popover-subtitle {
+    display: none;
+  }
+  .flow-workspace.pip-chat .pip-chat-content:not([data-empty='true']) .pip-messages {
+    min-height: 40px;
+    padding-block: 6px;
+  }
+  .flow-workspace .pip-failed-tray {
+    max-height: 39cqh;
   }
 }

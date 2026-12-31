@@ -165,6 +165,37 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
     }
   };
   await t.test('full and detached across all themes', () => matrix('welcome'));
+  await t.test('minimum detached window keeps Send within reach while composing', async () => {
+    await layout(340, 'light', true);
+    await page.setViewportSize({ width: 340, height: 390 });
+    const checkSend = async (name) => {
+      const send = button('Send message');
+      await send.waitFor();
+      const reachable = await send.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return (
+          box.bottom <= innerHeight &&
+          box.right <= innerWidth &&
+          el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        );
+      });
+      assert.ok(reachable, name);
+      await capture(name);
+      await scan();
+    };
+    await input.fill('Physics\n'.repeat(11));
+    await checkSend('minimum-multiline');
+    await surface.locator('input[type=file]').setInputFiles({
+      name: 'motion.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Inertia and motion'),
+    });
+    await button('Preview motion.txt').waitFor();
+    await checkSend('minimum-attached');
+    await input.fill('');
+    await checkSend('minimum-document');
+    await button('Remove motion.txt').press('Enter');
+  });
   await layout(360, 'dark', true);
   await button('Chat options').press('Enter');
   const menu = page.getByRole('dialog', { name: 'Chat options' });
@@ -297,6 +328,7 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
     assert.equal(await page.evaluate(() => window.requests.length), before + 2);
     assert.equal(await surface.locator('.pip-row-user').count(), 1);
     assert.equal(await button('Retry').count(), 0);
+    await scan();
     if (await page.evaluate(() => typeof window.assistant.sentAttachment === 'function')) {
       await surface.locator('.pip-turn-activity summary').first().press('Enter');
       await surface.getByText('Prepared attachments', { exact: true }).first().waitFor();

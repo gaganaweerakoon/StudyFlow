@@ -1967,7 +1967,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                     : undefined}
                   placeholder={
                     hasDocuments
-                      ? 'Ask a question about your attached document(s), or press Enter to summarize…'
+                      ? 'Ask about your files or press Enter to summarize…'
                       : hasImage ? 'Ask a question or send the image on its own…'
                       : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
                   }
