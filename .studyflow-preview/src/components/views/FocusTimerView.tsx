@@ -99,7 +99,7 @@ export const FocusTimerView: React.FC = () => {
 
   const [editing,setEditing] = useState<{original?:typeof rawHistory[number]}>();
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
-  // Scheduled blocks also use Countdown. Never adopt their remaining time.
+  // Never adopt the remaining time of an automatic scheduled block.
   const initialSplit = splitMinutesToHoursMinutes(
     focusTimer.manualDurationOverride && focusTimer.phase === 'focus' &&
       (focusTimer.mode === 'Custom' || focusTimer.mode === 'Countdown')
@@ -406,7 +406,7 @@ export const FocusTimerView: React.FC = () => {
           </svg>
           <div className="ft-digits">
             <span>{isBreakPhase?<Coffee size={15}/>:<Timer size={15}/>}{liveLabel}</span>
-            <strong role="timer" data-testid="focus-timer-readout" data-long={displayTime.length>5}>{displayTime}</strong>
+            <strong role="timer" data-testid="focus-timer-readout" data-idle={isIdle} data-long={displayTime.length>5}>{displayTime}</strong>
             <span>{readyToReview?'Ready to save':stopwatch?'Elapsed time':estimatedEndTimeLabel ?
               <>{!isIdle&&!focusTimer.running?'If resumed, ends':'Ends at'} <b>{estimatedEndTimeLabel}</b></>: 'Time over target'}</span>
           </div>

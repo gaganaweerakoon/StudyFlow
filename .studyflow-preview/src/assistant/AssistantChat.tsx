@@ -1854,10 +1854,10 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                 </div>
               )}
 
-              {localComposer && assistant.draft.trim() && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
+              {localComposer && !assistant.notice && assistant.draft.trim() && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
                 <div role="status" className="text-xs flex items-center justify-between gap-2">
                   <span>Local mode · Try /agenda or /tasks. Other questions may need an online connection.</span>
-                  <Button type="button" size="sm" variant="outline" onClick={assistant.openSettings}>Pip settings</Button>
+                  {!detached && <Button type="button" size="sm" variant="outline" onClick={assistant.openSettings}>Pip settings</Button>}
                 </div>}
               {(!assistant.includeContext || assistant.active.temporary) && <div className="flow-scope">
                 {assistant.active.temporary && <span>Temporary · History off</span>}

@@ -92,7 +92,7 @@ export const FocusTimerView: React.FC = () => {
 
   const [editing,setEditing] = useState<{original?:typeof rawHistory[number]}>();
   const focusHistory = useMemo(() => uniqueHistory(rawHistory), [rawHistory]);
-  // Scheduled blocks also use Countdown. Never adopt their remaining time.
+  // Never adopt the remaining time of an automatic scheduled block.
   const initialSplit = splitMinutesToHoursMinutes(
     focusTimer.manualDurationOverride && focusTimer.phase === 'focus' &&
       (focusTimer.mode === 'Custom' || focusTimer.mode === 'Countdown')

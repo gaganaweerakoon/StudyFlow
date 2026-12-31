@@ -48,8 +48,8 @@
 .ft-face{width:min(95%,clamp(250px,39dvh,410px));position:relative;aspect-ratio:1;container: face / inline-size}
 .ft-face>svg{width:100%;display:block}
 .ft-digits{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4cqi}
-.ft-digits strong{font:650 18cqi/1 var(--font-mono);letter-spacing:-.065em;padding-right:.06em}
-.ft-digits strong[data-long=true]{font-size:12.6cqi}
+.ft-digits strong{font:650 15cqi/1 var(--font-mono);letter-spacing:-.065em;padding-right:.06em}
+.ft-digits strong[data-long=true]:not([data-idle=true]){font-size:12.6cqi}
 .ft-digits span{font-size:clamp(12px,4.6cqi,15px);font-weight:520;color:var(--text-secondary);gap:5px}
 .ft-digits span b{font-weight:650;color:var(--text-primary)}
 .ft-caption{min-height:1.65em;max-width:96%;justify-content:center}

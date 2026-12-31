@@ -1797,7 +1797,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         // A second modal can steal Escape and discard the editor underneath.
-        if (document.querySelector('dialog[open]:not(.sf-palette), [role="dialog"][aria-modal="true"]:not(.sf-palette)')) return;
+        if (document.querySelector('dialog[open]:not(.sf-palette), [role="dialog"][aria-modal="true"]:not([aria-label="Global Command Palette"])')) return;
         setCommandPaletteOpen((open) => !open);
       }
     };
