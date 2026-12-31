@@ -59,10 +59,25 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   page.setDefaultTimeout(15000);
   await mountPip(page, seed, {
     extraImports:
-      "import {ExecutionActivity} from './components/ui/pip/Conversation'; import {steps} from './components/ui/pip/Conversation.fixture';",
+      "import {pipState} from './assistant/AssistantChat'; import {ExecutionActivity} from './components/ui/pip/Conversation'; import {steps} from './components/ui/pip/Conversation.fixture';",
+    startup: 'window.pipState = pipState;',
     extraUi:
       '<div id="secondary"><AssistantChat detached /></div><div id="events"><ExecutionActivity steps={steps}/></div>',
   });
+  const labels = await page.evaluate(() => {
+    const ready = { available: true, online: true };
+    return [
+      window.pipState(ready, false),
+      ...[
+        {},
+        { keyStorage: 'loading' },
+        { online: false },
+        { geminiHealth: 'failed' },
+        { geminiHealth: 'responded' },
+      ].map((state) => window.pipState({ ...ready, ...state }, true)),
+    ];
+  });
+  assert.doesNotMatch(labels.flat().join(' '), /Gemini|API key/i);
   const css = readdirSync('dist/assets').find((file) => /^main-.*css$/.test(file));
   await page.addStyleTag({ content: readFileSync(join('dist/assets', css), 'utf8') });
   await page.addStyleTag({

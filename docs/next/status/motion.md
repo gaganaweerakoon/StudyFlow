@@ -1,8 +1,11 @@
-# Accessible desktop and Android motion
+# Shared Pip chat and composer
 
 [Assignment](../motion.md) · [Issue #151](https://github.com/gaganaweerakoon/StudyFlow/issues/151) · [Verification](../verification.md)
 
-**In progress** · pricklyDev · `work/app-motion` → `integration/next` (975cd92)
+pricklyDev · `work/app-motion` → `integration/next` · [Draft PR #159](https://github.com/gaganaweerakoon/StudyFlow/pull/159)
+
+See [Pip redesign after 2.3.0](#pip-redesign-after-230) for the current
+component contract and checks. The following motion notes predate this work.
 
 ## Baseline
 
@@ -77,11 +80,10 @@ Planner view changes in the narrow stacked layout.
 
 ## Pip redesign after 2.3.0
 
-Assigned to pricklyDev on work/app-motion, based on integration/next c2418e4.
-The previous release's path checker still assigns AssistantChat.tsx to window.
-The revised split places main chat presentation here and leaves window lifecycle,
-projection, capture and synchronization with desktop. Coordinator action needed
-for that one presentation mount if the prior map remains in effect.
+The release map at 05c66ca assigns both chat entry points and the shared
+visual components to #151. The desktop engineer retains window lifecycle,
+projection, capture and synchronization. The intelligence engineer owns the
+controller and its activity and file access contracts.
 
 ### Component contract for the desktop and intelligence engineers
 
@@ -91,7 +93,7 @@ The isolated fixture passed TypeScript using the preview tsconfig. No provider
 or bridge is required. Keep the existing theme tokens and load the regular fonts.
 
 - Pass filtered display text or the existing safe Markdown renderer as children
-  of MessageBubble. Supply side, label, optional route and optional epoch ms at.
+  of MessageBubble. Supply side, label and optional epoch milliseconds in `at`.
   Omit missing times. Never derive a date from a conversation's position.
 - Pass ExecutionActivity ordered, display-safe steps scoped to this turn with
   stable id, short label and running, done, failed or stopped state. Replace the
@@ -105,7 +107,6 @@ or bridge is required. Keep the existing theme tokens and load the regular fonts
 
 ### Main surface and detached host
 
-The updated ownership map on 05c66ca resolves the previous path conflict.
 Use `<AssistantChat detached />` in the normal provider tree. Give the parent
 a definite height and width. No window launch or settings action is shown in
 detached mode. Keep onClose for the small in-app launcher only. The view reads
@@ -113,26 +114,52 @@ activityFor(id) and failedAttempt.activity when available. No second writer.
 The new layout replaces the prior provider badge. Timestamps are scoped to
 turns observed in the current thread and failures with recorded times.
 
-The first Offline layout passed 301/301 serial Pip, scheduling and window
-cases, plus the Study Tools browser smoke. The compact fixture and host
-still need the combined activity, sent file, theme and accessibility runs.
+Both editions resolve shadcn/ui and React in their own app trees. Keep the
+matching component sources in sync. The connected app imports the Offline
+styles. The host must supply its normal app, auth and assistant providers.
 
-### Connected and Offline conversation checkpoint
+When #150 is present, both entry points load TurnActivity and SentAttachments
+from the local assistant/components/TurnDetails module. TurnActivity owns
+the disclosure and live status. Pass the ordered steps to ActivityList.
+SentAttachments handles lookup and revocation. On an older controller the
+transcript keeps the attachment label and explains why it cannot be opened.
+No activity is synthesized. The connected and Offline setup labels are neutral.
 
-Both entry points now use TurnActivity and SentAttachments when the controller
-exposes them. The integration base has neither contract yet. With 970f1e0 in
-a disposable worktree, the mounted user and assistant bubbles passed the
-desktop and connected attachment checks including revocation and cold reopen.
-No provider badge remains. The prior source-string assertion in
-offline/features/context/apply.test.mjs needs the #150 owner's update.
+### Reproduce the visual and accessibility checks
 
-Run tests/next/motion/workspace.test.mjs after build:offline with PIP_DRIVER
-and PIP_CHROMIUM. Optional PIP_AXE points to axe.min.js and PIP_CAPTURES to
-an empty local directory. The 360, 600 and 1366 CSS pixel runs cover all nine
-themes, full and detached modes, rich replies and keyboard interactions.
-The first axe run found that the save button name differed from its text.
-Using the visible label fixed it. The detached fixture also exposed a window
-launch action at narrow widths, fixed before rerunning. All three cases
-passed with 970f1e0 including the axe scans on light and dark. The app
-bundles have independent React installations. Keep the matching UI sources
-in sync, resolve their primitives locally and share the stylesheets.
+After `bun run build:offline`, set PIP_DRIVER and PIP_CHROMIUM per the
+[verification guide](../verification.md). Set PIP_AXE to the absolute path
+of axe.min.js for accessibility checks and PIP_CAPTURES to an empty local
+directory for screenshots. Use a disposable browser with synthetic records.
+
+```sh
+node --test tests/next/motion/workspace.test.mjs
+```
+
+The mounted test uses the normal controller and compiled CSS. It checks the
+welcome and rich reply in all nine themes at 360×700 and 600×820 detached
+and 1366×820 full width. That gives 54 layout checks and, with PIP_AXE,
+54 WCAG 2.0 and 2.1 A/AA scans of the visible chat. Screenshots cover light,
+dark and forest plus history and recovery. It also exercises keyboard focus,
+multiline input, command selection, edit, rename, preview, code and math copy,
+line numbers, wrapping, reduced motion, a rejected send and one explicit
+retry. The combined run additionally opens a sent file and revokes access.
+
+### Verification notes
+
+The combined run with #150 at 970f1e0 exposed a race. Aborting a request
+could switch the focused Stop button to submit before the click completed.
+Both editions prevent the default action. The test counts form submissions
+on Stop and fails if another approval dialog opens. The same run caught
+a mismatch between the visible and accessible Save to Notes labels.
+
+Code checkpoint 60ea3e2 passed the workspace matrix with and without #150.
+Two more combined mounts exercised desktop and connected file handling,
+inert text and unavailable files after restart. Production builds were
+visually checked at 1440×900 with synthetic IPC and the connected demo.
+
+The integration base still checks deleted provider badge strings in
+offline/features/context/apply.test.mjs. The owner on #150 reports a
+replacement in progress. Keep this check in the combined verification.
+Native Windows, installed apps, live providers and Rust checks were outside
+this Linux browser run. See #151 and the draft for the latest SHA and results.
