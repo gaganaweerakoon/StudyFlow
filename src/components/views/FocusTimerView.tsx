@@ -203,10 +203,7 @@ export const FocusTimerView: React.FC = () => {
     study={preferences.pomodoroFocusMin || 50} rest={rest}
     round={round} longBreak={pomodoroBreakMinutes(rest, 4)}
     enabled={preferences.breaksEnabled !== false} automatic={!!preferences.autoStartBreaks}
-    change={(study, pause) => {
-      updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause});
-      setFocusMode('Pomodoro', study);
-    }}
+    change={(study, pause) => updatePreferences({pomodoroFocusMin: study, pomodoroBreakMin: pause})}
     setAutomatic={autoStartBreaks => updatePreferences({autoStartBreaks, breaksEnabled: true})}
   />;
   const hasPausedSession = Boolean(focusTimer.pausedFocus);
@@ -748,14 +745,14 @@ export const FocusTimerView: React.FC = () => {
             {displayTime}
           </div>
 
-          <div className="text-[13px] text-[var(--text-secondary)] truncate max-w-[210px]">
+          <div title={focusTitle} className="text-[13px] text-[var(--text-secondary)] truncate max-w-[86%]">
             {focusTitle || 'Ready to focus'}
           </div>
         </div>
       </div>
 
       {/* Primary Action Controls */}
-      <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
         {!showingCurrentSessionOneClick && (
           <button
             type="button"
@@ -772,7 +769,7 @@ export const FocusTimerView: React.FC = () => {
         <button
           type="button"
           onClick={handlePrimaryClick}
-          className="h-11 px-7 rounded-xl inline-flex items-center gap-2 text-[14px] font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
+          className="h-11 px-3 sm:px-7 rounded-xl inline-flex items-center gap-2 text-[14px] font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
           style={{
             backgroundColor: isBreakPhase ? '#10B981' : 'var(--accent)',
             color: '#FFFFFF',
@@ -839,10 +836,10 @@ export const FocusTimerView: React.FC = () => {
   if (fullScreenMode) {
     return (
       <div
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6"
+        className="fixed inset-0 z-50 flex flex-col items-center overflow-auto p-3 sm:p-6"
         style={{ backgroundColor: 'var(--bg-canvas)' }}
       >
-        <div className="w-full max-w-2xl flex flex-col">
+        <div className="w-full max-w-2xl flex flex-col my-auto">
           <div className="flex items-center justify-end mb-2">
             <button
               type="button"
@@ -888,7 +885,7 @@ export const FocusTimerView: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setTimerPrefsOpen((v) => !v)}
@@ -955,12 +952,7 @@ export const FocusTimerView: React.FC = () => {
               min={5}
               max={180}
               minutes={preferences.pomodoroFocusMin}
-              save={next => {
-                updatePreferences({ pomodoroFocusMin: next });
-                if (isIdle && focusTimer.mode === 'Pomodoro') {
-                  setFocusMode('Pomodoro', next);
-                }
-              }}
+              save={next => updatePreferences({ pomodoroFocusMin: next })}
               className="w-full h-9 px-3 rounded-lg font-mono-num text-[13px]"
               style={inputStyle}
             />

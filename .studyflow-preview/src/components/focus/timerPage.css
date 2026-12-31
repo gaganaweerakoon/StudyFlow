@@ -111,7 +111,7 @@
 .ft-units{color:var(--text-secondary);font-size:13px}
 .ft-units input[type=number],.ft-dialog>.ft-row input[type=number]{width:60px;height:32px;margin:0;padding:0 6px}
 .ft-instrument:has(.focus-mode-panels) .ft-center{flex:none}
-.ft-instrument:has(.focus-mode-panels) .ft-face{width:min(92%,clamp(220px,32vh,350px))}
+.ft-clock .ft-instrument:has(.focus-mode-panels) .ft-face{width:min(92%,clamp(220px,38dvh,410px))}
 .ft-full,.ft-shade{position:fixed;inset:0;z-index:52;background:var(--bg-canvas)}
 .ft-full{display:flex;flex-direction:column;align-items:center;overflow:auto;padding:20px}
 .ft-full>.ft-instrument{width:min(100%,800px);justify-content:center;flex:none;margin:auto}

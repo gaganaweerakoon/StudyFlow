@@ -29,7 +29,7 @@ export function TimerDialog({open, close, title, hint, children}:{
   </Dialog.Root>
 }
 
-export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void,open:boolean,close:()=>void,idlePomodoro:boolean}){
+export function FocusOptions({open,close}:{open:boolean,close:()=>void}){
   const { preferences,updatePreferences }=useApp()
   const [focus,setFocus]=useState(50)
   const [rest,setRest]=useState(10)
@@ -45,7 +45,6 @@ export function FocusOptions({open,close,idlePomodoro,refresh}:{refresh:()=>void
     focusAlwaysOnTop:'Keep floating window on top (desktop app)',soundAlerts:'Play focus and break chimes'}
   function save(){
     updatePreferences({...prefs,pomodoroFocusMin:focus,pomodoroBreakMin:rest})
-    if(idlePomodoro && focus!==(preferences.pomodoroFocusMin||50)) refresh()
     close()
   }
   return <TimerDialog open={open} close={close} title="Timer settings" hint="Duration changes apply to the next session.">

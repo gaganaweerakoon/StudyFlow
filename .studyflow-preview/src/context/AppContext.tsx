@@ -3791,6 +3791,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
   }, []);
 
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
+    // Commit preferences and the idle dial in the same render. Active and
+    // paused runs keep their original target until the next round.
+    if (patch.pomodoroFocusMin != null) {
+      const minutes = patch.pomodoroFocusMin;
+      setFocusTimer(current => syncIdlePomodoro(current, minutes));
+    }
     const attempt = activePipMemory.current;
     const field = attempt?.binding.field;
     const protectSibling = field && Object.hasOwn(patch, 'pipMemory');
@@ -3805,7 +3811,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         ? { pipMemory: patchMemoryField(patch.pipMemory, field, previous.pipMemory?.[field]) }
         : {}),
     }));
-  }, []);
+  }, [setFocusTimer]);
 
   // Whole-snapshot actions share the A04 lane. Derive replacement only AFTER any exact note
   // ACK and ordinary flush, and do not let an old render's autosave overwrite the replacement.

@@ -38,6 +38,9 @@ export function resumeForReview(clock: {at: number; timer: FocusTimerState} | un
       ![t.elapsedSeconds, t.secondsLeft, t.totalSeconds, clock.at].every(Number.isFinite)) return;
   const measured = reconcileDesktopFocus({
     ...t,
+    // Older clocks predate run IDs. Reopening the same checkpoint must not
+    // mint another identity or lose the acknowledgement on the next tick.
+    runId: t.runId || `legacy-focus-${t.startedAtMs}`,
     phaseStartedAtMs: t.phaseStartedAtMs ?? clock.at,
     phaseBaseElapsedSeconds: t.phaseBaseElapsedSeconds ?? t.elapsedSeconds,
     phaseBaseSecondsLeft: t.phaseBaseSecondsLeft ?? t.secondsLeft,

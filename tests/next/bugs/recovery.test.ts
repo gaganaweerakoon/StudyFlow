@@ -4,6 +4,7 @@ import { reconcileDesktopFocus, correctFocusEnd, needsFocusReview, parseEnd, res
 import { reconcileFocusTimer, stampRunningWallClock } from '../../../src/utils/focusTimerLogic';
 import { buildFocusInterval } from '../../../src/domain/focusLifecycle';
 import { dailyHistory } from '../../../src/study/history';
+import { evaluateFocus } from '../../../src/achievements/deepFocus';
 import { focusCredits } from '../../../src/utils/focusCredits';
 import type { FocusTimerState } from '../../../src/domain/workspaceTypes';
 
@@ -31,6 +32,16 @@ test('Review only long running local focus, with one acknowledgement per run',()
   assert.equal(watch.elapsedSeconds,3000*60);
 });
 
+test('A replayed legacy checkpoint keeps its identity and short restarts still freeze',()=>{
+  const clock = {at:start, timer:{...initial,runId:undefined}};
+  assert.equal(resumeForReview(clock,start+minute),undefined);
+  const restored = resumeForReview(clock,now)!;
+  assert.ok(restored.runId);
+  assert.equal(restored.runId,resumeForReview(structuredClone(clock),now+minute)?.runId);
+  const continued = {...restored,reviewedFocusRun:restored.runId};
+  assert.equal(needsFocusReview(resumeForReview({timer:continued,at:now},now+minute)!,now+minute),false);
+});
+
 test('Corrections before, during and after a pause use measured spans only',()=>{
   for(const [minutes,seconds] of [[10,600],[25,1200],[40,1200],[60,2400],[3000,2980*60]]){
     const result = correctFocusEnd(running,start+minutes*minute,now)!;
@@ -49,6 +60,9 @@ test('One history ID splits correctly across midnight and multiple days',()=>{
     startedAtMs:start, endedAtMs:start+60*minute, qualityRating:0, durationMinutes:40,
     completedAt:'2027-03-01', interval:buildFocusInterval(corrected,2400,{zone:'UTC'})};
   assert.deepEqual(focusCredits(log).map(c=>c.seconds),[1200,1200]);
+  const awards = evaluateFocus([log, structuredClone(log)], "UTC", now);
+  assert.equal(awards.blocks.length,1);
+  assert.equal(awards.blocks[0].seconds,2400);
   const long = {...log,interval:undefined,endedAtMs:now,durationMinutes:2980,measuredFocusSpans:running.activeSpans};
   const days = dailyHistory([long,structuredClone(long)],'UTC');
   assert.deepEqual([...days.values()].map(day=>day.get(log.id)?.durationMinutes),[20,1430,1440,90]);
