@@ -895,3 +895,22 @@
     max-height: 39cqh;
   }
 }
+
+/* A short, scrollable composer must not clip its anchored command picker. */
+.flow-workspace[data-detached='true'] .pip-composer:has(.pip-command-popover) {
+  max-height: none;
+  overflow: visible;
+}
+@container flow-body (max-height: 520px) {
+  .flow-workspace
+    .pip-chat-content[data-empty='true']:has(.pip-command-popover)
+    :is(.flow-welcome, .flow-suggestions) {
+    display: none;
+  }
+  .flow-workspace .pip-chat-content[data-empty='true']:has(.pip-command-popover) .pip-composer {
+    margin-block: auto 0;
+  }
+  .flow-workspace .pip-command-popover {
+    max-height: clamp(90px, 100cqh - 150px, 37dvh);
+  }
+}

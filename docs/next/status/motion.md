@@ -174,5 +174,21 @@ check and the other six context cases passed using
 `node --import tsx --test offline/features/context/*.test.mjs`. That branch
 also runs its own mounted file checks against the shared chat when present.
 
+### Host window and keyboard focus
+
+With the #152 host at 2b10b14 and #150 at f3f9646, the desktop window
+mounts the chat in a second document through a portal. Chat options,
+thread actions and privacy preferences now use that document as their
+portal target. Approval and workspace review stay with the main window.
+Escape from editing returns focus in the document where the edit started.
+The command list can extend above a scrollable composer. Close it after
+the outside click so that moving the composer cannot cancel that click.
+
+The workspace suite includes a second-document test independent of the
+native window host. It checks that commands are reachable, the main window
+has no duplicate options menu, keyboard focus enters and returns, and
+privacy, editing and rename work inside the popup. Run the desktop owner's
+`node --test tests/next/window/*.test.mjs` on the combined Offline build too.
+
 Native Windows, installed apps, live providers and Rust checks were outside
 this Linux browser run. See #151 and the draft for the latest SHA and results.

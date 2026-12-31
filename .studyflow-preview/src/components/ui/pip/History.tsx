@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Check, Ellipsis, MessageSquareText, Pencil, Search, Trash2, X } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '../popover';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
 type Thread = { id: string; title: string; turns: number };
 type Props = {

@@ -10,7 +10,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { Button } from '../button';
-import { Popover, PopoverContent, PopoverTrigger } from '../popover';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
 export function ChatOptions({
   workspace,

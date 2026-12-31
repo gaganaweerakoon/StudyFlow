@@ -374,3 +374,78 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   );
   assert.deepEqual(errors, []);
 });
+
+// The desktop host mounts through a React portal. A second instance in the
+// main document alone cannot detect focus or event handlers bound to the opener.
+test(
+  'detached menus and focus stay in the document that owns the chat',
+  {
+    skip: !PIP_DRIVER || !PIP_CHROMIUM,
+  },
+  async (t) => {
+    const { chromium } = await import(PIP_DRIVER + '/index.mjs');
+    const browser = await chromium.launch({ executablePath: PIP_CHROMIUM });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+    const errors = [];
+    page.context().on('weberror', (event) => errors.push(event.error().message));
+    const popup = page.waitForEvent('popup', { timeout: 15000 });
+    await mountPip(page, seed, {
+      extraImports: "import {createPortal} from 'react-dom';",
+      startup:
+        "const child = window.open('about:blank'); const root = child.document.createElement('main'); child.document.body.appendChild(root);",
+      extraUi: '{createPortal(<AssistantChat detached />, root)}',
+    });
+    const pip = await popup;
+    pip.setDefaultTimeout(10000);
+    await pip.setViewportSize({ width: 340, height: 390 });
+    const css = readdirSync('dist/assets').find((file) => /^main-.*css$/.test(file));
+    await pip.addStyleTag({ content: readFileSync(join('dist/assets', css), 'utf8') });
+    await pip.addStyleTag({
+      content: 'main { height: calc(100dvh - 32px); } .pip-composer { overflow-y:auto; }',
+    });
+    const button = (name) => pip.getByRole('button', { name, exact: true });
+    const input = pip.getByRole('textbox', { name: 'Message Pip' });
+    await input.fill('/');
+    const option = pip.getByRole('option').first();
+    await option.waitFor();
+    assert.ok(
+      await option.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+        );
+      }),
+      'first command is visible and hit-testable',
+    );
+    await button('Chat options').press('Enter');
+    await pip.getByRole('dialog', { name: 'Chat options' }).waitFor();
+    await option.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('dialog', { name: 'Chat options' }).count(), 0);
+    await pip.waitForFunction(
+      () => document.activeElement.getAttribute('aria-label') === 'Workspace access',
+    );
+    await pip.keyboard.press('Escape');
+    await pip.waitForFunction(
+      () => document.activeElement.getAttribute('aria-label') === 'Chat options',
+    );
+    await button('Context and privacy controls').click();
+    await pip.getByRole('checkbox', { name: 'Attached files' }).waitFor();
+    await pip.keyboard.press('Escape');
+    await input.fill('/agenda');
+    await input.press('Enter');
+    await button('Edit message').press('Enter');
+    await pip.getByLabel('Edit your message').press('Escape');
+    await pip.waitForFunction(
+      () => document.activeElement.getAttribute('aria-label') === 'Edit message',
+    );
+    await button('Toggle chat history').press('Enter');
+    await pip
+      .getByRole('button', { name: /^Actions for/ })
+      .first()
+      .press('Enter');
+    await button('Rename').press('Enter');
+    await pip.getByLabel('Rename conversation').waitFor();
+    assert.deepEqual(errors, []);
+  },
+);
