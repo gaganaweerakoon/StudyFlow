@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.4.0';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,19 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.4.0',
+    date: '31 December 2026',
+    title: 'Take Pip with you and recover forgotten timers',
+    highlights: [
+      'Open the same Pip conversation in a separate window with your theme, draft and files.',
+      'Follow request activity, reopen available attachments and choose when to review sharing before sending.',
+      'Keep a long-running focus session going or correct its end time before it counts toward your progress.',
+      'Pomodoro remembers your last study and break lengths, starting at 50 and 10 minutes. Listen for longer end cues.',
+      'See medal progress and pinned badges more clearly. Open a Windows reminder or mark it as read.',
+      'Keep editor drafts safe from the global search shortcut and read your planner at higher zoom.',
+    ],
+  },
   {
     version: '2.3.0',
     date: '30 December 2026',
