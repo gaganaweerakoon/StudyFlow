@@ -861,6 +861,14 @@
   }
 }
 @container flow-body (max-height: 380px) {
+  /* The empty thread needs no message spacer while a file is staged.
+     Fit the document actions and Send inside the available chat body. */
+  .flow-workspace.pip-chat .pip-chat-content[data-empty='true']:has(.pip-attachments-strip) .pip-messages {
+    display: none;
+  }
+  .flow-workspace.pip-chat .pip-chat-content[data-empty='true']:has(.pip-attachments-strip) .pip-composer {
+    max-height: 100%;
+  }
   .flow-workspace.pip-chat .pip-composer {
     padding-block: 5px 8px;
   }

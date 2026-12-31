@@ -241,6 +241,27 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     return { main, launch, pip: await launch() };
   }
 
+  it('keeps Send reachable with document actions at the minimum popup size', async (t) => {
+    const { main, pip } = await open(t);
+    await pip.locator('input[type=file]').first().setInputFiles({
+      name: 'motion.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Inertia and motion'),
+    });
+    await button(pip, 'Preview motion.txt').waitFor();
+    for (const draft of ['', 'Physics\n'.repeat(11)]) {
+      await composer(pip).fill(draft);
+      await pip.waitForFunction(() => {
+        const el = document.querySelector('button[aria-label="Send message"]');
+        if (!el) return false;
+        const box = el.getBoundingClientRect();
+        return box.bottom <= innerHeight && box.right <= innerWidth &&
+          el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      });
+    }
+    assert.equal(await calls(main), 0);
+  });
+
   it('offers a keyboard fallback, cancels, previews and removes without sending', async (t) => {
     const { main, pip } = await open(t);
     const input = composer(pip);
