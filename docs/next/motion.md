@@ -1,17 +1,13 @@
-# App motion · #151
+# Shared Pip chat and composer redesign
+
+pricklyDev · [#151](https://github.com/gaganaweerakoon/StudyFlow/issues/151) · lane motion
 
 ## Startup prompt
 
-> Own work/app-motion for #151. Read AGENTS.md, this PRD and docs/next/verification.md. Measure the existing Windows offline shell and standalone Android app first. Build a small shared set of motion tokens and apply it to navigation, dialogs, drawers and ordinary feedback. Preserve keyboard behavior, timer precision and reduced motion. Use the existing design and runtime. Publish the token contract on #151 for #152, record comparable before and after measurements, push only this branch and open a PR to integration/next. Keep working through all independent checks. No releases.
+Work independently on work/app-motion. Fetch origin, resume the latest pushed work and read [contracts](README.md) and [AGENTS.md](../../AGENTS.md). Own the decisions and implementation below through verification. Do not wait for another engineer.
 
-## Product requirements
+Continue the Conversation fixture. Own both AssistantChat entry points, shared chat components, styles and compact layout. Redesign bubbles, Markdown, code, math, message actions, navigation, history, empty states, study tools, attachment previews and the growing composer using shadcn/ui. Remove provider badges and redundant status labels. Keep temporary chat, keyboard controls, streaming and error recovery accessible. Use theme tokens and reduced motion.
 
-A learner should be able to follow where a panel came from and return to the same task without losing their place. Keep the visual identity, layout, reading position and existing controls. Start with the existing motion/react transition in StudyFlowShell.tsx, user preferences, Android styles and [#122](https://github.com/gaganaweerakoon/StudyFlow/issues/122).
+Mount #150 TurnActivity and SentAttachments in the shared thread. This supersedes earlier requests to #152 to edit AssistantChat. Export a detached variant with settings omitted for #152. Use fixture data locally until production events arrive. Verify 360px, 600px and desktop layouts in light, dark and custom themes with long content and keyboard-only controls.
 
-- Establish timings before editing. Use the same synthetic empty and populated profiles, viewport and device before and after. Record frame drops, tap-to-interactive median and p95, layout shifts, focus restoration and interrupted navigation. Measure a repeated route sequence at least 20 times. Distinguish browser evidence from installed hardware.
-- Define reusable CSS tokens for fast feedback, panel entry/exit and easing. Publish names, fallbacks and a reduced-motion example. Start with 100–160 ms feedback and 160–220 ms transitions. Tune against measurements. Prefer small transforms and opacity. Avoid stacking multiple transitions, perpetual effects or timer digit animation.
-- Cover desktop sidebar and route changes, command palette, dialogs and drawers. Cover Android navigation, onboarding, sheets and dismissal. Give #152 the same defaults for Pip. No layout redesign, new heavy dependencies or changes to navigation, persistence or reminder logic.
-- Respect the app's reduced-motion option and OS preference independently, including changes during a transition. Remove nonessential movement and delay. Actions, focus transfer, dismissal, navigation and saving must work if animation events never arrive.
-- Exercise rapid back/forward, Escape, Android Back, double tap, rotation, hidden/resumed views and an active timer. Test light/dark themes, narrow phones, keyboard, zoom and long Sinhala labels. Reject focus traps, double actions, retained overlays, clipped content or obvious regression. Investigate any repeated p95 regression above 10% against a matched baseline before review.
-
-Deliver comparable clips or frame sequences, a timing table, the token contract and regression tests. Use tests/mobile/perf/transitions.mjs, tests/standalone/layout.cjs and focused desktop checks. Use dedicated motion files and shell paths in the map. Request any needed PhoneApp.tsx wiring from #153.
+Run [verification](verification.md) and node scripts/next/ownership.mjs after committing. Push your branch and update the draft PR to integration/next with test evidence and limitations. Reference #151.
