@@ -265,7 +265,10 @@ fn main() {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             #[cfg(all(windows, feature = "offline"))]
-            pip_window::register(app.handle().clone());
+            {
+                reminders::identify(&app.config().identifier);
+                pip_window::register(app.handle().clone());
+            }
             app.manage(WorkspaceDatabase(directory.join("studyflow.sqlite")));
             Ok(())
         })

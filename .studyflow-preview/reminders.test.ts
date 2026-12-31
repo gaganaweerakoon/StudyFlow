@@ -352,4 +352,35 @@ test('Windows test uses native delivery only on request and respects desktop and
   globals.isTauri = false;
   assert.equal(await testWindowsAlert(true,true),'off');
   assert.equal(calls.length,7);
+  globals.isTauri = true;
+  fail = '';
+  const { sendAlert } = await import('./src/reminders/delivery');
+  await sendAlert({ id:'pc:before:1', title:'🧠'.repeat(90), detail:'Physics\n   16:00' }, true, () => {});
+  const payload = calls.at(-1)?.[1];
+  assert.equal(payload?.detail, 'Physics 16:00');
+  assert.equal(payload?.title, '🧠'.repeat(63) + '…');
+});
+
+test('a quiet-hours boundary or revoked preference cancels a pending Windows test', async t => {
+  const {testWindowsAlert} = await import('./src/reminders/delivery');
+  const globals = globalThis as any;
+  const old = {window: globals.window, isTauri: globals.isTauri};
+  t.after(() => Object.assign(globals, old));
+  const calls: string[] = [];
+  let quiet = true;
+  globals.isTauri = true;
+  globals.window = {__TAURI_INTERNALS__: {invoke: async (cmd: string) => {
+    calls.push(cmd);
+    quiet = true;
+    return true;
+  }}};
+  assert.equal(await testWindowsAlert(true, true, undefined, () => quiet), 'quiet');
+  assert.equal(calls.length, 0);
+  quiet = false;
+  assert.equal(await testWindowsAlert(true, true, undefined, () => quiet), 'quiet');
+  const controller = new AbortController();
+  const pending = testWindowsAlert(true, true, controller.signal);
+  controller.abort();
+  assert.equal(await pending, 'off');
+  assert.deepEqual(calls, ['reminder_enabled', 'reminder_enabled']);
 });

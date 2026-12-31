@@ -47,17 +47,27 @@ export function ReminderHost({ version }: { version?: string }) {
   });
   useEffect(() => {
     live.current = true;
-    const off = isTauri()
-      ? listen<string>('study-reminder-open', ({ payload }) => {
+    const subscriptions = isTauri() ? [
+      listen<string>('study-reminder-read', ({ payload }) => {
+        const { app } = latest.current;
+        if (live.current && payload.startsWith('pc:') && app.notifications.some(n => n.id === payload))
+          app.markNotificationRead(payload);
+      }),
+      listen<string>('study-reminder-open', ({ payload }) => {
           if (!live.current) return;
           const { app, open } = latest.current;
+          if (payload === 'pc:test') {
+            location.hash = 'settings/notifications';
+            app.setRoute('settings');
+            return;
+          }
           const item = app.notifications.find((n) => n.id === payload && n.id.startsWith('pc:'));
           if (item) open(item);
-        })
-      : undefined;
+        }),
+    ] : [];
     return () => {
       live.current = false;
-      void off?.then((unlisten) => unlisten()).catch(() => {});
+      subscriptions.forEach(off => void off.then((unlisten) => unlisten()).catch(() => {}));
     };
   }, []);
   useEffect(() => {

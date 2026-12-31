@@ -1,13 +1,19 @@
 use std::{collections::VecDeque, sync::Mutex};
 use windows::{
-    core::{w, HSTRING, PCWSTR},
+    core::{w, IInspectable, Interface, HSTRING, PCWSTR},
     Data::Xml::Dom::XmlDocument,
     Foundation::TypedEventHandler,
     Win32::{
         Foundation::ERROR_FILE_NOT_FOUND,
-        System::{Registry::*, WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED}},
+        System::{
+            Registry::*,
+            WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
+        },
     },
-    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier},
+    UI::Notifications::{
+        NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+        ToastNotifier,
+    },
 };
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -67,6 +73,7 @@ fn escape(s: &str) -> String {
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 // Tauri can dispatch commands on a thread without a Windows Runtime apartment.
@@ -117,12 +124,67 @@ pub fn enabled(app_id: &str) -> windows::core::Result<bool> {
     can_submit(&notifier)
 }
 
+// Use the installed AUMID for both the taskbar and the notification sender.
+// Derive the logo URI locally, never from a WebView-provided file path.
+pub fn identify(app_id: &str) {
+    let wide: Vec<u16> = app_id.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+
+pub fn logo(dir: &std::path::Path) -> Option<String> {
+    let path = dir.join("studyflow-toast.png");
+    let icon = include_bytes!("../icons/icon.png");
+    if std::fs::read(&path).ok().as_deref() != Some(icon.as_slice()) {
+        std::fs::write(&path, icon).ok()?;
+    }
+    url::Url::from_file_path(path).ok().map(String::from)
+}
+
+fn markup(id: &str, title: &str, detail: &str, silent: bool, logo: Option<&str>) -> String {
+    let image = logo
+        .map(|uri| {
+            format!(
+                r#"<image placement="appLogoOverride" src="{}" alt="StudyFlow"/>"#,
+                escape(uri)
+            )
+        })
+        .unwrap_or_default();
+    let audio = if silent {
+        r#"<audio silent="true"/>"#
+    } else {
+        ""
+    };
+    let (context, action) = match id.split(':').nth(1) {
+        Some("test") => ("StudyFlow · Delivery check", "Notification settings"),
+        Some("before" | "bed") => ("StudyFlow · Planner", "View session"),
+        Some("rest" | "overtime") => ("StudyFlow · Focus timer", "Open timer"),
+        Some("today") => ("StudyFlow · Daily briefing", "View today"),
+        Some("backup") => ("StudyFlow · Backup", "Check backup"),
+        _ => ("StudyFlow · Reminder", "Open StudyFlow"),
+    };
+    let read = if id == "pc:test" {
+        ""
+    } else {
+        r#"<action content="Mark as read" arguments="read" activationType="foreground"/>"#
+    };
+    format!(
+        r#"<toast launch="open"><visual><binding template="ToastGeneric">{image}<text>{}</text><text>{}</text><text placement="attribution">{context}</text></binding></visual><actions><action content="{action}" arguments="open" activationType="foreground"/>{read}</actions>{audio}</toast>"#,
+        escape(title),
+        escape(detail)
+    )
+}
+
 pub fn notify(
     app_id: &str,
     title: &str,
     detail: &str,
     silent: bool,
-    open: impl Fn() + Send + Sync + 'static,
+    id: &str,
+    logo: Option<&str>,
+    activate: impl Fn(bool) + Send + Sync + 'static,
+    failed: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
     if !can_submit(&notifier)? {
@@ -132,22 +194,27 @@ pub fn notify(
         ));
     }
     let xml = XmlDocument::new()?;
-    let audio = if silent {
-        r#"<audio silent="true"/>"#
-    } else {
-        ""
-    };
-    let content = format!(
-        r#"<toast><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual>{audio}</toast>"#,
-        escape(title),
-        escape(detail)
-    );
+    let content = markup(id, title, detail, silent, logo);
     xml.LoadXml(&HSTRING::from(content))?;
     let toast = ToastNotification::CreateToastNotification(&xml)?;
-    toast.Activated(&TypedEventHandler::new(move |_, _| {
-        open();
+    if id == "pc:test" {
+        toast.SetTag(&HSTRING::from("delivery-test"))?;
+    }
+    toast.Failed(&TypedEventHandler::new(move |_, _| {
+        failed();
         Ok(())
     }))?;
+    toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
+        move |_, args| {
+            let read = args
+                .as_ref()
+                .and_then(|a| a.cast::<ToastActivatedEventArgs>().ok())
+                .and_then(|a| a.Arguments().ok())
+                .is_some_and(|a| a == "read");
+            activate(read);
+            Ok(())
+        },
+    ))?;
     notifier.Show(&toast)?;
     let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
     if recent.len() >= 32 {
@@ -155,4 +222,26 @@ pub fn notify(
     }
     recent.push_back(toast);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn toast_escapes_values_respects_sound_and_uses_fixed_actions() {
+        let xml = markup(
+            "pc:before:private",
+            "A < B",
+            "&\u{0}C",
+            true,
+            Some("file:///icon.png"),
+        );
+        assert!(xml.contains("A &lt; B") && xml.contains("&amp;C"));
+        assert!(xml.contains("appLogoOverride") && xml.contains("View session"));
+        assert!(xml.contains("Mark as read") && xml.contains("silent="));
+        assert!(!xml.contains("private"));
+        let test = markup("pc:test", "Test", "Hello", false, None);
+        assert!(!test.contains("Mark as read") && !test.contains("silent="));
+        assert!(test.contains("Notification settings"));
+    }
 }
