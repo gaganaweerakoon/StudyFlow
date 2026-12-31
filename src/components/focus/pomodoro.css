@@ -8,28 +8,21 @@
   font-size: 13px;
   max-width: 100%;
 }
-.pomodoro-controls :is([role=group], label, .pomodoro-durations, .pomodoro-cycle) {
+.pomodoro-controls :is(label, .pomodoro-durations, .pomodoro-cycle) {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
 }
-.pomodoro-controls [role=group] button {
-  padding: 0 10px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--text-primary);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  font: 550 12.5px var(--font-mono, monospace);
-  cursor: pointer;
+/* Let the tallest panel reserve exactly the space needed at this width. */
+.focus-mode-panels {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
 }
-.pomodoro-controls [role=group] button:hover { background: var(--bg-surface-hover) }
-.pomodoro-controls [role=group] button[aria-pressed=true] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--ft-ink, var(--accent));
-}
+.focus-mode-panels > * { grid-area: 1 / 1; }
+.focus-mode-panels > [inert] { visibility: hidden; }
 .pomodoro-controls .pomodoro-durations, .pomodoro-controls .pomodoro-cycle {
   flex-wrap: wrap;
   gap: 7px 16px;

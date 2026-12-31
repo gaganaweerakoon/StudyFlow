@@ -1,4 +1,4 @@
-import {matchesRecordedDuration} from './focusCredits';
+import {extendedFocusSpans, matchesRecordedDuration} from './focusCredits';
 import type {FocusHistoryItem,TaskItem} from '../types/studyflow';
 import type {FocusTimerState} from '../domain/workspaceTypes';
 import {activeIntervals, localClock, validDay, type Interval, type Past} from '../study/intervals';
@@ -35,7 +35,7 @@ export function freezeCheckpoint(timer:FocusTimerState):FocusTimerState {
 }
 
 export function historyRanges(row:FocusHistoryItem):Interval[] {
-  const spans = row.interval && activeIntervals(row.interval);
+  const spans = extendedFocusSpans(row) ?? (row.interval && activeIntervals(row.interval));
   if (spans) return matchesRecordedDuration(row, spans) ? spans : [];
   const start=row.startedAtMs, end=row.endedAtMs;
   return start && end && start < end ? [{start,end}] : [];

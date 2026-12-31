@@ -1,0 +1,32 @@
+.focus-recovery, .focus-recovery * { box-sizing:border-box }
+.focus-recovery-shade { position:fixed; inset:0; z-index:1000; background:rgb(10 14 24 / .48); backdrop-filter:blur(4px) }
+.focus-recovery {
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:1001;
+  width:min(440px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); overflow:auto;
+  background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border-subtle);
+  border-radius:18px; box-shadow:0 24px 80px #0003; padding:clamp(16px,4vw,24px);
+  font-size:14px; font-variant-numeric:tabular-nums;
+}
+.focus-recovery :is(.recovery-heading,footer,dl>div) { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.focus-recovery .recovery-heading span { padding:9px; background:var(--accent-soft); border-radius:12px; color:var(--accent) }
+.focus-recovery h2 { font-size:21px; font-weight:660; letter-spacing:-.035em }
+.focus-recovery p { margin:12px 0; line-height:1.55 }
+.focus-recovery :is(p,dt,header span) { color:var(--text-secondary) }
+.focus-recovery section { background:var(--bg-surface-subtle); padding:14px; border-radius:12px; margin:16px 0 8px }
+.focus-recovery header { display:grid; overflow-wrap:anywhere; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid var(--border-subtle) }
+.focus-recovery :is(dl,dd,h2) { margin:0 }
+.focus-recovery dl>div { justify-content:space-between; gap:4px; font-size:13px }
+.focus-recovery dl>div+div { margin-top:8px }
+.focus-recovery dd { font-weight:600 }
+.focus-recovery form { margin:12px 0; font-size:13px }
+.focus-recovery input { display:block; width:100%; background:var(--bg-surface); color:inherit; border:1px solid var(--border-strong); border-radius:8px; padding:10px; margin-top:5px }
+.focus-recovery button { cursor:pointer; border-radius:9px; padding:0 12px; height:38px; font-size:13px; font-weight:600 }
+.focus-recovery [data-variant=ghost] { padding:0; color:var(--text-primary) }
+.focus-recovery [data-variant=outline] { color:inherit; background:transparent; border:1px solid var(--border-strong) }
+.focus-recovery [data-variant=default] { background:var(--accent); color:var(--accent-fg,white) }
+.focus-recovery button:disabled { opacity:.5; cursor:default }
+.focus-recovery :is(button,input):focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.focus-recovery button:hover { filter:brightness(.94) }
+.focus-recovery footer { border-top:1px solid var(--border-subtle); margin-top:12px; padding-top:16px }
+.focus-recovery footer button { flex:1 }
+.focus-recovery form button { width:100% }
