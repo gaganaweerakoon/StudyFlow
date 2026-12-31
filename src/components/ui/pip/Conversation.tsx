@@ -124,7 +124,15 @@ export function SendControl({
       className="flow-send pip-send"
       data-busy={busy}
       disabled={!busy && disabled}
-      onClick={busy ? onStop : onSend}
+      onClick={
+        busy
+          ? (event) => {
+              // Aborting can synchronously change this same button to type="submit".
+              event.preventDefault();
+              onStop();
+            }
+          : onSend
+      }
       aria-label={label}
       title={busy ? stopLabel : (title ?? label)}
     >

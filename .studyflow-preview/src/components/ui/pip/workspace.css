@@ -786,3 +786,40 @@
   white-space: inherit;
   overflow-wrap: inherit;
 }
+.flow-workspace .pip-snippet pre[data-wrap='false'] {
+  display: flex;
+  align-items: flex-start;
+}
+.flow-workspace .pip-snippet pre[data-wrap='false'] code {
+  flex: none;
+  white-space: pre;
+  overflow: visible;
+}
+.flow-workspace .pip-snippet pre code.flow-line-numbers {
+  margin-right: 14px;
+  padding-right: 12px;
+  border-right: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  user-select: none;
+  text-align: right;
+}
+.flow-workspace .pip-failed-tray {
+  max-height: 38dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.flow-workspace .pip-failed-card .flow-time {
+  display: inline-block;
+}
+.flow-workspace .pip-failed-files {
+  color: var(--text-secondary);
+}
+@container pip (max-width:530px) {
+  .flow-workspace .pip-failed-card .pip-failed-actions {
+    width: 100%;
+    padding-inline-start: 24px;
+  }
+  .flow-workspace .pip-failed-actions .pip-icon {
+    margin-left: auto;
+  }
+}

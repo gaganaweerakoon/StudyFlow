@@ -45,9 +45,18 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   const browser = await chromium.launch({ executablePath: PIP_CHROMIUM });
   t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.copied = value;
+        },
+      },
+    });
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(15000);
   await mountPip(page, seed, {
     extraImports:
       "import {ExecutionActivity} from './components/ui/pip/Conversation'; import {steps} from './components/ui/pip/Conversation.fixture';",
@@ -136,8 +145,7 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
         await layout(width, theme, width < 1000);
         if (['light', 'dark', 'forest'].includes(theme))
           await capture(name + '-' + width + '-' + theme);
-        if ((width === 360 && theme === 'dark') || (width === 1366 && theme === 'light'))
-          await scan();
+        await scan();
       }
     }
   };
@@ -191,9 +199,15 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
     .click();
   await button('Copy code').waitFor();
   await surface.locator('.katex-display').first().waitFor();
-  await button('Copy formula').waitFor();
+  await button('Copy formula').press('Enter');
+  assert.match(await page.evaluate(() => window.copied), /frac/);
+  await button('Copy code').press('Enter');
+  assert.match(await page.evaluate(() => window.copied), /^def distance/);
   await surface.getByRole('table').waitFor();
+  await button('Show line numbers').press('Enter');
+  assert.equal(await surface.locator('.flow-line-numbers').innerText(), '1\n2');
   await button('Wrap lines').press('Enter');
+  assert.equal(await surface.locator('.flow-line-numbers').count(), 0);
   assert.equal(await button('Wrap lines').getAttribute('aria-pressed'), 'true');
   await t.test('rich reply across all themes', () => matrix('reply'));
   await layout(1366, 'light', false);
@@ -221,18 +235,86 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   await capture('history');
   await search.press('Escape');
   await button('New chat').press('Enter');
-  await surface
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'lesson.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('Inertia and motion'),
-    });
+  await surface.locator('input[type=file]').setInputFiles({
+    name: 'lesson.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Inertia and motion'),
+  });
   await button('Preview lesson.txt').press('Enter');
   const preview = page.getByRole('dialog', { name: 'Text preview' });
   await preview.getByText('Inertia and motion', { exact: false }).waitFor();
   await preview.press('Escape');
   await button('Remove lesson.txt').press('Enter');
+  await t.test('failed send retains the file, one deliberate retry and stop', async () => {
+    await layout(360, 'dark', true);
+    const review = page.getByRole('dialog', { name: 'What Pip will send' });
+    const approve = () => review.getByRole('button', { name: /^Send (online|to Gemini)$/ }).click();
+    await surface.locator('input[type=file]').setInputFiles({
+      name: 'lesson.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Inertia and motion'),
+    });
+    await button('Preview lesson.txt').waitFor();
+    await page.evaluate(() => {
+      window.provider = ({ events }) =>
+        events.onmessage({ type: 'error', status: 401, message: 'Synthetic rejection' });
+    });
+    const before = await page.evaluate(() => window.requests.length);
+    await input.fill('Summarize this document');
+    await input.press('Enter');
+    await approve();
+    await button('Retry').waitFor();
+    await capture('failed');
+    assert.equal(await page.evaluate(() => window.requests.length), before + 1);
+    assert.equal(
+      await page.evaluate(() => window.assistant.failedAttempts[0].attachments.length),
+      1,
+    );
+    await page.evaluate(() => {
+      window.provider = ({ events }) => {
+        events.onmessage({ type: 'text', text: 'A short lesson about motion.' });
+        events.onmessage({ type: 'done' });
+      };
+    });
+    await button('Retry').press('Enter');
+    await approve();
+    await surface.getByText('A short lesson about motion.').waitFor();
+    assert.equal(await page.evaluate(() => window.requests.length), before + 2);
+    assert.equal(await surface.locator('.pip-row-user').count(), 1);
+    assert.equal(await button('Retry').count(), 0);
+    if (await page.evaluate(() => typeof window.assistant.sentAttachment === 'function')) {
+      await surface.locator('.pip-turn-activity summary').first().press('Enter');
+      await surface.getByText('Prepared attachments', { exact: true }).first().waitFor();
+      await capture('activity');
+      await button('Open lesson.txt').press('Enter');
+      const file = page.getByRole('dialog', { name: /Attachment · lesson.txt/ });
+      await file.getByText(/Inertia and motion/).waitFor();
+      await page.evaluate(() => window.assistant.updatePipPrivacy({ files: false }));
+      await file.getByText(/File access is off/).waitFor();
+      assert.equal(await file.locator('pre,a').count(), 0);
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => {
+      window.provider = () =>
+        new Promise((resolve) => {
+          window.endReply = resolve;
+        });
+    });
+    await input.fill('Explain one more detail');
+    await input.press('Enter');
+    await approve();
+    await page.waitForFunction(() => !!window.endReply);
+    await surface.locator('form.pip-composer').evaluate((form) => {
+      window.stopSubmits = 0;
+      form.addEventListener('submit', () => window.stopSubmits++);
+    });
+    await button('Stop reply').press('Enter');
+    assert.equal(await page.evaluate(() => window.stopSubmits), 0);
+    await page.evaluate(() => window.endReply());
+    await button('Send message').waitFor();
+    assert.equal(await review.count(), 0);
+    assert.equal(await page.evaluate(() => window.requests.length), before + 3);
+  });
   await page.evaluate(() => document.body.classList.add('events'));
   const activity = page.locator('#events details');
   await activity.locator('summary').press('Enter');

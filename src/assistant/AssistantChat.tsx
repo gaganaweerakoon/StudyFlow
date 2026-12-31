@@ -1124,10 +1124,10 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
           {!isCompanionTab && <>
 
             {!assistant.active.temporary && <button type="button" className="pip-icon" disabled={assistant.busy}
-              aria-label="Temporary chat" onClick={()=>{assistant.newTemporaryChat();closeOverlayHistory()}}
+              aria-label="Temporary chat" onClick={()=>{assistant.newTemporaryChat();closeOverlayHistory();requestAnimationFrame(()=>input.current?.focus())}}
               title="Temporary chat stays out of saved history"><MessageCircleDashed size={18}/></button>}
             <button type="button" className="flow-new" aria-label="New chat" title="New chat"
-              disabled={assistant.busy || (empty && !assistant.active.temporary && !historyOpen)}
+              disabled={assistant.busy || (empty && !assistant.active.temporary)}
               onClick={()=>{assistant.newChat();closeOverlayHistory();requestAnimationFrame(()=>input.current?.focus())}}>
               <SquarePen size={16}/><span>New chat</span>
             </button>
@@ -1177,7 +1177,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
         )}
 
         {/* Main Chat Window (Inside Mode Switcher + Study Chat or Companion Stream) */}
-        <div ref={chatContent} className="pip-chat-content" data-empty={!isCompanionTab && empty}>
+        <div ref={chatContent} className="pip-chat-content" data-empty={!isCompanionTab && empty && !activeFailedAttempts.length}>
           {editionCaps.pipTodayBrief && assistant.todayView && (
             <TodayPanel
               app={app}
@@ -1236,7 +1236,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
               {copied ? 'Message copied' : savedNoteMsgId ? (app.durableWorkspace ? 'Note saved' : 'Note added to preview') : ''}
             </div>
             <div className="pip-messages-inner">
-              {empty && <Welcome face={<PetFace/>} temporary={!!assistant.active.temporary} local={localComposer}/>}
+              {empty && !activeFailedAttempts.length && <Welcome face={<PetFace/>} temporary={!!assistant.active.temporary} local={localComposer}/>}
 
               {assistant.active.messages.map((message, messageIndex) => {
                 const pending = assistant.readCommandReview(message);
@@ -2130,7 +2130,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
 
 
 
-                    {canAttach && assistant.previousAttachments.length > 0 &&
+                    {canAttach && !activeFailedAttempts.length && assistant.previousAttachments.length > 0 &&
                       !hasAttachments &&
                       !processing && (
                         <button

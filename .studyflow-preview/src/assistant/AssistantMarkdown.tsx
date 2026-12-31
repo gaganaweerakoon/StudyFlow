@@ -1,4 +1,5 @@
-import { StudyCode, StudyTable } from './StudyBlocks';
+import { StudyTable } from './StudyBlocks';
+import { StudyCode } from '../components/ui/pip/StudyBlocks';
 import { useRef, useState, Children, createContext, isValidElement, memo, useContext, useMemo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
