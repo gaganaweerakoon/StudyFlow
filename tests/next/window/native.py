@@ -121,7 +121,7 @@ def cancel(app, pip):
         raise RuntimeError("Selection lost focus")
     send_keys("{ESC}")
     wait(app, "Escape dismissal", lambda: not overlays(app) and focused(pip))
-    wait(app, "empty composer", lambda: not element_once(pip, "Send").is_enabled())
+    wait(app, "empty composer", lambda: not element_once(pip, "Send message").is_enabled())
     if windows(app) != [pip]:
         raise RuntimeError("Unexpected window after cancel")
 

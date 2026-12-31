@@ -1,3 +1,4 @@
+import { PipWindow } from '../assistant/PipWindow';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -33,7 +34,13 @@ export function useOpenReminder() {
   };
 }
 
-export function ReminderHost({ version }: { version?: string }) {
+// Both desktop surfaces require the live provider tree, including when
+// the floating launcher is hidden. Keep their lifecycles independent.
+export function ReminderHost(props: { version?: string }) {
+  return <><PipWindow /><ReminderDelivery {...props} /></>;
+}
+
+function ReminderDelivery({ version }: { version?: string }) {
   const app = useApp();
   const { zone, clock } = useCalendarZone();
   const open = useOpenReminder();
