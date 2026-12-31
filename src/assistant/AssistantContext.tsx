@@ -1,7 +1,8 @@
 import { trackActivity, displaySteps, type Step, type ActivityStep } from './activity';
 import { RequestFailure, requestFailure } from './requestFailure';
 import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
-import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF, confirmOnline } from './pipBoundary';
+import './review.css';
+import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF } from './pipBoundary';
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
 import { GOAL_LINK_GUIDANCE, GOAL_LINK_UNVERIFIED, looksLikeGoalTaskLink, makeGoalTaskLinkEdit, resolveGoalTaskLink } from './goalTaskLinkProposal';
@@ -29,7 +30,6 @@ import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
 import { isIdleForPipFocus, matchesPipFocusStart, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
 import { getEditionCapabilities } from '../domain/capabilities';
 import { groups, notesForTurn, outbound, recent, savedPreferences, snapshot, studyProjection, splitPrompt, type Choice } from './outbound';
-import { review } from './review';
 import { todayIntent } from './today/today';
 import {
   COMPANION_STORAGE_KEY as companionKey,
@@ -2366,7 +2366,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
         : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
-        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || !activePrivacy.history
+        : imageOnly || options?.readOnly || resolvedBoundTask || !activePrivacy.history
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
@@ -3520,32 +3520,18 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         priorPrompt: activePrivacy.history ? durablePdfContinuation?.originalPrompt ?? clarification?.prompt : undefined,
         files: currentAttachments,
       });
-      const persistentChoice: Choice = {
+      const accepted: Choice = {
         study: activePrivacy.study,
         notes: activePrivacy.notes,
         files: activePrivacy.files,
         memory: activePrivacy.memory,
         history: activePrivacy.history,
       };
-      if (imageOnly || continuation || activePrivacy.confirmBeforeSend) activity.start('review');
-      const requested = (imageOnly || continuation || activePrivacy.confirmBeforeSend)
-        ? await review(
-            reviewedSnap,
-            control.signal,
-            persistentChoice,
-            imageOnly ? 'image' : 'chat',
-            Boolean(isolated || focusIntent || continuation),
-          )
-        : persistentChoice;
-      const accepted =
-        requested &&
-        (Object.fromEntries(groups.map((key) => [key, requested[key] && persistentChoice[key]])) as Choice);
-      if (!accepted || (imageOnly && !accepted.files) || !currentTurn() || dispatchEpoch !== selectionEpoch.current || control.signal.aborted || activeRequest.current !== control ||
+      if ((imageOnly && !accepted.files) || !currentTurn() || dispatchEpoch !== selectionEpoch.current || control.signal.aborted || activeRequest.current !== control ||
           (continuation && (!stillMounted() || !groups.every(group => accepted[group]) ||
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
-        if (!requested && !control.signal.aborted) restoreSubmission();
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
         return;
@@ -4650,7 +4636,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const { now, clock } = getEffectiveClock(settings.timezone);
-    if (!stillMounted() || policyStamp.current !== policyVersion || !confirmOnline(policy)) return;
+    if (!stillMounted() || policyStamp.current !== policyVersion) return;
     const priorMessages = policy.history ? companionThreadRef.current.messages.filter((m) => m.state !== 'error') : [];
     if (companionRequest.current) return;
     const control = new AbortController();
@@ -5457,7 +5443,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
   const refreshDashboardOverview = useCallback(async () => {
     if (dashboardOverviewLoading) return;
     if (!includeContext || !pipPrivacy.study) { setDashboardOverviewError('Study access is off.'); return; }
-    if (!confirmOnline(pipPrivacy)) return;
     const epoch = scopeEpochRef.current;
     setDashboardOverviewLoading(true);
     setDashboardOverviewError('');
@@ -5673,10 +5658,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: instructions.trim().slice(0, 500) || 'Review my selected study progress.',
         study: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
       });
-      const activePrefPrivacy = permittedSources(pipPrivacy, includeContext);
-      const consent = activePrefPrivacy.confirmBeforeSend
-        ? await review(progressSnap, control.signal, activePrefPrivacy, 'progress')
-        : activePrefPrivacy;
+      const consent = permittedSources(pipPrivacy, includeContext);
       if (!consent?.study || !currentTurn() || control.signal.aborted || activeRequest.current !== control) {
         if (activeRequest.current === control) {
           activeRequest.current = null;

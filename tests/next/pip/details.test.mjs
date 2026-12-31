@@ -75,7 +75,7 @@ async function connected(page) {
   await page.goto(origin);
   await page.waitForFunction(()=>window.assistant?.configured.includes('gemini'));
   await page.evaluate(()=>assistant.updatePipPrivacy({confirmBeforeSend:true}));
-  await page.waitForFunction(()=>assistant.pipPrivacy.confirmBeforeSend);
+  await page.waitForFunction(()=>!assistant.pipPrivacy.confirmBeforeSend);
   return requests;
 }
 
@@ -104,9 +104,7 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
     const review=page.getByRole('dialog',{name:'What Pip will send'});
     await add();
     await send(page,'Explain');
-    await review.waitFor();
-    assert.equal((await read()).length,0);
-    await review.getByRole('button',{name:'Send online'}).click();
+    assert.equal(await review.count(),0);
     await page.waitForFunction(()=>!assistant.busy);
     assert.equal((await read()).length,1);
     assert.equal((await read())[0].documents[0].pdfBase64,pdf);
@@ -149,18 +147,15 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
     if(!offline) {
       await page.keyboard.press('Escape');
       await preview.waitFor({state:'hidden'});
+      await page.evaluate(()=>assistant.updatePipPrivacy({files:false}));
+      await page.waitForFunction(()=>!assistant.pipPrivacy.files);
       await send(page,'Retry fixture');
-      await review.getByRole('checkbox',{name:'Include Attachments'}).uncheck();
-      await review.getByRole('button',{name:'Send online'}).click();
       await page.waitForFunction(()=>assistant.failedAttempts.length===1);
       const failed=await page.evaluate(()=>assistant.failedAttempts[0]);
       assert.match(failed.errorMessage,/too large/);
       assert.deepEqual(failed.attachments,[]);
       assert.doesNotMatch(JSON.stringify(failed),/PRIVATE_DIAGNOSTIC|LOCAL_BODY/);
       await page.evaluate(id=>{assistant.retryFailedAttempt(id);assistant.retryFailedAttempt(id);},failed.id);
-      await review.waitFor();
-      assert.doesNotMatch(await review.textContent(),/lesson.txt|sample.pdf/);
-      await review.getByRole('button',{name:'Send online'}).click();
       await page.waitForFunction(()=>!assistant.busy);
       assert.equal(requests.length,3);
       for(const request of requests.slice(1)){
@@ -170,16 +165,11 @@ for(const offline of [true,false]) test((offline?'Desktop':'Connected')+' activi
         assert.equal(request.workspaceActions,false);
       }
       assert.equal(await page.evaluate(()=>assistant.active.messages.length),4);
-      await page.evaluate(()=>assistant.updatePipPrivacy({confirmBeforeSend:false}));
-      await page.waitForFunction(()=>!assistant.pipPrivacy.confirmBeforeSend);
+      await page.evaluate(()=>assistant.updatePipPrivacy({files:true}));
+      await page.waitForFunction(()=>assistant.pipPrivacy.files);
       await page.evaluate(item=>assistant.addAttachment(item),files[1]);
       await page.waitForFunction(()=>assistant.attachments.length===1);
       await page.evaluate(()=>{void assistant.send();});
-      await review.getByRole('checkbox',{name:'Include Attachments'}).uncheck();
-      const accept=review.getByRole('button',{name:'Send online'});
-      assert.equal(await accept.isDisabled(),true);
-      await review.getByRole('checkbox',{name:'Include Attachments'}).check();
-      await accept.click();
       await page.waitForFunction(()=>!assistant.busy);
       assert.equal(requests.length,4);
       assert.deepEqual(requests.at(-1).image,image);

@@ -372,12 +372,12 @@ export const SettingsView: React.FC = () => {
           </div>}
           {section==='assistant'&&<>
             <AssistantSettings privacyPanel={<PrefCard id="privacy" icon={ShieldCheck} title="Privacy and context">
-              <p className="pref-note">Choose what Pip can share with Gemini. Local commands run on this device.</p>
+              <p className="pref-note">Choose what Pip can share when you send a message. Local commands run on this device.</p>
               <div className="pref-switches">{([
                 ['study','Schedule, tasks & subjects'],['notes','Selected notes & syllabus'],['files','Attached files & PDFs'],
-                ['memory','Saved study preferences'],['history','Recent chat history'],['confirmBeforeSend','Review before sending']
+                ['memory','Saved study preferences'],['history','Recent chat history']
               ] as const).map(([key,label])=>
-                <SettingsSwitch key={key} label={label} description={key==='confirmBeforeSend'?'Preview the information included with each online request.':undefined} checked={!!pipPrivacy[key]} onChange={v=>updatePipPrivacy({[key]:v})}/>
+                <SettingsSwitch key={key} label={label} checked={!!pipPrivacy[key]} onChange={v=>updatePipPrivacy({[key]:v})}/>
               )}</div>
             </PrefCard>}/>
           </>}

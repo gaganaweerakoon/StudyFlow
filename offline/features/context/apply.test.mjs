@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 
 test('explicit Offline entry points and capability-gated context review pass boundary checks cleanly', () => {
   assert.ok(existsSync('.studyflow-preview/src/assistant/outbound.ts'));
-  assert.ok(existsSync('.studyflow-preview/src/assistant/review.ts'));
   assert.ok(existsSync('.studyflow-preview/src/assistant/review.css'));
   assert.ok(existsSync('.studyflow-preview/src/OfflineApp.tsx'));
   assert.ok(existsSync('.studyflow-preview/src/main.offline.tsx'));
@@ -15,18 +14,16 @@ test('explicit Offline entry points and capability-gated context review pass bou
   const controller = readFileSync('.studyflow-preview/src/assistant/AssistantContext.tsx', 'utf8');
   const chat = readFileSync('.studyflow-preview/src/assistant/AssistantChat.tsx', 'utf8');
   assert.match(controller, /editionCaps\.pipContextReview/);
-  assert.match(controller, /await review\(/);
+  assert.doesNotMatch(controller, /await review\(|confirmOnline\(|window\.confirm\(reviewSummary/);
   assert.match(controller, /outbound\(/);
-  // Route information remains available internally. The review and
+  // Route information remains available internally. The chat and
   // execution views must not label the conversation with the provider.
   assert.match(controller, /pipRoute: 'local'/);
   assert.match(controller, /pipRoute: 'gemini'/);
   for (const prefix of ['', '.studyflow-preview/']) {
     const root = prefix + 'src/assistant/';
-    const review = readFileSync(root+'components/SendReview.tsx','utf8');
     const details = readFileSync(root+'components/TurnDetails.tsx','utf8');
-    assert.doesNotMatch(review + details, /Gemini|Thinking…/i);
-    assert.match(review, /Send online/);
+    assert.doesNotMatch(details, /Gemini|Thinking…/i);
     assert.match(details, /<details/);
     assert.match(details, /sentAttachment\(/);
   }

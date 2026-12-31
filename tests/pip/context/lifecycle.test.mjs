@@ -5,7 +5,7 @@ import {mountPip, send} from './mount.mjs';
 const file={id:'one',kind:'text',mime:'text/plain',sizeBytes:4,sizeLabel:'4 bytes',name:'lesson.txt',
   document:{name:'lesson.txt',kind:'text',mime:'text/plain',text:'LESSON_BODY'}};
 const seed={subjects:[],tasks:[],notes:[],goals:[],sessions:[],focusHistory:[],decks:[],quizzes:[],flashcards:[],
-  preferences:{name:'Synthetic',pipPrivacy:{confirmBeforeSend:true}}};
+  preferences:{name:'Synthetic',pipPrivacy:{confirmBeforeSend:true,history:false}}};
 
 test('Failed sends, abort, manual retry and interrupted answers remain separate', {
   skip:!process.env.PIP_DRIVER||!process.env.PIP_CHROMIUM,
@@ -16,7 +16,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
     const page=await browser.newPage({serviceWorkers:'block'});
     page.setDefaultTimeout(12000);
     await mountPip(page,seed);
-    const allow=()=>page.getByRole('button',{name:'Send online'}).click();
     const finish=()=>page.waitForFunction(()=>!assistant.busy);
     const retry=()=>page.evaluate(()=>{
       const id=assistant.failedAttempts[0].id;
@@ -30,7 +29,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
       };
     },file);
     await send(page,'Summarize the file');
-    await allow();
     await finish();
     const tray=await page.evaluate(()=>assistant.failedAttempts);
     assert.equal(tray.length,1);
@@ -38,11 +36,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
     assert.equal(tray[0].activity.at(-1).state,'failed');
     assert.doesNotMatch(JSON.stringify(tray),/DEBUG_SECRET|Gemini/);
     assert.equal(tray[0].attachments[0].document.text,'LESSON_BODY');
-    await retry();
-    await page.getByRole('dialog',{name:'What Pip will send'}).waitFor();
-    await page.keyboard.press('Escape');
-    await finish();
-    assert.deepEqual(await page.evaluate(()=>[assistant.failedAttempts.length,requests.length]),[1,1]);
     await page.evaluate(()=>{
       window.provider=({events})=>{
         if(requests.length===2) return events.onmessage({type:'error',status:503,retryAfter:'1'});
@@ -52,7 +45,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
       };
     });
     await retry();
-    await allow();
     await finish();
     const result=await page.evaluate(()=>({
       count:requests.length,failures:assistant.failedAttempts.length,messages:assistant.active.messages,
@@ -69,7 +61,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
       });
     });
     await send(page,'Stop before output');
-    await allow();
     await page.waitForFunction(()=>!!window.late);
     await page.getByRole('button',{name:'Stop reply',exact:true}).click();
     await finish();
@@ -83,7 +74,6 @@ test('Failed sends, abort, manual retry and interrupted answers remain separate'
       };
     });
     await send(page,'Explain rain');
-    await allow();
     await finish();
     assert.deepEqual(await page.evaluate(()=>{
       const m=assistant.active.messages.at(-1);

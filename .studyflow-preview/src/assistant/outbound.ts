@@ -170,26 +170,3 @@ export function outbound(data: Snapshot, flags: Choice,
   return { provider, model, maxOutput, generateImage, clientContext, allowedTools: [...tools],
     workspaceActions: !!workspaceActions && tools.length > 0, ...parts(data, flags) };
 }
-
-// Only user material is eligible for this fallback preview. Never stringify
-// the transport envelope, tool definitions, binary bodies or instructions.
-export function reviewSummary(input: object) {
-  const request = input as Partial<ChatRequest>;
-  const lines = ['Send this request online?'];
-  function add(label: string, value: unknown) {
-    if (typeof value !== 'string' || !value) return;
-    const text = clean(value);
-    lines.push(label + ' · ' + new TextEncoder().encode(text).length.toLocaleString() + ' bytes\n' + text);
-  }
-  if (!request.studyGeneration || request.studyGeneration === 'turn_intent') add('Question', request.prompt);
-  else lines.push('Generate study material');
-  add('Selected material',request.context);
-  for (const row of request.history ?? []) add(row.role === 'user' ? 'You' : 'Pip',row.text);
-  for (const doc of request.documents ?? []) {
-    add('Attachment',doc.name);
-    add('Extracted text',doc.text);
-    if (doc.pdfBase64) lines.push('PDF · ' + doc.pdfBase64.length + ' encoded bytes');
-  }
-  if (request.image?.base64) lines.push('Image · ' + request.image.base64.length + ' encoded bytes');
-  return lines.join('\n\n');
-}

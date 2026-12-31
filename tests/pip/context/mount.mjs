@@ -99,7 +99,10 @@ export async function mountPip(page, initial, { revision=7, extraImports='', ext
         if (name==='assistant_chat') {
           window.requests.push(structuredClone(args.request));
           if (window.provider) return window.provider(args);
-          args.events.onmessage({type:'text',text:'Synthetic reply'});
+          const text=args.request.studyGeneration==='turn_intent'
+            ? JSON.stringify({routingText:args.request.prompt,explicitWrite:false,detailed:false,reminder:'none'})
+            : 'Synthetic reply';
+          args.events.onmessage({type:'text',text});
           args.events.onmessage({type:'usage',usage:{input:9,output:3,total:12,cached:0}});
           args.events.onmessage({type:'done'});
           return;

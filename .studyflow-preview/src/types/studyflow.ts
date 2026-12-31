@@ -188,7 +188,7 @@ export interface PipPrivacySettings {
   files: boolean;
   memory: boolean;
   history: boolean;
-  /** Optional explicit modal review before sending; default false for normal messages. */
+  /** Legacy preference retained for compatibility. Ignored when sending. */
   confirmBeforeSend?: boolean;
 }
 

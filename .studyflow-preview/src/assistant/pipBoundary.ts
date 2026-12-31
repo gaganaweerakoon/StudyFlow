@@ -45,8 +45,3 @@ export function blockedNoteRequest(text: string, allowed: boolean, source?: stri
 }
 
 export const NOTES_OFF = 'Note access is off. Open the note yourself or change Pip’s privacy settings.';
-export function confirmOnline(policy: PipPrivacySettings) {
-  if (!policy.confirmBeforeSend) return true;
-  const groups = (['study','notes','files','memory','history'] as const).filter(key => policy[key]);
-  return window.confirm('Send this request to your AI provider? Enabled sources: ' + (groups.join(', ') || 'none'));
-}

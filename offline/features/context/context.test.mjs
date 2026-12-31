@@ -123,8 +123,8 @@ test('controller enforces explicit offline context review, tool validation and n
       controller.indexOf('  function dismissFailedAttempt('),
     );
     if (prefix) assert.match(turn, /if \(editionCaps\.pipContextReview\)/);
-    assert.match(turn, /activePrivacy\.confirmBeforeSend/);
-    assert.match(turn, /await review\(/);
+    assert.doesNotMatch(controller, /confirmBeforeSend|confirmOnline|reviewSummary/);
+    assert.doesNotMatch(turn, /await review\(/);
     assert.match(turn, /outbound\(reviewedSnap,\s*accepted/);
     assert.match(turn, /allowWorkspaceActions\(/);
     assert.match(turn, /validToolArguments\(/);

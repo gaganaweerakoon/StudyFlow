@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.4.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,15 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.4.1',
+    date: '31 December 2026',
+    title: 'Send Pip messages without extra prompts',
+    highlights: [
+      'Send from the main chat or pop-out without switching windows to confirm.',
+      'Pip still respects the sources you enable in privacy settings.',
+    ],
+  },
   {
     version: '2.4.0',
     date: '31 December 2026',

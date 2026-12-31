@@ -159,22 +159,6 @@ const button = (page, name) => page.getByRole('button', { name, exact: typeof na
 const composer = (page) => page.getByRole('textbox', { name: 'Message Pip' });
 const remove = (page) => button(page, 'Remove Screenshot.png');
 const calls = (main) => main.evaluate(() => qa.calls.length);
-// The legacy controller uses a browser confirm for an unreviewed online turn.
-// Answer only this fixture's exact test case in the fully intercepted context.
-function expectSyntheticReview(main, marker) {
-  main.on('dialog', (dialog) => {
-    const summary = dialog.message();
-    if (
-      dialog.type() === 'confirm' &&
-      summary.startsWith('Send this request online?') &&
-      summary.includes(marker)
-    ) {
-      return dialog.accept();
-    }
-    return dialog.dismiss();
-  });
-}
-
 async function privacy(main, name, enabled) {
   await button(main, 'Context and privacy controls').click();
   await main.getByRole('checkbox', { name }).setChecked(enabled);
@@ -366,15 +350,7 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
       b.click();
       b.click();
     });
-    const review = main.locator('dialog.pip-review');
-    await review.getByText('Image only', { exact: true }).waitFor();
-    const submit = button(review, /^Send (online|to Gemini)$/);
-    await review.getByLabel('Include Attachments').uncheck();
-    assert.ok(await submit.isDisabled());
-    await review.getByLabel('Include Attachments').check();
-    assert.ok(await submit.isEnabled());
-    assert.equal(await calls(main), 0);
-    await submit.click();
+    assert.equal(await main.locator('dialog.pip-review').count(), 0);
     await main.getByText('Study this reply', { exact: true }).first().waitFor();
     await main.getByText('A private image reply.').first().waitFor();
     // The same controller renders the reply. No content is serialized to another app.
@@ -402,7 +378,6 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await main.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await calls(main), 0);
-    expectSyntheticReview(main, 'What is 6 times 7?');
     await input.fill('What is 6 times 7?');
     await input.press('Enter');
     await main.getByText('The synthetic answer is 42.').first().waitFor();
@@ -418,21 +393,21 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     await main.waitForFunction(() => qa.commands.includes('focus_main_window'));
   });
 
-  it('keeps approval in StudyFlow and does not send on review Escape', async (t) => {
+  it('sends a follow-up from Pip without prompting or focusing the main window', async (t) => {
     const { main, pip } = await open(t);
-    await privacy(main, 'Review dialog before sending', true);
-    await main.evaluate(() => qa.emit('pip-capture'));
-    await remove(pip).waitFor();
-    await button(pip, 'Send message').click();
-    const review = main.locator('dialog.pip-review');
-    await review.getByLabel('Include Attachments').waitFor();
-    assert.equal(await pip.locator('dialog[open]').count(), 0);
-    assert.ok(await main.evaluate(() => qa.commands.includes('focus_main_window')));
-    await main.keyboard.press('Escape');
-    await review.waitFor({ state: 'hidden' });
-    await button(pip, 'Send message').waitFor();
-    await remove(pip).waitFor();
-    assert.equal(await calls(main), 0);
+    const dialogs = [];
+    for (const page of [main, pip]) page.on('dialog', d => { dialogs.push(d.message()); return d.dismiss(); });
+    const focusCount = () => main.evaluate(() => qa.commands.filter(c => c === 'focus_main_window').length);
+    const before = await focusCount();
+    await composer(pip).fill('/due');
+    await composer(pip).press('Enter');
+    await pip.getByText(/Open tasks|deadlines|No tasks|Nothing due/i).first().waitFor();
+    await composer(pip).fill('Can you send me the pending physics work?');
+    await composer(pip).press('Enter');
+    await pip.getByText('The synthetic answer is 42.').first().waitFor();
+    assert.deepEqual(dialogs, []);
+    assert.equal(await main.locator('dialog[open]').count(), 0);
+    assert.equal(await focusCount(), before);
   });
 
   it('brings consent and shared menus into view and restores one existing window', async (t) => {
@@ -503,9 +478,8 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     assert.ok(reopened.isClosed() || !(await reopened.locator('img,textarea').count()));
   });
 
-  it('keeps an interrupted file question for one reviewed retry and revokes the preview', async (t) => {
+  it('keeps an interrupted file question for one explicit retry and revokes the preview', async (t) => {
     const { main, pip } = await open(t);
-    await privacy(main, 'Review dialog before sending', true);
     await pip
       .locator('input[type=file]')
       .first()
@@ -520,11 +494,7 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
     });
     await composer(pip).fill('Summarize the file');
     await composer(pip).press('Enter');
-    const review = main.locator('dialog.pip-review');
-    const approve = button(review, /^Send (online|to Gemini)$/);
-    await approve.click();
     await button(pip, 'Retry').click();
-    await approve.click();
     await pip.getByText('The synthetic answer is 42.').first().waitFor();
     const attempts = await main.evaluate(() => qa.calls.filter((r) => !r.studyGeneration));
     assert.equal(attempts.length, 2);
@@ -582,7 +552,6 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
 
   it('recovers a saved detached answer after an owner restart without replaying it', async (t) => {
     const { main, pip, launch } = await open(t);
-    expectSyntheticReview(main, 'What is 6 times 7?');
     await composer(pip).fill('What is 6 times 7?');
     await composer(pip).press('Enter');
     await pip.getByText('The synthetic answer is 42.').first().waitFor();
@@ -600,7 +569,6 @@ describe('Pip desktop with synthetic IPC', { skip: !PIP_DRIVER || !PIP_CHROMIUM 
 
   it('continues a single stream through close and reopen and permits cancellation', async (t) => {
     const { main, pip, launch } = await open(t);
-    expectSyntheticReview(main, 'What is 6 times 7?');
     await main.evaluate(() => {
       qa.holdReply = true;
     });
