@@ -1,25 +1,19 @@
-# StudyFlow implementation instructions
+# StudyFlow after 2.3.0
 
-[Next release board](docs/next/README.md) · [Coordinator issue #149](https://github.com/gaganaweerakoon/StudyFlow/issues/149) · [Verification](docs/next/verification.md)
+[Board and integration contracts](docs/next/README.md) · [Coordinator #149](https://github.com/gaganaweerakoon/StudyFlow/issues/149) · [Verification](docs/next/verification.md)
 
-## Choose your assignment before editing
-
-Use your assigned branch in an isolated checkout. Read its linked PRD, startup prompt and issue including the latest handoff. Each owner is pre-authorized for their paths through implementation, tests and review. Routine technical choices belong to that owner. This stage supersedes the shared Pip queue, old reservations in #137–148, THREE-AGENTS.md and prior handoff instructions. Retain their acceptance examples and test evidence.
-
-| Branch | Sole implementation owner | Assignment |
+| Assigned branch | Owner | Current brief |
 |---|---|---|
-| work/pip-intelligence | leosky-404 | [#150 · Pip behavior and privacy](docs/next/pip.md) |
-| work/app-motion | pricklyDev | [#151 · Desktop and Android motion](docs/next/motion.md) |
-| work/pip-interface | weerakoonchetheka-dot | [#152 · Pip interface, window and capture](docs/next/window.md) |
-| work/bug-fixes | chakablast812 | [#153 · Reliability and current bugs](docs/next/bugs.md) |
+| work/pip-intelligence | leosky-404 | [#150 · Pip activity, privacy and attachment behavior](docs/next/pip.md) |
+| work/app-motion | pricklyDev | [#151 · Shared Pip chat and composer redesign](docs/next/motion.md) |
+| work/pip-interface | weerakoonchetheka-dot | [#152 · Detached Pip, capture, single instance and Windows notifications](docs/next/window.md) |
+| work/bug-fixes | chakablast812 | [#153 · Focus recovery, Pomodoro defaults, clock layout and sound](docs/next/bugs.md) |
+| work/achievements | gaganaweerakoon (coordinator) | #149 · Achievements and integration |
 
-Only the repository owner and the designated integration coordinator acting for the owner can push or merge to main and integration/next. Access to the owner's credentials does not confer the coordinator role. All other sessions are contributors. Never push to another branch, change repository settings or merge your own PR. Do not release, sign, use production credentials or run installer workflows. Windows installers remain manual and require an explicit owner request.
+These assignments supersede prior release briefs, handoffs and conflicting issue comments. Use a clean checkout of your assigned remote branch. Read the linked brief and current issue. Each owner independently designs, implements, refactors, tests and pushes their scope without routine approval. No sub-agents. Preserve existing work and user data.
 
-## Work independently
-
-1. Fetch the assigned tip and integration/next. Check the diff and GitHub issue. Never overwrite a dirty checkout. Resume from the latest checkpoint. Open one draft PR to integration/next after your first meaningful change.
-2. Follow the [file map](scripts/next/ownership.mjs). Keep the test and evidence for each change with its owner. For cross-owner work post a narrow request on the receiving issue with expected inputs, outputs, failure cases and a fixture. Continue on independent work. The receiving owner edits the file. Only the coordinator can extend the map.
-3. Test with disposable synthetic profiles and local provider doubles. Preserve offline behavior, consent, explicit review, data, backup compatibility and existing tests. No live personal data, uploads, paid services or automated approval.
-4. Check your diff with the ownership command in the verification guide. Commit each tested change separately with Refs #N. Push your branch normally after each completed change. Fetch before pushing and integrate any new work without force, reset or discarded changes. No direct writes to main, release tags or archive refs.
-5. Keep a rolling handoff in docs/next/status on your branch. Record the exact pushed SHA and checks on your issue after each push, before interruption and at least every 30 minutes while active. Leave the issue open and mark the PR ready once acceptance passes. If blocked, document the reproduction, owner and next independent task. Continue until done or every remaining item has a concrete blocker.
-6. During a coordinator freeze on #149, stop pushes after the handoff. Resume only for an assigned correction. The coordinator reviews the combined revision, verifies main after promotion and closes accepted issues.
+1. Fetch origin, verify your branch and latest remote commits. Merge integration/next without force or reset. Never overwrite dirty work.
+2. Follow scripts/next/ownership.mjs. Use tests/next/<lane>/ and docs/next/status/<lane>.md. For another owner's path, post a small input/output example on their issue and continue against a fixture. Coordinator handles shared dependencies and scope changes.
+3. Use synthetic profiles and provider doubles. Preserve offline behavior, privacy, consent and backups. No real uploads, credentials, signing, installers or releases.
+4. Commit with Refs #N. Check ownership against origin/integration/next, fetch before pushing and push only your assigned branch. Open or update one draft PR to integration/next. Record SHA, checks and remaining gaps on the issue. Mark ready when verified. Never merge your own PR.
+5. Only the designated coordinator manages integration/next and promotion through review. No direct writes to main, repository settings or archive refs. Keep working independently through verification.
