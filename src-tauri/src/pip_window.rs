@@ -250,16 +250,23 @@ pub fn cancel_pip_capture() {
 #[tauri::command]
 pub async fn capture_for_pip(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     let _selection = Selection::start()?;
-    let pip = app
-        .get_webview_window("pip")
-        .filter(|p| p.is_visible().unwrap_or(false) && !p.is_minimized().unwrap_or(true));
-    if let Some(p) = &pip {
-        p.hide().map_err(|e| e.to_string())?;
-    }
     #[cfg(windows)]
-    let result = tauri::async_runtime::spawn_blocking(|| {
+    let exclude = ["pip", "focus-timer"]
+        .into_iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .map(|window| {
+            window
+                .hwnd()
+                .map(|handle| handle.0 as isize)
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    #[cfg(not(windows))]
+    let _ = app;
+    #[cfg(windows)]
+    let result = tauri::async_runtime::spawn_blocking(move || {
         // Isolate the Win32 message queue and its WM_QUIT from runtime workers.
-        std::thread::spawn(|| crate::pip_snip::snip(Selection::cancelled))
+        std::thread::spawn(move || crate::pip_snip::snip(&exclude, Selection::cancelled))
             .join()
             .unwrap_or_else(|_| Err("Capture interrupted.".into()))
     })
@@ -268,10 +275,6 @@ pub async fn capture_for_pip(app: AppHandle) -> Result<tauri::ipc::Response, Str
     .and_then(|s| s);
     #[cfg(not(windows))]
     let result: Result<Vec<u8>, String> = Err("Screen capture requires Windows.".into());
-    if let Some(p) = pip {
-        let _ = p.show();
-        let _ = p.set_focus();
-    }
     if Selection::cancelled() {
         return Ok(tauri::ipc::Response::new(Vec::new()));
     }

@@ -244,6 +244,10 @@ async fn sync_replica_commit(
 
 fn main() {
     let builder = tauri::Builder::default()
+        // Register before setup creates the tray, shortcut, database or WebViews.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = focus_window::focus_main_window(app.clone());
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(ActiveChat::default())
@@ -261,7 +265,10 @@ fn main() {
             let directory = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             #[cfg(all(windows, feature = "offline"))]
-            pip_window::register(app.handle().clone());
+            {
+                reminders::identify(&app.config().identifier);
+                pip_window::register(app.handle().clone());
+            }
             app.manage(WorkspaceDatabase(directory.join("studyflow.sqlite")));
             Ok(())
         })
