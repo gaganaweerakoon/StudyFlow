@@ -31,8 +31,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       await page.reload();
       await waitForPip(page);
     };
-    const review=page.getByRole('dialog',{name:'What Pip will send'});
-    const approve=()=>review.getByRole('button',{name:'Send online'}).click();
     const finish=async()=>{
       await page.waitForFunction(()=>!window.assistant.busy);
       await page.evaluate(()=>window.host.flush());
@@ -52,17 +50,14 @@ test('Offline Pip composer, Settings and desktop dispatch',{
 
     await t.test('A06 temporary reads no saved preference or prior chat and never writes',async()=>{
       await send(page,'Describe ionic bonds HISTORY_MARKER');
-      assert.match(await review.textContent(),/PREFERENCE_MARKER/);
-      await approve();
       await finish();
+      assert.match(await page.evaluate(()=>requests.at(-1).context),/PREFERENCE_MARKER/);
       await page.getByRole('button',{name:'Temporary chat',exact:true}).click();
       const before=await page.evaluate(()=>window.disk);
       await send(page,'Describe ionic bonds PRIVATE_TURN');
-      assert.doesNotMatch(await review.textContent(),/PREFERENCE_MARKER|HISTORY_MARKER/);
-      await approve();
       await finish();
       const {requests,disk,messages}=await page.evaluate(()=>({
-        requests:window.requests,disk:window.disk,messages:window.assistant.active.messages,
+        requests:window.requests.filter(r=>!r.studyGeneration),disk:window.disk,messages:window.assistant.active.messages,
       }));
       assert.equal(requests.length,2);
       assert.match(requests[1].prompt,/PRIVATE_TURN/);
@@ -76,12 +71,10 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(window.assistant.conversations)),/PRIVATE_TURN/);
     });
 
-    await t.test('X02 cancel before classification, then retry only the included page without memory',async()=>{
+    await t.test('X02 retry only the included page without memory',async()=>{
       await restart();
-      await send(page,prompt);
-      await review.getByRole('button',{name:'Cancel'}).click();
-      await finish();
-      assert.deepEqual(await page.evaluate(()=>[window.stages,window.requests]),[[],[]]);
+      await page.evaluate(()=>assistant.updatePipPrivacy({memory:false}));
+      await page.waitForFunction(()=>!assistant.pipPrivacy.memory);
       await openPages();
       await page.evaluate(()=>{
         window.provider=({events})=>{
@@ -98,12 +91,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         };
       });
       await send(page,prompt);
-      const preview=await review.textContent();
-      assert.match(preview,/KEEP_PAGE/);
-      assert.match(preview,/PREFERENCE_MARKER/);
-      assert.doesNotMatch(preview,/OMIT_PAGE|NOTE_MARKER|HISTORY_MARKER/);
-      await review.getByRole('checkbox',{name:'Include Persistent memory'}).uncheck();
-      await approve();
       await finish();
       const [first,second]=await page.evaluate(()=>window.requests);
       assert.match(first.context,/KEEP_PAGE/);
@@ -111,10 +98,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       assert.deepEqual(first,second);
       assert.deepEqual(await page.evaluate(()=>window.stages),[first,second]);
       await page.getByRole('button',{name:'Retry',exact:true}).click();
-      const retryPreview=await review.textContent();
-      assert.match(retryPreview,/KEEP_PAGE/);
-      assert.doesNotMatch(retryPreview,/OMIT_PAGE|NOTE_MARKER|PREFERENCE_MARKER|HISTORY_MARKER/);
-      await approve();
       await finish();
       const requests=await page.evaluate(()=>window.requests);
       assert.equal(requests.length,3);
@@ -133,7 +116,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         };
       });
       await send(page,prompt);
-      await approve();
       await finish();
       const {requests,workspace,messages}=await page.evaluate(()=>({
         requests:window.requests,workspace:window.disk.workspace.data,messages:window.assistant.active.messages,
@@ -154,7 +136,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         window.onStage=()=>new Promise(resolve=>{window.release=resolve;});
       });
       await send(page,prompt);
-      await approve();
       await page.waitForFunction(()=>!!window.release);
       const revision=await page.evaluate(()=>window.app.companionRevision());
       await page.evaluate(()=>window.app.updatePreferences({name:'Changed in another view'}));
@@ -179,7 +160,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         });
       });
       await send(page,prompt);
-      await approve();
       await page.waitForFunction(()=>!!window.release);
       await page.evaluate(()=>window.app.updatePreferences({name:'Changed after dispatch'}));
       await page.waitForFunction(()=>app.preferences.name==='Changed after dispatch');
@@ -196,9 +176,8 @@ test('Offline Pip composer, Settings and desktop dispatch',{
       await page.evaluate(()=>assistant.updatePipPrivacy({memory:false}));
       await page.waitForFunction(()=>!assistant.pipPrivacy.memory);
       await send(page,prompt);
-      assert.doesNotMatch(await review.textContent(),/OMIT_PAGE|NOTE_MARKER|PREFERENCE_MARKER/);
-      await review.getByRole('button',{name:'Cancel'}).click();
       await finish();
+      assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(requests)),/OMIT_PAGE|NOTE_MARKER|PREFERENCE_MARKER/);
       await page.evaluate(()=>assistant.updatePipPrivacy({memory:true}));
       await page.waitForFunction(()=>assistant.pipPrivacy.memory);
       await page.evaluate(()=>app.saveWorkspace());
@@ -210,7 +189,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         window.onStage=()=>new Promise(resolve=>{ window.release=resolve; });
       });
       await send(page,prompt);
-      await approve();
       await page.waitForFunction(()=>!!window.release);
       const staged=await page.evaluate(()=>window.stages[0]);
       assert.match(staged.context,/PREFERENCE_MARKER/);
@@ -244,7 +222,6 @@ test('Offline Pip composer, Settings and desktop dispatch',{
         });
       });
       await send(page,prompt);
-      await approve();
       await page.waitForFunction(()=>!!window.release);
       await page.evaluate(()=>window.app.updatePreferences({googleAccount:{id:'other-synthetic'}}));
       await page.getByText(/opened by a different account/).waitFor();

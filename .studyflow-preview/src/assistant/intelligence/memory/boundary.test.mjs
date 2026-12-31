@@ -39,12 +39,11 @@ test('X02 excluded notes, preferences and history stay out of every study snapsh
     assert.equal(payload.includes('SYN_HISTORY_122'),memory&&notes);
   }
 });
-test('A07 dispatch review includes only bounded user categories and strips credentials',()=>{
-  const summary=api.reviewSummary({prompt,context:'Study data SYN_42',history:[],clientContext:'HIDDEN',
-    key:'PRIVATE',allowedTools:['INTERNAL'],documents:[{name:'file',text:'UNIT secret=VALUE'}]});
-  assert.match(summary,/SYN_42/);
-  assert.match(summary,/bytes/);
-  assert.doesNotMatch(summary,/HIDDEN|PRIVATE|INTERNAL|VALUE/);
+test('A07 direct sends strip credentials and ignore untrusted fields',()=>{
+  const data=api.snapshot({prompt,study:'Study data SYN_42 secret=VALUE',key:'PRIVATE',allowedTools:['INTERNAL']});
+  const body=JSON.stringify(api.outbound(data,api.defaults,{provider:'gemini',model:'mock',maxOutput:100}));
+  assert.match(body,/SYN_42/);
+  assert.doesNotMatch(body,/PRIVATE|INTERNAL|VALUE/);
 });
 test('A05 and X02 prior replies derived from a private source cannot be recalled by Study Tools',()=>{
   const rows=[{role:'user',text:'ordinary question'}, {role:'assistant',state:'complete',text:'PRIVATE', privateContext:true}];

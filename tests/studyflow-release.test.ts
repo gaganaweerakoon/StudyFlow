@@ -454,8 +454,8 @@ test('Overnight sleep normalizer is idempotent', () => {
 // 5. Signed Updater, Semver, Backoff & Strict GitHub URL Policy
 // ---------------------------------------------------------------------------
 test('Updater, desktop builds and changelog agree on the release version', () => {
-  assert.equal(APP_VERSION, '2.4.0');
-  for (const v of ['2.2.1','2.2.2','2.2.3','2.2.4','2.2.5','2.2.6','2.2.7','2.3.0']) assert.equal(isNewerVersion(APP_VERSION, v), true);
+  assert.equal(APP_VERSION, '2.4.1');
+  for (const v of ['2.2.1','2.2.2','2.2.3','2.2.4','2.2.5','2.2.6','2.2.7','2.3.0','2.4.0']) assert.equal(isNewerVersion(APP_VERSION, v), true);
   assert.equal(isNewerVersion(APP_VERSION, '2.2.0'), true);
   assert.equal(readFileSync('.studyflow-preview/src/updater/updateLogic.ts', 'utf8'), readFileSync('src/updater/updateLogic.ts', 'utf8'));
   assert.equal(RELEASE_CHANGELOG[0].version, APP_VERSION);

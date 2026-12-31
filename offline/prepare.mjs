@@ -28,7 +28,7 @@ for (const required of [
   '.studyflow-preview/src/firebase/offlineAuth.ts',
   '.studyflow-preview/src/domain/capabilities.ts',
   '.studyflow-preview/src/assistant/outbound.ts',
-  '.studyflow-preview/src/assistant/review.ts',
+  '.studyflow-preview/src/assistant/review.css',
   '.studyflow-preview/src/assistant/today/today.ts',
   '.studyflow-preview/src/assistant/today/TodayPanel.tsx',
   '.studyflow-preview/src/assistant/recovery/Recovery.tsx',

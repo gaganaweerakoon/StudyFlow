@@ -7,7 +7,8 @@ import { emptyReview, choice, identity, type Material, type Review } from './int
 import type { startTurn } from './intelligence/controller/index.ts';
 type IntelligenceTurn = ReturnType<typeof startTurn> | null;
 import { continuationSnapshot, continuePrompt, partialProse } from './replyRecovery';
-import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF, confirmOnline } from './pipBoundary';
+import './review.css';
+import { pipScope, pipProjection, permittedSources, blockedNoteRequest, NOTES_OFF } from './pipBoundary';
 import { CALENDAR_MOVE_GUIDANCE, CALENDAR_MOVE_UNVERIFIED, hasUnboundOneOffTiming, looksLikeCalendarMove,
   makeCalendarMoveEdit, resolveCalendarMove } from './calendarMoveProposal';
 import { GOAL_LINK_GUIDANCE, GOAL_LINK_UNVERIFIED, looksLikeGoalTaskLink, makeGoalTaskLinkEdit, resolveGoalTaskLink } from './goalTaskLinkProposal';
@@ -34,8 +35,7 @@ import { responsePreferences } from './responsePreferences';
 import type { ProgressSummary, ProgressReviewArea } from './progressSummary';
 import { isIdleForPipFocus, matchesPipFocusStart, parsePipFocusSubjectTail, pipPomodoroMinutes, PIP_FOCUS_BUSY, PIP_FOCUS_GUIDANCE, readPipFocusIntent, type PipFocusBinding } from './pipFocusStart';
 import { getEditionCapabilities } from '../domain/capabilities';
-import { groups, notesForTurn, outbound, recent, reviewSummary, savedPreferences, snapshot, studyProjection, splitPrompt, type Choice } from './outbound';
-import { review } from './review';
+import { groups, notesForTurn, outbound, recent, savedPreferences, snapshot, studyProjection, splitPrompt, type Choice } from './outbound';
 import { todayIntent } from './today/today';
 import {
   COMPANION_STORAGE_KEY as companionKey,
@@ -932,11 +932,9 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     const selection = selectionEpoch.current;
     const body = JSON.stringify(input);
     const payload: T = JSON.parse(body);
-    // Only the exact, bounded payload of a user submission can use the
-    // composer's Send consent. A repair or unrelated call gets no such grant.
+    // Bind user submissions to their filtered payload. Recheck scope and permissions on every dispatch.
     const submitted = submittedRequests.current.get(input);
     if (submitted !== undefined && submitted !== body) throw Error('Review the changed request again.');
-    let confirmed = submitted !== undefined;
     function check() {
       signal.throwIfAborted();
       requireRemote();
@@ -947,11 +945,6 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     function guard() {
       check();
       if (intelligence) intelligence.beforeDispatch(body);
-      else if (!confirmed) {
-        // A legacy online action needs explicit permission even for classification.
-        confirmed = window.confirm(reviewSummary(payload));
-        if (!confirmed) throw new Error('Online request declined.');
-      }
       check();
     }
     return { payload, signal, guard, check };
@@ -2341,7 +2334,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       setNotice('Open StudyFlow on your desktop and check AI Settings to use online replies.');
       return;
     }
-    if (!stillMounted() || (!editionCaps.pipContextReview && !confirmOnline(activePrivacy))) return;
+    if (!stillMounted()) return;
     const toolsAllowed = !imageOnly && includeWorkspace && activePrivacy.study && !generateImage;
     const writesAllowed = toolsAllowed && !active.temporary;
     if (activeRequest.current) return;
@@ -2592,7 +2585,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         ? { routingText:typed, explicitWrite:true, tool:'update_event', detailed:false, reminder:'none' }
         : taskDate
         ? { routingText: typed, explicitWrite: true, tool: 'update_task', detailed: false, reminder: 'none' }
-        : imageOnly || options?.readOnly || resolvedBoundTask || activePrivacy.confirmBeforeSend || active.temporary || !activePrivacy.history
+        : imageOnly || options?.readOnly || resolvedBoundTask || active.temporary || !activePrivacy.history
         ? { routingText: typed, explicitWrite: false, detailed: false, reminder: 'none' }
         : await interpretTurn(
             meaningInput,
@@ -3773,35 +3766,21 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         priorPrompt: activePrivacy.history ? durablePdfContinuation?.originalPrompt ?? clarification?.prompt : undefined,
         files: currentAttachments,
       });
-      const persistentChoice: Choice = {
+      const accepted: Choice = {
         study: activePrivacy.study,
         notes: activePrivacy.notes,
         files: activePrivacy.files,
         memory: activePrivacy.memory,
         history: activePrivacy.history,
       };
-      if (imageOnly || continuation || activePrivacy.confirmBeforeSend) activity.start('review');
-      const requested = (imageOnly || continuation || activePrivacy.confirmBeforeSend)
-        ? await review(
-            reviewedSnap,
-            control.signal,
-            persistentChoice,
-            imageOnly ? 'image' : 'chat',
-            Boolean(isolated || focusIntent || continuation),
-          )
-        : persistentChoice;
-      const accepted =
-        requested &&
-        (Object.fromEntries(groups.map((key) => [key, requested[key] && persistentChoice[key]])) as Choice);
       if (accepted?.memory && scoped) {
         try { scoped.check(); } catch { control.abort(); }
       }
-      if (!accepted || (imageOnly && !accepted.files) || dispatchEpoch !== selectionEpoch.current || !currentTurn() || control.signal.aborted || activeRequest.current !== control ||
+      if ((imageOnly && !accepted.files) || dispatchEpoch !== selectionEpoch.current || !currentTurn() || control.signal.aborted || activeRequest.current !== control ||
           (continuation && (!stillMounted() || !groups.every(group => accepted[group]) ||
             policyStamp.current !== policyVersion || scopeEpochRef.current !== outboundScopeIdentity.epoch ||
             activeIdRef.current !== targetChatId || dismissedChannelsRef.current.length > 0))) {
         rollbackOptimisticBubbles();
-        if (!requested && !control.signal.aborted) restoreSubmission();
         if (activeRequest.current === control) activeRequest.current = null;
         setBusy(false);
         return;
@@ -4941,7 +4920,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     }
 
     const { now, clock } = getEffectiveClock(settings.timezone);
-    if (!stillMounted() || policyStamp.current !== policyVersion || !confirmOnline(policy)) return;
+    if (!stillMounted() || policyStamp.current !== policyVersion) return;
     const priorMessages = policy.history ? companionThreadRef.current.messages.filter((m) => m.state !== 'error') : [];
     if (companionRequest.current) return;
     const control = new AbortController();
@@ -5758,7 +5737,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     if (intelligence && !intelligence.allowed.study) { setDashboardOverviewError('Study access is off.'); return; }
     if (localOnly) { setDashboardOverviewError(offlineMessage); return; }
     if (!includeContext || !pipPrivacy.study) { setDashboardOverviewError('Study access is off.'); return; }
-    if (!currentTurn() || !confirmOnline(pipPrivacy)) return;
+    if (!currentTurn()) return;
     const epoch = scopeEpochRef.current;
     setDashboardOverviewLoading(true);
     setDashboardOverviewError('');
@@ -5980,10 +5959,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         prompt: instructions.trim().slice(0, 500) || 'Review my selected study progress.',
         study: JSON.stringify({ area, scope: scopeTitle, metrics: summary }),
       });
-      const activePrefPrivacy = evidencePolicy;
-      const consent = activePrefPrivacy.confirmBeforeSend
-        ? await review(progressSnap, control.signal, activePrefPrivacy, 'progress')
-        : activePrefPrivacy;
+      const consent = evidencePolicy;
       if (!consent?.study || !isTauri() || control.signal.aborted || activeRequest.current !== control) {
         if (activeRequest.current === control) {
           activeRequest.current = null;

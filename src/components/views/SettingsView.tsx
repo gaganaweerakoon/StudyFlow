@@ -589,7 +589,6 @@ export const SettingsView: React.FC = () => {
                       { key: 'files', label: 'Attached files & PDFs' },
                       { key: 'memory', label: 'Saved study preferences' },
                       { key: 'history', label: 'Recent chat history' },
-                      { key: 'confirmBeforeSend', label: 'Review modal before every send' },
                     ] as const
                   ).map((item) => (
                     <label

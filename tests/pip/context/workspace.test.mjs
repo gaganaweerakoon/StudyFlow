@@ -83,14 +83,15 @@ for (const [passage, request, keep, minutes] of [
     await panel.getByLabel('Saved language').selectOption('si');
     await btn(panel,'Review language').click();
     await apply();
-    const review=page.getByRole('dialog',{name:'What Pip will send'});
+
     async function preview(prompt,language) {
       await send(page,prompt);
-      const body=await review.textContent();
+      await page.waitForFunction(()=>!assistant.busy);
+      const body=await page.evaluate(()=>requests.at(-1).context);
       if (language) assert.match(body,language);
       else assert.doesNotMatch(body,/Sinhala/);
       assert.doesNotMatch(body,/PRIVATE_CUE/);
-      await btn(review,'Cancel').click();
+      await page.evaluate(()=>{requests.length=0;});
     }
     await preview('Describe the reaction mechanism',/Sinhala/);
     await preview('Reply in English about concentration',/English/);

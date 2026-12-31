@@ -2200,16 +2200,6 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                               </label>
                             );
                           })}
-                          <label className="pip-privacy-row pip-privacy-row-sep">
-                            <input
-                              type="checkbox"
-                              checked={assistant.pipPrivacy.confirmBeforeSend}
-                              onChange={(e) =>
-                                assistant.updatePipPrivacy({ confirmBeforeSend: e.target.checked })
-                              }
-                            />
-                            <span>Review dialog before sending</span>
-                          </label>
                         </div>
                         {contextChips}
                         {assistant.context.text && assistant.includeContext &&

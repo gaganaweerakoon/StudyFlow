@@ -3,9 +3,9 @@ import test from 'node:test';
 import {mountPip,send} from './mount.mjs';
 
 const seed = {subjects:[], tasks:[], notes:[], goals:[], sessions:[], focusHistory:[],
-  decks:[], quizzes:[], flashcards:[], preferences:{name:'Synthetic'}};
+  decks:[], quizzes:[], flashcards:[], preferences:{name:'Synthetic',pipPrivacy:{confirmBeforeSend:true}}};
 
-test('Send grants only the filtered turn. Settings opts into review and Escape restores the question', {
+test('Send grants only the filtered turn. Old review settings cannot open a modal in a follow-up', {
   skip:!process.env.PIP_DRIVER || !process.env.PIP_CHROMIUM,
 }, async()=>{
   const {chromium} = await import(process.env.PIP_DRIVER+'/index.mjs');
@@ -33,19 +33,15 @@ test('Send grants only the filtered turn. Settings opts into review and Escape r
     assert.doesNotMatch(JSON.stringify(initial),/test@example/);
     await page.evaluate(()=>app.updatePreferences({pipMemoryEnabled:true,pipMemory:{general:'MEMORY_CANARY'}}));
     await page.waitForFunction(()=>app.preferences.pipMemoryEnabled);
-    await page.evaluate(()=>assistant.setSettingsRequested(true));
-    await page.getByRole('switch',{name:'Review before sending',exact:true}).click();
-    await page.waitForFunction(()=>assistant.pipPrivacy.confirmBeforeSend);
-    await page.evaluate(()=>assistant.setSettingsRequested(false));
-    await send(page,'Second question');
-    const dialog=page.getByRole('dialog',{name:'What Pip will send'});
-    await dialog.waitFor();
-    assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-    await dialog.getByRole('checkbox',{name:'Include Persistent memory'}).uncheck();
-    assert.equal(await dialog.getByRole('checkbox',{name:'Include Recent chat'}).isDisabled(),true);
-    await page.keyboard.press('Escape');
+    await page.evaluate(()=>assistant.updatePipPrivacy({memory:false}));
+    await page.waitForFunction(()=>!assistant.pipPrivacy.memory);
+    await send(page,'Can you send me the pending physics work?');
     await page.waitForFunction(()=>!assistant.busy);
-    assert.deepEqual(await page.evaluate(()=>[assistant.draft,requests.length,stages.length]),
-      ['Second question',initial.requests.length,initial.requests.length]);
+    assert.equal(await page.getByRole('dialog',{name:'What Pip will send'}).count(),0);
+    assert.deepEqual(dialogs,[]);
+    const result=await page.evaluate(()=>({requests,answer:assistant.active.messages.at(-1)?.text}));
+    assert.equal(result.answer,'Synthetic reply');
+    assert.ok(result.requests.length>initial.requests.length);
+    assert.doesNotMatch(JSON.stringify(result.requests),/MEMORY_CANARY/);
   } finally { await browser.close(); }
 });

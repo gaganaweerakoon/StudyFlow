@@ -11,7 +11,7 @@ const seed = {
   subjects: [
     { id: 'chem', name: 'Chemistry', code: 'CHEM', chapters: [], units: [], color: '#5050cc' },
   ],
-  preferences: { name: 'Rei', pipPrivacy: { confirmBeforeSend: true } },
+  preferences: { name: 'Rei', pipPrivacy: { confirmBeforeSend: true, history: false } },
   notes: [],
   tasks: [],
   goals: [],
@@ -239,10 +239,6 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   await page.keyboard.press('Escape');
   await input.fill('Explain free fall with a worked example.');
   await input.press('Enter');
-  await page
-    .getByRole('dialog', { name: 'What Pip will send' })
-    .getByRole('button', { name: /^Send (online|to Gemini)$/ })
-    .click();
   await button('Copy code').waitFor();
   await surface.locator('.katex-display').first().waitFor();
   await button('Copy formula').press('Enter');
@@ -294,7 +290,6 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
   await t.test('failed send retains the file, one deliberate retry and stop', async () => {
     await layout(360, 'dark', true);
     const review = page.getByRole('dialog', { name: 'What Pip will send' });
-    const approve = () => review.getByRole('button', { name: /^Send (online|to Gemini)$/ }).click();
     await surface.locator('input[type=file]').setInputFiles({
       name: 'lesson.txt',
       mimeType: 'text/plain',
@@ -308,7 +303,6 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
     const before = await page.evaluate(() => window.requests.length);
     await input.fill('Summarize this document');
     await input.press('Enter');
-    await approve();
     await button('Retry').waitFor();
     await capture('failed');
     assert.equal(await page.evaluate(() => window.requests.length), before + 1);
@@ -323,7 +317,6 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
       };
     });
     await button('Retry').press('Enter');
-    await approve();
     await surface.getByText('A short lesson about motion.').waitFor();
     assert.equal(await page.evaluate(() => window.requests.length), before + 2);
     assert.equal(await surface.locator('.pip-row-user').count(), 1);
@@ -349,7 +342,6 @@ test('Pip workspace and detached layout', { skip: !PIP_DRIVER || !PIP_CHROMIUM }
     });
     await input.fill('Explain one more detail');
     await input.press('Enter');
-    await approve();
     await page.waitForFunction(() => !!window.endReply);
     await surface.locator('form.pip-composer').evaluate((form) => {
       window.stopSubmits = 0;

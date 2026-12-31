@@ -35,7 +35,7 @@ export function normalizePipPrivacy(
     files,
     memory,
     history,
-    confirmBeforeSend: saved?.confirmBeforeSend === true,
+    confirmBeforeSend: false,
   };
 }
 
