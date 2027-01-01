@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.5.0';
+export const APP_VERSION = '2.5.1';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,15 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.5.1',
+    date: '1 January 2027',
+    title: 'Recurring classes on paired phones',
+    highlights: [
+      'Sync recurring blocks for this month and next month, including rescheduled classes and exceptions.',
+      'Keep your existing pairing. Open StudyFlow on both devices to refresh the phone planner.',
+    ],
+  },
   {
     version: '2.5.0',
     date: '1 January 2027',

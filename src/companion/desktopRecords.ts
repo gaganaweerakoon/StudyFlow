@@ -1,3 +1,6 @@
+import { legacyOccurrences } from '../desktop/legacy';
+import { localDay } from '../domain/dateTime';
+import { calendarProjectionDates } from '../utils/calendarLayout';
 import { examSubjectIds } from '../mobile/standalone/examSubjects';
 import { z } from 'zod';
 import type { WorkspaceSnapshot as Workspace } from '../domain/workspaceTypes';
@@ -191,6 +194,16 @@ export function files(note: NoteItem): WireAsset[] {
   };
   return files.some((f) => f.id === id) ? files.map((f) => (f.id === id ? pdf : f)) : [...files, pdf];
 }
+// The durable snapshot stores series rules separately from one-off blocks.
+function plannerSessions(w: Workspace) {
+  if (!w.legacyArchive?.recurring_events?.length) return w.sessions;
+  const hidden = new Set([...w.sessions.map(row => row.id), ...(w.removedOccurrences ?? [])]);
+  const now = new Date();
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1, 12);
+  const dates = calendarProjectionDates(localDay(now), localDay(nextMonth));
+  return [...w.sessions, ...legacyOccurrences(w.legacyArchive, dates).filter(row => !hidden.has(row.id))];
+}
+
 export function toPhone(w: Workspace): Records {
   const d = empty();
   d.reviews = w.cardReviews ?? {};
@@ -225,7 +238,7 @@ export function toPhone(w: Workspace): Records {
     details: t.description ?? '',
     priority: t.priority === 'high' ? 'High' : t.priority === 'low' ? 'Low' : 'Normal',
   }));
-  for (const e of w.sessions) {
+  for (const e of plannerSessions(w)) {
     const n = Math.max(0, Math.min(1439, Math.round(e.startHour * 60)));
     d.tasks.push({
       ...extra({
@@ -448,11 +461,15 @@ export async function fromPhone(w: Workspace, records: Records): Promise<Workspa
       phoneTime: t.time,
     }),
   );
+  // Leave unchanged occurrences virtual so future series edits still reach them.
+  // A phone edit becomes one saved override, retaining PC-only fields (alarms).
+  const saved = new Map(w.sessions.map(row => [row.id, row]));
+  const projected = new Map(plannerSessions(w).map(row => [row.id, row]));
   out.sessions = d.tasks
-    .filter((t) => t.id.startsWith('event:'))
+    .filter((t) => t.id.startsWith('event:') && (saved.has(t.id.slice(6)) || changed('tasks', t.id)))
     .map((t) => {
       const id = t.id.slice(6),
-        p = w.sessions.find((v) => v.id === id);
+        p = projected.get(id);
       if (p && !changed('tasks', t.id)) return p;
       if (!t.time || !t.date || !id) throw Error('Planner block is missing its identity, date or time.');
       const meta = metadata('session', t);

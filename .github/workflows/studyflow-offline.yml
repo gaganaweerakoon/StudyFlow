@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Test public upgrades from the supported 2.0.2 through 2.4.1 baselines without building or publishing'
+        description: 'Test public upgrades from the supported 2.0.2 through 2.5.0 baselines without building or publishing'
         type: boolean
         default: false
       publish_release:
@@ -62,7 +62,7 @@ jobs:
         run: node offline/pip-check.mjs
 
       - name: Run automated release and offline feature test suites
-        run: node --import tsx --test tests/studyflow-release.test.ts tests/lan/history-corrections.test.ts tests/lan/live-focus.test.ts src/assistant/portrait/profile.test.ts src/assistant/learning/learning.test.ts src/assistant/learning/python.test.ts src/assistant/geminiMeter.test.ts src/assistant/replyRecovery.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
+        run: node --import tsx --test tests/studyflow-release.test.ts src/companion/records.test.ts src/companion/reconciliation.test.ts tests/lan/history-corrections.test.ts tests/lan/live-focus.test.ts src/assistant/portrait/profile.test.ts src/assistant/learning/learning.test.ts src/assistant/learning/python.test.ts src/assistant/geminiMeter.test.ts src/assistant/replyRecovery.test.ts tests/refactor-architecture.test.ts tests/refactor-regressions.test.ts tests/achievements/bronze.test.tsx tests/achievements/cabinet.test.ts offline/features/companion/rules.test.mjs offline/features/companion/apply.test.mjs offline/features/context/context.test.mjs offline/features/context/apply.test.mjs offline/features/recovery/recovery.test.mjs offline/features/today/today.test.mjs src/utils/appearance.test.ts src/utils/chartValue.test.ts src/desktop/databaseExport.test.ts
 
       - name: Configure signed Tauri v2 updater public key
         shell: pwsh
@@ -187,7 +187,7 @@ jobs:
             $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $latestManifest = [ordered]@{
               version = $version
-              notes = "StudyFlow v$version — Smaller future Windows updates and clearer Pip activity."
+              notes = "StudyFlow v$version — Sync recurring planner classes with paired Android phones."
               pub_date = $pubDate
               platforms = [ordered]@{
                 'windows-x86_64' = [ordered]@{
@@ -277,7 +277,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1', '2.5.0']
     permissions:
       contents: read
     steps:
@@ -330,16 +330,16 @@ jobs:
           $checks = gh api "$repo/actions/workflows/point-y-review.yml/runs?head_sha=$head" --jq '.workflow_runs[0].conclusion'
           if ($LASTEXITCODE -ne 0 -or $checks -ne "success") { throw "Source checks must pass first" }
           $latest = gh api "$repo/releases/latest" --jq .tag_name
-          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.4.1') { throw "Unexpected live baseline" }
+          if ($LASTEXITCODE -ne 0 -or $latest -cne 'v2.5.0') { throw "Unexpected live baseline" }
           $tags = gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw "Unable to establish a fresh release tag" }
           $notes = @"
           ## StudyFlow Offline v$version (Windows x64)
 
-          - Install this full update once to enable smaller downloads for compatible future versions.
-          - Compare download sizes in Settings and follow Pip’s activity in both chat windows.
+          - Windows now sends recurring planner blocks for the current and following months to paired Android phones.
+          - Keep your existing pairing and open StudyFlow on both devices to sync.
           "@
-          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Smaller Windows updates and clearer Pip activity" --notes $notes
+          gh release create $tag (Get-ChildItem release-assets -File).FullName --target $env:GITHUB_SHA --latest --title "StudyFlow $version — Recurring planner sync fix" --notes $notes
 
   upgrade:
     name: Verify public in-app upgrade from ${{ matrix.baseline }}
@@ -352,7 +352,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1']
+        baseline: ['2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1', '2.5.0']
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1,3 +1,4 @@
+import { localDay } from '../domain/dateTime';
 import {shareProgress,type ProgressHost} from './desktopProgress';
 import {progressCapability,requestProgress} from './progress';
 import { chooseFocus, desktopFocus, focusMessage, type Command, type FocusMessage } from './liveFocus';
@@ -63,6 +64,8 @@ let useProgress=false;
 let localFiles = '';
 let phoneFiles: string[] = [];
 let saved: WorkspaceSnapshot | undefined;
+let savedMonth = '';
+const projectionMonth = () => localDay().slice(0, 7);
 let replyGeneration: string | undefined;
 type View = { state: State; plan?: Plan; at?: number; message?: string; deciding?: boolean };
 let view: View = { state: paused ? 'paused' : 'offline' };
@@ -136,6 +139,7 @@ const studyFields = [
   'flashcards',
   'cardReviews',
   'sessions',
+  'legacyArchive',
   'removedOccurrences',
   'exams',
   'quizzes',
@@ -147,7 +151,7 @@ function boundary(
   stamp: number,
   owner: Coordinator,
 ): Boundary {
-  const changed = () => !saved || studyFields.some((k) => host().snapshot[k] !== saved?.[k]);
+  const changed = () => !saved || savedMonth !== projectionMonth() || studyFields.some((k) => host().snapshot[k] !== saved?.[k]);
   const assertActive = () => {
     if (epoch !== stamp || !active?.valid(Date.now()) || owner !== coordinator)
       throw Error('Review session expired.');
@@ -156,6 +160,7 @@ function boundary(
     changed,
     assertActive,
     async read() {
+      const month = projectionMonth();
       const { raw, source } = await durableRecords(host);
       const journal = await native<Journal>('lan_state', binding);
       if (
@@ -163,6 +168,7 @@ function boundary(
         (source.revision !== undefined && source.revision !== journal.revision)
       )
         throw Error('Workspace changed. Recheck both copies.');
+      savedMonth = month;
       saved = source.snapshot;
       return { raw, journal };
     },
