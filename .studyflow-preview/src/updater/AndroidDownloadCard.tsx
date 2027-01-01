@@ -4,7 +4,7 @@ import { GITHUB_RELEASES_URL } from './updateLogic';
 
 type Download = { build: number; qr: string };
 // The last verified production package, independent of the next Gradle version.
-export const bundled: Download = { build: 15, qr: '/android-download.svg' };
+export const bundled: Download = { build: 16, qr: '/android-download.svg' };
 
 export async function resolveAndroidDownload(): Promise<Download> {
   if (isTauri() && navigator.onLine !== false) {
