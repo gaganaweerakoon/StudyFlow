@@ -220,6 +220,8 @@ function overlap(row: Item, other: Index) {
   }
   return false;
 }
+const occurrence = /^tasks\/event:(legacy-series-\d+-)\d{4}-\d{2}-\d{2}$/;
+
 export function differences(
   pc: Index,
   phone: Index,
@@ -302,7 +304,11 @@ export function differences(
         source = a ? 'pc' : 'phone';
         options = [source];
         const title = typeof present.title === 'string' ? present.title.trim().normalize().toLowerCase() : '';
-        if (!key.startsWith('logs/') && (titles.get(key.split('/')[0] + '/' + title)?.size ?? 0) > 1) {
+        const matches = titles.get(key.split('/')[0] + '/' + title);
+        // Different dates of the same PC series are expected to share a title.
+        const series = a && occurrence.exec(key)?.[1];
+        if (!key.startsWith('logs/') && matches && matches.size > 1 &&
+            (!series || [...matches].some(other => occurrence.exec(other)?.[1] !== series))) {
           reason = 'Similar title with a different ID. Check for duplicates.';
           kind = 'conflict';
         }
@@ -406,6 +412,12 @@ export function differences(
         left[newKey] = right[newKey] = base[newKey] = { ...phone[key], id: copyId };
       }
       const row = selectedRow(key, choice);
+      // A reviewed phone deletion must also suppress regeneration on Windows.
+      if (!row && choice === 'phone' && pc[key] && occurrence.test(key)) {
+        const id = key.slice('tasks/event:'.length);
+        const exception = 'exceptions/' + id;
+        left[exception] = right[exception] = base[exception] = { id };
+      }
       for (const out of [left, right, base]) {
         if (row) out[key] = row;
         else delete out[key];
