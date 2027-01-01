@@ -48,7 +48,7 @@
 }
 .an-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(135px, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(145px, 1fr);
   gap: 8px;
 }
 .an-range,
@@ -82,7 +82,7 @@
   justify-content: center;
   gap: 6px;
   flex: 1;
-  min-height: 39px;
+  min-height: 48px;
   line-height: 1.2;
   text-align: center;
 }
@@ -222,6 +222,7 @@
 }
 .an-bars {
   flex: 1;
+  container-type: inline-size;
   border-bottom: 1px solid var(--border-subtle);
 }
 .an-bars:before {
@@ -262,7 +263,8 @@
   top: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.76em;
+  font-size: min(0.76em, 3.3vw);
+  font-size: min(0.76em, 4.4cqi);
 }
 .phone .an-bars small[data-selected='true'] {
   color: var(--ink);
@@ -437,17 +439,14 @@
   font-size: 0.9em;
   font-weight: 625;
 }
-@media (max-width: 374px) {
+/* Leave room for both navigation buttons and a cross-month date range. */
+@media (max-width: 479px) {
   .an-controls {
-    grid-template-columns: minmax(0, 1.25fr) minmax(128px, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-  .an-range label svg {
-    display: none;
-  }
-  .phone .an-range button {
-    width: 30px;
-  }
+}
+@media (max-width: 374px) {
   .phone .analytics button.sf-picker {
     padding-inline: 7px;
     font-size: 0.84em;
