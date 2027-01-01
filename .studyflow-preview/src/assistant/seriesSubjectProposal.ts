@@ -26,7 +26,7 @@ const labelMatches = (subject: SubjectLabel, text: string) =>
   [subject.name, subject.code].some(value => value && comparable(value) === comparable(text));
 export const recurringSubjectId = (row: Row) => typeof row.studyflowSubjectId === 'string'
   ? row.studyflowSubjectId : row.subject_id == null ? '' : `legacy-subject-${row.subject_id}`;
-const isStudySeries = (row: Row) => row.blockType === undefined || row.blockType === 'study';
+const isStudySeries = (row: Row) => row.blockType === undefined || row.blockType === 'study' || row.blockType === 'class';
 
 export interface SeriesSubjectBinding {
   seriesId: number;

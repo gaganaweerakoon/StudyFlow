@@ -1969,7 +1969,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                     hasDocuments
                       ? 'Ask about your files or press Enter to summarize…'
                       : hasImage ? 'Ask a question or send the image on its own…'
-                      : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
+                      : localComposer ? 'Schedule a class, start a timer or type /…' : `Ask ${petName} anything…`
                   }
                   value={assistant.draft}
                   onChange={(event) => {

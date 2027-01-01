@@ -1,3 +1,4 @@
+import { isPlannedStudyBlock } from '../../domain/plannerTaskGoalLinks';
 import {dailyTimeline} from '../../utils/workspaceMetrics';
 import {Button} from '../ui/button'
 import {Tabs,TabsList,TabsTrigger} from '../ui/tabs'
@@ -94,8 +95,7 @@ export const DashboardView: React.FC = () => {
   const hour = wallDate.getHours() + wallDate.getMinutes() / 60 + wallDate.getSeconds() / 3600;
   const todayIso = localDay(wallDate);
   const todaySessions = layoutCalendarDay(sessions, todayIso)
-    .filter(block => block.to > hour && block.session.status === 'upcoming' && block.session.countsTowardStudy !== false &&
-      (!block.session.blockType || block.session.blockType === 'study'));
+    .filter(block => block.to > hour && block.session.status === 'upcoming' && isPlannedStudyBlock(block.session));
   const upcomingSessions = (() => {
     const isStudyUpcoming = (s: (typeof sessions)[number]) =>
       s.status === 'upcoming' && s.countsTowardStudy !== false && s.blockType !== 'sleep' && s.blockType !== 'free';

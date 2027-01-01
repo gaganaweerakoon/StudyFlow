@@ -76,3 +76,11 @@ test('Pip finds a single series among same-subject study blocks and proposes fut
   assert.equal(d.scope,'future');
   assert.deepEqual(matchingBlocks(d,[study,...events],'2027-01-10').map(row=>row.id),[key,'legacy-series-51-2027-01-11']);
 });
+
+import {plannedStudyHours} from '../../../src/utils/workspaceMetrics';
+test('Class time counts in the subject dashboard, with exclusions respected',()=>{
+  const [lesson]=legacyOccurrences(archive,['2027-01-04']);
+  const date=new Date('2027-01-04T12:00:00');
+  assert.equal(plannedStudyHours([lesson],'daily',date,'phy'),1);
+  assert.equal(plannedStudyHours([{...lesson,countsTowardStudy:false}],'daily',date,'phy'),0);
+});

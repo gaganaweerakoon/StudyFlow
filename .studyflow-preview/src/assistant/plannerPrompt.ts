@@ -19,7 +19,7 @@ export type PlannerDraft = {
 
 export function plannerIntent(text:string) {
   if (text.length>500 || /[\r\n]/.test(text)) return;
-  const q = text.trim().replace(/^(?:(?:can|could|would) you |please |pip[, ]+)+/i,'');
+  const q = text.trim().replace(/^@[\p{L}\d_-]+\s+/u, '').replace(/^(?:(?:can|could|would) you |please |pip[, ]+)+/i,'');
   if (/^(?:focus timer|countdown|stopwatch|pomodoro|timer)\b/i.test(q) || /^(?:start|tart|set|begin|run)\b.*\b(?:focus|timer|countdown|stopwatch|pomodoro)\b/i.test(q)) return 'focus';
   if (/^(?:remove|delete|cancel)\b/i.test(q) && !/\b(?:tasks?|goals?|notes?|decks?|flashcards?|exams?|subjects?)\b/i.test(q) &&
     /\b(?:classes|class|events?|calendar|blocks?|sessions?|lessons?|series|recurring|repeats?|occurrences?|weekly|every|future|lectures?)\b/i.test(q)) return 'remove';
@@ -55,7 +55,7 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
     date=localDay(start);
   }
   const times=[...q.replace(spanPattern,' ').replace(/\d{4}-\d\d-\d\d/g,' ').matchAll(timePattern)].map(clockValue).filter((t):t is string=>!!t);
-  const time=times[0]??'';
+  const time=times[0]??(/\bnoon\b/i.test(q)?'12:00':/\bmidnight\b/i.test(q)?'00:00':'');
   if (!minutes && times.length===2) {
     const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3));
     minutes=(toMinutes(times[1])-toMinutes(time)+1440)%1440;
@@ -68,7 +68,7 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
   const blockType=/\b(?:class|classes|lectures?|lessons?)\b/i.test(text)?'class':/\bsleep\b/i.test(q)?'sleep':/\bfree time\b/i.test(q)?'free':'study';
   const scope:Scope=/\b(?:future|upcoming|onward|from now)\b/i.test(q)?'future':/\b(?:all|entire|whole|series|every)\b/i.test(q)?'series':'one';
   const clean=q.replace(spanPattern,' ').replace(/\d{4}-\d\d-\d\d/g,' ').replace(timePattern,(m,...args)=>clockValue([m,...args] as RegExpMatchArray)?' ':m)
-    .replace(dayPattern,' ').replace(/\b(?:can|could|would|you|please|pip|start|tart|run|begin|set|up|create|schedule|plan|book|add|put|delete|remove|cancel|a|an|my|the|me|for|on|at|from|to|and|today|tomorrow|next|every|each|weekly|daily|day|weekdays|weekends|once|no repeat|recurring|repeat|repeating|whole|future|upcoming|all|entire|occurrences?|series|calendar|events?|blocks?|timer|countdown|custom|stopwatch|pomodoro|focus|sessions?)\b/gi,' ')
+    .replace(dayPattern,' ').replace(/\b(?:can|could|would|you|please|pip|start|tart|run|begin|set|up|create|schedule|plan|book|add|put|delete|remove|cancel|a|an|my|the|me|for|on|at|from|to|and|today|tomorrow|next|noon|midnight|every|each|weekly|daily|day|weekdays|weekends|once|no repeat|recurring|repeat|repeating|whole|future|upcoming|all|entire|occurrences?|series|calendar|events?|blocks?|timer|countdown|custom|stopwatch|pomodoro|focus|sessions?)\b/gi,' ')
     .replace(/[@,]/g,' ').replace(/\s+/g,' ').replace(/^[. ·:-]+|[. ·!?-]+$/g,'');
   const title=quoted || (kind==='focus'?clean.replace(/^[^·]+·\s*/,subjectId?'':'$&'):clean);
   if (repeat==='weekly' && !days.length && date) days.push(dayIndex(date));

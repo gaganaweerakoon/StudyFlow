@@ -35,7 +35,7 @@ export function PlannerCard({ turn }: { turn: PlannerTurn }) {
   const subject = subjects.find(s=>s.id===subjectId);
   const matches = remove ? matchingBlocks(d,d.date ? app.readAgendaDateSessions(d.date) : app.sessions) : [];
   const [all,showAll] = useState(false);
-  const choices = all || !matches.length ? [...app.sessions].sort((a,b)=>a.date.localeCompare(b.date)||a.startHour-b.startHour) : matches;
+  const choices = !remove ? [] : all || !matches.length ? [...app.sessions].sort((a,b)=>a.date.localeCompare(b.date)||a.startHour-b.startHour) : matches;
   const seriesIds = new Set(matches.map(s=>s.id.replace(/-\d{4}-\d\d-\d\d$/, '')));
   const canSuggest = !all && matches.length && (choices.length===1 ||
     (d.scope!=='one' && seriesIds.size===1 && matches[0].recurring));

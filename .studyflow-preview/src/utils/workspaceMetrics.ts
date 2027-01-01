@@ -1,3 +1,4 @@
+import { isPlannedStudyBlock } from '../domain/plannerTaskGoalLinks';
 import {hourBuckets} from './hourBuckets';
 import { focusCredits } from './focusCredits';
 import { localDay } from '../domain/dateTime';
@@ -11,7 +12,7 @@ import { layoutCalendarDay } from './calendarLayout';
 export function plannedBlocksForDay(sessions: StudySession[], date: string) {
   const seen = new Set<string>();
   return layoutCalendarDay(sessions, date).filter(({ session }) => {
-    if (seen.has(session.id) || session.countsTowardStudy === false || (session.blockType && session.blockType !== 'study')) return false;
+    if (seen.has(session.id) || !isPlannedStudyBlock(session)) return false;
     seen.add(session.id);
     return true;
   });

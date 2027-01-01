@@ -25,7 +25,7 @@ const time = (hour:number) => {
 const hour = (s:string) => Number(s.slice(0,2))+Number(s.slice(3,5))/60;
 const isTime = (s:string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(s);
 const ordinary = (row:StudySession) =>
-  !row.recurring && !row.id.startsWith('legacy-series-') && (row.blockType ?? 'study') === 'study';
+  !row.recurring && !row.id.startsWith('legacy-series-') && ((row.blockType ?? 'study') === 'study' || row.blockType === 'class');
 
 function removeExactMention(input:string, token?:string) {
   const text=input.trim();
