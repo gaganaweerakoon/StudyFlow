@@ -1,4 +1,5 @@
 import {personal,acceptProgress} from './personal';
+import {dotSession, relayConfirmed} from './dotSession';
 import {FocusClock,phoneFocus,onPhone} from '../../companion/liveFocus';
 import {uploadFiles,receiveFiles} from './files';
 import {prepare,applyCommit,acknowledge,recoverMissingReceipt,confirmMatchingSnapshot} from './transactions';
@@ -59,6 +60,7 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
       void run();
     }
     function interrupt(){
+      dotSession(null, 0);
       control.abort();
       control=new AbortController();
       connection=undefined;
@@ -167,6 +169,9 @@ export function useLanExchange(data:Data,saved:boolean,store:Store,current:()=>D
         if(reply.focus && state.baseline && reply.baseline===state.baseline &&
            (reply.action==='live'||reply.action==='pending'||reply.action==='snapshot')){
           const timer=onPhone(source.data,reply.focus,offset);
+          // Only relay a matching committed timer after a validated live reply.
+          // Changed timers pass through the normal save queue first.
+          relayConfirmed(source.data, timer, reply.focus.active?.id);
           if(timer!==source.data.timer){
             // Use the ordinary serial save queue. Never submit a snapshot from
             // the render preceding a remote timer change.
