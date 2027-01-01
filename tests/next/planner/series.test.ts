@@ -126,3 +126,8 @@ test('Pip provider edits preserve the reviewed date and reject changed series',(
   assert.equal(edit('')!.apply(w),true);
   assert.equal(applied[9],'');
 });
+
+test('one-off named events with calendar dates and written durations need no clarification',()=>{
+  const d=parsePlannerPrompt('Schedule a Physics event named Sample lesson on January 10 2027 at 09:00 for one hour.',subjects,'2027-01-01')!;
+  assert.deepEqual([d.title,d.date,d.minutes,d.time,d.repeat,d.needsReview],['Sample lesson','2027-01-10',60,'09:00','once',false]);
+});

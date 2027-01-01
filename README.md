@@ -123,7 +123,7 @@ Run `npm run build:mobile` to extract and verify the static site in an empty `pr
 
 ## Android companion
 
-[Download StudyFlow for Android](https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v11/StudyFlow-Android.apk) (Android 8 or later). You can study offline or pair with Windows for local network sync. Use **Settings → Updates & About** to check for updates.
+[Download StudyFlow for Android](https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v15/StudyFlow-Android.apk) (Android 8 or later). You can study offline or pair with Windows for local network sync. Use **Settings → Updates & About** to check for updates.
 
 **If you have standard build 6 or 10, or a separate Recovery installation, keep it installed.** The permanent production signer starts at build 11. Read the [backup and transfer instructions](docs/android-updates.md#one-time-migration-from-earlier-signatures) before switching. The [browser test harness](http://localhost:3000/mobile) runs on the local server below.
 

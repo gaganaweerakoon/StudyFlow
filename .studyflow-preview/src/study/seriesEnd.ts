@@ -42,3 +42,9 @@ export function readSeriesEnd(text: string, reference: string) {
   }
   return {body:text,end:'',specified:false};
 }
+
+// Normalize the start separately so a time range and a repeat limit can coexist.
+export function normalizePlannerDate(text:string, reference:string) {
+  const date = new RegExp('\\b(?:'+month+' +'+day+'|'+day+' +'+month+')(?:,? +[0-9]{4})?\\b','i');
+  return text.replace(date, value => readSeriesEnd('until '+value,reference).end || value);
+}

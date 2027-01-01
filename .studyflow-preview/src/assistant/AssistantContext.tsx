@@ -1854,6 +1854,29 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
         scopeEpochRef.current === stamp && !dismissedChannelsRef.current.includes(channel) &&
         !dismissedChannelsRef.current.includes('syllabus') &&
         conversationsRef.current.find(chat => chat.id === active.id)?.messages.at(-1)?.id === id;
+      // Complete one-off events use the durable approval, save retry and event link.
+      if (planned.kind==='event' && planned.repeat==='once' && !planned.needsReview && planned.minutes) {
+        const [hour, minute] = planned.time.split(':').map(Number);
+        const proposal = parseWorkspaceEdit(JSON.stringify({
+          action:'create_event', title:planned.title, date:planned.date, startHour:hour+minute/60,
+          durationHours:planned.minutes/60, blockType:planned.blockType, subjectId:planned.subjectId,
+        }),localWorkspace);
+        if (proposal) {
+          const edit:WorkspaceEdit = {...proposal,reviewKind:'approval',confirmation:true,apply:workspace=>allowed() && proposal.apply(workspace)};
+          const user:ChatMessage = {id:createId(),role:'user',text:typed,localCommand:true};
+          const reply:ChatMessage = {id,role:'assistant',text:'Ready to add this to your planner.',state:'complete',
+            edit,pendingEdits:[edit],localCommand:true};
+          setPlannerTurn(undefined);
+          setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
+            ...chat, title:chat.messages.length || chat.titleSource!=='default' ? chat.title : typed.slice(0,48),
+            messages:[...chat.messages,user,reply],
+          }));
+          setDraft('');
+          setPinnedMentions({});
+          setNotice('');
+          return;
+        }
+      }
       setPlannerTurn({
         id, draft: planned, allowed,
         start(start) {
@@ -1883,7 +1906,8 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       const user:ChatMessage = {id:createId(),role:'user',text:typed,localCommand:true};
       const reply:ChatMessage = {id,role:'assistant',text:question,state:'complete',localCommand:true};
       setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
-        ...chat, messages:[...chat.messages,user,reply],
+        ...chat, title:chat.messages.length || chat.titleSource!=='default' ? chat.title : typed.slice(0,48),
+        messages:[...chat.messages,user,reply],
       }));
       setDraft('');
       setPinnedMentions({});

@@ -1,4 +1,4 @@
-import { readSeriesEnd, validSeriesEnd } from '../study/seriesEnd';
+import { normalizePlannerDate, readSeriesEnd, validSeriesEnd } from '../study/seriesEnd';
 import type { StudySession, Subject } from '../types/studyflow';
 import type { Scope } from '../study/seriesChange';
 import { localDay } from '../domain/dateTime';
@@ -54,6 +54,10 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
     const tail=raw.match(/\b(?:to|on|at|until|through)\s+(.+)$/i)?.[1];
     if (tail) limit.end=readSeriesEnd('until '+tail,today).end;
   }
+  if (kind==='event' || kind==='remove') q=normalizePlannerDate(q,today);
+  const amounts=['one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+  q=q.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|an?)(?=[ -](?:hours?|minutes?)\b)/gi,
+    word=>String(Math.max(1,amounts.indexOf(word.toLowerCase())+1)));
   const duration=[...q.matchAll(spanPattern)];
   let minutes=duration.length ? duration.reduce((n,m)=>n+Number(m[1])*(/^h/i.test(m[2])?60:1),0) : undefined;
   const mode:PipFocusStart['mode']=/stopwatch/i.test(q)?'Stopwatch':/pomodoro/i.test(q)?'Pomodoro':/custom/i.test(q)?'Custom':'Countdown';
@@ -82,7 +86,8 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
   const clean=q.replace(spanPattern,' ').replace(/\d{4}-\d\d-\d\d/g,' ').replace(timePattern,(m,...args)=>clockValue([m,...args] as RegExpMatchArray)?' ':m)
     .replace(dayPattern,' ').replace(/\b(?:can|could|would|you|please|pip|start|tart|run|begin|set|up|create|schedule|plan|book|add|put|delete|remove|cancel|a|an|my|the|me|for|on|at|from|to|and|today|tomorrow|next|noon|midnight|every|each|weekly|daily|day|weekdays|weekends|once|no repeat|recurring|repeat|repeating|whole|future|upcoming|all|entire|occurrences?|series|calendar|events?|blocks?|timer|countdown|custom|stopwatch|pomodoro|focus|sessions?)\b/gi,' ')
     .replace(/[@,]/g,' ').replace(/\s+/g,' ').replace(/^[. ·:-]+|[. ·!?-]+$/g,'');
-  const title=quoted || (kind==='focus'?clean.replace(/^[^·]+·\s*/,subjectId?'':'$&'):clean);
+  const namedTitle=clean.match(/\b(?:named|called|titled)\s+(.+)$/i)?.[1];
+  const title=quoted || namedTitle || (kind==='focus'?clean.replace(/^[^·]+·\s*/,subjectId?'':'$&'):clean);
   if (repeat==='weekly' && !days.length && date) days.push(dayIndex(date));
   const timerComplete=(mode==='Pomodoro'||mode==='Stopwatch')?minutes===undefined:
     minutes!==undefined && Number.isInteger(minutes) && minutes>=1 && minutes<=MAX_FOCUS_MINUTES;
