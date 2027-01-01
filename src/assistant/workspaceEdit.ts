@@ -1,3 +1,4 @@
+import { validSeriesEnd } from '../study/seriesEnd';
 import { matchInlineSubjectAliasPrefix, resolveSubjectReference } from './subjectAliases';
 import { hasUnboundOneOffTiming } from './calendarMoveProposal';
 import type { BatchEditResult, CompletedTaskResult, SeriesSubjectCommit, Workspace, WorkspaceEdit, WorkspaceReviewItem } from './editTypes';
@@ -1640,20 +1641,24 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       ) {
         return;
       }
+      const end = edit.endDate;
+      if (end !== undefined && (typeof end !== 'string' ||
+          !validSeriesEnd(String(series.valid_from || ''), weekdays ?? String(series.weekdays).split(',').map(Number), end))) return;
+      const endLabel = end === undefined ? '' : end ? ' · through ' + end : ' · no end date';
       const name = title ?? series.title;
       const days = weekdays?.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).join(', ');
       return {
         action,
         confirmation: true,
-        title: `Update entire series “${series.title}” to “${name}” · ${formatHour(start)} for ${duration}h${days ? ` · ${days}` : ''}`,
+        title: `Update entire series “${series.title}” to “${name}” · ${formatHour(start)} for ${duration}h${days ? ` · ${days}` : ''}${endLabel}`,
         success: `Updated recurring series “${name}”.`,
         route: 'planner',
         routeLabel: 'Open Planner',
         apply: (current) => {
-          if (!current.updateRecurringSeries || !current.recurringSeries.some((row) => row.id === seriesId)) {
+          if (!current.updateRecurringSeries || !current.recurringSeries.some((row) => row.id === seriesId && JSON.stringify(row) === JSON.stringify(series))) {
             return false;
           }
-          current.updateRecurringSeries(seriesId, name, start, duration, undefined, undefined, weekdays);
+          current.updateRecurringSeries(seriesId, name, start, duration, undefined, undefined, weekdays, undefined, undefined, end);
           return true;
         },
       };
@@ -1687,6 +1692,9 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
     if (blockType !== 'class' && blockType !== 'study' && blockType !== 'sleep' && blockType !== 'free') return;
 
     const weekdays = Array.isArray(edit.weekdays) ? edit.weekdays : [];
+    const end = edit.endDate;
+    if (end !== undefined && (typeof end !== 'string' || !weekdays.length ||
+        !validSeriesEnd(date, weekdays, end))) return;
     if (
       weekdays.length > 7 ||
       (existing && weekdays.length > 0) ||
@@ -1722,7 +1730,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
       action,
       itemId: () => eventId,
       success: `${existing ? 'Updated' : 'Scheduled'} “${name}”${weekdays.length === 7 ? ' every day' : weekdays.length ? ' on the selected weekdays' : ''} on ${date} at ${time} for ${durationHours}h.`,
-      title: `${existing ? 'Update' : 'Add'} “${name}” · ${date}, ${time} for ${durationHours}h${existing?.recurring ? ' · this occurrence only' : ''}`,
+      title: `${existing ? 'Update' : 'Add'} “${name}” · ${date}, ${time} for ${durationHours}h${end ? ' · through '+end : ''}${existing?.recurring ? ' · this occurrence only' : ''}`,
       route: 'planner',
       routeLabel: weekdays.length ? 'Open Planner' : 'Open event',
       apply: (current) => {
@@ -1751,7 +1759,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
                 minute(item.durationHours) === minute(event.durationHours) &&
                 (item.blockType ?? 'study') === event.blockType,
             );
-          eventId = matching ? matching.id : current.addSession(event, weekdays, true);
+          eventId = matching ? matching.id : current.addSession(event, weekdays, true, end);
         }
         return true;
       },

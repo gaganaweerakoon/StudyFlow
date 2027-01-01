@@ -1,3 +1,4 @@
+import { readSeriesEnd, validSeriesEnd } from '../study/seriesEnd';
 import type { StudySession, Subject } from '../types/studyflow';
 import type { Scope } from '../study/seriesChange';
 import { localDay } from '../domain/dateTime';
@@ -10,7 +11,8 @@ const dayPattern = /\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri
 const timePattern = /\b(?:at\s+|from\s+|to\s+|until\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?\b/gi;
 const spanPattern = /\b(\d+(?:\.\d+)?)\s*[- ]?\s*(hours?|hrs?|h|minutes?|mins?|m)\b/gi;
 export type PlannerDraft = {
-  kind:'focus'|'event'|'remove';
+  kind:'focus'|'event'|'remove'|'end';
+  endDate:string; clearEnd:boolean; invalidEnd?:boolean;
   title:string; subjectId:string; minutes?:number; mode:PipFocusStart['mode'];
   date:string; time:string; repeat:'once'|'weekly'|'daily'|''; days:number[];
   blockType: NonNullable<StudySession['blockType']>; scope:Scope;
@@ -20,6 +22,9 @@ export type PlannerDraft = {
 export function plannerIntent(text:string) {
   if (text.length>500 || /[\r\n]/.test(text)) return;
   const q = text.trim().replace(/^@[\p{L}\d_-]+\s+/u, '').replace(/^(?:(?:can|could|would) you |please |pip[, ]+)+/i,'');
+  if (/^(?:set|change|update|edit|clear|remove|extend|stop|end|make|let)\b/i.test(q) &&
+      /\b(?:end date|stop repeating|until|through|ending|ends? (?:on|after)|indefinitely)\b/i.test(q) &&
+      !/\b(?:timer|countdown|stopwatch|pomodoro|task|goal|exam)\b/i.test(q)) return 'end';
   if (/^(?:focus timer|countdown|stopwatch|pomodoro|timer)\b/i.test(q) || /^(?:start|tart|set|begin|run)\b.*\b(?:focus|timer|countdown|stopwatch|pomodoro)\b/i.test(q)) return 'focus';
   if (/^(?:remove|delete|cancel)\b/i.test(q) && !/\b(?:tasks?|goals?|notes?|decks?|flashcards?|exams?|subjects?)\b/i.test(q) &&
     /\b(?:classes|class|events?|calendar|blocks?|sessions?|lessons?|series|recurring|repeats?|occurrences?|weekly|every|future|lectures?)\b/i.test(q)) return 'remove';
@@ -42,7 +47,13 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
     label && (' '+text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+label.toLowerCase()+' ')));
   const subjectId=hits.length===1 ? hits[0].id : '';
   const quoted=text.match(/["“]([^"”]+)["”]/)?.[1];
-  const q=text.replace(/["“][^"”]+["”]/g,' ');
+  const raw=text.replace(/["“][^"”]+["”]/g,' ');
+  const limit=readSeriesEnd(raw,today);
+  let q=kind==='focus'||kind==='remove' ? raw : limit.body;
+  if (kind==='end' && !limit.end && /\b(?:to|on|at|until|through)\s+/i.test(raw)) {
+    const tail=raw.match(/\b(?:to|on|at|until|through)\s+(.+)$/i)?.[1];
+    if (tail) limit.end=readSeriesEnd('until '+tail,today).end;
+  }
   const duration=[...q.matchAll(spanPattern)];
   let minutes=duration.length ? duration.reduce((n,m)=>n+Number(m[1])*(/^h/i.test(m[2])?60:1),0) : undefined;
   const mode:PipFocusStart['mode']=/stopwatch/i.test(q)?'Stopwatch':/pomodoro/i.test(q)?'Pomodoro':/custom/i.test(q)?'Custom':'Countdown';
@@ -60,9 +71,10 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
     const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3));
     minutes=(toMinutes(times[1])-toMinutes(time)+1440)%1440;
   }
-  const repeat:PlannerDraft['repeat']=/\b(?:no repeat|once|one[- ]off|do not repeat|doesn't repeat)\b/i.test(q)?'once':
+  let repeat:PlannerDraft['repeat']=/\b(?:no repeat|once|one[- ]off|do not repeat|doesn't repeat)\b/i.test(q)?'once':
     /\b(?:daily|every day)\b/i.test(q)?'daily':/\b(?:weekly|every|each|weekdays|weekends)\b/i.test(q) || /(?:days|mons|tues|weds|thus|fris|sats|suns)\b/i.test(q)?'weekly':
     /\b(?:repeat|recurring|repeating)\b/i.test(q)?'':'once';
+  if (kind==='event' && limit.specified && repeat==='once') repeat='';
   if (/\bweekdays\b/i.test(q)) days.splice(0,days.length,0,1,2,3,4);
   if (/\bweekends\b/i.test(q)) days.splice(0,days.length,5,6);
   const blockType=/\b(?:class|classes|lectures?|lessons?)\b/i.test(text)?'class':/\bsleep\b/i.test(q)?'sleep':/\bfree time\b/i.test(q)?'free':'study';
@@ -74,10 +86,10 @@ export function parsePlannerPrompt(text:string, subjects:Subject[], today=localD
   if (repeat==='weekly' && !days.length && date) days.push(dayIndex(date));
   const timerComplete=(mode==='Pomodoro'||mode==='Stopwatch')?minutes===undefined:
     minutes!==undefined && Number.isInteger(minutes) && minutes>=1 && minutes<=MAX_FOCUS_MINUTES;
-  const needsReview=kind==='remove'||hits.length>1||(/@/.test(text)&&!subjectId)||
+  const needsReview=kind==='remove'||kind==='end'||(kind==='event' && (limit.invalid || !!limit.end && (repeat==='once'||!validSeriesEnd(date,repeat==='daily'?[0,1,2,3,4,5,6]:days,limit.end))))||hits.length>1||(/@/.test(text)&&!subjectId)||
     (kind==='focus'?(!timerComplete || !!date || !!time || (!readPipFocusIntent(text) && !/\b(timer|countdown|pomodoro|stopwatch)\b/i.test(q))):
       (!date || !time || !minutes || minutes>1440 || !title || !repeat || (repeat==='weekly' && !days.length && !date)));
-  return {kind, title, subjectId, minutes, mode, date, time, repeat, days, blockType, scope, needsReview};
+  return {kind, title, endDate:limit.end, invalidEnd:kind==='event' && !!limit.invalid, clearEnd:limit.specified && !limit.end && !limit.invalid, subjectId, minutes, mode, date, time, repeat, days, blockType, scope, needsReview};
 }
 
 export function matchingBlocks(d:PlannerDraft, sessions:StudySession[], today=localDay()) {

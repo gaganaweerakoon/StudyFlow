@@ -1,3 +1,4 @@
+import { validSeriesEnd, endHint } from '../../study/seriesEnd';
 import { readSessionTimeFields, SessionTimeFields } from './SessionTimeFields';
 import React, { useState } from 'react';
 import { X, Star, CheckCircle2 } from 'lucide-react';
@@ -9,7 +10,7 @@ import { isGoalDeadlineInput } from '../../utils/goalFilters';
 import { computeInitialGoalProgress } from '../../utils/goalProgress';
 import type { Priority, GoalItem, GoalMilestone } from '../../types/studyflow';
 
-import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays } from './CalendarBlockFields';
+import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays, RepeatEnd } from './CalendarBlockFields';
 
 const SUBJECT_SWATCHES = ['#4F46E5', '#0D9488', '#D97706', '#E11D48', '#7C3AED', '#2563EB', '#059669'];
 
@@ -167,6 +168,8 @@ export const QuickModals: React.FC = () => {
       setFormError('Choose at least one weekday.');
       return;
     }
+    const endDate = String(data.get('repeat-end') ?? '');
+    if (!validSeriesEnd(sessionDate, weekdays, endDate)) { setFormError(endHint); return; }
     const fields = readCalendarBlockFields(data);
     addSession({
       ...fields,
@@ -177,7 +180,7 @@ export const QuickModals: React.FC = () => {
       ...readSessionTimeFields(data),
       status: 'upcoming',
       location: fields.blockType === 'study' ? 'Study Workspace' : undefined,
-    }, weekdays);
+    }, weekdays, false, endDate);
     setSesRepeat('once');
     setSesTitle('');
     closeModal();
@@ -613,6 +616,7 @@ export const QuickModals: React.FC = () => {
                   </select>
                 </label>
                 {sesRepeat === 'weekly' && <RepeatWeekdays />}
+                {sesRepeat !== 'once' && <RepeatEnd />}
                 <div className="flex justify-end gap-2 pt-2">
                   <button type="button" onClick={closeModal} className="px-3.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]">
                     Cancel

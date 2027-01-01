@@ -5,6 +5,7 @@ import { validPlannerSlot, plannerWeekdays, type PlannerSlot } from './plannerSl
 type SeriesEdit = PlannerSlot &
   Pick<StudySession, 'title' | 'subjectId' | 'blockType' | 'countsTowardStudy' | 'alarms' | 'location' | 'notes'> & {
     weekdays: number[];
+    endDate?: string;
   };
 
 const MAX_PREVIEW_DAYS = 28;
@@ -70,6 +71,7 @@ export function previewPlannerSeriesEdit(
   const before = projection(template);
   const after = projection({
     ...template,
+    ...(edit.endDate !== undefined && {valid_until: edit.endDate || undefined}),
     title: edit.title,
     notes: edit.notes ?? template.notes,
     location: edit.location ?? template.location,
@@ -107,6 +109,7 @@ export function previewPlannerSeriesEdit(
     // Bind approval to the entire series, including exceptions outside the preview.
     fingerprint: JSON.stringify([template, removed, moved, localOverrides, localRemovals, edit, weekdays]),
     seriesId,
+    endDate: edit.endDate ?? String(template.valid_until || ''),
     from: dates[0],
     through: dates[dates.length - 1],
     affected,

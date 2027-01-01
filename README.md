@@ -13,6 +13,13 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
+### What's new in 2.5.0
+
+- Add Class blocks and set an optional end date for any repeating block. Leave it blank to continue indefinitely.
+- Edit or delete one occurrence, this and future occurrences, or a whole series. Confirm the scope before deleting.
+- Ask Pip to schedule classes, change their end dates or remove repeats. Fill in missing timer and planner details in chat.
+- Follow Pip’s progress in both chat windows. After this full Windows installation, compatible updates can download only the changes.
+
 ### What's new in 2.4.0
 
 - Continue your Pip conversation in a separate window. Press **Alt+P** to select a screen region, open attachments and follow request progress.

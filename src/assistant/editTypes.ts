@@ -78,7 +78,7 @@ export interface AssistantWorkspace {
   updateTask: (id: string, patch: Partial<TaskItem>) => void;
   deleteTasks: (ids: string[]) => void;
   toggleTaskStatus: (id: string) => void;
-  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[], quiet?: boolean) => string | undefined;
+  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[], quiet?: boolean, endDate?: string) => string | undefined;
   updateSession: (id: string, patch: Partial<Omit<StudySession, 'linkedTaskId'>>) => void;
   deleteSession: (id: string) => void;
   updateRecurringSeries?: (
@@ -89,6 +89,9 @@ export interface AssistantWorkspace {
     fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>,
     subjectId?: string,
     weekdays?: number[],
+    from?: string,
+    details?: Pick<StudySession, 'notes' | 'location'>,
+    endDate?: string,
   ) => void;
   addGoal: (g: Omit<GoalItem, 'id'>) => void;
   createPipGoal: (g: Omit<GoalItem, 'id'>, expectedEpoch: number) => string | undefined;

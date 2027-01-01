@@ -1,3 +1,4 @@
+import { validSeriesEnd, endHint } from '../../study/seriesEnd';
 import { RemoveBlock } from '../shell/RemoveBlock';
 import { occurrenceKey, type Scope } from '../../study/seriesChange';
 import './planner.css';
@@ -40,7 +41,7 @@ import { computeAdaptiveHourHeight, layoutCalendarDay } from '../../utils/calend
 import { plannedBlocksForDay } from '../../utils/workspaceMetrics';
 import { formatHourLabel } from '../../utils/studyLogic';
 import { scheduledPlannerTaskIds, type TaskPlacement } from '../../utils/taskPlannerLink';
-import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays } from '../shell/CalendarBlockFields';
+import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays, RepeatEnd } from '../shell/CalendarBlockFields';
 import { readSessionTimeFields, SessionTimeFields } from '../shell/SessionTimeFields';
 import {
   addDays,
@@ -2170,9 +2171,12 @@ export const PlannerView: React.FC = () => {
                       pushToast('Choose at least one weekday.');
                       return;
                     }
+                    const endDate = String(data.get('repeat-end') ?? '');
+                    const first = editScope === 'future' ? date : String(editingSeries.valid_from || '');
+                    if (!validSeriesEnd(first, weekdays, endDate)) { pushToast(endHint); return; }
                     const details = { location: String(data.get('location') ?? '').trim(), notes: String(data.get('notes') ?? '').trim() };
                     const preview = previewPlannerSeriesEdit(legacyArchive, savedSessions, removedOccurrences,
-                      editingSession.id, { ...slot, ...fields, ...details, title, subjectId, weekdays });
+                      editingSession.id, { ...slot, ...fields, ...details, title, subjectId, weekdays, endDate });
                     if (!preview) {
                       pushToast('This recurring series is no longer available.');
                       return;
@@ -2183,7 +2187,7 @@ export const PlannerView: React.FC = () => {
                     }
                     updateRecurringSeries(preview.seriesId, title, timing.startHour, timing.durationHours,
                       fields, subjectId, weekdays, editScope === 'future' ? editingSession.id : undefined,
-                      { location: String(data.get('location') ?? '').trim(), notes: String(data.get('notes') ?? '').trim() });
+                      details, endDate);
                   } else {
                     const location = String(data.get('location') ?? '').trim() || undefined;
                     const notes = String(data.get('notes') ?? '').trim() || undefined;
@@ -2243,11 +2247,16 @@ export const PlannerView: React.FC = () => {
                   lockedTaskStudy={Boolean(formSession.linkedTaskId)} />
 
                 {editingSeries && editingEntireSeries && (
-                  <RepeatWeekdays selected={recurringWeekdays(editingSeries)} />
+                  <>
+                    <RepeatWeekdays selected={recurringWeekdays(editingSeries)} />
+                    <RepeatEnd value={editingSeries.valid_until}
+                      min={editScope === 'future' ? occurrenceKey(editingSession.id)?.[2] : String(editingSeries.valid_from || '')} />
+                  </>
                 )}
 
                 {editingEntireSeries && seriesReview && (
                   <section aria-label="Recurring series preview" className="grid gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
+                    <strong>{seriesReview.endDate ? 'Repeats through ' + formatFullDate(seriesReview.endDate) : 'No end date'}</strong>
                     <p role="status">Affected dates from {formatShortDate(seriesReview.from)} to {formatShortDate(seriesReview.through)}</p>
                     {seriesReview.affected.length ? (
                       <ul className="grid max-h-40 gap-1 overflow-auto">
@@ -2397,6 +2406,8 @@ export const PlannerView: React.FC = () => {
                   pushToast('Choose at least one weekday to repeat.');
                   return;
                 }
+                const endDate = String(data.get('repeat-end') ?? '');
+                if (!validSeriesEnd(date, weekdays, endDate)) { pushToast(endHint); return; }
                 const fields = readCalendarBlockFields(data);
                 const location = String(data.get('location') ?? '').trim();
                 addSession(
@@ -2413,7 +2424,7 @@ export const PlannerView: React.FC = () => {
                     location:
                       location || (fields.blockType === 'study' ? 'Study Workspace' : undefined),
                   },
-                  weekdays,
+                  weekdays, false, endDate,
                 );
                 setAnchorDate(date);
                 setQuickCreateDraft(null);
@@ -2472,6 +2483,7 @@ export const PlannerView: React.FC = () => {
                 </select>
               </label>}
 
+              {!quickCreateDraft.taskPlacement && quickRepeat !== 'once' && <RepeatEnd />}
               {!quickCreateDraft.taskPlacement && quickRepeat === 'weekly' && (
                 <RepeatWeekdays selected={[getWeekdayIndex(quickCreateDraft.date)]} />
               )}

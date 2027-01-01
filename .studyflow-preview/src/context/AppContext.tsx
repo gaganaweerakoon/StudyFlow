@@ -1,3 +1,4 @@
+import { validSeriesEnd, endHint } from '../study/seriesEnd';
 import { changeSeries, freshSeriesId, seriesSnapshot, type Scope } from '../study/seriesChange';
 import { onDesktop, type Command } from '../../../src/companion/liveFocus';
 import { pairedFocus } from '../../../src/companion/pairedFocus';
@@ -283,8 +284,9 @@ interface AppContextValue {
   setCalendarProjectionAnchor?: (date: string | null) => void;
   readAgendaDateSessions: (date: string) => StudySession[];
   readPlanCalendarOccupancy: (date: string) => PlanCalendarOccupancy[];
+  setSeriesEnd: (target: LegacyArchive[string][number], endDate: string) => boolean;
   removePlannerBlock: (session: StudySession, scope: Scope, epoch: number, snapshot: string) => boolean;
-  updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">) => void;
+  updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">, endDate?: string) => void;
   restoreSiteBackup?: (next:WorkspaceSnapshot)=>Promise<void>;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
@@ -376,7 +378,7 @@ interface AppContextValue {
   toggleSubtask: (taskId: string, subtaskId: string) => void;
 
   sessions: StudySession[];
-  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[], quiet?: boolean) => string | undefined;
+  addSession: (s: Omit<StudySession, 'id' | 'linkedTaskId'>, weekdays?: number[], quiet?: boolean, endDate?: string) => string | undefined;
   beginPlannerTaskPlacement: (task: TaskItem) => TaskPlacement | undefined;
   approveFlashcardMicroReviews: (selected: readonly ReviewedMicroReview[], epoch: number) => Promise<boolean>;
   addPlannerTaskSession: (placement: TaskPlacement, fields: Pick<StudySession, 'date' | 'startHour' | 'durationHours'>
@@ -3279,7 +3281,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
 
   // Study Session mutations
   const addSession = useCallback(
-    (session: Omit<StudySession, 'id'>, weekdays: number[] = [], quiet = false) => {
+    (session: Omit<StudySession, 'id'>, weekdays: number[] = [], quiet = false, endDate = '') => {
+      if (!validSeriesEnd(session.date, weekdays, endDate)) { pushToast(endHint); return; }
       const createdId = `ses-${crypto.randomUUID()}`;
       const previewEntry: StudySession = { ...session, id: createdId };
       const appliesToDate = weekdays.length === 0 || weekdays.includes(session.dayIndex);
@@ -3300,7 +3303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
           return {
             ...archive,
             recurring_events: [...archive.recurring_events, {
-              id, title: session.title, weekdays: weekdays.join(','), valid_from: session.date,
+              id, title: session.title, weekdays: weekdays.join(','), valid_from: session.date, ...(endDate && {valid_until:endDate}),
               start_time: clock(session.startHour), end_time: clock(session.startHour + session.durationHours),
               subject_id: null, studyflowSubjectId: session.subjectId, blockType: session.blockType, countsTowardStudy: session.countsTowardStudy,
               alarms: session.alarms, location: session.location, notes: session.notes,
@@ -3495,7 +3498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     return true;
   };
 
-  const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">) => {
+  const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">, endDate?: string) => {
     const clock = (hours: number) => {
       const minutes = Math.round(hours * 60) % 1440;
       return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -3503,7 +3506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     const row = archive.recurring_events.find(item => item.id === id);
     if (!row) return;
     const patch = {
-      title, ...fields, ...details, ...(weekdays && { weekdays: weekdays.join(',') }),
+      title, ...fields, ...details, ...(endDate !== undefined && {valid_until:endDate || undefined}), ...(weekdays && { weekdays: weekdays.join(',') }),
       subject_id: subjectId === undefined ? row.subject_id : Number(subjectId.replace('legacy-subject-', '')) || null,
       studyflowSubjectId: subjectId ?? row.studyflowSubjectId,
       start_time: clock(startHour), end_time: clock(startHour + durationHours),
@@ -4803,6 +4806,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         readAgendaDateSessions,
         readPlanCalendarOccupancy,
         updateRecurringSeries,
+        setSeriesEnd: (target, endDate) => {
+          const rows = latestSnapshotRef.current.legacyArchive?.recurring_events.filter(row=>row.id===target.id);
+          if (!plannerPlacementAvailable() || issuedCalendarWrites.current !== latestSettledCalendarWrites.current ||
+              rows?.length !== 1 || rows[0] !== target ||
+              !validSeriesEnd(String(target.valid_from || ''), String(target.weekdays).split(',').map(Number), endDate)) return false;
+          setArchive(previous => previous && ({ ...previous, recurring_events: previous.recurring_events.map(row=>
+            row === target ? { ...row,valid_until:endDate || undefined } : row) }));
+          return true;
+        },
         removePlannerBlock,
         importLegacyBackup,
         localRecovery,

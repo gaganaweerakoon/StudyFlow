@@ -13,9 +13,12 @@ export interface ReleaseChangelogEntry {
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
   {
     version: '2.5.0',
-    date: 'Preview',
-    title: 'Smaller Windows updates and clearer Pip activity',
+    date: '1 January 2027',
+    title: 'Recurring classes, Pip follow-ups and smaller Windows updates',
     highlights: [
+      'Schedule Class blocks and choose an optional last day for any repeating block.',
+      'Edit or delete one occurrence, this and future occurrences, or the entire series. Review deletions before confirming.',
+      'Pip keeps the details you provide and asks for missing planner or timer settings. Ask Pip to set or clear an end date.',
       'Future compatible updates can download just the changes. See the size and savings before you start.',
       'Follow Pip’s progress as it prepares a reply and review completed steps afterward.',
     ],

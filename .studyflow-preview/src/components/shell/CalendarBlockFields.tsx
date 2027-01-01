@@ -140,3 +140,19 @@ export function RepeatWeekdays({ selected = [] }: { selected?: number[] }) {
     </fieldset>
   );
 }
+
+export function RepeatEnd({ value, min }: { value?: unknown; min?: string }) {
+  const [end, setEnd] = useState(typeof value === 'string' ? value : '');
+  return <div className="grid gap-1.5 text-sm">
+    <label className="grid gap-1 font-medium text-[var(--text-secondary)]">
+      End date (optional)
+      <input name="repeat-end" type="date" min={min || undefined} value={end}
+        onChange={event=>setEnd(event.target.value)} className={selectClass}/>
+    </label>
+    <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--text-secondary)]">
+      <span>{end ? 'Includes this date if scheduled.' : 'Repeats until you end the series.'}</span>
+      {end && <button type="button" className="rounded-md px-2 py-1 font-medium text-[var(--accent)] hover:bg-[var(--bg-surface-hover)]"
+        onClick={()=>setEnd('')}>Clear date</button>}
+    </div>
+  </div>;
+}

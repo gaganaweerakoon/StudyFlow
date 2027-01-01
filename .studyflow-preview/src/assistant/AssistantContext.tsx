@@ -1877,7 +1877,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
           }));
         },
       });
-      const question = planned.kind === 'remove' ? 'Select the block, then review which dates to remove.' :
+      const question = planned.kind === 'end' ? 'Review the last date for this recurring block.' : planned.kind === 'remove' ? 'Select the block, then review which dates to remove.' :
         planned.needsReview ? 'I filled in what I could. Can you check the remaining details?' :
           planned.kind === 'focus' ? 'Ready to start your timer.' : 'Ready to add this to your planner.';
       const user:ChatMessage = {id:createId(),role:'user',text:typed,localCommand:true};
