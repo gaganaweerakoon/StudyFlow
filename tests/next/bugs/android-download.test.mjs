@@ -10,7 +10,7 @@ test('both offline codes actually decode to the published standard APK', () => {
     const svg = readFileSync(root + bundled.qr);
     const { pixels, width, height } = new Resvg(svg, { fitTo: { mode: 'width', value: 196 } }).render();
     assert.equal(jsQR(new Uint8ClampedArray(pixels), width, height)?.data,
-      'https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v15/StudyFlow-Android.apk');
+      'https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v16/StudyFlow-Android.apk');
   }
 });
 
