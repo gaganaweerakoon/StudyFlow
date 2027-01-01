@@ -91,7 +91,7 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 
 const archiveKeys = ['recurring_events', 'recurrence_exceptions', 'recurrence_overrides', 'tasks'] as const;
 const requiredRuleKeys = ['id', 'title', 'weekdays', 'valid_from', 'start_time', 'end_time', 'subject_id', 'studyflowSubjectId'];
-const optionalRuleKeys = ['blockType', 'countsTowardStudy', 'alarms', 'location', 'notes'];
+const optionalRuleKeys = ['valid_until', 'blockType', 'countsTowardStudy', 'alarms', 'location', 'notes'];
 const clockText = (value: unknown) => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const dateText = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   finite(Date.parse(value + 'T00:00:00Z')) &&
@@ -118,10 +118,10 @@ function validatedArchive(value: unknown, subjects: WorkspaceSnapshot['subjects'
         typeof rule.title !== 'string' || typeof rule.weekdays !== 'string' ||
         !/^[0-6](,[0-6])*$/.test(rule.weekdays) ||
         new Set(rule.weekdays.split(',')).size !== rule.weekdays.split(',').length ||
-        !dateText(rule.valid_from) || !clockText(rule.start_time) || !clockText(rule.end_time) ||
+        !dateText(rule.valid_from) || (rule.valid_until !== undefined && (!dateText(rule.valid_until) || String(rule.valid_until) < String(rule.valid_from))) || !clockText(rule.start_time) || !clockText(rule.end_time) ||
         rule.subject_id !== null || typeof rule.studyflowSubjectId !== 'string' ||
         (rule.studyflowSubjectId !== '' && !known.has(rule.studyflowSubjectId)) ||
-        (rule.blockType !== undefined && !['study', 'sleep', 'free'].some(kind => kind === rule.blockType)) ||
+        (rule.blockType !== undefined && !['study', 'class', 'sleep', 'free'].some(kind => kind === rule.blockType)) ||
         (rule.countsTowardStudy !== undefined && typeof rule.countsTowardStudy !== 'boolean') ||
         (rule.alarms !== undefined && !validAlarms(rule.alarms)) ||
         (rule.location !== undefined && typeof rule.location !== 'string') ||

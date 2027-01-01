@@ -1,3 +1,4 @@
+import { changeSeries, freshSeriesId, seriesSnapshot, type Scope } from '../study/seriesChange';
 import { onDesktop, type Command } from '../companion/liveFocus';
 import { pairedFocus } from '../companion/pairedFocus';
 import {acceptHandoff, persistHandoff} from '../companion/handoff';
@@ -263,7 +264,8 @@ interface AppContextValue {
   setCalendarProjectionAnchor?: (date: string | null) => void;
   readAgendaDateSessions: (date: string) => StudySession[];
   readPlanCalendarOccupancy: (date: string) => PlanCalendarOccupancy[];
-  updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => void;
+  removePlannerBlock: (session: StudySession, scope: Scope, epoch: number, snapshot: string) => boolean;
+  updateRecurringSeries?: (id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">) => void;
   wipeData?: (sections: WipeSection[]) => Promise<void>;
   importLegacyBackup?: () => Promise<void>;
   localRecovery?: LocalRecoveryControls;
@@ -3257,7 +3259,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         };
         setArchive(previous => {
           const archive = previous ?? { recurring_events: [], recurrence_exceptions: [], recurrence_overrides: [], tasks: [] };
-          const id = archive.recurring_events.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1;
+          const id = freshSeriesId(archive);
           return {
             ...archive,
             recurring_events: [...archive.recurring_events, {
@@ -3448,17 +3450,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     }
   }, [desktop, publisher, sessions, subjects, pushToast]);
 
-  const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[]) => {
+  const applySeries = (next: ReturnType<typeof changeSeries>) => {
+    if (!next) return false;
+    setArchive(next.archive);
+    setSessions(next.saved);
+    setRemovedOccurrences(next.hidden);
+    return true;
+  };
+
+  const updateRecurringSeries = archive && ((id: number, title: string, startHour: number, durationHours: number, fields?: Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarms'>, subjectId?: string, weekdays?: number[], from?: string, details?: Pick<StudySession, "notes" | "location">) => {
     const clock = (hours: number) => {
       const minutes = Math.round(hours * 60) % 1440;
       return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     };
-    setArchive(previous => previous && ({
-      ...previous,
-      recurring_events: previous.recurring_events.map(row => row.id === id
-        ? { ...row, title, ...fields, ...(weekdays && { weekdays: weekdays.join(',') }), subject_id: subjectId === undefined ? row.subject_id : Number(subjectId.replace('legacy-subject-', '')) || null, studyflowSubjectId: subjectId ?? row.studyflowSubjectId, start_time: clock(startHour), end_time: clock(startHour + durationHours) }
-        : row),
-    }));
+    const row = archive.recurring_events.find(item => item.id === id);
+    if (!row) return;
+    const patch = {
+      title, ...fields, ...details, ...(weekdays && { weekdays: weekdays.join(',') }),
+      subject_id: subjectId === undefined ? row.subject_id : Number(subjectId.replace('legacy-subject-', '')) || null,
+      studyflowSubjectId: subjectId ?? row.studyflowSubjectId,
+      start_time: clock(startHour), end_time: clock(startHour + durationHours),
+    };
+    if (from) {
+      applySeries(changeSeries(archive, savedSessions, removedOccurrences, from, true, patch));
+    } else {
+      setArchive(previous => previous && ({ ...previous,
+        recurring_events: previous.recurring_events.map(item => item.id === id ? { ...item, ...patch } : item),
+      }));
+    }
   });
 
   const deleteSession = useCallback(
@@ -3472,6 +3491,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
     },
     [desktop, pushToast]
   );
+
+  const removePlannerBlock: AppContextValue['removePlannerBlock'] = (target, scope, epoch, snapshot) => {
+    const current = latestSnapshotRef.current;
+    const matches = agendaSessionsOnDate(current, target.date).filter(row => row.id === target.id);
+    if (!plannerPlacementAvailable() || issuedCalendarWrites.current !== latestSettledCalendarWrites.current ||
+        epoch !== taskWorkspaceEpochRef.current || matches.length !== 1 ||
+        JSON.stringify(matches[0]) !== JSON.stringify(target) ||
+        snapshot !== seriesSnapshot(current.legacyArchive, current.sessions, current.removedOccurrences ?? [], target.id)) return false;
+    if (scope === 'one') {
+      deleteSession(target.id);
+      return true;
+    }
+    if (!current.legacyArchive || !applySeries(changeSeries(current.legacyArchive, current.sessions,
+        current.removedOccurrences ?? [], target.id, scope === 'future'))) return false;
+    pushToast(scope === 'future' ? 'This and future occurrences removed' : 'Recurring series removed');
+    return true;
+  };
 
   // Goal mutations
   const addGoal = useCallback(
@@ -4494,6 +4530,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; workspace?: Work
         readAgendaDateSessions,
         readPlanCalendarOccupancy,
         updateRecurringSeries,
+        removePlannerBlock,
         importLegacyBackup,
         localRecovery,
         portableBackup,

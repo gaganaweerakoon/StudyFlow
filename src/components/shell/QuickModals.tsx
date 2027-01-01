@@ -171,7 +171,7 @@ export const QuickModals: React.FC = () => {
     addSession({
       ...fields,
       title: sesTitle.trim(),
-      subjectId: fields.blockType === 'study' ? String(data.get('subject') ?? '') : '',
+      subjectId: (fields.blockType === 'study' || fields.blockType === 'class') ? String(data.get('subject') ?? '') : '',
       dayIndex,
       date: sessionDate,
       ...readSessionTimeFields(data),

@@ -1,10 +1,10 @@
 import type { FocusTimerState } from '../domain/workspaceTypes';
 import type { Subject } from '../types/studyflow';
-import { clampFocusMinutes } from '../utils/focusTimerLogic';
+import { clampFocusMinutes, MAX_FOCUS_MINUTES } from '../utils/focusTimerLogic';
 import { validToolArguments } from './toolArguments';
 
 export const PIP_FOCUS_GUIDANCE =
-  'No Focus timer was started. Try “Start a 25-minute Countdown focus timer” or “Start a Stopwatch”. Put an optional title in quotes and an optional @Subject at the end. Stopwatch has no set duration. Pomodoro uses your Focus settings.';
+  'Which timer would you like? Send “Start a timer” to choose a mode, duration and subject.';
 export const PIP_FOCUS_BUSY =
   'No Focus timer was started. The timer or workspace changed, or an unfinished session is active. Check Focus and try again from an idle timer.';
 
@@ -32,7 +32,7 @@ export interface PipFocusBinding {
 }
 
 const modes = { pomodoro:'Pomodoro', countdown:'Countdown', stopwatch:'Stopwatch', custom:'Custom' } as const;
-const MAX_MINUTES = 180;
+const MAX_MINUTES = MAX_FOCUS_MINUTES;
 type FocusSubject = Pick<Subject, 'id' | 'name' | 'code' | 'archived'>;
 
 // Neither a classifier nor old chat prose is sufficient authorization. Recognize only a

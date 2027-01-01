@@ -1,3 +1,5 @@
+import { PlannerCard } from './PlannerCard';
+import { plannerIntent } from './plannerPrompt';
 import { WorkspaceContext } from './window/ContextMount';
 import { DesktopActions } from './window/DesktopActions';
 import { ScheduleReply } from './ChatBubble';
@@ -605,7 +607,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
     matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
   const sendDisabled = assistant.busy || processing || assistant.draft.length > CHAT_LIMITS.prompt || (!assistant.draft.trim() && !hasAttachments) ||
     (!filesAllowed && assistant.attachments.length > 0) ||
-    (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
+    (!plannerIntent(assistant.draft) && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
       !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
       draftCommand?.name !== 'save' && (!assistant.available || assistant.cooldown > 0));
 
@@ -1519,6 +1521,9 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                           ))}
                         </div>
                       )}
+                      {assistant.plannerTurn?.id === message.id && messageIndex === assistant.active.messages.length - 1 &&
+                        assistant.includeContext && assistant.pipPrivacy.study && !assistant.busy &&
+                        <PlannerCard key={message.id} turn={assistant.plannerTurn}/>}
                       {pending.length > 0 && (
                         <PendingReviewCard
                           key={message.id}

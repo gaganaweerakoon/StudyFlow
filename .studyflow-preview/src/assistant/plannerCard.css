@@ -1,0 +1,27 @@
+.sf-prompt {
+  display:grid; gap:.85rem; width:min(100%,29rem); margin:.8rem 0; padding:1rem; min-width:0;
+  border-radius:1rem; border:1px solid var(--border-subtle); background:var(--bg-elevated);
+  color:var(--text-primary); font-size:.9rem; line-height:1.45; overflow-wrap:anywhere;
+}
+.sf-prompt h3,.sf-prompt .sf-actions,.sf-prompt .sf-days {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.sf-prompt h3 {font-weight:650;font-size:1rem}
+.sf-prompt h3 svg {color:var(--accent)}
+.sf-prompt .sf-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.75rem}
+.sf-prompt label {display:grid;gap:.3rem;min-width:0;color:var(--text-secondary);font-size:.875rem}
+.sf-prompt :is(input:not([type=radio]), select) {
+  width:100%;min-width:0;max-width:100%;height:2.5rem;padding:0 .6rem;border-radius:.6rem;
+  border:1px solid var(--border-subtle);background:var(--bg-surface-subtle);color:var(--text-primary);font:inherit
+}
+.sf-prompt :is(input,select,button):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.sf-prompt .sf-actions {justify-content:flex-end}
+.sf-prompt .sf-actions button:first-child {margin-right:auto}
+.sf-prompt :is(.sf-actions,.sf-days) button,.sf-prompt>button {
+  display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:2.25rem;
+  padding:.4rem .65rem;border-radius:.6rem;font-weight:600;cursor:pointer;color:var(--text-secondary);
+}
+.sf-prompt .sf-days button {background:var(--bg-surface-subtle);flex:1}
+.sf-prompt .sf-actions button.sf-apply,.sf-prompt .sf-days button[aria-pressed=true] {background:var(--accent);color:var(--accent-fg)}
+.sf-prompt button:disabled {opacity:.55;cursor:default}
+.sf-prompt button:hover {filter:brightness(1.1)}
+.sf-prompt p {color:var(--text-secondary)}
+.sf-prompt [role=alert] {color:var(--text-primary);border-left:3px solid #e08551;padding-left:.6rem}

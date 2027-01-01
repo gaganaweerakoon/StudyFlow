@@ -5,7 +5,7 @@ import path from 'node:path'
 export default defineConfig({
   plugins:[react(),tailwindcss()],
   define:{__STUDYFLOW_EDITION__:JSON.stringify('offline')},
-  resolve:{alias:{'@/src':path.resolve(import.meta.dirname,'src'),'@':path.resolve(import.meta.dirname,'src')}},
+  resolve:{dedupe:['react','react-dom'],alias:{'@/src':path.resolve(import.meta.dirname,'src'),'@':path.resolve(import.meta.dirname,'src')}},
   worker:{format:'es'},
   build:{rollupOptions:{output:{manualChunks(id){
     if(id.includes('/node_modules/recharts/'))return 'charts'

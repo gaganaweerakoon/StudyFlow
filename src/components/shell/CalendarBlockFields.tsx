@@ -5,14 +5,14 @@ type BlockFields = Pick<StudySession, 'blockType' | 'countsTowardStudy' | 'alarm
 
 export function readCalendarBlockFields(data: FormData): BlockFields {
   const selected = data.get('blockType');
-  const blockType = selected === 'sleep' || selected === 'free' ? selected : 'study';
+  const blockType = selected === 'class' || selected === 'sleep' || selected === 'free' ? selected : 'study';
   const advance = Number(data.get('advanceNotice'));
   return {
     blockType,
-    countsTowardStudy: blockType === 'study',
+    countsTowardStudy: (blockType === 'study' || blockType === 'class'),
     alarms: {
-      advanceNoticeMin: blockType === 'study' && (advance === 10 || advance === 15) ? advance : 0,
-      ringAtStart: blockType === 'study' && data.has('ringAtStart'),
+      advanceNoticeMin: (blockType === 'study' || blockType === 'class') && (advance === 10 || advance === 15) ? advance : 0,
+      ringAtStart: (blockType === 'study' || blockType === 'class') && data.has('ringAtStart'),
       remindAtBedtime: blockType === 'sleep' && data.has('remindAtBedtime'),
       wakeAtEnd: blockType === 'sleep' && data.has('wakeAtEnd'),
     },
@@ -33,7 +33,7 @@ export function CalendarBlockFields({ session, subjects, lockedTaskStudy = false
 
   return (
     <fieldset className="grid gap-3 text-[12px] text-[var(--text-secondary)]">
-      <div className={type === 'study' ? 'grid grid-cols-2 gap-2.5' : 'grid gap-1'}>
+      <div className={(type === 'study' || type === 'class') ? 'grid grid-cols-2 gap-2.5' : 'grid gap-1'}>
         <label className="grid gap-1">
           <span className="font-medium text-[var(--text-secondary)]">Block type</span>
           <select
@@ -44,11 +44,12 @@ export function CalendarBlockFields({ session, subjects, lockedTaskStudy = false
             className={selectClass}
           >
             <option value="study">Study</option>
+            <option value="class">Class</option>
             <option value="sleep">Sleep</option>
             <option value="free">Free time</option>
           </select>
         </label>
-        {type === 'study' && (
+        {(type === 'study' || type === 'class') && (
           <label className="grid gap-1">
             <span className="font-medium text-[var(--text-secondary)]">Subject</span>
             <select name="subject" disabled={lockedTaskStudy} defaultValue={session?.subjectId ?? ''} className={selectClass}>
@@ -63,7 +64,7 @@ export function CalendarBlockFields({ session, subjects, lockedTaskStudy = false
         )}
       </div>
 
-      {type === 'study' && (
+      {(type === 'study' || type === 'class') && (
         <div className="grid gap-2.5 pt-1 border-t border-[var(--border-subtle)]">
           <label className="grid gap-1">
             <span className="font-medium text-[var(--text-secondary)]">Advance reminder</span>

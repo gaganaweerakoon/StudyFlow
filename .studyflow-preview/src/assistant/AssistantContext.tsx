@@ -1,3 +1,5 @@
+import { parsePlannerPrompt } from './plannerPrompt';
+import type { PlannerTurn } from './PlannerCard';
 import { trackActivity, displaySteps, type Step, type ActivityStep } from './activity';
 import { RequestFailure, requestFailure } from './requestFailure';
 import { useWorkspaceContext, languages } from './intelligence/memory/useWorkspaceContext';
@@ -561,6 +563,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       for (const id of map.keys()) if (!retained.has(id)) map.delete(id);
     }
   }, [busy, conversations]);
+  const [plannerTurn, setPlannerTurn] = useState<PlannerTurn>();
   const [notice, setNotice] = useState('');
   const ordinaryHistoryUnsaved = useSyncExternalStore(
     desktopHistory?.subscribeOrdinary ?? noHistorySubscription,
@@ -1825,6 +1828,68 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
       turnContextSnapshot: options?.turnContext,
       isHistoricalSnapshot,
     };
+    // Only a fresh, directly typed request can create a live scheduling card.
+    // The transcript stores plain text. Reopening it cannot replay an action.
+    const planned = !command && !generateImage && overridePrompt === undefined && !options?.readOnly &&
+      !isHistoricalSnapshot && !matchingDurableContinuation && !pendingNote.current && !options?.sourceNoteId &&
+      !attachments.length && !currentAttachments.length && !activeSkipScope && !inline.unitToken && !inline.chapter
+      ? parsePlannerPrompt(typed, localWorkspace.subjects) : undefined;
+    if (planned) {
+      const channel = planned.kind === 'focus' ? 'focus' : 'calendar';
+      const epoch = localWorkspace.getTaskWorkspaceEpoch();
+      if (active.temporary || !includeWorkspace || !activePrivacy.study || epoch === undefined ||
+          activeExcluded.includes(channel) || activeExcluded.includes('syllabus')) {
+        setNotice('Open a regular chat and enable study context to use the planner and timer.');
+        return;
+      }
+      if (inline.subject) planned.subjectId = inline.subject.id;
+      const id = createId();
+      const stamp = scopeEpochRef.current;
+      const baseline = localWorkspace.focusTimer;
+      const timerEpoch = localWorkspace.getPipFocusTimerEpoch();
+      const pomodoroMinutes = pipPomodoroMinutes(localWorkspace.preferences.pomodoroFocusMin);
+      let settled = false;
+      const allowed = () => !settled && currentTurn() && !activeRequest.current &&
+        currentApp.current.getTaskWorkspaceEpoch() === epoch && includeContextRef.current &&
+        scopeEpochRef.current === stamp && !dismissedChannelsRef.current.includes(channel) &&
+        !dismissedChannelsRef.current.includes('syllabus') &&
+        conversationsRef.current.find(chat => chat.id === active.id)?.messages.at(-1)?.id === id;
+      setPlannerTurn({
+        id, draft: planned, allowed,
+        start(start) {
+          if (!allowed()) return false;
+          let at: number | undefined;
+          flushSync(() => {
+            at = currentApp.current.startPipFocusTimer(start, {
+              intent: { mode:start.mode, minutes:start.minutes, titleText:start.taskTitle },
+              baseline, timerEpoch, workspaceEpoch:epoch, pomodoroMinutes, stillAuthorized:allowed,
+              explicitSubjectId:start.subjectId || undefined,
+            });
+          });
+          return at !== undefined && matchesPipFocusStart(currentApp.current.focusTimer, start, at);
+        },
+        finish(text) {
+          if (settled) return;
+          settled = true;
+          setPlannerTurn(undefined);
+          setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
+            ...chat, messages:chat.messages.map(m => m.id === id ? {...m,text} : m),
+          }));
+        },
+      });
+      const question = planned.kind === 'remove' ? 'Select the block, then review which dates to remove.' :
+        planned.needsReview ? 'I filled in what I could. Can you check the remaining details?' :
+          planned.kind === 'focus' ? 'Ready to start your timer.' : 'Ready to add this to your planner.';
+      const user:ChatMessage = {id:createId(),role:'user',text:typed,localCommand:true};
+      const reply:ChatMessage = {id,role:'assistant',text:question,state:'complete',localCommand:true};
+      setConversations(items => items.map(chat => chat.id !== active.id ? chat : {
+        ...chat, messages:[...chat.messages,user,reply],
+      }));
+      setDraft('');
+      setPinnedMentions({});
+      setNotice('');
+      return;
+    }
     const turnScope = resolveConversationTurnScope(turnScopeInput);
     if (turnScope.status === 'ambiguous') {
       setNotice(turnScope.error ?? 'Choose a specific subject from the @ picker.');
@@ -6867,6 +6932,7 @@ function useAssistantController(desktopUsage?: DesktopUsage, desktopHistory?: De
     model,
     active,
     activeId,
+    plannerTurn,
     conversations,
     pipTab,
     setPipTab,

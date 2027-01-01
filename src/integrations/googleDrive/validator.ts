@@ -48,7 +48,7 @@ function isAlarmSettings(value: unknown): boolean {
 }
 
 function hasValidScheduleOptions(row: Record<string, unknown>): boolean {
-  return (row.blockType == null || ['study', 'sleep', 'free'].some(type => type === row.blockType))
+  return (row.blockType == null || ['study', 'class', 'sleep', 'free'].some(type => type === row.blockType))
     && (row.countsTowardStudy == null || typeof row.countsTowardStudy === 'boolean')
     && (row.alarms == null || isAlarmSettings(row.alarms))
     && (row.location == null || typeof row.location === 'string')

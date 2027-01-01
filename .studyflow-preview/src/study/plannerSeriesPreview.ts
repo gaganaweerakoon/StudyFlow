@@ -3,7 +3,7 @@ import type { StudySession } from '../types/studyflow';
 import { validPlannerSlot, plannerWeekdays, type PlannerSlot } from './plannerSlot';
 
 type SeriesEdit = PlannerSlot &
-  Pick<StudySession, 'title' | 'subjectId' | 'blockType' | 'countsTowardStudy' | 'alarms'> & {
+  Pick<StudySession, 'title' | 'subjectId' | 'blockType' | 'countsTowardStudy' | 'alarms' | 'location' | 'notes'> & {
     weekdays: number[];
   };
 
@@ -71,6 +71,8 @@ export function previewPlannerSeriesEdit(
   const after = projection({
     ...template,
     title: edit.title,
+    notes: edit.notes ?? template.notes,
+    location: edit.location ?? template.location,
     weekdays: weekdays.join(','),
     studyflowSubjectId: edit.subjectId,
     start_time: wallClock(edit.startHour),

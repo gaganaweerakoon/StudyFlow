@@ -33,6 +33,7 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ],
@@ -102,6 +103,7 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ]
@@ -175,6 +177,7 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ],
@@ -1142,6 +1145,7 @@
                 "type": "string",
                 "enum": [
                   "study",
+                  "class",
                   "sleep",
                   "free"
                 ]

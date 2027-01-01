@@ -339,8 +339,8 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           continue;
         }
         const blockType =
-          item.blockType === 'sleep' || item.blockType === 'free' ? item.blockType : 'study';
-        const subjectId = blockType === 'study' ? resolveSubjectId(edit.subjectId || item.subjectId, app) : '';
+          item.blockType === 'class' || item.blockType === 'sleep' || item.blockType === 'free' ? item.blockType : 'study';
+        const subjectId = (blockType === 'study' || blockType === 'class') ? resolveSubjectId(edit.subjectId || item.subjectId, app) : '';
         const location = typeof item.location === 'string' ? item.location.trim().slice(0, 120) : undefined;
         const notes = typeof item.notes === 'string' ? item.notes.trim().slice(0, 400) : undefined;
         const itemId = `ev-${parsedItems.length}`;
@@ -357,7 +357,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
             subjectId,
             status: 'upcoming',
             blockType,
-            countsTowardStudy: blockType === 'study',
+            countsTowardStudy: blockType === 'study' || blockType === 'class',
             ...(location ? { location } : {}),
             ...(notes ? { notes } : {}),
           },
@@ -1459,7 +1459,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           ? edit.titleContains.trim().toLowerCase()
           : undefined;
       const blockTypeFilter =
-        edit.blockType === 'study' || edit.blockType === 'sleep' || edit.blockType === 'free'
+        edit.blockType === 'class' || edit.blockType === 'study' || edit.blockType === 'sleep' || edit.blockType === 'free'
           ? edit.blockType
           : undefined;
 
@@ -1684,7 +1684,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
     }
 
     const blockType = edit.blockType ?? existing?.blockType ?? 'study';
-    if (blockType !== 'study' && blockType !== 'sleep' && blockType !== 'free') return;
+    if (blockType !== 'class' && blockType !== 'study' && blockType !== 'sleep' && blockType !== 'free') return;
 
     const weekdays = Array.isArray(edit.weekdays) ? edit.weekdays : [];
     if (
@@ -1702,7 +1702,7 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
         : edit.subjectId !== undefined
           ? resolveSubjectId(edit.subjectId, app)
           : existing?.subjectId ?? '';
-    if (blockType === 'study' && typeof edit.subjectId === 'string' && edit.subjectId.trim() && !subjectId) return;
+    if ((blockType === 'study' || blockType === 'class') && typeof edit.subjectId === 'string' && edit.subjectId.trim() && !subjectId) return;
     const location = typeof edit.location === 'string' ? edit.location.trim().slice(0, 120) : existing?.location;
     const notes = typeof edit.notes === 'string' ? edit.notes.trim().slice(0, 400) : existing?.notes;
 
@@ -1731,14 +1731,14 @@ export function parseWorkspaceEdit(raw: string, app: Workspace, resolvedNoteDest
           current.updateSession(existing.id, {
             ...patch,
             blockType,
-            countsTowardStudy: blockType === 'study',
+            countsTowardStudy: blockType === 'study' || blockType === 'class',
           });
         } else {
           const event: Omit<StudySession, 'id'> = {
             ...patch,
             status: 'upcoming',
             blockType,
-            countsTowardStudy: blockType === 'study',
+            countsTowardStudy: blockType === 'study' || blockType === 'class',
           };
           const minute = (hour: number) => Math.round(hour * 60);
           const matching = !weekdays.length && current.sessions.find(
