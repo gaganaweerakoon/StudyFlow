@@ -35,35 +35,26 @@
   column-gap: 4px;
 }
 
-/* Reflow according to the card width, including in a split dashboard. */
-.phone :is(.sf-schedule, .pl-calendar) { container-type: inline-size; }
-.phone .sf-week { grid-template-columns: repeat(9, minmax(48px, 1fr)); }
-@container (width < 464px) {
-  .phone .sf-week {
-    grid-template-columns: repeat(6, minmax(48px, 1fr));
-    gap: 2px;
-  }
-  .phone .sf-week button:first-child { grid-area: 1 / 1 / 3 / 2; }
-  .phone .sf-week button:last-child { grid-area: 1 / 6 / 3 / 7; }
+/* Calendars and charts divide a fixed width between dates. Keep the full
+   target height, but let each column own exactly its share of the row. */
+.phone .sf-week > button,
+.phone .pl-dates > button,
+.phone .an-bars > button {
+  min-inline-size: 0 !important;
+  padding-inline: 0;
 }
-@container (width < 300px) {
-  .phone .sf-week { grid-template-columns: repeat(3, minmax(48px, 1fr)); }
-  .phone .sf-week button:is(:first-child, :last-child) { grid-area: auto; }
+.phone .sf-schedule { container-type: inline-size; }
+.phone .sf-week {
+  grid-template-columns: 9% repeat(7, minmax(0, 1fr)) 9%;
+  column-gap: 1px;
+}
+.phone .sf-week button {
+  font-size: min(0.82em, 3.25vw);
+  font-size: min(0.82em, 3.9cqi);
+  line-height: 1.2;
 }
 .phone .pl-Month .pl-weekday { display: none; }
 @media (max-height: 360px) {
   .phone .pl .pl-Week button[data-slot] { height: 108px; }
   .phone .pl-Week .pl-bar { height: 26px; }
-}
-@container (336px <= width < 354px) {
-  .phone .pl-dates { column-gap: 0; }
-}
-@container (width < 336px) {
-  .phone .pl-dates { grid-template-columns: repeat(4, minmax(48px, 1fr)); }
-  .phone .pl-Month > small { display: none; }
-  .phone .pl .pl-Month button[data-slot] {
-    grid-column-start: auto !important;
-    height: 64px;
-  }
-  .phone .pl-Month .pl-weekday { display: block; }
 }
