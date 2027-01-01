@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.1';
+export const APP_VERSION = '2.5.0';
 export const GITHUB_REPO_URL = 'https://github.com/gaganaweerakoon/StudyFlow';
 export const GITHUB_RELEASES_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases';
 export const GITHUB_LATEST_RELEASE_URL = 'https://github.com/gaganaweerakoon/StudyFlow/releases/latest';
@@ -11,6 +11,18 @@ export interface ReleaseChangelogEntry {
 }
 
 export const RELEASE_CHANGELOG: ReleaseChangelogEntry[] = [
+  {
+    version: '2.5.0',
+    date: '1 January 2027',
+    title: 'Recurring classes, Pip follow-ups and smaller Windows updates',
+    highlights: [
+      'Schedule Class blocks and choose an optional last day for any repeating block.',
+      'Edit or delete one occurrence, this and future occurrences, or the entire series. Review deletions before confirming.',
+      'Pip keeps the details you provide and asks for missing planner or timer settings. Ask Pip to set or clear an end date.',
+      'Future compatible updates can download just the changes. See the size and savings before you start.',
+      'Follow Pip’s progress as it prepares a reply and review completed steps afterward.',
+    ],
+  },
   {
     version: '2.4.1',
     date: '31 December 2026',

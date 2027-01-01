@@ -721,33 +721,6 @@
     justify-content: space-between;
   }
 }
-.flow-workspace .pip-turn-activity {
-  margin-bottom: 12px;
-}
-.flow-workspace .pip-turn-activity summary {
-  padding: 4px 10px;
-  border-radius: 9px;
-  background: var(--bg-surface-subtle);
-  max-width: 100%;
-}
-.flow-workspace .pip-turn-activity summary:focus-visible {
-  outline: 2px solid var(--accent);
-}
-.flow-workspace .pip-turn-activity .flow-steps {
-  display: grid;
-  gap: 5px;
-  margin: 8px 5px;
-  padding: 4px 12px;
-  max-width: 390px;
-}
-.flow-steps li svg {
-  color: var(--flow-ink);
-  flex: none;
-}
-.flow-steps li small {
-  margin-left: auto;
-  text-transform: capitalize;
-}
 .flow-format {
   white-space: pre-wrap;
 }

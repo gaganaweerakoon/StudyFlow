@@ -61,7 +61,7 @@ const fields = {
       linkedTaskId: id,
       recurring: flag,
       location: text,
-      blockType: z.enum(['study', 'sleep', 'free']),
+      blockType: z.enum(['study', 'class', 'sleep', 'free']),
       countsTowardStudy: flag,
       startHour: number,
       durationHours: number,

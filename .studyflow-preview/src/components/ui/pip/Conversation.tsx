@@ -15,18 +15,15 @@ export function ExecutionActivity({ steps }: { steps: readonly ActivityStep[] })
   if (!steps.length) return null;
   const current = steps[steps.length - 1];
   const Icon = icons[current.state];
-  const label = current.state === 'done' ? 'Activity' : current.label;
+  const running = current.state === 'running';
+  const labels = { running: current.label, done: 'Activity', stopped: 'Stopped', failed: 'Activity interrupted' };
   return (
-    <details className="flow-activity">
+    <details className="flow-activity pip-turn-activity" open={running && steps.length > 1}>
       <summary>
-        <span role="status" data-state={current.state}>
+        {running && <span className="flow-open-title" aria-hidden>Activity</span>}
+        <span role="status" aria-atomic="true" data-state={current.state}>
           <Icon size={15} aria-hidden />
-          {label}
-          {current.state === 'failed'
-            ? ' · Failed'
-            : current.state === 'stopped'
-              ? ' · Stopped'
-              : ''}
+          {labels[current.state]}
         </span>
         <span className="flow-step-count">
           {steps.length} {steps.length === 1 ? 'step' : 'steps'}
@@ -46,7 +43,7 @@ export function ActivityList({ steps }: { steps: readonly ActivityStep[] }) {
           <li key={id} data-state={state}>
             <Mark aria-hidden size={14} />
             <span>{label}</span>
-            <small>{state}</small>
+            <small className={state === 'done' || state === 'running' ? 'sr-only' : undefined}>{state}</small>
           </li>
         );
       })}

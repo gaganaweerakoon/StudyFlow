@@ -13,6 +13,13 @@ Plan your week, start a timer from a scheduled task, and see how much time you a
 
 The [latest release](https://github.com/gaganaweerakoon/StudyFlow/releases/latest) includes a Tauri updater signature and SHA-256 checksums. The installer and app lack a Windows Authenticode signature, so Windows may show an unknown publisher.
 
+### What's new in 2.5.0
+
+- Add Class blocks and set an optional end date for any repeating block. Leave it blank to continue indefinitely.
+- Edit or delete one occurrence, this and future occurrences, or a whole series. Confirm the scope before deleting.
+- Ask Pip to schedule classes, change their end dates or remove repeats. Fill in missing timer and planner details in chat.
+- Follow Pip’s progress in both chat windows. After this full Windows installation, compatible updates can download only the changes.
+
 ### What's new in 2.4.0
 
 - Continue your Pip conversation in a separate window. Press **Alt+P** to select a screen region, open attachments and follow request progress.
@@ -116,7 +123,7 @@ Run `npm run build:mobile` to extract and verify the static site in an empty `pr
 
 ## Android companion
 
-[Download StudyFlow for Android](https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v11/StudyFlow-Android.apk) (Android 8 or later). You can study offline or pair with Windows for local network sync. Use **Settings → Updates & About** to check for updates.
+[Download StudyFlow for Android](https://github.com/gaganaweerakoon/StudyFlow/releases/download/android-v15/StudyFlow-Android.apk) (Android 8 or later). You can study offline or pair with Windows for local network sync. Use **Settings → Updates & About** to check for updates.
 
 **If you have standard build 6 or 10, or a separate Recovery installation, keep it installed.** The permanent production signer starts at build 11. Read the [backup and transfer instructions](docs/android-updates.md#one-time-migration-from-earlier-signatures) before switching. The [browser test harness](http://localhost:3000/mobile) runs on the local server below.
 

@@ -25,12 +25,12 @@ export function SettingsSwitch({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className="w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 relative cursor-pointer"
-        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)' }}
+        className="box-border rounded-full border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] transition-colors shrink-0 relative cursor-pointer"
+        style={{ width: 42, height: 24, padding: 3, backgroundColor: checked ? 'var(--accent)' : 'var(--border-strong)' }}
       >
         <span
-          className="block w-4.5 h-4.5 rounded-full bg-white transition-transform"
-          style={{ transform: checked ? 'translateX(18px)' : 'translateX(0px)' }}
+          className="block shadow-sm rounded-full bg-white transition-transform"
+          style={{ width: 18, height: 18, transform: checked ? 'translateX(100%)' : 'translateX(0)' }}
         />
       </button>
     </div>

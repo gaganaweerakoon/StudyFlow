@@ -1,0 +1,26 @@
+dialog.sf-remove {
+  margin: auto; width: min(27rem, calc(100vw - 1.5rem)); max-height: 92dvh; overflow: auto;
+  background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-subtle);
+  border-radius: 1.125rem; padding: clamp(1rem, 4vw, 1.4rem); box-shadow: var(--shadow-floating);
+  font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+.sf-remove::backdrop { background: rgb(5 9 22 / .55); backdrop-filter: blur(3px) }
+.sf-remove header, .sf-remove footer, .sf-remove-event, .sf-remove button, .sf-remove label {
+  display: flex; align-items: center; gap: .65rem;
+}
+.sf-remove header { justify-content: space-between }
+.sf-remove h2 { font-size: 1.08rem; font-weight: 650 }
+.sf-remove .sf-remove-event { background: var(--bg-surface-subtle); padding: .8rem; border-radius: .8rem; margin: 1rem 0 }
+.sf-remove-event svg { color: var(--accent); flex-shrink: 0 }
+.sf-remove fieldset { display: grid; gap: .5rem; min-width: 0 }
+.sf-remove label { padding: .7rem; border: 1px solid var(--border-subtle); border-radius: .75rem; cursor: pointer }
+.sf-remove label[data-selected=true] { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 7%,transparent) }
+.sf-remove input { accent-color: var(--accent) }
+.sf-remove label span span, .sf-remove-event div div, .sf-remove p { display:block; color:var(--text-secondary); font-size:.85rem }
+.sf-remove footer { margin-top: 1.25rem; justify-content: flex-end; flex-wrap: wrap }
+.sf-remove button { cursor: pointer; border-radius: .65rem; padding: .48rem .65rem; font-weight: 600 }
+.sf-remove footer button:first-child { margin-right: auto }
+.sf-remove button:hover { background: var(--bg-surface-hover) }
+.sf-remove button.sf-review { background: var(--accent); color: var(--accent-fg) }
+.sf-remove button.sf-destroy { background: #be2948; color: white }
+.sf-remove button:is(.sf-review,.sf-destroy):hover { filter: brightness(1.1) }

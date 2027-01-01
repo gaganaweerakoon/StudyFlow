@@ -124,7 +124,7 @@ function readRecurrence(input: unknown, graph: Graph, importing: boolean): Recur
         !clock(start_time) || !endClock(end_time) ||
         !(subject_id == null || positive(subject_id)) ||
         (subject !== '' && (typeof subject !== 'string' || !subjects.has(subject))) ||
-        (blockType !== undefined && blockType !== 'study' && blockType !== 'sleep' && blockType !== 'free') ||
+        (blockType !== undefined && blockType !== 'study' && blockType !== 'class' && blockType !== 'sleep' && blockType !== 'free') ||
         (countsTowardStudy !== undefined && typeof countsTowardStudy !== 'boolean') ||
         (location !== undefined && !text(location))) throw invalid();
     const days = weekdays.split(',').map(Number);

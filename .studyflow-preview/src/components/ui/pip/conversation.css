@@ -43,11 +43,10 @@
   font-variant-numeric: tabular-nums;
 }
 .flow-activity {
-  display: grid;
-  gap: 5px;
+  display: block;
   padding: 0;
   list-style: none;
-  margin: 5px 0;
+  margin: 4px 0 12px;
   font-size: 14px;
 }
 .flow-activity svg {
@@ -119,14 +118,29 @@ button.flow-send:focus-visible {
   max-width: 100%;
   cursor: pointer;
   border-radius: 8px;
-  padding: 5px 8px;
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  padding: 6px 10px;
+  color: var(--text-primary);
+  line-height: 1.45;
   background: var(--bg-surface-subtle);
   font-size: 13px;
 }
 .flow-activity summary span {
   overflow-wrap: anywhere;
 }
+.flow-activity summary .flow-open-title { display: none; }
+.flow-activity[open] summary .flow-open-title { display: inline; }
+.flow-activity[open] summary [data-state="running"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.flow-activity summary::-webkit-details-marker { display: none; }
 .flow-activity summary:after {
+  flex: none;
   content: '';
   width: 6px;
   height: 6px;
@@ -147,25 +161,47 @@ button.flow-send:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.flow-activity .flow-step-count {
+  color: var(--text-secondary);
+  font-size: 12px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .flow-activity ol {
-  border-left: 1px solid var(--border-strong);
-  padding-left: 12px;
-  margin: 10px 7px;
   display: grid;
-  gap: 6px;
+  padding: 0;
+  margin: 6px 8px;
+  list-style: none;
 }
 .flow-activity li {
-  max-width: 380px;
+  position: relative;
+  gap: 9px;
+  min-height: 29px;
+  line-height: 1.45;
   font-size: 13px;
 }
+.flow-activity li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 8px;
+  top: calc(50% + 10px);
+  height: calc(100% - 20px);
+  border-inline-start: 1px solid var(--border-strong, var(--border-subtle));
+}
+.flow-activity li > svg {
+  padding: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+}
+.flow-activity li[data-state='running'] {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+.flow-activity li[data-state='running'] svg { color: var(--accent); }
+.flow-activity li[data-state='failed'] svg { color: var(--danger, var(--text-primary)); }
 .flow-activity small {
   margin-left: auto;
   text-transform: capitalize;
-}
-.flow-activity .flow-step-count {
-  font-size: 12px;
-  flex: none;
-}
-.flow-activity [data-state='failed'] svg {
-  color: var(--text-primary);
 }

@@ -1,32 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, CircleAlert, Download, FileText, ImageIcon, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Download, FileText, ImageIcon, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { openPdf, type PdfDocument } from '../../notes/pdf';
 import { useAssistant, type ChatMessage } from '../AssistantContext';
 import type { PipAttachment, ChatMessageAttachmentBadge } from '../attachmentTypes';
-import type { ActivityStep } from '../activity';
 import './turnDetails.css';
-
-export function TurnActivity({steps = [], render}: {
-  steps?: readonly ActivityStep[];
-  render?: (steps: readonly ActivityStep[]) => ReactNode;
-}) {
-  const latest = steps.at(-1);
-  if (!latest) return null;
-  const title = latest.state === 'running' ? latest.label
-    : latest.state === 'failed' ? 'Activity interrupted'
-    : latest.state === 'stopped' ? 'Stopped' : 'Activity';
-  return <details className="pip-turn-activity">
-    <summary><span role="status">{title}</span> · {steps.length} {steps.length === 1 ? 'step' : 'steps'}</summary>
-    {render ? render(steps) : <ol aria-label="Reply activity">
-      {steps.map(step => <li key={step.id} data-state={step.state}>
-        {step.state === 'done' && <Check size={14} aria-hidden/>}
-        {step.state === 'failed' && <CircleAlert size={14} aria-hidden/>}
-        {step.label}{step.state === 'failed' ? ' · Failed' : step.state === 'stopped' ? ' · Stopped' : ''}
-      </li>)}
-    </ol>}
-  </details>;
-}
 
 function PdfPages({data}: {data: string}) {
   const canvas = useRef<HTMLCanvasElement>(null);

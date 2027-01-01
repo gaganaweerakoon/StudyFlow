@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,type CSSProperties} from 'react'
-import {AlertCircle,Bell,CheckCircle2,Clock,Coffee,Edit3,Moon,Play,Plus,Repeat,RotateCcw,Search,X} from 'lucide-react'
+import {AlertCircle,Bell,CheckCircle2,Clock,GraduationCap,Coffee,Edit3,Moon,Play,Plus,Repeat,RotateCcw,Search,X} from 'lucide-react'
 import {Badge} from '../ui/badge'
 import {Button} from '../ui/button'
 import {Progress} from '../ui/progress'
@@ -17,6 +17,7 @@ type CalendarProps={
 function statusMark(session:StudySession){
   if(session.status==='completed') return <CheckCircle2/>
   if(session.status==='missed') return <AlertCircle/>
+  if(session.blockType==='class') return <GraduationCap/>
   if(session.blockType==='sleep') return <Moon/>
   if(!isStudyBlock(session)) return <Coffee/>
   return <Clock/>
@@ -30,7 +31,7 @@ function courseStyle(session:StudySession,subject?:Subject){
   return {'--pv-color':isStudyBlock(session)?subject?.color||'var(--accent)':'var(--text-secondary)'} as CSSProperties
 }
 function subjectName(session:StudySession,subject?:Subject){
-  return isStudyBlock(session)?subject?.name||'Unassigned':session.blockType==='sleep'?'Sleep':'Free time'
+  return session.blockType==='class'?'Class · '+(subject?.name||'Unassigned'):isStudyBlock(session)?subject?.name||'Unassigned':session.blockType==='sleep'?'Sleep':'Free time'
 }
 
 export function DaySummary({planned,completed,count,add,label}:{planned:number;completed:number;count:number;add:()=>void;label:string}){
@@ -94,7 +95,7 @@ export function MonthGrid({anchor,today,subjects,selected,inspect,create,openDay
             return <button key={session.id+String(continued)} className="pv-chip" style={courseStyle(session,subject)}
               title={hint} aria-label={hint} aria-pressed={selected===session.id} onClick={()=>inspect(session.id)}>
               {session.status!=='upcoming'||!isStudyBlock(session)?statusMark(session):null}
-              <span>{session.title}</span><small>{isStudyBlock(session)?subject?.code||'Study':session.blockType==='sleep'?'Sleep':'Free'}</small>
+              <span>{session.title}</span><small>{session.blockType==='class'?'Class':isStudyBlock(session)?subject?.code||'Study':session.blockType==='sleep'?'Sleep':'Free'}</small>
             </button>
           })}
           {blocks.length>3&&<button className="pv-more" onClick={()=>openDay(date)}>+{blocks.length-3} more</button>}

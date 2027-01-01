@@ -103,7 +103,7 @@ export function readPortableGraph(value: unknown, importing: boolean, version: 1
       required: { id, title: text, subjectId: reference, dayIndex: exact(0, 1, 2, 3, 4, 5, 6), date,
         startHour: value => range(0, 24)(value) && value !== 24, durationHours: range(1 / 60, 24),
         status: exact('upcoming', 'completed', 'missed') },
-      optional: { linkedTaskId: id, countsTowardStudy: bool, blockType: exact('study', 'sleep', 'free'),
+      optional: { linkedTaskId: id, countsTowardStudy: bool, blockType: exact('study', 'class', 'sleep', 'free'),
         alarms: object, recurring: version === 1 ? exact(false) : bool, location: text,
         ...(version === 1 ? { notes: text } : {}) },
     }, importing);

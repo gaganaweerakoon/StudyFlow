@@ -35,6 +35,14 @@
   display: flex;
   width: min(420px, calc(100vw - 32px));
 }
+.sf-alert:is([data-route='assistant'], [data-route='settings']) {
+  top: 8px;
+  bottom: auto;
+  width: min(400px, calc(100vw - 124px));
+}
+.sf-alert:is([data-route='assistant'], [data-route='settings']) button {
+  padding-block: 8px;
+}
 .sf-alert button {
   padding: 14px;
 }

@@ -25,7 +25,7 @@ config = json.loads(Path("src-tauri/tauri.offline.conf.json").read_text(encoding
 version = config['version']
 title = config['app']['windows'][0]['title']
 baseline = os.environ['BASELINE']
-assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0')
+assert baseline in ('2.0.2', '2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1')
 candidate = os.environ.get('CANDIDATE')
 name = f"StudyFlow-Offline_{baseline}_x64-setup.exe"
 length, expected = json.loads(Path("tests/windows-updater/releases.json").read_text())[baseline][name]
@@ -75,6 +75,9 @@ print("Opened baseline", baseline, ascii(window.window_text()), window.rectangle
 window.set_focus()
 def find(text):
     # The category button includes its description and an optional New badge.
+    if text == "Download Update":
+        return next((x for x in window.descendants(control_type="Button")
+                     if x.window_text().strip().startswith(("Download Update", "Download full installer"))), None)
     if text == "Updates & About":
         return next((x for x in window.descendants(control_type="Button")
                      if x.window_text().strip().startswith(text)), None)
@@ -125,7 +128,7 @@ try:
         click("Restart & Update")
         app.wait(timeout=90)
         # Only the old executable determines this path.
-        if baseline in ('2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0'):
+        if baseline in ('2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6', '2.1.7', '2.2.0', '2.2.1', '2.2.2', '2.2.3', '2.2.4', '2.2.5', '2.2.6', '2.2.7', '2.3.0', '2.4.0', '2.4.1'):
             backup = fixed.parent / 'Safety' / 'StudyFlow-pre-update.studyflow.sqlite'
             wait_for(backup.is_file)
         else:

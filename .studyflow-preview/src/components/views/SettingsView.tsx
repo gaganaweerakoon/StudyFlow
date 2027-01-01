@@ -182,7 +182,13 @@ export const SettingsView: React.FC = () => {
   const update = useUpdate();
   const nativeUpdates = isTauri();
   const deferRestart = hasOverlaySession(focusTimer);
-  const updateMessage = updateLabel(nativeUpdates, update, deferRestart);
+  const transfer = update.availableUpdate;
+  const fullSize = transfer?.fullSizeBytes;
+  const savings = fullSize && update.totalBytes && update.totalBytes < fullSize
+    ? (100 * (1 - update.totalBytes / fullSize)).toFixed(1) : null;
+  const updateMessage = update.status === 'downloading' && update.phase !== 'downloading'
+    ? update.phase === 'applying' ? 'Applying changes…' : 'Verifying update…'
+    : updateLabel(nativeUpdates, update, deferRestart);
   const knownSize = update.totalBytes != null && Number.isFinite(update.totalBytes) && update.totalBytes > 0;
   const percent = knownSize && Number.isFinite(update.progressPct)
     ? Math.max(0, Math.min(100, update.progressPct)) : undefined;
@@ -624,11 +630,35 @@ export const SettingsView: React.FC = () => {
                   </div>
                   <span className="font-mono-num text-[11.5px] text-[var(--text-muted)]">
                     {update.availableUpdate
-                      ? formatBytes(update.totalBytes ?? update.availableUpdate.sizeBytes)
+                      ? `v${update.availableUpdate.currentVersion} → v${update.availableUpdate.version}`
                       : `Current: v${update.currentVersion}`}
                   </span>
                 </div>
 
+                {transfer && fullSize && (
+                  <dl className="flex flex-wrap gap-x-7 gap-y-2 border-y border-[var(--border-subtle)] py-3 text-xs text-[var(--text-secondary)]">
+                    {[
+                      ['Download size', formatBytes(update.totalBytes ?? fullSize)],
+                      ['Full installer', formatBytes(fullSize)],
+                      ...(savings ? [['Data saved', savings + '%']] : []),
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd className="mt-1 text-base font-semibold tabular-nums" style={{ color: label === 'Data saved' ? 'color-mix(in srgb, var(--accent) 40%, var(--text-primary))' : 'var(--text-primary)' }}>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {update.recovered && transfer && update.status === 'available' && (
+                  <p className="text-sm">StudyFlow restored your previous version. Try the full installer if the smaller update fails again.</p>
+                )}
+                {update.status === 'error' && transfer && (
+                  <p role="alert" className="text-sm text-[var(--text-secondary)]">
+                    {update.errorMessage === 'Not enough free space to stage this update.'
+                      ? 'Free up disk space before trying again.'
+                      : 'The update couldn’t finish. Check your connection and available disk space, then try again.'}
+                  </p>
+                )}
                 {update.availableUpdate?.body && (
                   <p className="text-[12px] text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
                     {update.availableUpdate.body}
@@ -659,7 +689,7 @@ export const SettingsView: React.FC = () => {
                         style={{ backgroundColor: 'var(--accent)' }}
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Download Update</span>
+                        <span>{transfer?.differential || !fullSize ? 'Download Update' : 'Download full installer'}{transfer?.sizeBytes ? ' · ' + formatBytes(transfer.sizeBytes) : ''}</span>
                       </button>
                       <button
                         type="button"
@@ -690,6 +720,12 @@ export const SettingsView: React.FC = () => {
                         Later
                       </button>
                     </>
+                  )}
+                  {transfer?.differential && fullSize && (update.status === 'error' || update.status === 'available') && (
+                    <button type="button" onClick={() => void update.downloadUpdate(true)}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 text-xs font-medium hover:bg-[var(--bg-surface-hover)]">
+                      <Download size={14} /> Download full installer · {formatBytes(fullSize)}
+                    </button>
                   )}
                   {update.status === 'error' && (
                     <button
@@ -730,7 +766,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={update.openWhatsNew}
-                    className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    className="min-h-7 text-[12px] font-medium text-[var(--text-primary)] underline underline-offset-4 hover:decoration-[var(--accent)] cursor-pointer"
                   >
                     Open What’s New
                   </button>

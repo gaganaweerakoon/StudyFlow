@@ -1,6 +1,6 @@
 [package]
 name = "studyflow"
-version = "2.4.1"
+version = "2.5.0"
 description = "StudyFlow desktop workspace"
 edition = "2021"
 publish = false
@@ -32,11 +32,12 @@ tokio = { version = "1", features = ["macros", "sync"] }
 studyflow-sync-keys = { path = "sync-keys" }
 studyflow-sync-store = { path = "sync-store" }
 studyflow-storage = { path = "storage" }
+studyflow-delta = { path = "delta" }
 studyflow-local-companion = { path = "local-companion" }
 
 [workspace]
 exclude = ["sync-store", "sync-keys"]
-members = ["assistant", "storage", "local-companion", "native-note-webview-fixture"]
+members = ["delta", "assistant", "storage", "local-companion", "native-note-webview-fixture"]
 resolver = "2"
 
 [target.'cfg(windows)'.dependencies]

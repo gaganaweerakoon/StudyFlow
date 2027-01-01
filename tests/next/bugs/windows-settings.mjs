@@ -48,7 +48,7 @@ try {
   assert.equal(await button.isDisabled(), true);
   assert.deepEqual(await page.evaluate(() => window.calls), []);
   await view.click();
-  assert.equal(await page.evaluate(() => window.opened), 'https://github.com/gaganaweerakoon/StudyFlow/releases/tag/android-v11');
+  assert.equal(await page.evaluate(() => window.opened), 'https://github.com/gaganaweerakoon/StudyFlow/releases/tag/android-v15');
   await page.evaluate(() => window.mount(true, false, true));
   await page.getByText(/Build 101/).waitFor();
   await view.click();

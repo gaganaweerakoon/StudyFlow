@@ -91,7 +91,7 @@ export interface Subject {
 
 export type SessionStatus = 'upcoming' | 'completed' | 'missed';
 
-export type ScheduleBlockType = 'study' | 'sleep' | 'free';
+export type ScheduleBlockType = 'study' | 'class' | 'sleep' | 'free';
 export type AdvanceNoticeOption = 0 | 10 | 15;
 
 export interface CalendarAlarmSettings {

@@ -121,7 +121,7 @@
 .streak-week span[data-studied=true]:last-child{background:#ec761a;color:white}
 .dark .streak-week span[data-studied=true]{background:#4b3327;color:#ffbf78}
 .dark .streak-week span[data-studied=true]:last-child{background:#ffa659;color:#361805}
-.metric-tasks .queue{color:var(--dash-accent);padding:0;gap:2px;width:fit-content;height:auto;font-weight:600}
+.metric-tasks .queue{color:var(--dash-accent);padding:0;gap:2px;width:fit-content;min-height:26px;height:auto;font-weight:600}
 .queue svg{width:14px;height:14px}
 .sf-dashboard .lower-widgets>section{min-width:0;box-shadow:var(--raised)}
 .sf-dashboard .lower-widgets h2{font:630 16px/1.45 var(--font-body);letter-spacing:-.018em;display:flex;align-items:center;gap:8px}

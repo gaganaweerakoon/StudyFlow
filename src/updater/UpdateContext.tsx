@@ -26,6 +26,8 @@ export interface AvailableUpdateInfo {
   body: string;
   date?: string;
   sizeBytes: number | null;
+  fullSizeBytes?: number | null;
+  differential?: boolean;
 }
 
 interface NativeUpdateCheckResult {
@@ -35,6 +37,8 @@ interface NativeUpdateCheckResult {
   body?: string;
   date?: string;
   size_bytes?: number | null;
+  full_size_bytes?: number | null;
+  differential?: boolean;
 }
 
 interface NativeDownloadProgressPayload {
@@ -58,7 +62,9 @@ export interface UpdateContextValue {
   dismissWhatsNew: () => void;
   openWhatsNew: () => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
-  downloadUpdate: () => Promise<void>;
+  phase: 'downloading' | 'verifying' | 'applying';
+  recovered: boolean;
+  downloadUpdate: (full?: boolean) => Promise<void>;
   deferUpdate: () => void;
   restartAndInstallUpdate: () => Promise<void>;
   openExternalGitHubUrl: (url: string) => Promise<void>;
@@ -77,6 +83,21 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [preUpdateBackupPath, setPreUpdateBackupPath] = useState<string | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+
+  const [phase, setPhase] = useState<UpdateContextValue['phase']>('downloading');
+  const [recovered, setRecovered] = useState(false);
+  const acknowledged = useRef(false);
+  useEffect(() => {
+    if (!isTauri() || acknowledged.current) return;
+    acknowledged.current = true;
+    void import('@tauri-apps/api/core').then(({ invoke }) =>
+      invoke<boolean>('acknowledge_update_start')).then(restored => {
+      if (restored) {
+        setRecovered(true);
+        pushToast('StudyFlow restored your previous version. You can use the full installer in Settings.');
+      }
+    }).catch(() => { acknowledged.current = false; });
+  }, [pushToast]);
 
   const currentStatus = useRef(status);
   currentStatus.current = status;
@@ -116,8 +137,12 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (p.total && p.total > 0) setTotalBytes(p.total);
         setSpeedBps(p.speed_bps);
       });
-      if (cancelled) fn();
-      else unlisten = fn;
+      const stop = await listen<'verifying' | 'applying'>('studyflow-update-phase', event => {
+        setPhase(event.payload);
+        setSpeedBps(0);
+      });
+      unlisten = () => { fn(); stop(); };
+      if (cancelled) unlisten();
     });
     return () => {
       cancelled = true;
@@ -137,6 +162,7 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       checkingRef.current = true;
+      setAvailableUpdate(null);
       setStatus('checking');
       setErrorMessage(null);
 
@@ -160,9 +186,11 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             body: res.body || '',
             date: res.date,
             sizeBytes: res.size_bytes ?? null,
+            fullSizeBytes: res.full_size_bytes ?? res.size_bytes ?? null,
+            differential: res.differential === true,
           };
           setAvailableUpdate(info);
-          if (info.sizeBytes) setTotalBytes(info.sizeBytes);
+          setTotalBytes(info.sizeBytes);
           setStatus('available');
 
           // Deduplicated notification per release version
@@ -224,15 +252,20 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [preferences.autoCheckUpdates, checkForUpdates]);
 
-  const downloadUpdate = useCallback(async () => {
-    if (!isTauri() || !availableUpdate) return;
+  const downloadUpdate = useCallback(async (forceFull = false) => {
+    if (!isTauri() || checkingRef.current || !availableUpdate ||
+        !['available', 'error'].includes(currentStatus.current)) return;
+    const full = forceFull || !availableUpdate.differential;
+    currentStatus.current = 'downloading';
+    setPhase('downloading');
+    setTotalBytes(full ? availableUpdate.fullSizeBytes ?? null : availableUpdate.sizeBytes);
     setStatus('downloading');
     setDownloadedBytes(0);
     setSpeedBps(0);
     setErrorMessage(null);
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('download_app_update');
+      await invoke('download_app_update', { targetVersion: availableUpdate.version, full });
       setStatus('ready');
       pushToast(`StudyFlow v${availableUpdate.version} verified and ready to install.`);
     } catch (error) {
@@ -322,6 +355,8 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         dismissWhatsNew,
         openWhatsNew,
         checkForUpdates,
+        phase,
+        recovered,
         downloadUpdate,
         deferUpdate,
         restartAndInstallUpdate,
@@ -351,6 +386,8 @@ export function useUpdate(): UpdateContextValue {
       dismissWhatsNew: () => {},
       openWhatsNew: () => {},
       checkForUpdates: async () => {},
+      phase: 'downloading',
+      recovered: false,
       downloadUpdate: async () => {},
       deferUpdate: () => {},
       restartAndInstallUpdate: async () => {},

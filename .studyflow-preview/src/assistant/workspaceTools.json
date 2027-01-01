@@ -33,6 +33,7 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ],
@@ -45,6 +46,10 @@
         "notes": {
           "type": "string",
           "description": "Optional session agenda or study notes."
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Optional inclusive last repeat date YYYY-MM-DD. Only for a recurring event or series edit. Use an empty string to clear an existing limit when requested."
         },
         "weekdays": {
           "type": "array",
@@ -102,9 +107,14 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ]
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Optional inclusive last repeat date YYYY-MM-DD. Only for a recurring event or series edit. Use an empty string to clear an existing limit when requested."
         },
         "weekdays": {
           "type": "array",
@@ -175,6 +185,7 @@
           "type": "string",
           "enum": [
             "study",
+            "class",
             "sleep",
             "free"
           ],
@@ -1142,6 +1153,7 @@
                 "type": "string",
                 "enum": [
                   "study",
+                  "class",
                   "sleep",
                   "free"
                 ]

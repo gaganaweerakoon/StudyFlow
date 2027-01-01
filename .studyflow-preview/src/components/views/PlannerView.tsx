@@ -1,3 +1,6 @@
+import { validSeriesEnd, endHint } from '../../study/seriesEnd';
+import { RemoveBlock } from '../shell/RemoveBlock';
+import { occurrenceKey, type Scope } from '../../study/seriesChange';
 import {PlannerNavigator} from '../planner/PlannerNavigator'
 import {PlannerSubjects} from '../planner/PlannerSubjects'
 import {Button} from '../ui/button'
@@ -43,7 +46,7 @@ import { layoutCalendarDay } from '../../utils/calendarLayout';
 import { plannedBlocksForDay } from '../../utils/workspaceMetrics';
 import { formatHourLabel } from '../../utils/studyLogic';
 import { scheduledPlannerTaskIds, type TaskPlacement } from '../../utils/taskPlannerLink';
-import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays } from '../shell/CalendarBlockFields';
+import { CalendarBlockFields, readCalendarBlockFields, RepeatWeekdays, RepeatEnd } from '../shell/CalendarBlockFields';
 import { readSessionTimeFields, SessionTimeFields } from '../shell/SessionTimeFields';
 import {
   addDays,
@@ -91,7 +94,6 @@ export const PlannerView: React.FC = () => {
     savedSessions,
     removedOccurrences,
     setCalendarProjectionAnchor,
-    deleteSession,
     startPlannerFocus,
     setRoute,
     pushToast,
@@ -161,10 +163,8 @@ export const PlannerView: React.FC = () => {
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const editorBaseline = useRef<{ session: string; series: string; epoch: number | undefined } | null>(null);
   const [seriesReview, setSeriesReview] = useState<PlannerSeriesPreview | null>(null);
-  const [editScope, setEditScope] = useState<{ id: string | null; series: boolean }>({
-    id: null,
-    series: false,
-  });
+  const [editScope, setEditScope] = useState<Scope>('one');
+  const [removal, setRemoval] = useState<{session: StudySession; initial: Scope} | null>(null);
 
   const [quickCreateDraft, setQuickCreateDraft] = useState<{
     date: string;
@@ -209,7 +209,7 @@ export const PlannerView: React.FC = () => {
 
   const editingSeriesId = /^legacy-series-(\d+)-/.exec(editingSession?.id ?? '')?.[1];
   const editingSeries = recurringSeries.find((row) => row.id === Number(editingSeriesId));
-  const editingEntireSeries = editScope.id === editingSessionId && editScope.series;
+  const editingEntireSeries = editScope !== 'one';
 
   const openSessionEditor = (session: StudySession) => {
     const seriesId = /^legacy-series-(\d+)-/.exec(session.id)?.[1];
@@ -218,7 +218,7 @@ export const PlannerView: React.FC = () => {
       session: JSON.stringify(session),
       series: JSON.stringify(recurringSeries.find(row => row.id === Number(seriesId))) ?? '',
     };
-    setEditScope({ id: session.id, series: false });
+    setEditScope('one');
     setSeriesReview(null);
     setEditingSessionId(session.id);
   };
@@ -783,7 +783,7 @@ export const PlannerView: React.FC = () => {
           {heightPx >= 56 && (
             <div className="pl-event-info">
               {ses.status==='completed' && <CheckCircle2 size={12}/>}
-              <span>{isSleep?'Sleep block':isFree?'Free time':sub?.code||'Study'}</span>
+              <span>{ses.blockType==='class'?'Class · '+(sub?.code||'Unassigned'):isSleep?'Sleep block':isFree?'Free time':sub?.code||'Study'}</span>
               {ses.location && !isSleep && !isFree && <span className="pl-location"> · {ses.location}</span>}
             </div>
           )}
@@ -915,7 +915,7 @@ export const PlannerView: React.FC = () => {
                               setViewMode('day');
                             }}
                             title="Click to select day, double-click for Day view"
-                            className="flex items-center gap-1.5 text-left group"
+                            className="flex min-h-6 items-center gap-1.5 text-left group rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                           >
                             <span className="text-[11px] font-medium text-[var(--text-muted)] group-hover:text-[var(--text-primary)]">
                               {d.short}
@@ -935,7 +935,7 @@ export const PlannerView: React.FC = () => {
                             onClick={() => openQuickCreate(d.date, 10, 1)}
                             aria-label={`Add block on ${d.short} ${d.num}`}
                             title={`Schedule on ${d.short} ${d.num}`}
-                            className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
+                            className="grid size-6 shrink-0 place-items-center rounded-md text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-colors"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -1155,7 +1155,7 @@ export const PlannerView: React.FC = () => {
                             }}
                           />
                           <span className="truncate">
-                            {study
+                            {selectedSession.blockType === 'class' ? 'Class · ' + (sub?.name || 'Unassigned') : study
                               ? sub
                                 ? `${sub.code} · ${sub.name}`
                                 : 'Study Session'
@@ -1291,8 +1291,7 @@ export const PlannerView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            deleteSession(selectedSession.id);
-                            setSelectedSessionId(null);
+                            setRemoval({ session: selectedSession, initial: 'one' });
                           }}
                           className="py-1.5 px-2 rounded-lg text-[12px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center gap-1.5 transition-colors"
                           style={{ border: '1px solid var(--border-subtle)' }}
@@ -1497,6 +1496,13 @@ export const PlannerView: React.FC = () => {
       </div>
 
       {/* Edit Session Modal */}
+      {removal && <RemoveBlock {...removal} close={scope => {
+        setRemoval(null);
+        if (scope) {
+          setEditingSessionId(null);
+          setSelectedSessionId(null);
+        }
+      }}/>}
       <dialog
         ref={editDialogRef}
         aria-labelledby="session-editor-title"
@@ -1533,7 +1539,7 @@ export const PlannerView: React.FC = () => {
               </div>
 
               <form
-                key={`${editingSession.id}-${editingEntireSeries}`}
+                key={editingSession.id + (editingEntireSeries && savedSessions.some(row => row.id === editingSession.id) ? "-template" : "")}
                 className="p-5 space-y-3.5 text-[12px]"
                 onChange={() => setSeriesReview(null)}
                 onSubmit={(e) => {
@@ -1559,7 +1565,7 @@ export const PlannerView: React.FC = () => {
                   if (formSession.blockType === 'study' && formSession.countsTowardStudy === false &&
                     fields.blockType === 'study') fields.countsTowardStudy = false;
                   const subjectId = editingSession.linkedTaskId ? editingSession.subjectId :
-                    fields.blockType === 'study' ? String(data.get('subject') ?? '') : '';
+                    (fields.blockType === 'study' || fields.blockType === 'class') ? String(data.get('subject') ?? '') : '';
                   if (editingEntireSeries) {
                     if (!editingSeries || !updateRecurringSeries || !legacyArchive ||
                         editorBaseline.current?.series !== JSON.stringify(editingSeries)) {
@@ -1571,8 +1577,12 @@ export const PlannerView: React.FC = () => {
                       pushToast('Choose at least one weekday.');
                       return;
                     }
+                    const endDate = String(data.get('repeat-end') ?? '');
+                    const first = editScope === 'future' ? date : String(editingSeries.valid_from || '');
+                    if (!validSeriesEnd(first, weekdays, endDate)) { pushToast(endHint); return; }
+                    const details = { location: String(data.get('location') ?? '').trim(), notes: String(data.get('notes') ?? '').trim() };
                     const preview = previewPlannerSeriesEdit(legacyArchive, savedSessions, removedOccurrences,
-                      editingSession.id, { ...slot, ...fields, title, subjectId, weekdays });
+                      editingSession.id, { ...slot, ...fields, ...details, title, subjectId, weekdays, endDate });
                     if (!preview) {
                       pushToast('This recurring series is no longer available.');
                       return;
@@ -1582,7 +1592,8 @@ export const PlannerView: React.FC = () => {
                       return;
                     }
                     updateRecurringSeries(preview.seriesId, title, timing.startHour, timing.durationHours,
-                      fields, subjectId, weekdays);
+                      fields, subjectId, weekdays, editScope === 'future' ? editingSession.id : undefined,
+                      details, endDate);
                   } else {
                     const location = String(data.get('location') ?? '').trim() || undefined;
                     const notes = String(data.get('notes') ?? '').trim() || undefined;
@@ -1597,14 +1608,15 @@ export const PlannerView: React.FC = () => {
                     <span className="font-medium text-[var(--text-secondary)]">Apply changes to</span>
                     <select
                       name="scope"
-                      value={editingEntireSeries ? 'series' : 'one'}
+                      value={editScope}
                       onChange={(event) => {
                         setSeriesReview(null);
-                        setEditScope({ id: editingSessionId, series: event.target.value === 'series' });
+                        setEditScope(event.target.value as Scope);
                       }}
                       className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-1.5 text-[12.5px] text-[var(--text-primary)]"
                     >
                       <option value="one">This occurrence only</option>
+                      <option value="future">This and future occurrences</option>
                       <option value="series">Entire recurring series</option>
                     </select>
                   </label>
@@ -1626,7 +1638,7 @@ export const PlannerView: React.FC = () => {
                     name="date"
                     type="date"
                     required
-                    defaultValue={formSession.date}
+                    defaultValue={editingEntireSeries ? occurrenceKey(editingSession.id)?.[2] : formSession.date}
                     readOnly={editingEntireSeries}
                     className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-1.5 text-[13px] text-[var(--text-primary)]"
                   />
@@ -1641,11 +1653,16 @@ export const PlannerView: React.FC = () => {
                   lockedTaskStudy={Boolean(formSession.linkedTaskId)} />
 
                 {editingSeries && editingEntireSeries && (
-                  <RepeatWeekdays selected={recurringWeekdays(editingSeries)} />
+                  <>
+                    <RepeatWeekdays selected={recurringWeekdays(editingSeries)} />
+                    <RepeatEnd value={editingSeries.valid_until}
+                      min={editScope === 'future' ? occurrenceKey(editingSession.id)?.[2] : String(editingSeries.valid_from || '')} />
+                  </>
                 )}
 
                 {editingEntireSeries && seriesReview && (
                   <section aria-label="Recurring series preview" className="grid gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
+                    <strong>{seriesReview.endDate ? 'Repeats through ' + formatFullDate(seriesReview.endDate) : 'No end date'}</strong>
                     <p role="status">Affected dates from {formatShortDate(seriesReview.from)} to {formatShortDate(seriesReview.through)}</p>
                     {seriesReview.affected.length ? (
                       <ul className="grid max-h-40 gap-1 overflow-auto">
@@ -1659,19 +1676,18 @@ export const PlannerView: React.FC = () => {
                         ))}
                       </ul>
                     ) : <p>No changes during these four weeks.</p>}
-                    <p>The whole series will be updated. Moved dates and removed occurrences are preserved.</p>
+                    <p>{editScope === 'future' ? 'Updates repeats from ' + occurrenceKey(editingSession.id)?.[2] + ' onward.' : 'Updates the entire series, including past dates.'} This four-week preview excludes individually edited and removed blocks.</p>
                   </section>
                 )}
 
-                {!editingEntireSeries && (
-                  <div className="grid gap-3 pt-1 border-t border-[var(--border-subtle)]">
+                <div className="grid gap-3 pt-1 border-t border-[var(--border-subtle)]">
                     <label className="grid gap-1">
                       <span className="font-medium text-[var(--text-secondary)]">
                         Location (optional)
                       </span>
                       <input
                         name="location"
-                        defaultValue={editingSession.location ?? ''}
+                        defaultValue={formSession.location ?? ''}
                         placeholder="e.g., Science Library · Desk 4B"
                         className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-1.5 text-[12.5px] text-[var(--text-primary)]"
                       />
@@ -1683,27 +1699,23 @@ export const PlannerView: React.FC = () => {
                       <textarea
                         name="notes"
                         rows={2}
-                        defaultValue={editingSession.notes ?? ''}
+                        defaultValue={formSession.notes ?? ''}
                         placeholder="Key problem numbers or focus goals..."
                         className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-1.5 text-[12.5px] text-[var(--text-primary)] resize-none"
                       />
                     </label>
-                  </div>
-                )}
+                </div>
 
                 <div className="flex items-center justify-between gap-2 pt-2">
                   <button
                     type="button"
-                    disabled={editingEntireSeries}
                     onClick={() => {
                       if (editorBaseline.current?.epoch === undefined || editorBaseline.current.epoch !== getTaskWorkspaceEpoch() ||
                       editorBaseline.current.session !== JSON.stringify(editingSession)) {
                         pushToast('This block changed while you were editing it. Reopen the editor to review it.');
                         return;
                       }
-                      deleteSession(editingSession.id);
-                      setEditingSessionId(null);
-                      setSelectedSessionId(null);
+                      setRemoval({session: editingSession, initial: editScope});
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:invisible"
                   >
@@ -1800,6 +1812,8 @@ export const PlannerView: React.FC = () => {
                   pushToast('Choose at least one weekday to repeat.');
                   return;
                 }
+                const endDate = String(data.get('repeat-end') ?? '');
+                if (!validSeriesEnd(date, weekdays, endDate)) { pushToast(endHint); return; }
                 const fields = readCalendarBlockFields(data);
                 const location = String(data.get('location') ?? '').trim();
                 addSession(
@@ -1807,7 +1821,7 @@ export const PlannerView: React.FC = () => {
                     ...fields,
                     title,
                     subjectId:
-                      fields.blockType === 'study' ? String(data.get('subject') ?? '') : '',
+                      (fields.blockType === 'study' || fields.blockType === 'class') ? String(data.get('subject') ?? '') : '',
                     dayIndex,
                     date,
                     ...timing,
@@ -1816,7 +1830,7 @@ export const PlannerView: React.FC = () => {
                     location:
                       location || (fields.blockType === 'study' ? 'Study Workspace' : undefined),
                   },
-                  weekdays,
+                  weekdays, false, endDate,
                 );
                 setAnchorDate(date);
                 setQuickCreateDraft(null);
@@ -1875,6 +1889,7 @@ export const PlannerView: React.FC = () => {
                 </select>
               </label>}
 
+              {!quickCreateDraft.taskPlacement && quickRepeat !== 'once' && <RepeatEnd />}
               {!quickCreateDraft.taskPlacement && quickRepeat === 'weekly' && (
                 <RepeatWeekdays selected={[getWeekdayIndex(quickCreateDraft.date)]} />
               )}

@@ -1,5 +1,7 @@
+import { PlannerCard } from './PlannerCard';
+import { plannerIntent } from './plannerPrompt';
 import { ScheduleReply } from './ChatBubble';
-import { type ActivityStep, ActivityList, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
+import { type ActivityStep, DraftInput, ExecutionActivity, MessageBubble, MessageTime, SendControl } from '../components/ui/pip/Conversation';
 import { History } from '../components/ui/pip/History';
 import { Suggestions, Welcome } from '../components/ui/pip/Welcome';
 import { AttachmentPreview, ChatOptions } from '../components/ui/pip/Options';
@@ -43,7 +45,6 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
-  type ReactNode,
 } from 'react';
 import {
   AlertCircle,
@@ -119,23 +120,12 @@ function displayTitle(chat:Conversation) {
   return command?labels[command]??chat.title:chat.title;
 }
 
-// #150 ships these exports alongside activityFor and sentAttachment. Lazy resolution
-// lets both entry points run against the earlier controller during integration.
-type Details = {
-  TurnActivity: React.ComponentType<{steps:readonly ActivityStep[];render:(steps:readonly ActivityStep[])=>ReactNode}>;
-  SentAttachments: React.ComponentType<{message:ChatMessage}>;
-};
-function loadDetails(name: 'TurnDetails'): Promise<Details> {
-  return import(`./components/${name}.tsx`);
-}
-const TurnActivity = lazy(async()=>({default:(await loadDetails('TurnDetails')).TurnActivity}));
-const SentAttachments = lazy(async()=>({default:(await loadDetails('TurnDetails')).SentAttachments}));
+const SentAttachments = lazy(async () => ({
+  default: (await import('./components/TurnDetails')).SentAttachments,
+}));
 
-function Activity({steps}: {steps?:readonly ActivityStep[]}) {
-  if (!steps?.length) return null;
-  return <Suspense fallback={<ExecutionActivity steps={steps}/>}>
-    <TurnActivity steps={steps} render={items=><ActivityList steps={items}/>}/>
-  </Suspense>;
+function Activity({steps}: {steps?: readonly ActivityStep[]}) {
+  return steps?.length ? <ExecutionActivity steps={steps}/> : null;
 }
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
@@ -615,7 +605,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
     matchesSyllabusScope(note, draftScope.subject, draftScope.scope)) : [];
   const sendDisabled = assistant.busy || processing || assistant.draft.length > CHAT_LIMITS.prompt || (!assistant.draft.trim() && !hasAttachments) ||
     (!filesAllowed && assistant.attachments.length > 0) ||
-    (!isLocalCommand(canonicalDraft.canonicalPrompt) &&
+    (!plannerIntent(assistant.draft) && !isLocalCommand(canonicalDraft.canonicalPrompt) &&
       !(editionCaps.pipTodayBrief && todayIntent(assistant.draft)) &&
       draftCommand?.name !== 'save' && (!assistant.available || assistant.cooldown > 0));
 
@@ -1528,6 +1518,9 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                           ))}
                         </div>
                       )}
+                      {assistant.plannerTurn?.id === message.id && messageIndex === assistant.active.messages.length - 1 &&
+                        assistant.includeContext && assistant.pipPrivacy.study && !assistant.busy &&
+                        <PlannerCard key={message.id} turn={assistant.plannerTurn}/>}
                       {pending.length > 0 && (
                         <PendingReviewCard
                           key={message.id}
@@ -1976,7 +1969,7 @@ export function AssistantChat({ onClose, detached = false }: AssistantChatProps)
                     hasDocuments
                       ? 'Ask about your files or press Enter to summarize…'
                       : hasImage ? 'Ask a question or send the image on its own…'
-                      : localComposer ? 'Type / for commands or @ for a subject…' : `Ask ${petName} anything…`
+                      : localComposer ? 'Schedule a class, start a timer or type /…' : `Ask ${petName} anything…`
                   }
                   value={assistant.draft}
                   onChange={(event) => {

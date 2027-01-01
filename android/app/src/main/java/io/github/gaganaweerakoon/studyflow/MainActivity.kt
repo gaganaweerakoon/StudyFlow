@@ -135,6 +135,11 @@ class MainActivity : Activity() {
 
     private inner class WidgetBridge {
         @JavascriptInterface
+        fun dot(phase:String, title:String, elapsed:Int, left:Int) {
+            DotConsent.publish(this@MainActivity, phase, title, elapsed, left)
+        }
+
+        @JavascriptInterface
         fun update(snapshot: String) {
             StudyFlowFocusWidget.storeAndUpdate(this@MainActivity, snapshot)
         }
@@ -559,6 +564,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        DotConsent.publish(this, "idle", "", 0, 0)
         if (standalone) {
             application.unregisterActivityLifecycleCallbacks(saverLifecycle)
             FocusDisplay.run = null

@@ -17,8 +17,8 @@ async function check(browser){
     await p.addInitScript(()=>{
       const invoke=window.__TAURI_INTERNALS__.invoke;
       window.__TAURI_INTERNALS__.invoke=async (cmd,args)=>{
-        if(cmd==='check_for_app_update')return {available:true,version:'2.1.1',current_version:'2.0.2'};
-        if(cmd==='download_app_update')return new Promise(resolve=>{window.complete=resolve;});
+        if(cmd==='check_for_app_update')return {available:true,version:'2.6.0',current_version:'2.5.0'};
+        if(cmd==='download_app_update'){window.requested=args;return new Promise(resolve=>{window.complete=resolve;});}
         if(cmd.includes('install'))window.installed=true;
         return invoke(cmd,args);
       };
@@ -27,7 +27,7 @@ async function check(browser){
   await p.goto(url+(web?'?demo=1':''));
   if(!web){
     await button(p,/Focus Timer/).first().click();
-    await button(p,/Start Focus/).first().click();
+    await button(p,/Start focus/i).first().click();
     await button(p,'Pause').click();
     await button(p,'Resume').waitFor();
   }
@@ -44,6 +44,7 @@ async function check(browser){
     await button(p,'Download Update').click();
     const progress=p.getByRole('progressbar',{name:'Update download'});
     await progress.waitFor();
+    assert.deepEqual(await p.evaluate(()=>window.requested),{targetVersion:'2.6.0',full:true});
     assert.equal(await progress.getAttribute('value'),null);
     await p.evaluate(()=>window.fire('update-download-progress',{downloaded:300,total:1000,speed_bps:100}));
     await p.waitForFunction(()=>document.querySelector('progress[aria-label="Update download"]')?.value===30);

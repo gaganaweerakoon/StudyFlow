@@ -26,6 +26,7 @@ import { Hub, Settings, Pip } from './More';
 import { useAutomaticUpdate, Updates } from './Updates';
 import { plannedEvents } from '../phonePlan';
 import { FocusSaver } from './FocusSaver';
+import {dotSession} from './dotSession';
 import { widgetTimer } from './focusDisplay';
 import { usePhoneReminders } from './reminders';
 import './phone.css';
@@ -379,6 +380,15 @@ function Shell({ store,pair }: { store: Store; pair:boolean }) {
     const end = active.since + (active.rest?.remaining ?? data.breakMinutes * 60) * 1000;
     if (Date.now() >= end) save({timer:change(active,'paused',end)});
   }, [active, data.breakMinutes, now, save]);
+  useEffect(() => {
+    // The paired path renews only from authenticated LAN responses.
+    if (durable.lan) return;
+    const send = () => dotSession(durable.timer, durable.breakMinutes);
+    send();
+    if (!durable.timer) return;
+    const pulse = window.setInterval(send, 5000);
+    return () => {window.clearInterval(pulse); dotSession(null, 0);};
+  }, [durable.timer, durable.lan, durable.breakMinutes]);
   useEffect(() => {
     if (!window.StudyFlowWidget) return;
     const now = Date.now();

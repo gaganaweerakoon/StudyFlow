@@ -24,7 +24,11 @@ test('explicit Offline entry points and capability-gated context review pass bou
     const root = prefix + 'src/assistant/';
     const details = readFileSync(root+'components/TurnDetails.tsx','utf8');
     assert.doesNotMatch(details, /Gemini|Thinking…/i);
-    assert.match(details, /<details/);
+    const activity = readFileSync(prefix+'src/components/ui/pip/Conversation.tsx','utf8');
+    assert.doesNotMatch(activity, /Gemini|Thinking…/i);
+    assert.match(activity, /<details[^>]+pip-turn-activity/);
+    assert.match(activity, /<ActivityList steps=\{steps\}/);
+    assert.match(readFileSync(root+'AssistantChat.tsx','utf8'), /<ExecutionActivity steps=\{steps\}/);
     assert.match(details, /sentAttachment\(/);
   }
   const primitives = readFileSync('.studyflow-preview/src/assistant/components/PipChatPrimitives.tsx', 'utf8');
